@@ -22,7 +22,7 @@ swiftc \
   -framework Carbon \
   -framework ServiceManagement \
   -o "$MACOS_DIR/SpaceSets" \
-  "$ROOT_DIR/Sources/SpaceSets/main.swift"
+  "$ROOT_DIR"/Sources/SpaceSets/*.swift
 
 cp "$ROOT_DIR/Resources/SpaceSets-Info.plist" "$CONTENTS_DIR/Info.plist"
 chmod +x "$MACOS_DIR/SpaceSets"

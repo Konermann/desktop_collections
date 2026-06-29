@@ -1,0 +1,226 @@
+import AppKit
+import ApplicationServices
+import Carbon
+import CoreGraphics
+import Foundation
+import ServiceManagement
+
+struct DesktopConfiguration: Codable, Equatable {
+    var id: UUID
+    var name: String
+    var assignments: [String: Int]
+}
+
+struct KeyboardShortcut: Codable, Equatable {
+    var keyCode: UInt16
+    var modifierRawValue: UInt
+    var keyName: String
+
+    static let defaultPrevious = KeyboardShortcut(
+        keyCode: 123,
+        modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
+        keyName: "Left"
+    )
+    static let defaultNext = KeyboardShortcut(
+        keyCode: 124,
+        modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
+        keyName: "Right"
+    )
+    static let defaultShow = KeyboardShortcut(
+        keyCode: 126,
+        modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
+        keyName: "Up"
+    )
+    static let defaultWindowSwitcher = KeyboardShortcut(
+        keyCode: 48,
+        modifierRawValue: shortcutModifiers([.option]).rawValue,
+        keyName: "Tab"
+    )
+    static let legacyWindowSwitcher = KeyboardShortcut(
+        keyCode: 48,
+        modifierRawValue: shortcutModifiers([.command, .option]).rawValue,
+        keyName: "Tab"
+    )
+    static let defaultNativeCommandTab = KeyboardShortcut(
+        keyCode: 48,
+        modifierRawValue: shortcutModifiers([.command]).rawValue,
+        keyName: "Tab"
+    )
+
+    var displayName: String {
+        var parts: [String] = []
+        let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
+        if modifiers.contains(.control) {
+            parts.append("Control")
+        }
+        if modifiers.contains(.option) {
+            parts.append("Option")
+        }
+        if modifiers.contains(.shift) {
+            parts.append("Shift")
+        }
+        if modifiers.contains(.command) {
+            parts.append("Command")
+        }
+        parts.append(keyName)
+        return parts.joined(separator: "+")
+    }
+
+    var carbonModifierFlags: UInt32 {
+        var flags: UInt32 = 0
+        let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
+        if modifiers.contains(.control) {
+            flags |= UInt32(controlKey)
+        }
+        if modifiers.contains(.option) {
+            flags |= UInt32(optionKey)
+        }
+        if modifiers.contains(.shift) {
+            flags |= UInt32(shiftKey)
+        }
+        if modifiers.contains(.command) {
+            flags |= UInt32(cmdKey)
+        }
+        return flags
+    }
+
+    static func from(event: NSEvent) -> KeyboardShortcut? {
+        let modifiers = event.modifierFlags.intersection(shortcutModifiersMask)
+        guard !modifiers.isEmpty else {
+            return nil
+        }
+
+        return KeyboardShortcut(
+            keyCode: UInt16(event.keyCode),
+            modifierRawValue: modifiers.rawValue,
+            keyName: keyName(for: event)
+        )
+    }
+
+    func matches(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(Self.shortcutModifiersMask)
+        return event.keyCode == keyCode && modifiers.rawValue == modifierRawValue
+    }
+
+    private static let shortcutModifiersMask = shortcutModifiers([.control, .option, .shift, .command])
+
+    private static func shortcutModifiers(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        flags.intersection(.deviceIndependentFlagsMask)
+    }
+
+    private static func keyName(for event: NSEvent) -> String {
+        if let name = namedKeys[event.keyCode] {
+            return name
+        }
+
+        if let characters = event.charactersIgnoringModifiers?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !characters.isEmpty {
+            return characters.uppercased()
+        }
+
+        return "Key \(event.keyCode)"
+    }
+
+    private static let namedKeys: [UInt16: String] = [
+        0: "A",
+        1: "S",
+        2: "D",
+        3: "F",
+        4: "H",
+        5: "G",
+        6: "Z",
+        7: "X",
+        8: "C",
+        9: "V",
+        11: "B",
+        12: "Q",
+        13: "W",
+        14: "E",
+        15: "R",
+        16: "Y",
+        17: "T",
+        18: "1",
+        19: "2",
+        20: "3",
+        21: "4",
+        22: "6",
+        23: "5",
+        24: "=",
+        25: "9",
+        26: "7",
+        27: "-",
+        28: "8",
+        29: "0",
+        30: "]",
+        31: "O",
+        32: "U",
+        33: "[",
+        34: "I",
+        35: "P",
+        37: "L",
+        38: "J",
+        40: "K",
+        41: ";",
+        42: "\\",
+        43: ",",
+        44: "/",
+        45: "N",
+        46: "M",
+        47: ".",
+        48: "Tab",
+        50: "`",
+        53: "Esc",
+        123: "Left",
+        124: "Right",
+        125: "Down",
+        126: "Up"
+    ]
+}
+
+struct AppSettings: Codable {
+    var selectedConfigurationID: UUID?
+    var configurations: [DesktopConfiguration]
+    var previousShortcut: KeyboardShortcut? = nil
+    var nextShortcut: KeyboardShortcut? = nil
+    var showShortcut: KeyboardShortcut? = nil
+    var windowSwitcherShortcut: KeyboardShortcut? = nil
+    var nativeCommandTabShortcut: KeyboardShortcut? = nil
+    var switcherBlocklist: [SwitcherBlockedApp]? = nil
+    var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
+    var switcherCollectionAppsAreManual: Bool? = nil
+}
+
+struct SwitcherBlockedApp: Codable, Equatable {
+    var id: String
+    var name: String
+}
+
+struct SwitcherKnownApp: Codable, Equatable {
+    var id: String
+    var name: String
+}
+
+struct SwitcherCollectionRow {
+    var configurationIndex: Int
+    var configuration: DesktopConfiguration
+    var applications: [NSRunningApplication]
+    var isNonCollection: Bool = false
+}
+
+struct DisplayInfo {
+    var id: String
+    var name: String
+    var frame: NSRect
+}
+
+enum SpaceSetsError: LocalizedError {
+    case message(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .message(let value):
+            return value
+        }
+    }
+}
+

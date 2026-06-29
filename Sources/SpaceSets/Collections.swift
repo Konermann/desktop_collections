@@ -1,0 +1,195 @@
+import AppKit
+import ApplicationServices
+import Carbon
+import CoreGraphics
+import Foundation
+import ServiceManagement
+
+extension AppDelegate {
+func numberOfRows(in tableView: NSTableView) -> Int {
+    settings.configurations.count
+}
+
+func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+    guard settings.configurations.indices.contains(row),
+          let tableColumn else {
+        return nil
+    }
+
+    let identifier = tableColumn.identifier
+    let textField = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? NSTextField()
+    textField.identifier = identifier
+    textField.isBordered = false
+    textField.drawsBackground = false
+    textField.lineBreakMode = .byTruncatingTail
+    textField.tag = row
+
+    let configuration = settings.configurations[row]
+    if identifier == Self.collectionNameColumnID {
+        textField.stringValue = configuration.name
+        textField.isEditable = true
+        textField.delegate = self
+        textField.toolTip = "Edit this name directly. Drag the row to reorder collections."
+    } else {
+        textField.stringValue = desktopSummary(for: configuration)
+        textField.isEditable = false
+        textField.delegate = nil
+        textField.toolTip = fullDesktopSummary(for: configuration)
+    }
+
+    return textField
+}
+
+func tableViewSelectionDidChange(_ notification: Notification) {
+    guard !isRefreshingSelection else {
+        return
+    }
+
+    saveFieldsIntoSelectedConfiguration()
+    let row = collectionTableView.selectedRow
+    guard settings.configurations.indices.contains(row) else {
+        return
+    }
+
+    settings.selectedConfigurationID = settings.configurations[row].id
+    store.save(settings)
+    rebuildMonitorRows()
+}
+
+func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+    let item = NSPasteboardItem()
+    item.setString(String(row), forType: Self.collectionPasteboardType)
+    return item
+}
+
+func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+    tableView.setDropRow(row, dropOperation: .above)
+    return .move
+}
+
+func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+    guard let value = info.draggingPasteboard.string(forType: Self.collectionPasteboardType),
+          let sourceRow = Int(value),
+          settings.configurations.indices.contains(sourceRow) else {
+        return false
+    }
+
+    commitEditing()
+    saveFieldsIntoSelectedConfiguration()
+
+    let movedConfiguration = settings.configurations.remove(at: sourceRow)
+    var destinationRow = row
+    if sourceRow < destinationRow {
+        destinationRow -= 1
+    }
+    destinationRow = max(0, min(destinationRow, settings.configurations.count))
+
+    settings.configurations.insert(movedConfiguration, at: destinationRow)
+    settings.selectedConfigurationID = movedConfiguration.id
+    store.save(settings)
+    refreshAll()
+    setStatus("Moved \(movedConfiguration.name).")
+    return true
+}
+
+func controlTextDidEndEditing(_ notification: Notification) {
+    guard let field = notification.object as? NSTextField else {
+        return
+    }
+
+    if field.identifier == Self.collectionNameColumnID {
+        renameCollection(from: field)
+        return
+    }
+
+    if desktopFields.contains(where: { $0.value === field }) {
+        saveFieldsIntoSelectedConfiguration()
+        store.save(settings)
+        reloadCollectionTable()
+    }
+}
+
+func refreshAll() {
+    reloadCollectionTable()
+    refreshShortcutFields()
+    refreshSwitcherAssignmentControls()
+    refreshSwitcherBlocklistControls()
+    isRefreshingSelection = true
+    if let selectedID = settings.selectedConfigurationID,
+       let index = settings.configurations.firstIndex(where: { $0.id == selectedID }) {
+        collectionTableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+    } else {
+        settings.selectedConfigurationID = settings.configurations.first?.id
+        collectionTableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+    }
+    isRefreshingSelection = false
+
+    rebuildMonitorRows()
+}
+
+func rebuildMonitorRows() {
+    for subview in monitorStack.arrangedSubviews {
+        monitorStack.removeArrangedSubview(subview)
+        subview.removeFromSuperview()
+    }
+    desktopFields.removeAll()
+
+    guard let configuration = selectedConfiguration else {
+        return
+    }
+
+    for (index, display) in displays.enumerated() {
+        let row = horizontalRow()
+
+        let label = NSTextField(labelWithString: "\(index + 1). \(display.name)")
+        label.lineBreakMode = .byTruncatingMiddle
+        label.widthAnchor.constraint(equalToConstant: 360).isActive = true
+
+        let desktopField = NSTextField(string: String(configuration.assignments[display.id] ?? index + 1))
+        desktopField.alignment = .right
+        desktopField.target = self
+        desktopField.action = #selector(saveConfiguration(_:))
+        desktopField.delegate = self
+        desktopField.toolTip = "Desktop number to switch this display to when the selected collection is applied."
+        desktopField.widthAnchor.constraint(equalToConstant: 64).isActive = true
+
+        row.addArrangedSubview(label)
+        row.addArrangedSubview(formLabel("Desktop"))
+        row.addArrangedSubview(desktopField)
+
+        monitorStack.addArrangedSubview(row)
+        desktopFields[display.id] = desktopField
+    }
+}
+
+func reloadDisplays() {
+    displays = NSScreen.screens.enumerated().map { index, screen in
+        let fallbackName = "Display \(index + 1)"
+        let name = screen.localizedName.isEmpty ? fallbackName : screen.localizedName
+        return DisplayInfo(id: displayID(for: screen, fallbackIndex: index), name: name, frame: screen.frame)
+    }
+}
+
+func displayID(for screen: NSScreen, fallbackIndex: Int) -> String {
+    let key = NSDeviceDescriptionKey("NSScreenNumber")
+    if let number = screen.deviceDescription[key] as? NSNumber {
+        return number.stringValue
+    }
+    return "display-\(fallbackIndex + 1)"
+}
+
+var selectedConfigurationIndex: Int? {
+    guard let selectedID = settings.selectedConfigurationID else {
+        return nil
+    }
+    return settings.configurations.firstIndex(where: { $0.id == selectedID })
+}
+
+var selectedConfiguration: DesktopConfiguration? {
+    guard let index = selectedConfigurationIndex else {
+        return nil
+    }
+    return settings.configurations[index]
+}
+
+}

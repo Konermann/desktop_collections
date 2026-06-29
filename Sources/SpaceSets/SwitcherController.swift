@@ -1,0 +1,900 @@
+import AppKit
+import ApplicationServices
+import Carbon
+import CoreGraphics
+import Foundation
+import ServiceManagement
+
+extension AppDelegate {
+func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
+    let selectedID = selectedConfiguration?.id
+    return availableSwitcherCollectionRows(includeBlocked: includeBlocked)
+        .first { $0.configuration.id == selectedID }?
+        .applications ?? []
+}
+
+func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherCollectionRow] {
+    var runningAppsByID: [String: NSRunningApplication] = [:]
+    for application in runningSwitcherApplications(includeBlocked: includeBlocked) {
+        guard let id = switcherAppIdentifier(for: application) else {
+            continue
+        }
+        if let existingApplication = runningAppsByID[id],
+           sortSwitcherApplications(existingApplication, application) {
+            continue
+        }
+        runningAppsByID[id] = application
+    }
+
+    let collectionApps = settings.switcherCollectionApps ?? [:]
+    var allAssignedIDs = Set<String>()
+
+    var rows = settings.configurations.enumerated().map { configurationIndex, configuration in
+        let assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
+        allAssignedIDs.formUnion(assignedIDs)
+
+        let applications = assignedIDs
+            .compactMap { runningAppsByID[$0] }
+            .sorted(by: sortSwitcherApplications)
+
+        return SwitcherCollectionRow(
+            configurationIndex: configurationIndex,
+            configuration: configuration,
+            applications: applications
+        )
+    }
+
+    let nonCollectionApplications = runningAppsByID
+        .filter { !allAssignedIDs.contains($0.key) }
+        .map { $0.value }
+        .sorted(by: sortSwitcherApplications)
+
+    rows.append(SwitcherCollectionRow(
+        configurationIndex: settings.configurations.count,
+        configuration: DesktopConfiguration(
+            id: Self.nonCollectionConfigurationID,
+            name: Self.nonCollectionName,
+            assignments: [:]
+        ),
+        applications: nonCollectionApplications,
+        isNonCollection: true
+    ))
+
+    return rows
+}
+
+func runningSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
+    NSWorkspace.shared.runningApplications.filter { application in
+        application.activationPolicy == .regular &&
+            !application.isTerminated &&
+            application.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+            (includeBlocked || !isSwitcherBlocked(application))
+    }
+}
+
+func sortSwitcherApplications(_ lhs: NSRunningApplication, _ rhs: NSRunningApplication) -> Bool {
+    let lhsUsage = usageScore(for: lhs)
+    let rhsUsage = usageScore(for: rhs)
+    if lhsUsage != rhsUsage {
+        return lhsUsage > rhsUsage
+    }
+
+    let lhsName = lhs.localizedName ?? lhs.bundleIdentifier ?? ""
+    let rhsName = rhs.localizedName ?? rhs.bundleIdentifier ?? ""
+    return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
+}
+
+func visibleSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
+    let visibleWindowPIDs = visibleApplicationProcessIDs()
+    return NSWorkspace.shared.runningApplications
+        .filter { application in
+            application.activationPolicy == .regular &&
+                !application.isTerminated &&
+                application.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+                visibleWindowPIDs.contains(application.processIdentifier) &&
+                (includeBlocked || !isSwitcherBlocked(application))
+        }
+}
+
+func switcherBlocklistCandidateApplications() -> [NSRunningApplication] {
+    runningSwitcherApplications(includeBlocked: true)
+        .filter { !isSwitcherBlocked($0) }
+        .sorted(by: sortSwitcherApplications)
+}
+
+func isSwitcherBlocked(_ application: NSRunningApplication) -> Bool {
+    guard let id = switcherAppIdentifier(for: application) else {
+        return false
+    }
+    return Set(currentSwitcherBlocklist.map(\.id)).contains(id)
+}
+
+var currentSwitcherBlocklist: [SwitcherBlockedApp] {
+    settings.switcherBlocklist ?? []
+}
+
+func switcherAppIdentifier(for application: NSRunningApplication) -> String? {
+    if let bundleIdentifier = application.bundleIdentifier,
+       !bundleIdentifier.isEmpty {
+        return bundleIdentifier
+    }
+
+    if let executablePath = application.executableURL?.path,
+       !executablePath.isEmpty {
+        return executablePath
+    }
+
+    return application.localizedName
+}
+
+func switcherAppName(for application: NSRunningApplication) -> String {
+    application.localizedName ??
+        application.bundleIdentifier ??
+        application.executableURL?.lastPathComponent ??
+        "Unknown App"
+}
+
+func captureSwitcherPreviousApplication() {
+    let currentApplication = NSWorkspace.shared.frontmostApplication
+    if currentApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+        switcherPreviousApplication = nil
+    } else {
+        switcherPreviousApplication = currentApplication
+    }
+}
+
+func captureSwitcherAppOrderSnapshot() {
+    var applicationsByPID: [pid_t: NSRunningApplication] = [:]
+    for application in NSWorkspace.shared.runningApplications {
+        guard application.activationPolicy == .regular,
+              !application.isTerminated,
+              application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            continue
+        }
+        applicationsByPID[application.processIdentifier] = application
+    }
+
+    switcherAppOrderSnapshot = visibleApplicationProcessIDsInFrontToBackOrder()
+        .compactMap { applicationsByPID[$0] }
+}
+
+func restoreSwitcherAppOrderSnapshot() {
+    guard !switcherAppOrderSnapshot.isEmpty else {
+        return
+    }
+
+    for application in switcherAppOrderSnapshot.reversed() where !application.isTerminated {
+        application.activate(options: [])
+    }
+}
+
+func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
+    guard let windowInfo = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements],
+        kCGNullWindowID
+    ) as? [[String: Any]] else {
+        return []
+    }
+
+    var seenPIDs = Set<pid_t>()
+    return windowInfo.compactMap { window in
+        guard let layer = intValue(window[kCGWindowLayer as String]),
+              layer == 0,
+              let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
+              seenPIDs.insert(ownerPID).inserted,
+              let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let width = cgFloatValue(bounds["Width"]),
+              let height = cgFloatValue(bounds["Height"]),
+              width > 32,
+              height > 32 else {
+            return nil
+        }
+
+        return ownerPID
+    }
+}
+
+@discardableResult
+func addSwitcherApplication(_ entry: SwitcherKnownApp, toCollectionAt collectionIndex: Int) -> Bool {
+    guard settings.configurations.indices.contains(collectionIndex) else {
+        return false
+    }
+
+    let collectionID = settings.configurations[collectionIndex].id.uuidString
+    var collectionApps = settings.switcherCollectionApps ?? [:]
+    var knownByID: [String: SwitcherKnownApp] = [:]
+    for knownApp in collectionApps[collectionID] ?? [] {
+        knownByID[knownApp.id] = knownApp
+    }
+
+    guard knownByID[entry.id] != entry else {
+        return false
+    }
+
+    knownByID[entry.id] = entry
+    collectionApps[collectionID] = knownByID.values.sorted(by: sortSwitcherKnownApps)
+    settings.switcherCollectionApps = collectionApps
+    settings.switcherCollectionAppsAreManual = true
+    return true
+}
+
+func removeSwitcherApplication(id: String, fromCollectionAt collectionIndex: Int) -> SwitcherKnownApp? {
+    guard settings.configurations.indices.contains(collectionIndex) else {
+        return nil
+    }
+
+    let collectionID = settings.configurations[collectionIndex].id.uuidString
+    var collectionApps = settings.switcherCollectionApps ?? [:]
+    guard var entries = collectionApps[collectionID],
+          let removedEntry = entries.first(where: { $0.id == id }) else {
+        return nil
+    }
+
+    entries.removeAll { $0.id == id }
+    if entries.isEmpty {
+        collectionApps.removeValue(forKey: collectionID)
+    } else {
+        collectionApps[collectionID] = entries.sorted(by: sortSwitcherKnownApps)
+    }
+    settings.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
+    settings.switcherCollectionAppsAreManual = true
+    return removedEntry
+}
+
+func sortSwitcherKnownApps(_ lhs: SwitcherKnownApp, _ rhs: SwitcherKnownApp) -> Bool {
+    lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+}
+
+func visibleApplicationProcessIDs() -> Set<pid_t> {
+    guard let windowInfo = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements],
+        kCGNullWindowID
+    ) as? [[String: Any]] else {
+        return []
+    }
+
+    return windowInfo.reduce(into: Set<pid_t>()) { result, window in
+        guard let layer = intValue(window[kCGWindowLayer as String]),
+              layer == 0,
+              let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
+              let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let width = cgFloatValue(bounds["Width"]),
+              let height = cgFloatValue(bounds["Height"]),
+              width > 32,
+              height > 32 else {
+            return
+        }
+
+        result.insert(ownerPID)
+    }
+}
+
+func intValue(_ value: Any?) -> Int? {
+    if let number = value as? NSNumber {
+        return number.intValue
+    }
+    return value as? Int
+}
+
+func processIDValue(_ value: Any?) -> pid_t? {
+    if let number = value as? NSNumber {
+        return pid_t(number.int32Value)
+    }
+    if let int = value as? Int {
+        return pid_t(int)
+    }
+    return nil
+}
+
+func cgFloatValue(_ value: Any?) -> CGFloat? {
+    if let number = value as? NSNumber {
+        return CGFloat(truncating: number)
+    }
+    if let double = value as? Double {
+        return CGFloat(double)
+    }
+    if let int = value as? Int {
+        return CGFloat(int)
+    }
+    return nil
+}
+
+func usageScore(for application: NSRunningApplication) -> TimeInterval {
+    guard let key = usageKey(for: application) else {
+        return 0
+    }
+    return appUsageOrder[key] ?? 0
+}
+
+func usageKey(for application: NSRunningApplication) -> String? {
+    application.bundleIdentifier ?? application.executableURL?.path ?? application.localizedName
+}
+
+func buildSwitcherPanelIfNeeded() {
+    guard switcherPanel == nil else {
+        return
+    }
+
+    let panel = SwitcherPanel(
+        contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    panel.acceptsMouseMovedEvents = true
+    panel.level = .floating
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.hidesOnDeactivate = false
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+    panel.onScroll = { [weak self] event in
+        self?.handleSwitcherScroll(event)
+    }
+
+    let overlayView = SwitcherOverlayView()
+    overlayView.wantsLayer = true
+    overlayView.layer?.backgroundColor = NSColor.clear.cgColor
+    overlayView.onCancel = { [weak self] in
+        self?.hideWindowSwitcher(restoreFocus: true)
+    }
+    overlayView.onScroll = { [weak self] event in
+        self?.handleSwitcherScroll(event)
+    }
+    overlayView.onMouseMoved = { [weak self] event in
+        self?.recordSwitcherMouseMovement(event)
+    }
+    panel.contentView = overlayView
+
+    let effectView = NSVisualEffectView()
+    effectView.material = .hudWindow
+    effectView.blendingMode = .behindWindow
+    effectView.state = .active
+    effectView.wantsLayer = true
+    effectView.layer?.cornerRadius = 14
+    effectView.translatesAutoresizingMaskIntoConstraints = false
+
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.alignment = .centerX
+    stack.distribution = .fill
+    stack.spacing = 10
+    stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    effectView.addSubview(stack)
+
+    overlayView.addSubview(effectView)
+    overlayView.switcherContentView = effectView
+
+    let widthConstraint = effectView.widthAnchor.constraint(equalToConstant: 560)
+    let heightConstraint = effectView.heightAnchor.constraint(equalToConstant: 124)
+
+    NSLayoutConstraint.activate([
+        effectView.centerXAnchor.constraint(equalTo: overlayView.centerXAnchor),
+        effectView.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor),
+        widthConstraint,
+        heightConstraint,
+        stack.centerXAnchor.constraint(equalTo: effectView.centerXAnchor),
+        stack.centerYAnchor.constraint(equalTo: effectView.centerYAnchor),
+        stack.leadingAnchor.constraint(greaterThanOrEqualTo: effectView.leadingAnchor, constant: 14),
+        stack.trailingAnchor.constraint(lessThanOrEqualTo: effectView.trailingAnchor, constant: -14),
+        stack.topAnchor.constraint(greaterThanOrEqualTo: effectView.topAnchor, constant: 14),
+        stack.bottomAnchor.constraint(lessThanOrEqualTo: effectView.bottomAnchor, constant: -14)
+    ])
+
+    switcherPanel = panel
+    switcherStack = stack
+    switcherContainerWidthConstraint = widthConstraint
+    switcherContainerHeightConstraint = heightConstraint
+}
+
+func renderSwitcherItems() {
+    guard let switcherStack else {
+        return
+    }
+
+    for subview in switcherStack.arrangedSubviews {
+        switcherStack.removeArrangedSubview(subview)
+        subview.removeFromSuperview()
+    }
+
+    for displayedRow in displayedSwitcherRows() {
+        switcherStack.addArrangedSubview(makeSwitcherRow(
+            row: displayedRow.row,
+            role: displayedRow.role
+        ))
+    }
+}
+
+func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
+    guard !switcherRows.isEmpty else {
+        return []
+    }
+
+    let count = switcherRows.count
+    let currentIndex = max(0, min(selectedSwitcherCollectionIndex, count - 1))
+    var rows: [(Int, String)] = []
+
+    if count > 1 {
+        rows.append(((currentIndex - 1 + count) % count, "previous"))
+    }
+    rows.append((currentIndex, "current"))
+    if count > 2 {
+        rows.append(((currentIndex + 1) % count, "next"))
+    }
+
+    var seen = Set<Int>()
+    return rows.compactMap { rowIndex, role in
+        guard seen.insert(rowIndex).inserted,
+              switcherRows.indices.contains(rowIndex) else {
+            return nil
+        }
+        return (switcherRows[rowIndex], role)
+    }
+}
+
+func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
+    let isCurrentRow = row.configurationIndex == selectedSwitcherCollectionIndex
+
+    let rowStack = NSStackView()
+    rowStack.orientation = .vertical
+    rowStack.alignment = .centerX
+    rowStack.spacing = 5
+    rowStack.alphaValue = isCurrentRow ? 1 : 0.36
+
+    let labelPrefix: String
+    switch role {
+    case "previous":
+        labelPrefix = "Prev "
+    case "next":
+        labelPrefix = "Next "
+    default:
+        labelPrefix = ""
+    }
+
+    let title = NSTextField(labelWithString: "\(labelPrefix)\(row.configuration.name)")
+    title.font = isCurrentRow ? .boldSystemFont(ofSize: 12) : .systemFont(ofSize: 11, weight: .medium)
+    title.textColor = isCurrentRow ? .labelColor : .secondaryLabelColor
+    rowStack.addArrangedSubview(title)
+
+    let iconRow = NSStackView()
+    iconRow.orientation = .horizontal
+    iconRow.alignment = .centerY
+    iconRow.distribution = .fill
+    iconRow.spacing = 14
+    rowStack.addArrangedSubview(iconRow)
+
+    if row.applications.isEmpty {
+        let emptyLabel = NSTextField(labelWithString: "No running apps")
+        emptyLabel.font = .systemFont(ofSize: 11)
+        emptyLabel.textColor = .tertiaryLabelColor
+        emptyLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        iconRow.addArrangedSubview(emptyLabel)
+    } else {
+        for (index, application) in row.applications.enumerated() {
+            iconRow.addArrangedSubview(makeSwitcherIcon(
+                application: application,
+                index: index,
+                collectionIndex: row.configurationIndex
+            ))
+        }
+    }
+
+    return rowStack
+}
+
+func makeSwitcherIcon(application: NSRunningApplication, index: Int, collectionIndex: Int) -> NSView {
+    let tile = SwitcherIconView()
+    tile.isSelected = collectionIndex == selectedSwitcherCollectionIndex && index == selectedSwitcherIndex
+    tile.onClick = { [weak self] in
+        self?.selectSwitcherCollection(index: collectionIndex, appIndex: index, preview: false)
+        self?.activateSwitcherItem(at: index)
+    }
+    tile.onHover = { [weak self] in
+        guard self?.shouldHonorSwitcherHover == true else {
+            return
+        }
+        self?.selectSwitcherCollection(index: collectionIndex, appIndex: index, preview: true)
+    }
+    tile.onMouseMoved = { [weak self] event in
+        self?.recordSwitcherMouseMovement(event)
+        self?.selectSwitcherCollection(index: collectionIndex, appIndex: index, preview: true)
+    }
+    tile.translatesAutoresizingMaskIntoConstraints = false
+    tile.widthAnchor.constraint(equalToConstant: 88).isActive = true
+    tile.heightAnchor.constraint(equalToConstant: 88).isActive = true
+    tile.toolTip = application.localizedName ?? application.bundleIdentifier
+
+    let content = NSStackView()
+    content.orientation = .vertical
+    content.alignment = .centerX
+    content.spacing = 7
+    content.translatesAutoresizingMaskIntoConstraints = false
+    tile.addSubview(content)
+
+    let imageView = NSImageView()
+    imageView.image = application.icon
+    imageView.imageScaling = .scaleProportionallyUpOrDown
+    imageView.widthAnchor.constraint(equalToConstant: 64).isActive = true
+    imageView.heightAnchor.constraint(equalToConstant: 64).isActive = true
+
+    content.addArrangedSubview(imageView)
+
+    NSLayoutConstraint.activate([
+        content.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
+        content.centerYAnchor.constraint(equalTo: tile.centerYAnchor)
+    ])
+
+    return tile
+}
+
+func showSwitcherPanel() {
+    guard let panel = switcherPanel else {
+        return
+    }
+
+    let screen = switcherScreen()
+    let screenFrame = screen.frame
+    let visibleFrame = screen.visibleFrame
+    let displayedRows = displayedSwitcherRows()
+    let iconCount = CGFloat(max(displayedRows.map { max($0.row.applications.count, 1) }.max() ?? 1, 1))
+    let width = min(max(iconCount * 102 + 56, 260), visibleFrame.width - 80)
+    let height = min(max(CGFloat(displayedRows.count) * 116 + 36, 150), visibleFrame.height - 80)
+    switcherContainerWidthConstraint?.constant = width
+    switcherContainerHeightConstraint?.constant = height
+    panel.setFrame(screenFrame, display: true)
+    panel.contentView?.layoutSubtreeIfNeeded()
+    NSApp.activate(ignoringOtherApps: true)
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(panel.contentView)
+}
+
+func switcherScreen() -> NSScreen {
+    let mouseLocation = NSEvent.mouseLocation
+    return NSScreen.screens.first { $0.frame.contains(mouseLocation) } ??
+        NSScreen.main ??
+        NSScreen.screens[0]
+}
+
+func installSwitcherKeyMonitor() {
+    if let switcherKeyMonitor {
+        NSEvent.removeMonitor(switcherKeyMonitor)
+    }
+    if let switcherMouseMonitor {
+        NSEvent.removeMonitor(switcherMouseMonitor)
+    }
+    if let switcherGlobalMouseDownMonitor {
+        NSEvent.removeMonitor(switcherGlobalMouseDownMonitor)
+    }
+    if let switcherResignActiveObserver {
+        NotificationCenter.default.removeObserver(switcherResignActiveObserver)
+    }
+
+    switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        self?.handleSwitcherKey(event) == true ? nil : event
+    }
+    switcherMouseMonitor = NSEvent.addLocalMonitorForEvents(
+        matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+    ) { [weak self] event in
+        self?.recordSwitcherMouseMovement(event)
+        return event
+    }
+    switcherGlobalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(
+        matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    ) { [weak self] _ in
+        DispatchQueue.main.async {
+            self?.hideWindowSwitcher(restoreFocus: false)
+        }
+    }
+    switcherResignActiveObserver = NotificationCenter.default.addObserver(
+        forName: NSApplication.didResignActiveNotification,
+        object: NSApp,
+        queue: .main
+    ) { [weak self] _ in
+        guard self?.isSwitcherPreviewActivation != true else {
+            return
+        }
+        self?.hideWindowSwitcher(restoreFocus: false)
+    }
+}
+
+func recordSwitcherMouseMovement(_ event: NSEvent) {
+    guard switcherPanel?.isVisible == true else {
+        return
+    }
+    lastSwitcherMouseMovementTime = event.timestamp
+}
+
+var shouldHonorSwitcherHover: Bool {
+    guard switcherPanel?.isVisible == true else {
+        return false
+    }
+    return ProcessInfo.processInfo.systemUptime - lastSwitcherMouseMovementTime < 0.35
+}
+
+func handleSwitcherKey(_ event: NSEvent) -> Bool {
+    guard switcherPanel?.isVisible == true else {
+        return false
+    }
+
+    if currentWindowSwitcherShortcut.matches(event),
+       ProcessInfo.processInfo.systemUptime < suppressSwitcherShortcutKeyUntil {
+        return true
+    }
+
+    switch event.keyCode {
+    case 36, 76:
+        activateSelectedSwitcherItem()
+        return true
+    case 48:
+        selectSwitcherItem(offset: event.modifierFlags.contains(.shift) ? -1 : 1)
+        return true
+    case 124:
+        selectSwitcherItem(offset: 1)
+        return true
+    case 123:
+        selectSwitcherItem(offset: -1)
+        return true
+    case 125:
+        selectSwitcherCollection(offset: 1)
+        return true
+    case 126:
+        selectSwitcherCollection(offset: -1)
+        return true
+    case 53:
+        hideWindowSwitcher(restoreFocus: true)
+        return true
+    default:
+        return true
+    }
+}
+
+func handleSwitcherScroll(_ event: NSEvent) {
+    guard switcherPanel?.isVisible == true else {
+        return
+    }
+
+    let dominantDelta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : -event.scrollingDeltaY
+    guard dominantDelta != 0 else {
+        return
+    }
+
+    selectSwitcherItem(offset: dominantDelta > 0 ? 1 : -1)
+}
+
+func selectSwitcherItem(offset: Int) {
+    guard !switcherItems.isEmpty else {
+        return
+    }
+
+    selectedSwitcherIndex = (selectedSwitcherIndex + offset + switcherItems.count) % switcherItems.count
+    refreshSelectedSwitcherItems()
+    renderSwitcherItems()
+    previewSelectedSwitcherItem()
+}
+
+func selectSwitcherItem(index: Int) {
+    guard switcherItems.indices.contains(index),
+          selectedSwitcherIndex != index else {
+        return
+    }
+
+    selectedSwitcherIndex = index
+    refreshSelectedSwitcherItems()
+    renderSwitcherItems()
+    previewSelectedSwitcherItem()
+}
+
+func selectSwitcherCollection(offset: Int) {
+    guard !switcherRows.isEmpty else {
+        return
+    }
+
+    selectedSwitcherCollectionIndex = (selectedSwitcherCollectionIndex + offset + switcherRows.count) % switcherRows.count
+    selectedSwitcherIndex = min(selectedSwitcherIndex, max(switcherRows[selectedSwitcherCollectionIndex].applications.count - 1, 0))
+    refreshSelectedSwitcherItems()
+    renderSwitcherItems()
+    showSwitcherPanel()
+    let didSwitchCollection = applySwitcherCollectionIfNeeded(at: selectedSwitcherCollectionIndex)
+    if didSwitchCollection {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            self?.previewSelectedSwitcherItem()
+        }
+    } else {
+        previewSelectedSwitcherItem()
+    }
+}
+
+func selectSwitcherCollection(index: Int, appIndex: Int, preview: Bool) {
+    guard switcherRows.indices.contains(index) else {
+        return
+    }
+
+    selectedSwitcherCollectionIndex = index
+    selectedSwitcherIndex = min(appIndex, max(switcherRows[index].applications.count - 1, 0))
+    refreshSelectedSwitcherItems()
+    renderSwitcherItems()
+    showSwitcherPanel()
+
+    if preview {
+        previewSelectedSwitcherItem()
+    }
+}
+
+func refreshSelectedSwitcherItems() {
+    guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
+        switcherItems = []
+        selectedSwitcherIndex = 0
+        return
+    }
+
+    switcherItems = switcherRows[selectedSwitcherCollectionIndex].applications
+    if switcherItems.isEmpty {
+        selectedSwitcherIndex = 0
+    } else {
+        selectedSwitcherIndex = min(selectedSwitcherIndex, switcherItems.count - 1)
+    }
+}
+
+func selectedSwitcherApplication() -> NSRunningApplication? {
+    guard switcherItems.indices.contains(selectedSwitcherIndex) else {
+        return nil
+    }
+    return switcherItems[selectedSwitcherIndex]
+}
+
+var selectedSwitcherRowIsActiveCollection: Bool {
+    guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
+        return false
+    }
+
+    let row = switcherRows[selectedSwitcherCollectionIndex]
+    return !row.isNonCollection && row.configuration.id == settings.selectedConfigurationID
+}
+
+func previewSelectedSwitcherItem() {
+    guard selectedSwitcherRowIsActiveCollection else {
+        return
+    }
+
+    guard let application = selectedSwitcherApplication() else {
+        return
+    }
+
+    if switcherPreviewedApplication?.processIdentifier == application.processIdentifier {
+        return
+    }
+
+    switcherPreviewedApplication = application
+    isSwitcherPreviewActivation = true
+    application.activate(options: [.activateAllWindows])
+
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self, weak application] in
+        guard let self else {
+            return
+        }
+
+        defer {
+            self.isSwitcherPreviewActivation = false
+        }
+
+        guard self.switcherPanel?.isVisible == true,
+              let application,
+              self.switcherPreviewedApplication?.processIdentifier == application.processIdentifier else {
+            return
+        }
+
+        self.refocusSwitcherPanel()
+    }
+}
+
+func refocusSwitcherPanel() {
+    guard let panel = switcherPanel,
+          panel.isVisible else {
+        return
+    }
+
+    NSApp.activate(ignoringOtherApps: true)
+    panel.orderFrontRegardless()
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(panel.contentView)
+}
+
+func activateSelectedSwitcherItem() {
+    guard switcherItems.indices.contains(selectedSwitcherIndex) else {
+        hideWindowSwitcher(restoreFocus: true)
+        return
+    }
+
+    activateSwitcherItem(at: selectedSwitcherIndex)
+}
+
+func activateSwitcherItem(at index: Int) {
+    guard switcherItems.indices.contains(index) else {
+        hideWindowSwitcher(restoreFocus: true)
+        return
+    }
+
+    selectedSwitcherIndex = index
+    let application = switcherItems[selectedSwitcherIndex]
+    let collectionIndex = selectedSwitcherCollectionIndex
+    hideWindowSwitcher(restoreFocus: false)
+    let didSwitchCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
+    markApplicationUsed(application)
+    let activateApplication = {
+        _ = application.activate(options: [.activateAllWindows])
+    }
+
+    if didSwitchCollection {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            activateApplication()
+        }
+    } else {
+        activateApplication()
+    }
+}
+
+func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
+    guard switcherRows.indices.contains(index) else {
+        return false
+    }
+
+    let row = switcherRows[index]
+    guard !row.isNonCollection,
+          settings.configurations.indices.contains(row.configurationIndex) else {
+        return false
+    }
+
+    let configuration = settings.configurations[row.configurationIndex]
+    guard settings.selectedConfigurationID != configuration.id else {
+        return false
+    }
+
+    settings.selectedConfigurationID = configuration.id
+    store.save(settings)
+    refreshAll()
+    apply(configuration: configuration)
+    return true
+}
+
+func markApplicationUsed(_ application: NSRunningApplication) {
+    guard let key = usageKey(for: application) else {
+        return
+    }
+    appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
+}
+
+func hideWindowSwitcher(restoreFocus: Bool = true) {
+    switcherPanel?.orderOut(nil)
+    isSwitcherPreviewActivation = false
+    switcherPreviewedApplication = nil
+    if let switcherKeyMonitor {
+        NSEvent.removeMonitor(switcherKeyMonitor)
+        self.switcherKeyMonitor = nil
+    }
+    if let switcherMouseMonitor {
+        NSEvent.removeMonitor(switcherMouseMonitor)
+        self.switcherMouseMonitor = nil
+    }
+    if let switcherGlobalMouseDownMonitor {
+        NSEvent.removeMonitor(switcherGlobalMouseDownMonitor)
+        self.switcherGlobalMouseDownMonitor = nil
+    }
+    if let switcherResignActiveObserver {
+        NotificationCenter.default.removeObserver(switcherResignActiveObserver)
+        self.switcherResignActiveObserver = nil
+    }
+
+    if restoreFocus {
+        restoreSwitcherAppOrderSnapshot()
+        if let switcherPreviousApplication,
+           !switcherPreviousApplication.isTerminated {
+            switcherPreviousApplication.activate(options: [])
+        }
+    }
+
+    switcherPreviousApplication = nil
+    switcherAppOrderSnapshot.removeAll()
+}
+
+}
