@@ -287,28 +287,39 @@ final class HammerspoonSpaces {
             throw HammerspoonSpacesError.invalidSpaceType(spaceGetType(symbols.connectionID, sourceSpace))
         }
 
+        var compatibilityError: Error?
         if Self.isMacOSSonoma145OrNewer,
            let spaceSetCompatID = symbols.spaceSetCompatID,
            let setWindowListWorkspace = symbols.setWindowListWorkspace {
             var mutableWindowID = windowID
             let workspace = Int32(bitPattern: 0x7961_6265)
             let setCompatResult = spaceSetCompatID(symbols.connectionID, spaceID, workspace)
-            guard setCompatResult == .success else {
-                throw HammerspoonSpacesError.privateAPIFailed("SLSSpaceSetCompatID(set)", setCompatResult)
+            if setCompatResult == .success {
+                let moveResult = setWindowListWorkspace(symbols.connectionID, &mutableWindowID, 1, workspace)
+                let clearCompatResult = spaceSetCompatID(symbols.connectionID, spaceID, 0)
+                if moveResult == .success {
+                    if clearCompatResult != .success {
+                        PlacementDiagnostics.append(
+                            "MOVE compat clear failed window=\(windowID) target=\(spaceID) error=CGError(\(clearCompatResult.rawValue)); treating move as submitted"
+                        )
+                    }
+                    return
+                }
+
+                compatibilityError = HammerspoonSpacesError.privateAPIFailed("SLSSetWindowListWorkspace", moveResult)
+            } else {
+                compatibilityError = HammerspoonSpacesError.privateAPIFailed("SLSSpaceSetCompatID(set)", setCompatResult)
             }
 
-            let moveResult = setWindowListWorkspace(symbols.connectionID, &mutableWindowID, 1, workspace)
-            let clearCompatResult = spaceSetCompatID(symbols.connectionID, spaceID, 0)
-            guard moveResult == .success else {
-                throw HammerspoonSpacesError.privateAPIFailed("SLSSetWindowListWorkspace", moveResult)
-            }
-            guard clearCompatResult == .success else {
-                throw HammerspoonSpacesError.privateAPIFailed("SLSSpaceSetCompatID(clear)", clearCompatResult)
-            }
-            return
+            PlacementDiagnostics.append(
+                "MOVE compat failed window=\(windowID) target=\(spaceID) error=\(compatibilityError?.localizedDescription ?? "unknown"); trying SLSMoveWindowsToManagedSpace fallback"
+            )
         }
 
         guard let moveWindows = symbols.moveWindowsToManagedSpace else {
+            if let compatibilityError {
+                throw compatibilityError
+            }
             throw HammerspoonSpacesError.missingSymbol("SLSMoveWindowsToManagedSpace")
         }
 
