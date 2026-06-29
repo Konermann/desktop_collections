@@ -538,6 +538,8 @@ final class ShortcutField: NSTextField {
 }
 
 final class SwitcherPanel: NSPanel {
+    var onScroll: ((NSEvent) -> Void)?
+
     override var canBecomeKey: Bool {
         true
     }
@@ -545,14 +547,19 @@ final class SwitcherPanel: NSPanel {
     override var canBecomeMain: Bool {
         true
     }
+
+    override func scrollWheel(with event: NSEvent) {
+        onScroll?(event)
+    }
 }
 
-final class SwitcherRowView: NSView {
+final class SwitcherIconView: NSView {
     var isSelected = false {
         didSet {
             needsDisplay = true
         }
     }
+    var onClick: (() -> Void)?
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
@@ -561,7 +568,11 @@ final class SwitcherRowView: NSView {
         }
 
         NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
-        bounds.insetBy(dx: 4, dy: 2).roundedPath(radius: 8).fill()
+        bounds.insetBy(dx: 3, dy: 3).roundedPath(radius: 12).fill()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
     }
 }
 
@@ -622,6 +633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var switcherItems: [NSRunningApplication] = []
     private var selectedSwitcherIndex = 0
     private var switcherKeyMonitor: Any?
+    private var appUsageOrder: [String: TimeInterval] = [:]
 
     private var window: NSWindow!
     private var statusItem: NSStatusItem!
@@ -1351,10 +1363,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                     application.processIdentifier != ProcessInfo.processInfo.processIdentifier
             }
             .sorted { lhs, rhs in
+                let lhsUsage = usageScore(for: lhs)
+                let rhsUsage = usageScore(for: rhs)
+                if lhsUsage != rhsUsage {
+                    return lhsUsage > rhsUsage
+                }
+
                 let lhsName = lhs.localizedName ?? lhs.bundleIdentifier ?? ""
                 let rhsName = rhs.localizedName ?? rhs.bundleIdentifier ?? ""
                 return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
             }
+    }
+
+    private func usageScore(for application: NSRunningApplication) -> TimeInterval {
+        guard let key = usageKey(for: application) else {
+            return 0
+        }
+        return appUsageOrder[key] ?? 0
+    }
+
+    private func usageKey(for application: NSRunningApplication) -> String? {
+        application.bundleIdentifier ?? application.executableURL?.path ?? application.localizedName
     }
 
     private func buildSwitcherPanelIfNeeded() {
@@ -1363,7 +1392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         let panel = SwitcherPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 360),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 128),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -1372,6 +1401,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.onScroll = { [weak self] event in
+            self?.handleSwitcherScroll(event)
+        }
 
         let effectView = NSVisualEffectView()
         effectView.material = .hudWindow
@@ -1382,9 +1414,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         effectView.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.distribution = .gravityAreas
+        stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
         stack.translatesAutoresizingMaskIntoConstraints = false
         effectView.addSubview(stack)
@@ -1398,10 +1431,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             effectView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             effectView.topAnchor.constraint(equalTo: contentView.topAnchor),
             effectView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: effectView.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
+            stack.centerXAnchor.constraint(equalTo: effectView.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: effectView.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: effectView.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: effectView.trailingAnchor, constant: -14),
+            stack.topAnchor.constraint(greaterThanOrEqualTo: effectView.topAnchor, constant: 14),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: effectView.bottomAnchor, constant: -14)
         ])
 
         switcherPanel = panel
@@ -1419,46 +1454,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         for (index, application) in switcherItems.enumerated() {
-            switcherStack.addArrangedSubview(makeSwitcherRow(application: application, index: index))
+            switcherStack.addArrangedSubview(makeSwitcherIcon(application: application, index: index))
         }
     }
 
-    private func makeSwitcherRow(application: NSRunningApplication, index: Int) -> NSView {
-        let row = SwitcherRowView()
-        row.isSelected = index == selectedSwitcherIndex
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.widthAnchor.constraint(equalToConstant: 432).isActive = true
-        row.heightAnchor.constraint(equalToConstant: 54).isActive = true
+    private func makeSwitcherIcon(application: NSRunningApplication, index: Int) -> NSView {
+        let tile = SwitcherIconView()
+        tile.isSelected = index == selectedSwitcherIndex
+        tile.onClick = { [weak self] in
+            self?.activateSwitcherItem(at: index)
+        }
+        tile.translatesAutoresizingMaskIntoConstraints = false
+        tile.widthAnchor.constraint(equalToConstant: 68).isActive = true
+        tile.heightAnchor.constraint(equalToConstant: 82).isActive = true
+        tile.toolTip = application.localizedName ?? application.bundleIdentifier
 
         let content = NSStackView()
-        content.orientation = .horizontal
-        content.alignment = .centerY
-        content.spacing = 10
+        content.orientation = .vertical
+        content.alignment = .centerX
+        content.spacing = 5
         content.translatesAutoresizingMaskIntoConstraints = false
-        row.addSubview(content)
+        tile.addSubview(content)
 
         let imageView = NSImageView()
         imageView.image = application.icon
         imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        imageView.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        imageView.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: 44).isActive = true
 
-        let label = NSTextField(labelWithString: application.localizedName ?? application.bundleIdentifier ?? "Unknown App")
-        label.font = .systemFont(ofSize: 15, weight: index == selectedSwitcherIndex ? .semibold : .regular)
+        let label = NSTextField(labelWithString: index == selectedSwitcherIndex ? (application.localizedName ?? "") : "")
+        label.font = .systemFont(ofSize: 10, weight: .medium)
+        label.alignment = .center
         label.lineBreakMode = .byTruncatingTail
-        label.textColor = .labelColor
-        label.widthAnchor.constraint(equalToConstant: 345).isActive = true
+        label.textColor = .secondaryLabelColor
+        label.widthAnchor.constraint(equalToConstant: 62).isActive = true
 
         content.addArrangedSubview(imageView)
         content.addArrangedSubview(label)
 
         NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12),
-            content.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -12),
-            content.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+            content.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
+            content.centerYAnchor.constraint(equalTo: tile.centerYAnchor)
         ])
 
-        return row
+        return tile
     }
 
     private func showSwitcherPanel() {
@@ -1467,8 +1506,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         let visibleFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 700)
-        let height = min(CGFloat(max(switcherItems.count, 1)) * 58 + 28, 520)
-        let width: CGFloat = 460
+        let iconCount = CGFloat(min(max(switcherItems.count, 1), 8))
+        let width = min(max(iconCount * 78 + 28, 180), visibleFrame.width - 80)
+        let height: CGFloat = 128
         let frame = NSRect(
             x: visibleFrame.midX - width / 2,
             y: visibleFrame.midY - height / 2,
@@ -1509,6 +1549,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
     }
 
+    private func handleSwitcherScroll(_ event: NSEvent) {
+        let dominantDelta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : -event.scrollingDeltaY
+        guard dominantDelta != 0 else {
+            return
+        }
+
+        selectSwitcherItem(offset: dominantDelta > 0 ? 1 : -1)
+    }
+
     private func selectSwitcherItem(offset: Int) {
         guard !switcherItems.isEmpty else {
             return
@@ -1524,9 +1573,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             return
         }
 
+        activateSwitcherItem(at: selectedSwitcherIndex)
+    }
+
+    private func activateSwitcherItem(at index: Int) {
+        guard switcherItems.indices.contains(index) else {
+            hideWindowSwitcher()
+            return
+        }
+
+        selectedSwitcherIndex = index
         let application = switcherItems[selectedSwitcherIndex]
         hideWindowSwitcher()
+        markApplicationUsed(application)
         application.activate(options: [.activateAllWindows])
+    }
+
+    private func markApplicationUsed(_ application: NSRunningApplication) {
+        guard let key = usageKey(for: application) else {
+            return
+        }
+        appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
     }
 
     private func hideWindowSwitcher() {
