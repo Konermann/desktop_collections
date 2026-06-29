@@ -42,13 +42,9 @@ extension AppDelegate {
         optionsRow.addArrangedSubview(spacesWaitTimeField)
         stack.addArrangedSubview(optionsRow)
 
-        let commandGrid = NSGridView(views: commandRows())
-        commandGrid.rowSpacing = 8
-        commandGrid.columnSpacing = 8
-        commandGrid.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(commandGrid)
+        stack.addArrangedSubview(sectionTitle("Output"))
 
-        let scrollView = NSScrollView()
+        let scrollView = NSTextView.scrollableTextView()
         scrollView.borderType = .bezelBorder
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
@@ -56,16 +52,29 @@ extension AppDelegate {
         scrollView.widthAnchor.constraint(equalToConstant: 900).isActive = true
         scrollView.heightAnchor.constraint(equalToConstant: 260).isActive = true
 
-        spacesOutputView = NSTextView()
+        spacesOutputView = scrollView.documentView as? NSTextView ?? NSTextView()
         spacesOutputView.isEditable = false
         spacesOutputView.isSelectable = true
+        spacesOutputView.isHorizontallyResizable = true
+        spacesOutputView.isVerticallyResizable = true
+        spacesOutputView.autoresizingMask = [.width]
         spacesOutputView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         spacesOutputView.textContainerInset = NSSize(width: 8, height: 8)
-        scrollView.documentView = spacesOutputView
+        spacesOutputView.textContainer?.containerSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        spacesOutputView.textContainer?.widthTracksTextView = false
         stack.addArrangedSubview(scrollView)
 
+        let commandGrid = NSGridView(views: commandRows())
+        commandGrid.rowSpacing = 8
+        commandGrid.columnSpacing = 8
+        commandGrid.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(commandGrid)
+
         refreshSpacesScreenPopup()
-        setSpacesOutput("Ready.")
+        setSpacesOutput("Ready.\n\nPress Refresh or All Spaces to print the current spaces state here.")
         return makeTabContainer(stack)
     }
 
@@ -83,11 +92,11 @@ extension AppDelegate {
         do {
             applyMissionControlWaitTime()
             let output = try runSpacesCommand(command)
-            setSpacesOutput(output)
-            setStatus("\(command.title) completed.")
+            setSpacesOutput(renderSpacesOutput(command: command, output: output))
+            setStatus("\(command.title) output updated.")
         } catch {
             let message = error.localizedDescription
-            setSpacesOutput("Error: \(message)")
+            setSpacesOutput(renderSpacesOutput(command: command, output: "Error: \(message)"))
             setStatus(message, isError: true)
         }
     }
@@ -112,7 +121,7 @@ extension AppDelegate {
         switch command {
         case .refresh:
             refreshSpacesScreenPopup()
-            return try spacesSummary()
+            return try formattedSpacesOverview(includeMissionControlNames: false)
         case .screensHaveSeparateSpaces:
             return "screensHaveSeparateSpaces = \(spacesAPI.screensHaveSeparateSpaces())"
         case .dataManagedDisplaySpaces:
@@ -122,13 +131,13 @@ extension AppDelegate {
         case .focusedSpace:
             return "focusedSpace = \(try spacesAPI.focusedSpace())"
         case .spacesForScreen:
-            return "spacesForScreen = \(try spacesAPI.spacesForScreen(selectedSpaceScreenSpecifier()))"
+            return try formattedSelectedScreenSpaces()
         case .activeSpaceOnScreen:
             return "activeSpaceOnScreen = \(try spacesAPI.activeSpaceOnScreen(selectedSpaceScreenSpecifier()))"
         case .activeSpaces:
-            return try jsonString(spacesAPI.activeSpaces())
+            return try formattedActiveSpaces()
         case .allSpaces:
-            return try jsonString(spacesAPI.allSpaces())
+            return try formattedSpacesOverview(includeMissionControlNames: true)
         case .spaceDisplay:
             return "spaceDisplay = \(try spacesAPI.spaceDisplay(requiredSpaceID()))"
         case .spaceType:
@@ -163,7 +172,7 @@ extension AppDelegate {
             try spacesAPI.toggleLaunchPad()
             return "Toggled Launchpad."
         case .missionControlSpaceNames:
-            return try jsonString(spacesAPI.missionControlSpaceNames(closeMissionControl: shouldCloseMissionControlAfterCommand()))
+            return try formattedSpaceNames(spacesAPI.missionControlSpaceNames(closeMissionControl: shouldCloseMissionControlAfterCommand()))
         case .addSpaceToScreen:
             try spacesAPI.addSpaceToScreen(selectedSpaceScreenSpecifier(), closeMissionControl: shouldCloseMissionControlAfterCommand())
             return "Added a space to the selected screen."
@@ -268,12 +277,7 @@ extension AppDelegate {
     }
 
     func spacesSummary() throws -> String {
-        var lines: [String] = []
-        lines.append("screensHaveSeparateSpaces = \(spacesAPI.screensHaveSeparateSpaces())")
-        lines.append("focusedSpace = \(try spacesAPI.focusedSpace())")
-        lines.append("activeSpaces = \(try spacesAPI.activeSpaces())")
-        lines.append("allSpaces = \(try spacesAPI.allSpaces())")
-        return lines.joined(separator: "\n")
+        try formattedSpacesOverview(includeMissionControlNames: false)
     }
 
     func selectedSpaceScreenSpecifier() throws -> SpaceScreenSpecifier {
@@ -359,6 +363,118 @@ extension AppDelegate {
             return
         }
         spacesOutputView.string = output
+        spacesOutputView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+    }
+
+    func renderSpacesOutput(command: SpacesCommand, output: String) -> String {
+        let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+        return "\(command.title)  \(timestamp)\n\n\(output)"
+    }
+
+    func formattedSpacesOverview(includeMissionControlNames: Bool) throws -> String {
+        let displays = try spacesAPI.managedDisplaySpaces()
+        let names = includeMissionControlNames
+            ? (try? spacesAPI.missionControlSpaceNames(closeMissionControl: shouldCloseMissionControlAfterCommand()))
+            : nil
+        let focusedSpace = try? spacesAPI.focusedSpace()
+
+        var lines: [String] = []
+        lines.append("screensHaveSeparateSpaces = \(spacesAPI.screensHaveSeparateSpaces())")
+        if let focusedSpace {
+            lines.append("focusedSpace = \(focusedSpace)")
+        }
+        lines.append("")
+
+        for display in displays {
+            lines.append("\(displayTitle(forManagedDisplayIdentifier: display.displayIdentifier))")
+            if display.spaces.isEmpty {
+                lines.append("  No spaces")
+                continue
+            }
+
+            for (index, space) in display.spaces.enumerated() {
+                let activeMarker = display.currentSpaceID == space.id ? "*" : " "
+                let focusedMarker = focusedSpace == space.id ? " focused" : ""
+                let name = names?[displayNameLookupKey(forManagedDisplayIdentifier: display.displayIdentifier)]?[space.id]
+                    ?? "Space \(index + 1)"
+                lines.append("  \(activeMarker) \(name): id=\(space.id), type=\(space.kind.displayName)\(focusedMarker)")
+            }
+            lines.append("")
+        }
+
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func formattedSelectedScreenSpaces() throws -> String {
+        let spaces = try spacesAPI.spacesForScreen(selectedSpaceScreenSpecifier())
+        let displayTitle = spacesScreenPopup.selectedItem?.title ?? "Selected Screen"
+        var lines = ["\(displayTitle)"]
+        for (index, spaceID) in spaces.enumerated() {
+            let kind = (try? spacesAPI.spaceType(spaceID).displayName) ?? "unknown"
+            lines.append("  Space \(index + 1): id=\(spaceID), type=\(kind)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func formattedActiveSpaces() throws -> String {
+        let activeSpaces = try spacesAPI.activeSpaces()
+        guard !activeSpaces.isEmpty else {
+            return "No active spaces found."
+        }
+
+        return activeSpaces
+            .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
+            .map { display, spaceID in
+                "\(displayTitle(forManagedDisplayIdentifier: display)): activeSpace=\(spaceID)"
+            }
+            .joined(separator: "\n")
+    }
+
+    func formattedSpaceNames(_ names: [String: [SpaceID: String]]) -> String {
+        guard !names.isEmpty else {
+            return "No Mission Control space names found."
+        }
+
+        var lines: [String] = []
+        for display in names.keys.sorted() {
+            lines.append(displayTitle(forManagedDisplayIdentifier: display))
+            for spaceID in names[display]?.keys.sorted() ?? [] {
+                lines.append("  \(spaceID): \(names[display]?[spaceID] ?? "Space")")
+            }
+            lines.append("")
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func displayTitle(forManagedDisplayIdentifier identifier: String) -> String {
+        if identifier == "Main",
+           let screen = NSScreen.main {
+            let name = screen.localizedName.isEmpty ? "Main Display" : screen.localizedName
+            return "\(name) [Main]"
+        }
+
+        if let screen = NSScreen.screens.first(where: { screen in
+            guard let displayID = screenCGDisplayID(screen),
+                  let uuid = displayUUIDString(for: displayID) else {
+                return false
+            }
+            return uuid == identifier
+        }) {
+            let name = screen.localizedName.isEmpty ? "Display" : screen.localizedName
+            return "\(name) [\(identifier)]"
+        }
+
+        return "Display [\(identifier)]"
+    }
+
+    func displayNameLookupKey(forManagedDisplayIdentifier identifier: String) -> String {
+        if identifier == "Main",
+           let screen = NSScreen.main,
+           let displayID = screenCGDisplayID(screen),
+           let uuid = displayUUIDString(for: displayID) {
+            return uuid
+        }
+        return identifier
     }
 
     func jsonString(_ object: Any) throws -> String {
