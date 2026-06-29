@@ -43,6 +43,7 @@ func run() throws {
     }
 
     if let linkedExecutable = plist["LinkedExecutable"] as? String {
+        applyEnvironment(stringDictionary(from: plist["Environment"]))
         try execLinkedExecutable(
             bundleURL: bundleURL,
             linkedExecutable: linkedExecutable,
@@ -57,8 +58,26 @@ func run() throws {
     try openSourceApp(
         sourceAppPath: sourceAppPath,
         configuredArguments: plist["Arguments"] as? [String] ?? [],
-        openAsNewInstance: plist["OpenAsNewInstance"] as? Bool ?? false
+        openAsNewInstance: plist["OpenAsNewInstance"] as? Bool ?? false,
+        environment: stringDictionary(from: plist["Environment"])
     )
+}
+
+private func applyEnvironment(_ environment: [String: String]) {
+    for (key, value) in environment {
+        setenv(key, value, 1)
+    }
+}
+
+private func stringDictionary(from value: Any?) -> [String: String] {
+    guard let dictionary = value as? [String: Any] else {
+        return [:]
+    }
+    return dictionary.reduce(into: [:]) { result, item in
+        if let stringValue = item.value as? String {
+            result[item.key] = stringValue
+        }
+    }
 }
 
 private func execLinkedExecutable(bundleURL: URL, linkedExecutable: String, configuredArguments: [String]) throws -> Never {
@@ -85,10 +104,12 @@ private func execLinkedExecutable(bundleURL: URL, linkedExecutable: String, conf
     throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
 }
 
-private func openSourceApp(sourceAppPath: String, configuredArguments: [String], openAsNewInstance: Bool) throws {
+private func openSourceApp(sourceAppPath: String, configuredArguments: [String], openAsNewInstance: Bool, environment: [String: String]) throws {
     guard FileManager.default.fileExists(atPath: sourceAppPath) else {
         throw LaunchError.missingSourceApp(sourceAppPath)
     }
+
+    applyEnvironment(environment)
 
     let inheritedArguments = Array(CommandLine.arguments.dropFirst())
 

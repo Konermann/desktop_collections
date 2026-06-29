@@ -263,44 +263,44 @@ enum VariantCreator {
 
     static func createVariant(sourceApp: URL, name: String, bundleID: String, arguments: [String], launcherURL: URL) throws -> URL {
         let destination = try uniqueDestination(in: wrappersDirectory(), name: name)
+        try cloneAppBundle(sourceApp: sourceApp, destination: destination)
+
         let contentsURL = destination.appendingPathComponent("Contents", isDirectory: true)
         let macOSURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
         let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
-
-        try FileManager.default.createDirectory(at: macOSURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
-
-        let sourceInfoURL = sourceApp
-            .appendingPathComponent("Contents")
-            .appendingPathComponent("Info.plist")
-        let data = try Data(contentsOf: sourceInfoURL)
+        let infoURL = contentsURL.appendingPathComponent("Info.plist")
+        let data = try Data(contentsOf: infoURL)
         var format = PropertyListSerialization.PropertyListFormat.xml
-        guard let sourceInfo = try PropertyListSerialization.propertyList(from: data, options: [.mutableContainersAndLeaves], format: &format) as? [String: Any] else {
+        guard var info = try PropertyListSerialization.propertyList(from: data, options: [.mutableContainersAndLeaves], format: &format) as? [String: Any] else {
             throw SpaceSetsError.message("Could not read Info.plist from \(sourceApp.lastPathComponent).")
         }
 
-        guard let originalExecutable = sourceInfo["CFBundleExecutable"] as? String,
+        guard let originalExecutable = info["CFBundleExecutable"] as? String,
               !originalExecutable.isEmpty else {
             throw SpaceSetsError.message("\(sourceApp.lastPathComponent) does not declare a CFBundleExecutable.")
         }
 
-        try linkBundleContents(
-            sourceApp: sourceApp,
-            contentsURL: contentsURL,
-            macOSURL: macOSURL,
-            resourcesURL: resourcesURL,
-            originalExecutable: originalExecutable
-        )
+        let sourceInfoURL = sourceApp
+            .appendingPathComponent("Contents")
+            .appendingPathComponent("Info.plist")
+        let sourceInfoData = try Data(contentsOf: sourceInfoURL)
+        let sourceInfo = (try? PropertyListSerialization.propertyList(from: sourceInfoData, options: [], format: nil) as? [String: Any]) ?? [:]
+        let sourceBundleID = sourceInfo["CFBundleIdentifier"] as? String ?? info["CFBundleIdentifier"] as? String ?? ""
+        let environment = defaultEnvironment(sourceBundleID: sourceBundleID)
 
-        let launcherDestination = macOSURL.appendingPathComponent(originalExecutable)
-        try FileManager.default.copyItem(at: launcherURL, to: launcherDestination)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: 0o755)],
-            ofItemAtPath: launcherDestination.path
-        )
+        if !arguments.isEmpty {
+            try installLauncher(
+                launcherURL: launcherURL,
+                macOSURL: macOSURL,
+                resourcesURL: resourcesURL,
+                originalExecutable: originalExecutable,
+                arguments: arguments,
+                environment: environment,
+                sourceApp: sourceApp,
+                sourceBundleID: sourceBundleID
+            )
+        }
 
-        let sourceBundleID = sourceInfo["CFBundleIdentifier"] as? String ?? ""
-        var info = sourceInfo
         info["CFBundleIdentifier"] = bundleID
         info["CFBundleName"] = name
         info["CFBundleDisplayName"] = name
@@ -310,20 +310,18 @@ enum VariantCreator {
         info["SpaceSetsSourceBundleIdentifier"] = sourceBundleID
         info["SpaceSetsOriginalExecutable"] = originalExecutable
 
-        let infoURL = contentsURL.appendingPathComponent("Info.plist")
+        if !environment.isEmpty {
+            var launchEnvironment = stringDictionary(from: info["LSEnvironment"])
+            for (key, value) in environment {
+                launchEnvironment[key] = value
+            }
+            info["LSEnvironment"] = launchEnvironment
+        }
+
         let newInfoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try newInfoData.write(to: infoURL, options: .atomic)
 
-        let launchConfig: [String: Any] = [
-            "SourceAppPath": sourceApp.path,
-            "SourceBundleIdentifier": sourceBundleID,
-            "LinkedExecutable": linkedExecutableName(for: originalExecutable),
-            "Arguments": arguments,
-        ]
-        let launchConfigData = try PropertyListSerialization.data(fromPropertyList: launchConfig, format: .xml, options: 0)
-        try launchConfigData.write(to: resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist"), options: .atomic)
-
-        try run("/usr/bin/codesign", arguments: ["--force", "--sign", "-", destination.path])
+        try run("/usr/bin/codesign", arguments: ["--force", "--deep", "--sign", "-", destination.path])
         return destination
     }
 
@@ -366,61 +364,60 @@ enum VariantCreator {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func linkBundleContents(sourceApp: URL, contentsURL: URL, macOSURL: URL, resourcesURL: URL, originalExecutable: String) throws {
-        let sourceContentsURL = sourceApp.appendingPathComponent("Contents", isDirectory: true)
-        let children = try FileManager.default.contentsOfDirectory(
-            at: sourceContentsURL,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
-
-        for child in children {
-            switch child.lastPathComponent {
-            case "Info.plist", "_CodeSignature":
-                continue
-            case "MacOS":
-                try linkMacOSContents(from: child, to: macOSURL, originalExecutable: originalExecutable)
-            case "Resources":
-                try linkResources(from: child, to: resourcesURL)
-            default:
-                let destination = contentsURL.appendingPathComponent(child.lastPathComponent)
-                try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
-            }
-        }
+    private static func cloneAppBundle(sourceApp: URL, destination: URL) throws {
+        try run("/bin/cp", arguments: ["-cR", sourceApp.path, destination.path])
     }
 
-    private static func linkMacOSContents(from sourceMacOSURL: URL, to macOSURL: URL, originalExecutable: String) throws {
-        let children = try FileManager.default.contentsOfDirectory(
-            at: sourceMacOSURL,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
-
-        for child in children where child.lastPathComponent != originalExecutable {
-            let destination = macOSURL.appendingPathComponent(child.lastPathComponent)
-            try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
-        }
-
+    private static func installLauncher(launcherURL: URL, macOSURL: URL, resourcesURL: URL, originalExecutable: String, arguments: [String], environment: [String: String], sourceApp: URL, sourceBundleID: String) throws {
+        let originalExecutableURL = macOSURL.appendingPathComponent(originalExecutable)
         let linkedExecutableURL = macOSURL.appendingPathComponent(linkedExecutableName(for: originalExecutable))
-        let sourceExecutableURL = sourceMacOSURL.appendingPathComponent(originalExecutable)
-        try FileManager.default.createSymbolicLink(atPath: linkedExecutableURL.path, withDestinationPath: sourceExecutableURL.path)
-    }
 
-    private static func linkResources(from sourceResourcesURL: URL, to resourcesURL: URL) throws {
-        let children = try FileManager.default.contentsOfDirectory(
-            at: sourceResourcesURL,
-            includingPropertiesForKeys: nil,
-            options: []
+        if FileManager.default.fileExists(atPath: linkedExecutableURL.path) {
+            try FileManager.default.removeItem(at: linkedExecutableURL)
+        }
+
+        try FileManager.default.moveItem(at: originalExecutableURL, to: linkedExecutableURL)
+        try FileManager.default.copyItem(at: launcherURL, to: originalExecutableURL)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: 0o755)],
+            ofItemAtPath: originalExecutableURL.path
         )
 
-        for child in children where child.lastPathComponent != "SpaceSetsLaunch.plist" {
-            let destination = resourcesURL.appendingPathComponent(child.lastPathComponent)
-            try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
+        var launchConfig: [String: Any] = [
+            "SourceAppPath": sourceApp.path,
+            "SourceBundleIdentifier": sourceBundleID,
+            "LinkedExecutable": linkedExecutableName(for: originalExecutable),
+            "Arguments": arguments
+        ]
+        if !environment.isEmpty {
+            launchConfig["Environment"] = environment
         }
+
+        let launchConfigData = try PropertyListSerialization.data(fromPropertyList: launchConfig, format: .xml, options: 0)
+        try launchConfigData.write(to: resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist"), options: .atomic)
     }
 
     private static func linkedExecutableName(for originalExecutable: String) -> String {
         ".SpaceSetsOriginal-\(originalExecutable)"
+    }
+
+    private static func defaultEnvironment(sourceBundleID: String) -> [String: String] {
+        let normalizedBundleID = sourceBundleID.lowercased()
+        if normalizedBundleID.contains("mozilla.firefox") {
+            return ["MOZ_LEGACY_PROFILES": "1"]
+        }
+        return [:]
+    }
+
+    private static func stringDictionary(from value: Any?) -> [String: String] {
+        guard let dictionary = value as? [String: Any] else {
+            return [:]
+        }
+        return dictionary.reduce(into: [:]) { result, item in
+            if let stringValue = item.value as? String {
+                result[item.key] = stringValue
+            }
+        }
     }
 }
 
