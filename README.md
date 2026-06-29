@@ -34,9 +34,12 @@ Choose an existing `.app`, enter a variant name, bundle ID, and optional launch 
 ~/Applications/SpaceSets Wrappers
 ```
 
-Each variant is a tiny proxy app with its own `CFBundleIdentifier`. The proxy keeps its Dock identity alive and launches the original app bundle unchanged, similar to how Parallels exposes per-app Dock items while the real work is handled by another application. Firefox, VS Code, and other source apps keep their original bundle, profile data, signatures, helpers, and update path.
+Each variant can be created in one of two launch modes:
 
-This means the variant Dock items remain separate, but the real app may also appear as a running Dock item because the real app is still the process that owns its windows. For Firefox, this is intentional: changing Firefox's bundle identity breaks profile selection and content-process sandboxing.
+- Dock Shortcut: creates a lightweight symlink app bundle whose executable path lives inside the shortcut. This is the Parall-style mode: compatible apps attach windows to the shortcut Dock icon. SpaceSets does not sign or clone these shortcut bundles.
+- System Launch: creates a tiny persistent proxy app that launches the original app normally through macOS. Use this fallback when Dock Shortcut mode does not work for an app.
+
+Firefox Dock Shortcut variants get `MOZ_LEGACY_PROFILES=1` in `LSEnvironment` to avoid Firefox's install-path profile switching. The original app bundle is not modified, cloned, or updated through SpaceSets.
 
 Example arguments:
 
@@ -49,6 +52,6 @@ After creating a variant, open it once, keep it in the Dock, and use the variant
 
 ## Notes
 
-- Variants made by older SpaceSets builds were full copies, APFS clones, open-forwarding wrappers, or symlinked bundles. Delete those and recreate them to get persistent proxy wrappers.
-- A proxy wrapper can influence where a launch starts because clicking an assigned Dock item switches Spaces before it opens the source app. It cannot make Firefox-owned windows become windows of the proxy app.
+- Variants made by older SpaceSets builds were full copies, APFS clones, or older wrappers. Delete those and recreate them.
+- Dock Shortcut mode is closest to Parall's app-shortcut behavior. System Launch mode is closer to opening the app normally.
 - If you want a Firefox variant to always open a new window, use Firefox command-line arguments such as `--new-window about:blank`.

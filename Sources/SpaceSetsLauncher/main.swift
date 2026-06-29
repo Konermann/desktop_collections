@@ -5,17 +5,20 @@ enum LaunchError: Error, CustomStringConvertible {
     case missingBundle
     case missingConfig(URL)
     case malformedConfig(URL)
+    case missingLinkedExecutable(String)
     case missingSourceApp(String)
     case openFailed(String)
 
     var description: String {
         switch self {
         case .missingBundle:
-            return "Could not resolve the wrapper app bundle."
+            return "Could not resolve the shortcut app bundle."
         case .missingConfig(let url):
             return "Missing launch config at \(url.path)."
         case .malformedConfig(let url):
             return "Launch config is malformed at \(url.path)."
+        case .missingLinkedExecutable(let path):
+            return "Could not find the linked executable at \(path)."
         case .missingSourceApp(let path):
             return "Could not find the source app at \(path)."
         case .openFailed(let message):
@@ -24,9 +27,16 @@ enum LaunchError: Error, CustomStringConvertible {
     }
 }
 
+enum LaunchMode: String {
+    case dockShortcut
+    case systemLaunch
+}
+
 struct LaunchConfig {
+    var mode: LaunchMode
     var sourceAppPath: String
     var sourceBundleIdentifier: String?
+    var linkedExecutable: String?
     var arguments: [String]
     var environment: [String: String]
 
@@ -42,22 +52,25 @@ struct LaunchConfig {
 
         let data = try Data(contentsOf: configURL)
         guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let modeValue = plist["LaunchMode"] as? String,
+              let mode = LaunchMode(rawValue: modeValue),
               let sourceAppPath = plist["SourceAppPath"] as? String else {
             throw LaunchError.malformedConfig(configURL)
         }
 
         return LaunchConfig(
+            mode: mode,
             sourceAppPath: sourceAppPath,
             sourceBundleIdentifier: plist["SourceBundleIdentifier"] as? String,
+            linkedExecutable: plist["LinkedExecutable"] as? String,
             arguments: plist["Arguments"] as? [String] ?? [],
             environment: stringDictionary(from: plist["Environment"])
         )
     }
 }
 
-final class LauncherDelegate: NSObject, NSApplicationDelegate {
+final class SystemLaunchDelegate: NSObject, NSApplicationDelegate {
     private let config: LaunchConfig
-    private var statusItem: NSStatusItem?
     private var timer: Timer?
     private var hasSeenSourceApp = false
 
@@ -115,6 +128,37 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+private func execDockShortcut(_ config: LaunchConfig) throws -> Never {
+    guard let bundleURL = Bundle.main.bundleURL as URL?,
+          let linkedExecutable = config.linkedExecutable else {
+        throw LaunchError.malformedConfig(Bundle.main.resourceURL ?? URL(fileURLWithPath: "."))
+    }
+
+    applyEnvironment(config.environment)
+
+    let executableURL = bundleURL
+        .appendingPathComponent("Contents")
+        .appendingPathComponent("MacOS")
+        .appendingPathComponent(linkedExecutable)
+
+    guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
+        throw LaunchError.missingLinkedExecutable(executableURL.path)
+    }
+
+    let launcherPath = CommandLine.arguments.first ?? executableURL.path
+    let inheritedArguments = Array(CommandLine.arguments.dropFirst())
+    let arguments = [launcherPath] + config.arguments + inheritedArguments
+    let cArguments = arguments.map { strdup($0) } + [nil]
+    defer {
+        for pointer in cArguments where pointer != nil {
+            free(pointer)
+        }
+    }
+
+    execv(executableURL.path, cArguments)
+    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+}
+
 private func launchSourceApp(_ config: LaunchConfig) throws {
     guard FileManager.default.fileExists(atPath: config.sourceAppPath) else {
         throw LaunchError.missingSourceApp(config.sourceAppPath)
@@ -153,6 +197,12 @@ private func launchSourceApp(_ config: LaunchConfig) throws {
     }
 }
 
+private func applyEnvironment(_ environment: [String: String]) {
+    for (key, value) in environment {
+        setenv(key, value, 1)
+    }
+}
+
 private func stringDictionary(from value: Any?) -> [String: String] {
     guard let dictionary = value as? [String: Any] else {
         return [:]
@@ -166,10 +216,15 @@ private func stringDictionary(from value: Any?) -> [String: String] {
 
 do {
     let config = try LaunchConfig.load()
-    let application = NSApplication.shared
-    let delegate = LauncherDelegate(config: config)
-    application.delegate = delegate
-    application.run()
+    switch config.mode {
+    case .dockShortcut:
+        try execDockShortcut(config)
+    case .systemLaunch:
+        let application = NSApplication.shared
+        let delegate = SystemLaunchDelegate(config: config)
+        application.delegate = delegate
+        application.run()
+    }
 } catch {
     let message = "SpaceSetsLauncher: \(error)\n"
     FileHandle.standardError.write(Data(message.utf8))
