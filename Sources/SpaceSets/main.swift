@@ -569,17 +569,22 @@ final class SwitcherOverlayView: NSView {
     weak var switcherContentView: NSView?
     var onCancel: (() -> Void)?
     var onScroll: ((NSEvent) -> Void)?
+    var onMouseMoved: ((NSEvent) -> Void)?
 
     override var acceptsFirstResponder: Bool {
         true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        if let switcherContentView,
-           switcherContentView.frame.contains(point) {
-            return super.hitTest(point)
+        guard bounds.contains(point) else {
+            return nil
         }
-        return bounds.contains(point) ? self : nil
+
+        if let iconView = switcherIconView(at: point) {
+            return iconView
+        }
+
+        return self
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -594,8 +599,53 @@ final class SwitcherOverlayView: NSView {
         onCancel?()
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        onMouseMoved?(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        onMouseMoved?(event)
+    }
+
     override func scrollWheel(with event: NSEvent) {
         onScroll?(event)
+    }
+
+    private func switcherIconView(at point: NSPoint) -> SwitcherIconView? {
+        guard let switcherContentView else {
+            return nil
+        }
+
+        let contentPoint = convert(point, to: switcherContentView)
+        guard switcherContentView.bounds.contains(contentPoint) else {
+            return nil
+        }
+
+        return switcherIconView(in: switcherContentView, at: contentPoint)
+    }
+
+    private func switcherIconView(in view: NSView, at point: NSPoint) -> SwitcherIconView? {
+        for subview in view.subviews.reversed() {
+            guard !subview.isHidden,
+                  subview.alphaValue > 0 else {
+                continue
+            }
+
+            let subviewPoint = view.convert(point, to: subview)
+            guard subview.bounds.contains(subviewPoint) else {
+                continue
+            }
+
+            if let iconView = subview as? SwitcherIconView {
+                return iconView
+            }
+
+            if let iconView = switcherIconView(in: subview, at: subviewPoint) {
+                return iconView
+            }
+        }
+
+        return nil
     }
 }
 
@@ -607,6 +657,7 @@ final class SwitcherIconView: NSView {
     }
     var onClick: (() -> Void)?
     var onHover: (() -> Void)?
+    var onMouseMoved: ((NSEvent) -> Void)?
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -642,6 +693,14 @@ final class SwitcherIconView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         onHover?()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onMouseMoved?(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        onMouseMoved?(event)
     }
 }
 
@@ -704,6 +763,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var switcherItems: [NSRunningApplication] = []
     private var selectedSwitcherIndex = 0
     private var switcherKeyMonitor: Any?
+    private var switcherMouseMonitor: Any?
+    private var lastSwitcherMouseMovementTime: TimeInterval = 0
     private var suppressSwitcherShortcutKeyUntil: TimeInterval = 0
     private var switcherPreviousApplication: NSRunningApplication?
     private var appUsageOrder: [String: TimeInterval] = [:]
@@ -1492,6 +1553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         selectedSwitcherIndex = 0
+        lastSwitcherMouseMovementTime = 0
         buildSwitcherPanelIfNeeded()
         renderSwitcherItems()
         showSwitcherPanel()
@@ -1713,6 +1775,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             backing: .buffered,
             defer: false
         )
+        panel.acceptsMouseMovedEvents = true
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -1731,6 +1794,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
         overlayView.onScroll = { [weak self] event in
             self?.handleSwitcherScroll(event)
+        }
+        overlayView.onMouseMoved = { [weak self] event in
+            self?.recordSwitcherMouseMovement(event)
         }
         panel.contentView = overlayView
 
@@ -1798,6 +1864,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             self?.activateSwitcherItem(at: index)
         }
         tile.onHover = { [weak self] in
+            guard self?.shouldHonorSwitcherHover == true else {
+                return
+            }
+            self?.selectSwitcherItem(index: index)
+        }
+        tile.onMouseMoved = { [weak self] event in
+            self?.recordSwitcherMouseMovement(event)
             self?.selectSwitcherItem(index: index)
         }
         tile.translatesAutoresizingMaskIntoConstraints = false
@@ -1859,10 +1932,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let switcherKeyMonitor {
             NSEvent.removeMonitor(switcherKeyMonitor)
         }
+        if let switcherMouseMonitor {
+            NSEvent.removeMonitor(switcherMouseMonitor)
+        }
 
         switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handleSwitcherKey(event) == true ? nil : event
         }
+        switcherMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        ) { [weak self] event in
+            self?.recordSwitcherMouseMovement(event)
+            return event
+        }
+    }
+
+    private func recordSwitcherMouseMovement(_ event: NSEvent) {
+        guard switcherPanel?.isVisible == true else {
+            return
+        }
+        lastSwitcherMouseMovementTime = event.timestamp
+    }
+
+    private var shouldHonorSwitcherHover: Bool {
+        guard switcherPanel?.isVisible == true else {
+            return false
+        }
+        return ProcessInfo.processInfo.systemUptime - lastSwitcherMouseMovementTime < 0.35
     }
 
     private func handleSwitcherKey(_ event: NSEvent) -> Bool {
@@ -1959,6 +2055,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let switcherKeyMonitor {
             NSEvent.removeMonitor(switcherKeyMonitor)
             self.switcherKeyMonitor = nil
+        }
+        if let switcherMouseMonitor {
+            NSEvent.removeMonitor(switcherMouseMonitor)
+            self.switcherMouseMonitor = nil
         }
 
         if restoreFocus,
