@@ -560,6 +560,25 @@ final class SwitcherIconView: NSView {
         }
     }
     var onClick: (() -> Void)?
+    var onHover: (() -> Void)?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for trackingArea in trackingAreas {
+            removeTrackingArea(trackingArea)
+        }
+
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(point) ? self : nil
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
@@ -573,6 +592,10 @@ final class SwitcherIconView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         onClick?()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHover?()
     }
 }
 
@@ -633,6 +656,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var switcherItems: [NSRunningApplication] = []
     private var selectedSwitcherIndex = 0
     private var switcherKeyMonitor: Any?
+    private var switcherGlobalKeyMonitor: Any?
+    private var switcherGlobalScrollMonitor: Any?
+    private var suppressSwitcherShortcutKeyUntil: TimeInterval = 0
     private var appUsageOrder: [String: TimeInterval] = [:]
 
     private var window: NSWindow!
@@ -658,6 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         buildWindow()
         refreshAll()
         installHotKeyMonitors()
+        installApplicationActivationObserver()
         ensureStartAtLoginEnabled()
         SpaceSwitcher.requestAccessibilityPrompt()
     }
@@ -667,6 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         removeHotKeyMonitors()
     }
 
@@ -710,6 +738,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
         return item
+    }
+
+    private func installApplicationActivationObserver() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(activeApplicationChanged(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+
+        if let frontmostApplication = NSWorkspace.shared.frontmostApplication {
+            markApplicationUsed(frontmostApplication)
+        }
+    }
+
+    @objc private func activeApplicationChanged(_ notification: Notification) {
+        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+            return
+        }
+        markApplicationUsed(application)
     }
 
     private func buildWindow() {
@@ -1089,6 +1137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         case Self.showHotKeyID:
             toggleSpaceSetsWindow()
         case Self.windowSwitcherHotKeyID:
+            suppressSwitcherShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.2
             showOrAdvanceWindowSwitcher()
         default:
             break
@@ -1356,11 +1405,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func availableSwitcherApplications() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications
+        let visibleWindowPIDs = visibleApplicationProcessIDs()
+        return NSWorkspace.shared.runningApplications
             .filter { application in
                 application.activationPolicy == .regular &&
                     !application.isTerminated &&
-                    application.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                    application.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+                    visibleWindowPIDs.contains(application.processIdentifier)
             }
             .sorted { lhs, rhs in
                 let lhsUsage = usageScore(for: lhs)
@@ -1373,6 +1424,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                 let rhsName = rhs.localizedName ?? rhs.bundleIdentifier ?? ""
                 return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
             }
+    }
+
+    private func visibleApplicationProcessIDs() -> Set<pid_t> {
+        guard let windowInfo = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else {
+            return []
+        }
+
+        return windowInfo.reduce(into: Set<pid_t>()) { result, window in
+            guard let layer = intValue(window[kCGWindowLayer as String]),
+                  layer == 0,
+                  let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let width = cgFloatValue(bounds["Width"]),
+                  let height = cgFloatValue(bounds["Height"]),
+                  width > 32,
+                  height > 32 else {
+                return
+            }
+
+            result.insert(ownerPID)
+        }
+    }
+
+    private func intValue(_ value: Any?) -> Int? {
+        if let number = value as? NSNumber {
+            return number.intValue
+        }
+        return value as? Int
+    }
+
+    private func processIDValue(_ value: Any?) -> pid_t? {
+        if let number = value as? NSNumber {
+            return pid_t(number.int32Value)
+        }
+        if let int = value as? Int {
+            return pid_t(int)
+        }
+        return nil
+    }
+
+    private func cgFloatValue(_ value: Any?) -> CGFloat? {
+        if let number = value as? NSNumber {
+            return CGFloat(truncating: number)
+        }
+        if let double = value as? Double {
+            return CGFloat(double)
+        }
+        if let int = value as? Int {
+            return CGFloat(int)
+        }
+        return nil
     }
 
     private func usageScore(for application: NSRunningApplication) -> TimeInterval {
@@ -1392,14 +1497,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         let panel = SwitcherPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 128),
-            styleMask: [.borderless],
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 124),
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.onScroll = { [weak self] event in
             self?.handleSwitcherScroll(event)
@@ -1416,9 +1522,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let stack = NSStackView()
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.distribution = .gravityAreas
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        stack.distribution = .fill
+        stack.spacing = 14
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
         effectView.addSubview(stack)
 
@@ -1464,33 +1570,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         tile.onClick = { [weak self] in
             self?.activateSwitcherItem(at: index)
         }
+        tile.onHover = { [weak self] in
+            self?.selectSwitcherItem(index: index)
+        }
         tile.translatesAutoresizingMaskIntoConstraints = false
-        tile.widthAnchor.constraint(equalToConstant: 68).isActive = true
-        tile.heightAnchor.constraint(equalToConstant: 82).isActive = true
+        tile.widthAnchor.constraint(equalToConstant: 88).isActive = true
+        tile.heightAnchor.constraint(equalToConstant: 88).isActive = true
         tile.toolTip = application.localizedName ?? application.bundleIdentifier
 
         let content = NSStackView()
         content.orientation = .vertical
         content.alignment = .centerX
-        content.spacing = 5
+        content.spacing = 7
         content.translatesAutoresizingMaskIntoConstraints = false
         tile.addSubview(content)
 
         let imageView = NSImageView()
         imageView.image = application.icon
         imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        imageView.heightAnchor.constraint(equalToConstant: 44).isActive = true
-
-        let label = NSTextField(labelWithString: index == selectedSwitcherIndex ? (application.localizedName ?? "") : "")
-        label.font = .systemFont(ofSize: 10, weight: .medium)
-        label.alignment = .center
-        label.lineBreakMode = .byTruncatingTail
-        label.textColor = .secondaryLabelColor
-        label.widthAnchor.constraint(equalToConstant: 62).isActive = true
+        imageView.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: 64).isActive = true
 
         content.addArrangedSubview(imageView)
-        content.addArrangedSubview(label)
 
         NSLayoutConstraint.activate([
             content.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
@@ -1506,9 +1607,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         let visibleFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 700)
-        let iconCount = CGFloat(min(max(switcherItems.count, 1), 8))
-        let width = min(max(iconCount * 78 + 28, 180), visibleFrame.width - 80)
-        let height: CGFloat = 128
+        let iconCount = CGFloat(max(switcherItems.count, 1))
+        let width = min(max(iconCount * 102 + 32, 220), visibleFrame.width - 80)
+        let height: CGFloat = 124
         let frame = NSRect(
             x: visibleFrame.midX - width / 2,
             y: visibleFrame.midY - height / 2,
@@ -1516,21 +1617,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             height: height
         )
         panel.setFrame(frame, display: true)
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFrontRegardless()
     }
 
     private func installSwitcherKeyMonitor() {
         if let switcherKeyMonitor {
             NSEvent.removeMonitor(switcherKeyMonitor)
         }
+        if let switcherGlobalKeyMonitor {
+            NSEvent.removeMonitor(switcherGlobalKeyMonitor)
+        }
+        if let switcherGlobalScrollMonitor {
+            NSEvent.removeMonitor(switcherGlobalScrollMonitor)
+        }
 
         switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handleSwitcherKey(event) == true ? nil : event
         }
+        switcherGlobalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            DispatchQueue.main.async {
+                _ = self?.handleSwitcherKey(event)
+            }
+        }
+        switcherGlobalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            DispatchQueue.main.async {
+                self?.handleSwitcherScroll(event)
+            }
+        }
     }
 
     private func handleSwitcherKey(_ event: NSEvent) -> Bool {
+        guard switcherPanel?.isVisible == true else {
+            return false
+        }
+
+        if currentWindowSwitcherShortcut.matches(event),
+           ProcessInfo.processInfo.systemUptime < suppressSwitcherShortcutKeyUntil {
+            return true
+        }
+
         switch event.keyCode {
         case 36, 76:
             activateSelectedSwitcherItem()
@@ -1550,6 +1675,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func handleSwitcherScroll(_ event: NSEvent) {
+        guard switcherPanel?.isVisible == true else {
+            return
+        }
+
         let dominantDelta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : -event.scrollingDeltaY
         guard dominantDelta != 0 else {
             return
@@ -1564,6 +1693,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         selectedSwitcherIndex = (selectedSwitcherIndex + offset + switcherItems.count) % switcherItems.count
+        renderSwitcherItems()
+    }
+
+    private func selectSwitcherItem(index: Int) {
+        guard switcherItems.indices.contains(index),
+              selectedSwitcherIndex != index else {
+            return
+        }
+
+        selectedSwitcherIndex = index
         renderSwitcherItems()
     }
 
@@ -1601,6 +1740,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let switcherKeyMonitor {
             NSEvent.removeMonitor(switcherKeyMonitor)
             self.switcherKeyMonitor = nil
+        }
+        if let switcherGlobalKeyMonitor {
+            NSEvent.removeMonitor(switcherGlobalKeyMonitor)
+            self.switcherGlobalKeyMonitor = nil
+        }
+        if let switcherGlobalScrollMonitor {
+            NSEvent.removeMonitor(switcherGlobalScrollMonitor)
+            self.switcherGlobalScrollMonitor = nil
         }
     }
 
