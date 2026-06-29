@@ -205,7 +205,6 @@ struct SwitcherCollectionRow {
     var configurationIndex: Int
     var configuration: DesktopConfiguration
     var applications: [NSRunningApplication]
-    var isNonCollection: Bool = false
 }
 
 struct DisplayInfo {

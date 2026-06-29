@@ -9,8 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
-    static let nonCollectionConfigurationID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-    static let nonCollectionName = "Non-Collection"
     static let hotKeySignature: OSType = 0x53505354
     static let previousHotKeyID = RegisteredHotKey.previousCollection.rawValue
     static let nextHotKeyID = RegisteredHotKey.nextCollection.rawValue

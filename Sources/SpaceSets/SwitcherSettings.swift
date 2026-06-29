@@ -18,7 +18,7 @@ extension AppDelegate {
 
 @objc func addSelectedSwitcherAssignedApp(_ sender: Any?) {
     guard let entry = switcherAssignmentAppPopup.selectedItem?.representedObject as? SwitcherKnownApp else {
-        setStatus("No unassigned app is available to add.", isError: true)
+        setStatus("No running app is available to add.", isError: true)
         return
     }
 
@@ -159,7 +159,7 @@ func refreshSwitcherAssignmentControls() {
     switcherAssignmentAppPopup.removeAllItems()
     let candidates = switcherAssignmentCandidateEntries()
     if candidates.isEmpty {
-        switcherAssignmentAppPopup.addItem(withTitle: "No unassigned running apps")
+        switcherAssignmentAppPopup.addItem(withTitle: "No running apps")
         switcherAssignmentAppPopup.isEnabled = false
     } else {
         for (entry, application) in candidates {
@@ -188,13 +188,11 @@ func refreshSwitcherAssignmentControls() {
 }
 
 func switcherAssignmentCandidateEntries() -> [(SwitcherKnownApp, NSRunningApplication)] {
-    let assignedIDs = currentSwitcherAssignedApplicationIDs()
     var seenIDs = Set<String>()
     return runningSwitcherApplications()
         .sorted(by: sortSwitcherApplications)
         .compactMap { application in
             guard let id = switcherAppIdentifier(for: application),
-                  !assignedIDs.contains(id),
                   seenIDs.insert(id).inserted else {
                 return nil
             }
@@ -204,13 +202,6 @@ func switcherAssignmentCandidateEntries() -> [(SwitcherKnownApp, NSRunningApplic
                 application
             )
         }
-}
-
-func currentSwitcherAssignedApplicationIDs() -> Set<String> {
-    let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
-    return Set((settings.switcherCollectionApps ?? [:]).flatMap { item in
-        validCollectionIDs.contains(item.key) ? item.value.map(\.id) : []
-    })
 }
 
 func rebuildSwitcherAssignmentRows() {
@@ -258,7 +249,7 @@ func rebuildSwitcherAssignmentRows() {
     }
 
     if !didAddRow {
-        let emptyLabel = NSTextField(labelWithString: "No apps assigned. Unassigned apps appear under Non-Collection.")
+        let emptyLabel = NSTextField(labelWithString: "No apps assigned. Unknown running apps appear in Collection 1.")
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 12)
         switcherAssignmentStack.addArrangedSubview(emptyLabel)

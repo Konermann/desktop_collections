@@ -27,11 +27,17 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
     }
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
-    var allAssignedIDs = Set<String>()
+    let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
+    let globallyAssignedIDs = Set(collectionApps.flatMap { item in
+        validCollectionIDs.contains(item.key) ? item.value.map(\.id) : []
+    })
+    let unknownIDs = Set(runningAppsByID.keys).subtracting(globallyAssignedIDs)
 
-    var rows = settings.configurations.enumerated().map { configurationIndex, configuration in
-        let assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
-        allAssignedIDs.formUnion(assignedIDs)
+    return settings.configurations.enumerated().map { configurationIndex, configuration in
+        var assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
+        if configurationIndex == 0 {
+            assignedIDs.formUnion(unknownIDs)
+        }
 
         let applications = assignedIDs
             .compactMap { runningAppsByID[$0] }
@@ -43,24 +49,6 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
             applications: applications
         )
     }
-
-    let nonCollectionApplications = runningAppsByID
-        .filter { !allAssignedIDs.contains($0.key) }
-        .map { $0.value }
-        .sorted(by: sortSwitcherApplications)
-
-    rows.append(SwitcherCollectionRow(
-        configurationIndex: settings.configurations.count,
-        configuration: DesktopConfiguration(
-            id: Self.nonCollectionConfigurationID,
-            name: Self.nonCollectionName,
-            assignments: [:]
-        ),
-        applications: nonCollectionApplications,
-        isNonCollection: true
-    ))
-
-    return rows
 }
 
 func runningSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
@@ -749,7 +737,7 @@ var selectedSwitcherRowIsActiveCollection: Bool {
     }
 
     let row = switcherRows[selectedSwitcherCollectionIndex]
-    return !row.isNonCollection && row.configuration.id == settings.selectedConfigurationID
+    return row.configuration.id == settings.selectedConfigurationID
 }
 
 func previewSelectedSwitcherItem() {
@@ -840,8 +828,7 @@ func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
     }
 
     let row = switcherRows[index]
-    guard !row.isNonCollection,
-          settings.configurations.indices.contains(row.configurationIndex) else {
+    guard settings.configurations.indices.contains(row.configurationIndex) else {
         return false
     }
 

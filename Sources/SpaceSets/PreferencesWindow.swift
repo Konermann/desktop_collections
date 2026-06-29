@@ -357,7 +357,7 @@ func makeSwitcherAssignmentSection() -> NSView {
     let pickerRow = horizontalRow()
     switcherAssignmentAppPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     switcherAssignmentAppPopup.widthAnchor.constraint(equalToConstant: 220).isActive = true
-    switcherAssignmentAppPopup.toolTip = "Choose a currently running unassigned app to add to a switcher collection."
+    switcherAssignmentAppPopup.toolTip = "Choose a currently running app to add to a switcher collection. The same app can be assigned to multiple collections."
 
     switcherAssignmentCollectionPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     switcherAssignmentCollectionPopup.widthAnchor.constraint(equalToConstant: 190).isActive = true
