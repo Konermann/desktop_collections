@@ -783,8 +783,11 @@ func previewSelectedSwitcherItem() {
 
     switcherPreviewedApplication = application
     isSwitcherPreviewActivation = true
-    prepareApplicationForSwitcherPreview(application)
-    application.activate(options: [.activateAllWindows])
+    guard activateApplicationForSwitcher(application) else {
+        isSwitcherPreviewActivation = false
+        switcherPreviewedApplication = nil
+        return
+    }
 
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self, weak application] in
         guard let self else {
@@ -837,10 +840,10 @@ func activateSwitcherItem(at index: Int) {
     let collectionIndex = selectedSwitcherCollectionIndex
     hideWindowSwitcher(restoreFocus: false)
     let didSwitchCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
-    markApplicationUsed(application)
     let activateApplication = {
-        self.prepareApplicationForSwitcherPreview(application)
-        _ = application.activate(options: [.activateAllWindows])
+        if self.activateApplicationForSwitcher(application, updateStatusOnFailure: true) {
+            self.markApplicationUsed(application)
+        }
     }
 
     if didSwitchCollection {

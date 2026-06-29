@@ -18,6 +18,7 @@ enum HammerspoonSpacesError: LocalizedError {
     case invalidSpaceType(Int32)
     case missionControlUnavailable(String)
     case accessibilityActionFailed(String, AXError)
+    case privateAPIFailed(String, CGError)
 
     var errorDescription: String? {
         switch self {
@@ -41,6 +42,8 @@ enum HammerspoonSpacesError: LocalizedError {
             return message
         case .accessibilityActionFailed(let action, let error):
             return "\(action) failed with AX error \(error.rawValue)."
+        case .privateAPIFailed(let action, let error):
+            return "\(action) failed with CGError \(error.rawValue)."
         }
     }
 }
@@ -289,9 +292,19 @@ final class HammerspoonSpaces {
            let setWindowListWorkspace = symbols.setWindowListWorkspace {
             var mutableWindowID = windowID
             let workspace = Int32(bitPattern: 0x7961_6265)
-            _ = spaceSetCompatID(symbols.connectionID, spaceID, workspace)
-            _ = setWindowListWorkspace(symbols.connectionID, &mutableWindowID, 1, workspace)
-            _ = spaceSetCompatID(symbols.connectionID, spaceID, 0)
+            let setCompatResult = spaceSetCompatID(symbols.connectionID, spaceID, workspace)
+            guard setCompatResult == .success else {
+                throw HammerspoonSpacesError.privateAPIFailed("SLSSpaceSetCompatID(set)", setCompatResult)
+            }
+
+            let moveResult = setWindowListWorkspace(symbols.connectionID, &mutableWindowID, 1, workspace)
+            let clearCompatResult = spaceSetCompatID(symbols.connectionID, spaceID, 0)
+            guard moveResult == .success else {
+                throw HammerspoonSpacesError.privateAPIFailed("SLSSetWindowListWorkspace", moveResult)
+            }
+            guard clearCompatResult == .success else {
+                throw HammerspoonSpacesError.privateAPIFailed("SLSSpaceSetCompatID(clear)", clearCompatResult)
+            }
             return
         }
 

@@ -42,7 +42,18 @@ extension AppDelegate {
         optionsRow.addArrangedSubview(spacesWaitTimeField)
         stack.addArrangedSubview(optionsRow)
 
-        stack.addArrangedSubview(sectionTitle("Output"))
+        let outputHeaderRow = horizontalRow()
+        outputHeaderRow.addArrangedSubview(sectionTitle("Output"))
+
+        let outputHeaderSpacer = NSView()
+        outputHeaderSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        outputHeaderRow.addArrangedSubview(outputHeaderSpacer)
+
+        spacesCopyOutputButton = NSButton(title: "Copy Output", target: self, action: #selector(copySpacesOutput(_:)))
+        spacesCopyOutputButton.bezelStyle = .rounded
+        spacesCopyOutputButton.toolTip = "Copy the current Spaces API output to the clipboard."
+        outputHeaderRow.addArrangedSubview(spacesCopyOutputButton)
+        stack.addArrangedSubview(outputHeaderRow)
 
         let scrollView = NSTextView.scrollableTextView()
         scrollView.borderType = .bezelBorder
@@ -147,12 +158,27 @@ extension AppDelegate {
         case .windowSpaces:
             return "windowSpaces = \(try spacesAPI.windowSpaces(requiredWindowID()))"
         case .moveWindowToSpace:
+            let windowID = try requiredWindowID()
+            let spaceID = try requiredSpaceID()
+            let force = spacesForceMoveCheckbox.state == .on
+            let beforeSpaceIDs = try? spacesAPI.windowSpaces(windowID)
             try spacesAPI.moveWindowToSpace(
-                windowID: requiredWindowID(),
-                spaceID: requiredSpaceID(),
-                force: spacesForceMoveCheckbox.state == .on
+                windowID: windowID,
+                spaceID: spaceID,
+                force: force
             )
-            return "Moved window \(try requiredWindowID()) to space \(try requiredSpaceID())."
+            let afterSpaceIDs = waitForWindow(windowID, toReach: spaceID, timeout: 0.75)
+                ?? (try? spacesAPI.windowSpaces(windowID))
+            return """
+            windowID = \(windowID)
+            targetSpaceID = \(spaceID)
+            force = \(force)
+            beforeWindowSpaces = \(formatSpaceIDs(beforeSpaceIDs))
+            afterWindowSpaces = \(formatSpaceIDs(afterSpaceIDs))
+            verified = \(afterSpaceIDs?.contains(spaceID) == true)
+            """
+        case .placementLog:
+            return PlacementDiagnostics.contents()
         case .toggleShowDesktop:
             try spacesAPI.toggleShowDesktop()
             return "Toggled Show Desktop."
@@ -199,10 +225,10 @@ extension AppDelegate {
             [.refresh, .screensHaveSeparateSpaces, .focusedSpace, .dataManagedDisplaySpaces],
             [.allSpaces, .activeSpaces, .spacesForScreen, .activeSpaceOnScreen],
             [.spaceDisplay, .spaceType, .windowsForSpace, .windowSpaces],
-            [.moveWindowToSpace, .addSpaceToScreen, .gotoSpace, .removeSpace],
-            [.toggleMissionControl, .openMissionControl, .closeMissionControl, .missionControlSpaceNames],
-            [.toggleShowDesktop, .toggleAppExpose, .toggleLaunchPad, .dataMissionControlAXUIElementData],
-            [.saveMissionControlWaitTime, .startWatcher, .stopWatcher]
+            [.moveWindowToSpace, .placementLog, .addSpaceToScreen, .gotoSpace],
+            [.removeSpace, .toggleMissionControl, .openMissionControl, .closeMissionControl],
+            [.missionControlSpaceNames, .toggleShowDesktop, .toggleAppExpose, .toggleLaunchPad],
+            [.dataMissionControlAXUIElementData, .saveMissionControlWaitTime, .startWatcher, .stopWatcher]
         ]
 
         return rows.map { row in
@@ -247,6 +273,8 @@ extension AppDelegate {
             return "Print spaces containing the Window ID field."
         case .moveWindowToSpace:
             return "Move the Window ID field to the Space ID field."
+        case .placementLog:
+            return "Print the SpaceSets app switcher window placement diagnostic log."
         case .toggleShowDesktop:
             return "Ask Dock to toggle Show Desktop."
         case .toggleMissionControl:
@@ -364,6 +392,18 @@ extension AppDelegate {
         }
         spacesOutputView.string = output
         spacesOutputView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+    }
+
+    @objc func copySpacesOutput(_ sender: Any?) {
+        let output = spacesOutputView?.string ?? ""
+        guard !output.isEmpty else {
+            setStatus("No Spaces API output to copy.", isError: true)
+            return
+        }
+
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(output, forType: .string)
+        setStatus("Copied Spaces API output.")
     }
 
     func renderSpacesOutput(command: SpacesCommand, output: String) -> String {

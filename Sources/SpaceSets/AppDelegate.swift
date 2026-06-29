@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var spacesForceMoveCheckbox: NSButton!
     var spacesCloseMissionControlCheckbox: NSButton!
     var spacesWaitTimeField: NSTextField!
+    var spacesCopyOutputButton: NSButton!
     var spacesOutputView: NSTextView!
     var spacesWatcherObserver: NSObjectProtocol?
     var spacesWatcherEvents: [String] = []
