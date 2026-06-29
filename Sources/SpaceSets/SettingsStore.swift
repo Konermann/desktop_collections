@@ -155,8 +155,7 @@ final class SettingsStore {
     }
 
     static func defaultDesktopNumber(displayIndex: Int, collectionIndex: Int, collectionCount: Int) -> Int {
-        let desktopNumber = displayIndex * collectionCount + collectionIndex + 1
-        return desktopNumber <= 9 ? desktopNumber : min(displayIndex + 1, 9)
+        displayIndex * collectionCount + collectionIndex + 1
     }
 }
 
@@ -167,4 +166,3 @@ extension JSONEncoder {
         return encoder
     }
 }
-

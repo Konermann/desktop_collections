@@ -119,9 +119,14 @@ func makeCollectionsTab() -> NSView {
     refreshButton.bezelStyle = .rounded
     refreshButton.toolTip = "Rescan connected displays and add missing display rows to every collection."
 
+    let resetButton = NSButton(title: "Reset Desktops", target: self, action: #selector(resetCollectionDesktopNumbers(_:)))
+    resetButton.bezelStyle = .rounded
+    resetButton.toolTip = "Reset every collection's desktop numbers from the current collection count. With four collections, display one gets 1-4, display two gets 5-8, and so on."
+
     controls.addArrangedSubview(addButton)
     controls.addArrangedSubview(removeButton)
     controls.addArrangedSubview(refreshButton)
+    controls.addArrangedSubview(resetButton)
     collectionStack.addArrangedSubview(controls)
 
     collectionStack.addArrangedSubview(makeCollectionTable())
@@ -359,23 +364,29 @@ func makeSwitcherAssignmentSection() -> NSView {
     switcherAssignmentAppPopup.widthAnchor.constraint(equalToConstant: 220).isActive = true
     switcherAssignmentAppPopup.toolTip = "Choose a currently running app to add to a switcher collection. The same app can be assigned to multiple collections."
 
-    switcherAssignmentCollectionPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    switcherAssignmentCollectionPopup.widthAnchor.constraint(equalToConstant: 190).isActive = true
-    switcherAssignmentCollectionPopup.toolTip = "Choose the collection that should contain this app in the switcher."
-
     switcherAssignmentAddButton = NSButton(title: "Add", target: self, action: #selector(addSelectedSwitcherAssignedApp(_:)))
     switcherAssignmentAddButton.bezelStyle = .rounded
-    switcherAssignmentAddButton.toolTip = "Add the selected app to the selected switcher collection whitelist."
+    switcherAssignmentAddButton.toolTip = "Add the selected app to every checked switcher collection."
+
+    switcherAssignmentToggleAllButton = NSButton(title: "Toggle All", target: self, action: #selector(toggleAllSwitcherAssignmentCollections(_:)))
+    switcherAssignmentToggleAllButton.bezelStyle = .rounded
+    switcherAssignmentToggleAllButton.toolTip = "Toggle all collection checkboxes for the currently selected app assignment."
 
     let refreshButton = NSButton(title: "Refresh Apps", target: self, action: #selector(refreshSwitcherAssignmentOptions(_:)))
     refreshButton.bezelStyle = .rounded
-    refreshButton.toolTip = "Rescan currently running apps that are not assigned to any switcher collection."
+    refreshButton.toolTip = "Rescan currently running apps available for switcher collection assignment."
 
     pickerRow.addArrangedSubview(switcherAssignmentAppPopup)
-    pickerRow.addArrangedSubview(switcherAssignmentCollectionPopup)
     pickerRow.addArrangedSubview(switcherAssignmentAddButton)
+    pickerRow.addArrangedSubview(switcherAssignmentToggleAllButton)
     pickerRow.addArrangedSubview(refreshButton)
     stack.addArrangedSubview(pickerRow)
+
+    switcherAssignmentCollectionStack = NSStackView()
+    switcherAssignmentCollectionStack.orientation = .horizontal
+    switcherAssignmentCollectionStack.alignment = .centerY
+    switcherAssignmentCollectionStack.spacing = 10
+    stack.addArrangedSubview(switcherAssignmentCollectionStack)
 
     switcherAssignmentStack = NSStackView()
     switcherAssignmentStack.orientation = .vertical

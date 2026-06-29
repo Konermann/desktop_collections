@@ -7,7 +7,12 @@ import ServiceManagement
 
 enum SpaceSwitcher {
     private static let controlKeyCode: CGKeyCode = 59
-    private static let keyCodes: [Int: CGKeyCode] = [
+    private static let optionKeyCode: CGKeyCode = 58
+    private struct DesktopShortcut: Hashable {
+        var keyCode: CGKeyCode
+        var usesOption: Bool
+    }
+    private static let digitKeyCodes: [Int: CGKeyCode] = [
         1: 18,
         2: 19,
         3: 20,
@@ -16,7 +21,8 @@ enum SpaceSwitcher {
         6: 22,
         7: 26,
         8: 28,
-        9: 25
+        9: 25,
+        0: 29
     ]
 
     static func requestAccessibilityPrompt() {
@@ -36,20 +42,21 @@ enum SpaceSwitcher {
             throw SpaceSetsError.message("Could not create a keyboard event source.")
         }
 
-        var seenDesktopNumbers = Set<Int>()
-        var keyCodesToPost: [CGKeyCode] = []
+        var seenShortcuts = Set<DesktopShortcut>()
+        var shortcutsToPost: [DesktopShortcut] = []
         for display in displays {
             let desktopNumber = configuration.assignments[display.id] ?? 1
-            guard let keyCode = keyCodes[desktopNumber] else {
-                throw SpaceSetsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 9.")
+            guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
+                throw SpaceSetsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 20.")
             }
 
-            if seenDesktopNumbers.insert(desktopNumber).inserted {
-                keyCodesToPost.append(keyCode)
+            if seenShortcuts.insert(shortcut).inserted {
+                shortcutsToPost.append(shortcut)
             }
         }
 
-        postControlChord(keyCodesToPost, source: source)
+        postShortcutChord(shortcutsToPost.filter { !$0.usesOption }, source: source)
+        postShortcutChord(shortcutsToPost.filter(\.usesOption), source: source)
     }
 
     private static func isAccessibilityTrusted(prompt: Bool) -> Bool {
@@ -57,27 +64,58 @@ enum SpaceSwitcher {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    private static func postControlChord(_ keyCodes: [CGKeyCode], source: CGEventSource) {
-        guard !keyCodes.isEmpty else {
+    private static func shortcut(forDesktopNumber desktopNumber: Int) -> DesktopShortcut? {
+        if (1...9).contains(desktopNumber),
+           let keyCode = digitKeyCodes[desktopNumber] {
+            return DesktopShortcut(keyCode: keyCode, usesOption: false)
+        }
+
+        if desktopNumber == 10,
+           let keyCode = digitKeyCodes[0] {
+            return DesktopShortcut(keyCode: keyCode, usesOption: false)
+        }
+
+        if (11...19).contains(desktopNumber),
+           let keyCode = digitKeyCodes[desktopNumber - 10] {
+            return DesktopShortcut(keyCode: keyCode, usesOption: true)
+        }
+
+        if desktopNumber == 20,
+           let keyCode = digitKeyCodes[0] {
+            return DesktopShortcut(keyCode: keyCode, usesOption: true)
+        }
+
+        return nil
+    }
+
+    private static func postShortcutChord(_ shortcuts: [DesktopShortcut], source: CGEventSource) {
+        guard !shortcuts.isEmpty else {
             return
         }
 
-        let flags: CGEventFlags = .maskControl
+        let usesOption = shortcuts.contains { $0.usesOption }
+        let flags: CGEventFlags = usesOption ? [.maskControl, .maskAlternate] : .maskControl
         postKey(controlKeyCode, keyDown: true, flags: flags, source: source)
+        if usesOption {
+            postKey(optionKeyCode, keyDown: true, flags: flags, source: source)
+        }
         usleep(20_000)
 
-        for keyCode in keyCodes {
-            postKey(keyCode, keyDown: true, flags: flags, source: source)
+        for shortcut in shortcuts {
+            postKey(shortcut.keyCode, keyDown: true, flags: flags, source: source)
             usleep(8_000)
         }
 
         usleep(30_000)
 
-        for keyCode in keyCodes.reversed() {
-            postKey(keyCode, keyDown: false, flags: flags, source: source)
+        for shortcut in shortcuts.reversed() {
+            postKey(shortcut.keyCode, keyDown: false, flags: flags, source: source)
             usleep(8_000)
         }
 
+        if usesOption {
+            postKey(optionKeyCode, keyDown: false, flags: .maskControl, source: source)
+        }
         postKey(controlKeyCode, keyDown: false, flags: [], source: source)
     }
 
@@ -87,4 +125,3 @@ enum SpaceSwitcher {
         event?.post(tap: .cghidEventTap)
     }
 }
-

@@ -67,6 +67,24 @@ extension AppDelegate {
     setStatus("Displays refreshed.")
 }
 
+@objc func resetCollectionDesktopNumbers(_ sender: Any?) {
+    commitEditing()
+    reloadDisplays()
+
+    let collectionCount = max(settings.configurations.count, 1)
+    for collectionIndex in settings.configurations.indices {
+        settings.configurations[collectionIndex].assignments = SettingsStore.defaultAssignments(
+            displays: displays,
+            collectionIndex: collectionIndex,
+            collectionCount: collectionCount
+        )
+    }
+
+    store.save(settings)
+    refreshAll()
+    setStatus("Reset desktop numbers for \(collectionCount) collections.")
+}
+
 @objc func saveConfiguration(_ sender: Any?) {
     commitEditing()
     saveFieldsIntoSelectedConfiguration()

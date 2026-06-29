@@ -22,22 +22,31 @@ extension AppDelegate {
         return
     }
 
-    guard let collectionID = switcherAssignmentCollectionPopup.selectedItem?.representedObject as? String,
-          let collectionIndex = settings.configurations.firstIndex(where: { $0.id.uuidString == collectionID }) else {
-        setStatus("Choose a collection first.", isError: true)
+    let collectionIndexes = selectedSwitcherAssignmentCollectionIndexes()
+    guard !collectionIndexes.isEmpty else {
+        setStatus("Check at least one collection first.", isError: true)
         return
     }
 
-    guard addSwitcherApplication(entry, toCollectionAt: collectionIndex) else {
-        setStatus("\(entry.name) is already assigned to \(settings.configurations[collectionIndex].name).")
-        refreshSwitcherAssignmentControls()
-        return
+    var addedNames: [String] = []
+    var duplicateNames: [String] = []
+    for collectionIndex in collectionIndexes {
+        if addSwitcherApplication(entry, toCollectionAt: collectionIndex) {
+            addedNames.append(settings.configurations[collectionIndex].name)
+        } else {
+            duplicateNames.append(settings.configurations[collectionIndex].name)
+        }
     }
 
     store.save(settings)
     refreshSwitcherAssignmentControls()
     refreshVisibleSwitcherAfterAssignmentChange()
-    setStatus("Added \(entry.name) to \(settings.configurations[collectionIndex].name).")
+
+    if addedNames.isEmpty {
+        setStatus("\(entry.name) is already assigned to \(duplicateNames.joined(separator: ", ")).")
+    } else {
+        setStatus("Added \(entry.name) to \(addedNames.joined(separator: ", ")).")
+    }
 }
 
 @objc func addSelectedSwitcherBlockedApp(_ sender: Any?) {
@@ -150,12 +159,14 @@ func refreshSwitcherBlocklistControls() {
 
 func refreshSwitcherAssignmentControls() {
     guard switcherAssignmentAppPopup != nil,
-          switcherAssignmentCollectionPopup != nil,
+          switcherAssignmentCollectionStack != nil,
+          switcherAssignmentToggleAllButton != nil,
           switcherAssignmentAddButton != nil,
           switcherAssignmentStack != nil else {
         return
     }
 
+    let checkedCollectionIDs = selectedSwitcherAssignmentCollectionIDs()
     switcherAssignmentAppPopup.removeAllItems()
     let candidates = switcherAssignmentCandidateEntries()
     if candidates.isEmpty {
@@ -171,20 +182,63 @@ func refreshSwitcherAssignmentControls() {
         switcherAssignmentAppPopup.isEnabled = true
     }
 
-    switcherAssignmentCollectionPopup.removeAllItems()
-    for (index, configuration) in settings.configurations.enumerated() {
-        switcherAssignmentCollectionPopup.addItem(withTitle: configuration.name)
-        let item = switcherAssignmentCollectionPopup.lastItem
-        item?.representedObject = configuration.id.uuidString
-        if configuration.id == settings.selectedConfigurationID {
-            switcherAssignmentCollectionPopup.selectItem(at: index)
-        }
-    }
-    switcherAssignmentCollectionPopup.isEnabled = !settings.configurations.isEmpty
+    rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
     switcherAssignmentAddButton.isEnabled = switcherAssignmentAppPopup.isEnabled &&
-        switcherAssignmentCollectionPopup.isEnabled
+        !settings.configurations.isEmpty
+    switcherAssignmentToggleAllButton.isEnabled = !settings.configurations.isEmpty
 
     rebuildSwitcherAssignmentRows()
+}
+
+@objc func toggleAllSwitcherAssignmentCollections(_ sender: Any?) {
+    let checkboxes = switcherAssignmentCollectionCheckboxes()
+    guard !checkboxes.isEmpty else {
+        return
+    }
+
+    let shouldEnableAll = checkboxes.contains { $0.state != .on }
+    for checkbox in checkboxes {
+        checkbox.state = shouldEnableAll ? .on : .off
+    }
+}
+
+func rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: Set<String>) {
+    for subview in switcherAssignmentCollectionStack.arrangedSubviews {
+        switcherAssignmentCollectionStack.removeArrangedSubview(subview)
+        subview.removeFromSuperview()
+    }
+
+    let fallbackSelectedID = settings.selectedConfigurationID ?? settings.configurations.first?.id
+    for configuration in settings.configurations {
+        let checkbox = NSButton(checkboxWithTitle: configuration.name, target: nil, action: nil)
+        checkbox.identifier = NSUserInterfaceItemIdentifier(configuration.id.uuidString)
+        checkbox.toolTip = "Assign the selected app to \(configuration.name)."
+        if checkedCollectionIDs.contains(configuration.id.uuidString) ||
+            (checkedCollectionIDs.isEmpty && configuration.id == fallbackSelectedID) {
+            checkbox.state = .on
+        }
+        switcherAssignmentCollectionStack.addArrangedSubview(checkbox)
+    }
+}
+
+func switcherAssignmentCollectionCheckboxes() -> [NSButton] {
+    guard switcherAssignmentCollectionStack != nil else {
+        return []
+    }
+    return switcherAssignmentCollectionStack.arrangedSubviews.compactMap { $0 as? NSButton }
+}
+
+func selectedSwitcherAssignmentCollectionIDs() -> Set<String> {
+    Set(switcherAssignmentCollectionCheckboxes().compactMap { checkbox in
+        checkbox.state == .on ? checkbox.identifier?.rawValue : nil
+    })
+}
+
+func selectedSwitcherAssignmentCollectionIndexes() -> [Int] {
+    let selectedIDs = selectedSwitcherAssignmentCollectionIDs()
+    return settings.configurations.indices.filter { index in
+        selectedIDs.contains(settings.configurations[index].id.uuidString)
+    }
 }
 
 func switcherAssignmentCandidateEntries() -> [(SwitcherKnownApp, NSRunningApplication)] {

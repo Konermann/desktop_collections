@@ -475,18 +475,25 @@ func makeSwitcherIcon(application: NSRunningApplication, index: Int, collectionI
     let tile = SwitcherIconView()
     tile.isSelected = collectionIndex == selectedSwitcherCollectionIndex && index == selectedSwitcherIndex
     tile.onClick = { [weak self] in
-        self?.selectSwitcherCollection(index: collectionIndex, appIndex: index, preview: false)
+        guard self?.selectedSwitcherCollectionIndex == collectionIndex else {
+            return
+        }
+        self?.selectSwitcherItem(index: index)
         self?.activateSwitcherItem(at: index)
     }
     tile.onHover = { [weak self] in
-        guard self?.shouldHonorSwitcherHover == true else {
+        guard self?.selectedSwitcherCollectionIndex == collectionIndex,
+              self?.shouldHonorSwitcherHover == true else {
             return
         }
-        self?.selectSwitcherCollection(index: collectionIndex, appIndex: index, preview: true)
+        self?.selectSwitcherItem(index: index)
     }
     tile.onMouseMoved = { [weak self] event in
         self?.recordSwitcherMouseMovement(event)
-        self?.selectSwitcherCollection(index: collectionIndex, appIndex: index, preview: true)
+        guard self?.selectedSwitcherCollectionIndex == collectionIndex else {
+            return
+        }
+        self?.selectSwitcherItem(index: index)
     }
     tile.translatesAutoresizingMaskIntoConstraints = false
     tile.widthAnchor.constraint(equalToConstant: 88).isActive = true
@@ -656,6 +663,7 @@ func selectSwitcherItem(offset: Int) {
     }
 
     selectedSwitcherIndex = (selectedSwitcherIndex + offset + switcherItems.count) % switcherItems.count
+    rememberSelectedSwitcherIndexForCurrentCollection()
     refreshSelectedSwitcherItems()
     renderSwitcherItems()
     previewSelectedSwitcherItem()
@@ -668,6 +676,7 @@ func selectSwitcherItem(index: Int) {
     }
 
     selectedSwitcherIndex = index
+    rememberSelectedSwitcherIndexForCurrentCollection()
     refreshSelectedSwitcherItems()
     renderSwitcherItems()
     previewSelectedSwitcherItem()
@@ -678,35 +687,54 @@ func selectSwitcherCollection(offset: Int) {
         return
     }
 
+    rememberSelectedSwitcherIndexForCurrentCollection()
+    let previousSelectedIndex = selectedSwitcherIndex
     selectedSwitcherCollectionIndex = (selectedSwitcherCollectionIndex + offset + switcherRows.count) % switcherRows.count
-    selectedSwitcherIndex = min(selectedSwitcherIndex, max(switcherRows[selectedSwitcherCollectionIndex].applications.count - 1, 0))
+    selectedSwitcherIndex = restoredSwitcherIndex(
+        forCollectionAt: selectedSwitcherCollectionIndex,
+        fallback: previousSelectedIndex
+    )
     refreshSelectedSwitcherItems()
-    renderSwitcherItems()
-    showSwitcherPanel()
     let didSwitchCollection = applySwitcherCollectionIfNeeded(at: selectedSwitcherCollectionIndex)
+    let reactivateSwitcher = { [weak self] in
+        guard let self,
+              self.switcherPanel?.isVisible == true else {
+            return
+        }
+        self.refreshSelectedSwitcherItems()
+        self.renderSwitcherItems()
+        self.showSwitcherPanel()
+        self.refocusSwitcherPanel()
+        self.previewSelectedSwitcherItem()
+    }
+
     if didSwitchCollection {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-            self?.previewSelectedSwitcherItem()
+            guard self != nil else {
+                return
+            }
+            reactivateSwitcher()
         }
     } else {
-        previewSelectedSwitcherItem()
+        reactivateSwitcher()
     }
 }
 
-func selectSwitcherCollection(index: Int, appIndex: Int, preview: Bool) {
-    guard switcherRows.indices.contains(index) else {
+func rememberSelectedSwitcherIndexForCurrentCollection() {
+    guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
         return
     }
+    let configurationID = switcherRows[selectedSwitcherCollectionIndex].configuration.id
+    switcherSelectedIndexByCollectionID[configurationID] = selectedSwitcherIndex
+}
 
-    selectedSwitcherCollectionIndex = index
-    selectedSwitcherIndex = min(appIndex, max(switcherRows[index].applications.count - 1, 0))
-    refreshSelectedSwitcherItems()
-    renderSwitcherItems()
-    showSwitcherPanel()
-
-    if preview {
-        previewSelectedSwitcherItem()
+func restoredSwitcherIndex(forCollectionAt collectionIndex: Int, fallback: Int) -> Int {
+    guard switcherRows.indices.contains(collectionIndex) else {
+        return 0
     }
+    let row = switcherRows[collectionIndex]
+    let restoredIndex = switcherSelectedIndexByCollectionID[row.configuration.id] ?? fallback
+    return min(restoredIndex, max(row.applications.count - 1, 0))
 }
 
 func refreshSelectedSwitcherItems() {

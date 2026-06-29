@@ -69,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherPreviousApplication: NSRunningApplication?
     var switcherPreviewedApplication: NSRunningApplication?
     var switcherAppOrderSnapshot: [NSRunningApplication] = []
+    var switcherSelectedIndexByCollectionID: [UUID: Int] = [:]
     var isSwitcherPreviewActivation = false
     var appUsageOrder: [String: TimeInterval] = [:]
 
@@ -86,7 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherBlocklistAddButton: NSButton!
     var switcherBlocklistStack: NSStackView!
     var switcherAssignmentAppPopup: NSPopUpButton!
-    var switcherAssignmentCollectionPopup: NSPopUpButton!
+    var switcherAssignmentCollectionStack: NSStackView!
+    var switcherAssignmentToggleAllButton: NSButton!
     var switcherAssignmentAddButton: NSButton!
     var switcherAssignmentStack: NSStackView!
     var spacesScreenPopup: NSPopUpButton!

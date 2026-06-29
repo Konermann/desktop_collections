@@ -45,6 +45,7 @@ func showOrAdvanceWindowSwitcher() {
 
     captureSwitcherPreviousApplication()
     captureSwitcherAppOrderSnapshot()
+    switcherSelectedIndexByCollectionID.removeAll()
     switcherRows = availableSwitcherCollectionRows()
     guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
         switcherPreviousApplication = nil
