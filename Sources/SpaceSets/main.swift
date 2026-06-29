@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 import CoreGraphics
 import Foundation
 
@@ -42,6 +43,24 @@ struct KeyboardShortcut: Codable, Equatable {
         }
         parts.append(keyName)
         return parts.joined(separator: "+")
+    }
+
+    var carbonModifierFlags: UInt32 {
+        var flags: UInt32 = 0
+        let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
+        if modifiers.contains(.control) {
+            flags |= UInt32(controlKey)
+        }
+        if modifiers.contains(.option) {
+            flags |= UInt32(optionKey)
+        }
+        if modifiers.contains(.shift) {
+            flags |= UInt32(shiftKey)
+        }
+        if modifiers.contains(.command) {
+            flags |= UInt32(cmdKey)
+        }
+        return flags
     }
 
     static func from(event: NSEvent) -> KeyboardShortcut? {
@@ -387,7 +406,11 @@ enum SpaceSwitcher {
 }
 
 final class ShortcutField: NSTextField {
-    var onShortcutChanged: ((KeyboardShortcut) -> Void)?
+    var onBeginRecording: (() -> Void)?
+    var onEndRecording: (() -> Void)?
+    var onShortcutChanged: ((KeyboardShortcut) -> Bool)?
+    private var committedValue = ""
+    private var isRecording = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -403,13 +426,23 @@ final class ShortcutField: NSTextField {
         true
     }
 
+    override func becomeFirstResponder() -> Bool {
+        true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        endRecording(restoreCommittedValue: true)
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        beginRecording()
     }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
-            window?.makeFirstResponder(nil)
+            cancelRecording()
             return
         }
 
@@ -418,8 +451,21 @@ final class ShortcutField: NSTextField {
             return
         }
 
-        stringValue = shortcut.displayName
-        onShortcutChanged?(shortcut)
+        guard onShortcutChanged?(shortcut) == true else {
+            cancelRecording()
+            return
+        }
+
+        committedValue = shortcut.displayName
+        endRecording(restoreCommittedValue: false)
+        window?.makeFirstResponder(nil)
+    }
+
+    func setShortcut(_ shortcut: KeyboardShortcut) {
+        committedValue = shortcut.displayName
+        if !isRecording {
+            stringValue = committedValue
+        }
     }
 
     private func configure() {
@@ -430,18 +476,78 @@ final class ShortcutField: NSTextField {
         focusRingType = .default
         alignment = .center
     }
+
+    private func beginRecording() {
+        guard !isRecording else {
+            return
+        }
+
+        committedValue = stringValue
+        isRecording = true
+        stringValue = "Press shortcut..."
+        textColor = .controlAccentColor
+        onBeginRecording?()
+    }
+
+    private func cancelRecording() {
+        endRecording(restoreCommittedValue: true)
+        window?.makeFirstResponder(nil)
+    }
+
+    private func endRecording(restoreCommittedValue: Bool) {
+        guard isRecording else {
+            return
+        }
+
+        isRecording = false
+        textColor = .labelColor
+        if restoreCommittedValue {
+            stringValue = committedValue
+        }
+        onEndRecording?()
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     private static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     private static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     private static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
+    private static let hotKeySignature: OSType = 0x53505354
+    private static let previousHotKeyID: UInt32 = 1
+    private static let nextHotKeyID: UInt32 = 2
+    private static let hotKeyCallback: EventHandlerUPP = { _, event, userData in
+        guard let event,
+              let userData else {
+            return noErr
+        }
+
+        var hotKeyID = EventHotKeyID()
+        let status = GetEventParameter(
+            event,
+            EventParamName(kEventParamDirectObject),
+            EventParamType(typeEventHotKeyID),
+            nil,
+            MemoryLayout<EventHotKeyID>.size,
+            nil,
+            &hotKeyID
+        )
+        guard status == noErr else {
+            return status
+        }
+
+        let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
+        DispatchQueue.main.async {
+            delegate.handleRegisteredHotKey(id: hotKeyID.id)
+        }
+        return noErr
+    }
 
     private let store = SettingsStore()
     private var settings = AppSettings(selectedConfigurationID: nil, configurations: [])
     private var displays: [DisplayInfo] = []
-    private var globalHotKeyMonitor: Any?
-    private var localHotKeyMonitor: Any?
+    private var hotKeyEventHandler: EventHandlerRef?
+    private var previousHotKey: EventHotKeyRef?
+    private var nextHotKey: EventHotKeyRef?
     private var isCyclingCollection = false
     private var isRefreshingSelection = false
 
@@ -661,8 +767,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let previousRow = horizontalRow()
         previousShortcutField = shortcutField()
         previousShortcutField.toolTip = "Click, then press the shortcut that should switch to the previous collection."
+        previousShortcutField.onBeginRecording = { [weak self] in
+            self?.unregisterHotKeys()
+        }
+        previousShortcutField.onEndRecording = { [weak self] in
+            self?.registerHotKeys()
+            self?.refreshShortcutFields()
+        }
         previousShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setShortcut(shortcut, forPrevious: true)
+            self?.setShortcut(shortcut, forPrevious: true) ?? false
         }
         previousRow.addArrangedSubview(formLabel("Previous"))
         previousRow.addArrangedSubview(previousShortcutField)
@@ -671,8 +784,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let nextRow = horizontalRow()
         nextShortcutField = shortcutField()
         nextShortcutField.toolTip = "Click, then press the shortcut that should switch to the next collection."
+        nextShortcutField.onBeginRecording = { [weak self] in
+            self?.unregisterHotKeys()
+        }
+        nextShortcutField.onEndRecording = { [weak self] in
+            self?.registerHotKeys()
+            self?.refreshShortcutFields()
+        }
         nextShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setShortcut(shortcut, forPrevious: false)
+            self?.setShortcut(shortcut, forPrevious: false) ?? false
         }
         nextRow.addArrangedSubview(formLabel("Next"))
         nextRow.addArrangedSubview(nextShortcutField)
@@ -682,49 +802,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func installHotKeyMonitors() {
-        globalHotKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            DispatchQueue.main.async {
-                _ = self?.handleCycleHotKey(event)
-            }
-        }
-
-        localHotKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard self?.handleCycleHotKey(event) == true else {
-                return event
-            }
-            return nil
-        }
+        installHotKeyEventHandler()
+        registerHotKeys()
     }
 
     private func removeHotKeyMonitors() {
-        if let globalHotKeyMonitor {
-            NSEvent.removeMonitor(globalHotKeyMonitor)
-            self.globalHotKeyMonitor = nil
-        }
+        unregisterHotKeys()
 
-        if let localHotKeyMonitor {
-            NSEvent.removeMonitor(localHotKeyMonitor)
-            self.localHotKeyMonitor = nil
+        if let hotKeyEventHandler {
+            RemoveEventHandler(hotKeyEventHandler)
+            self.hotKeyEventHandler = nil
         }
     }
 
-    @discardableResult
-    private func handleCycleHotKey(_ event: NSEvent) -> Bool {
+    private func installHotKeyEventHandler() {
+        guard hotKeyEventHandler == nil else {
+            return
+        }
+
+        var eventSpec = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        let userData = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
+        let status = InstallEventHandler(
+            GetApplicationEventTarget(),
+            Self.hotKeyCallback,
+            1,
+            &eventSpec,
+            userData,
+            &hotKeyEventHandler
+        )
+
+        if status != noErr {
+            setStatus("Could not install global shortcut handler: \(status).", isError: true)
+        }
+    }
+
+    private func registerHotKeys() {
+        unregisterHotKeys()
+
+        let previousStatus = registerHotKey(
+            currentPreviousShortcut,
+            id: Self.previousHotKeyID,
+            storage: &previousHotKey
+        )
+        let nextStatus = registerHotKey(
+            currentNextShortcut,
+            id: Self.nextHotKeyID,
+            storage: &nextHotKey
+        )
+
+        if previousStatus != noErr || nextStatus != noErr {
+            setStatus("Could not register one or more shortcuts. Try a different key combination.", isError: true)
+        }
+    }
+
+    private func unregisterHotKeys() {
+        if let previousHotKey {
+            UnregisterEventHotKey(previousHotKey)
+            self.previousHotKey = nil
+        }
+
+        if let nextHotKey {
+            UnregisterEventHotKey(nextHotKey)
+            self.nextHotKey = nil
+        }
+    }
+
+    private func registerHotKey(_ shortcut: KeyboardShortcut, id: UInt32, storage: inout EventHotKeyRef?) -> OSStatus {
+        let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: id)
+        return RegisterEventHotKey(
+            UInt32(shortcut.keyCode),
+            shortcut.carbonModifierFlags,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &storage
+        )
+    }
+
+    private func handleRegisteredHotKey(id: UInt32) {
         guard !isEditingShortcut else {
-            return false
+            return
         }
 
-        if currentPreviousShortcut.matches(event) {
+        switch id {
+        case Self.previousHotKeyID:
             cycleCollection(delta: -1)
-            return true
-        }
-
-        if currentNextShortcut.matches(event) {
+        case Self.nextHotKeyID:
             cycleCollection(delta: 1)
-            return true
+        default:
+            break
         }
-
-        return false
     }
 
     private var currentPreviousShortcut: KeyboardShortcut {
@@ -1050,17 +1220,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
     }
 
-    private func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) {
+    private func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) -> Bool {
         if forPrevious && shortcut == currentNextShortcut {
             refreshShortcutFields()
             setStatus("Previous and Next cannot use the same shortcut.", isError: true)
-            return
+            return false
         }
 
         if !forPrevious && shortcut == currentPreviousShortcut {
             refreshShortcutFields()
             setStatus("Previous and Next cannot use the same shortcut.", isError: true)
-            return
+            return false
         }
 
         if forPrevious {
@@ -1072,12 +1242,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         store.save(settings)
-        refreshShortcutFields()
+        return true
     }
 
     private func refreshShortcutFields() {
-        previousShortcutField.stringValue = currentPreviousShortcut.displayName
-        nextShortcutField.stringValue = currentNextShortcut.displayName
+        previousShortcutField.setShortcut(currentPreviousShortcut)
+        nextShortcutField.setShortcut(currentNextShortcut)
     }
 
     private func reloadCollectionTable() {

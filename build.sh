@@ -17,6 +17,7 @@ swiftc \
   -module-cache-path "$MODULE_CACHE_DIR" \
   -framework AppKit \
   -framework ApplicationServices \
+  -framework Carbon \
   -o "$MACOS_DIR/SpaceSets" \
   "$ROOT_DIR/Sources/SpaceSets/main.swift"
 
