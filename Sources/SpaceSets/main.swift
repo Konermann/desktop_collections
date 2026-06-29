@@ -261,7 +261,7 @@ enum VariantCreator {
         return url
     }
 
-    static func createVariant(sourceApp: URL, name: String, bundleID: String, arguments: [String], openAsNewInstance: Bool, launcherURL: URL) throws -> URL {
+    static func createVariant(sourceApp: URL, name: String, bundleID: String, arguments: [String], launcherURL: URL) throws -> URL {
         let destination = try uniqueDestination(in: wrappersDirectory(), name: name)
         let contentsURL = destination.appendingPathComponent("Contents", isDirectory: true)
         let macOSURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
@@ -279,8 +279,20 @@ enum VariantCreator {
             throw SpaceSetsError.message("Could not read Info.plist from \(sourceApp.lastPathComponent).")
         }
 
-        let launcherName = "SpaceSetsLaunch"
-        let launcherDestination = macOSURL.appendingPathComponent(launcherName)
+        guard let originalExecutable = sourceInfo["CFBundleExecutable"] as? String,
+              !originalExecutable.isEmpty else {
+            throw SpaceSetsError.message("\(sourceApp.lastPathComponent) does not declare a CFBundleExecutable.")
+        }
+
+        try linkBundleContents(
+            sourceApp: sourceApp,
+            contentsURL: contentsURL,
+            macOSURL: macOSURL,
+            resourcesURL: resourcesURL,
+            originalExecutable: originalExecutable
+        )
+
+        let launcherDestination = macOSURL.appendingPathComponent(originalExecutable)
         try FileManager.default.copyItem(at: launcherURL, to: launcherDestination)
         try FileManager.default.setAttributes(
             [.posixPermissions: NSNumber(value: 0o755)],
@@ -288,25 +300,15 @@ enum VariantCreator {
         )
 
         let sourceBundleID = sourceInfo["CFBundleIdentifier"] as? String ?? ""
-        var info: [String: Any] = [
-            "CFBundleDevelopmentRegion": "en",
-            "CFBundleExecutable": launcherName,
-            "CFBundleIdentifier": bundleID,
-            "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleName": name,
-            "CFBundleDisplayName": name,
-            "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": "0.1.0",
-            "CFBundleVersion": "1",
-            "LSMinimumSystemVersion": "13.0",
-            "NSHighResolutionCapable": true,
-            "SpaceSetsSourceApp": sourceApp.path,
-            "SpaceSetsSourceBundleIdentifier": sourceBundleID
-        ]
-
-        if let iconName = try copyIconIfPossible(sourceInfo: sourceInfo, sourceApp: sourceApp, resourcesURL: resourcesURL) {
-            info["CFBundleIconFile"] = iconName
-        }
+        var info = sourceInfo
+        info["CFBundleIdentifier"] = bundleID
+        info["CFBundleName"] = name
+        info["CFBundleDisplayName"] = name
+        info["CFBundleExecutable"] = originalExecutable
+        info["LSMultipleInstancesProhibited"] = false
+        info["SpaceSetsSourceApp"] = sourceApp.path
+        info["SpaceSetsSourceBundleIdentifier"] = sourceBundleID
+        info["SpaceSetsOriginalExecutable"] = originalExecutable
 
         let infoURL = contentsURL.appendingPathComponent("Info.plist")
         let newInfoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
@@ -315,8 +317,8 @@ enum VariantCreator {
         let launchConfig: [String: Any] = [
             "SourceAppPath": sourceApp.path,
             "SourceBundleIdentifier": sourceBundleID,
+            "LinkedExecutable": linkedExecutableName(for: originalExecutable),
             "Arguments": arguments,
-            "OpenAsNewInstance": openAsNewInstance
         ]
         let launchConfigData = try PropertyListSerialization.data(fromPropertyList: launchConfig, format: .xml, options: 0)
         try launchConfigData.write(to: resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist"), options: .atomic)
@@ -364,32 +366,61 @@ enum VariantCreator {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func copyIconIfPossible(sourceInfo: [String: Any], sourceApp: URL, resourcesURL: URL) throws -> String? {
-        guard let rawIconName = sourceInfo["CFBundleIconFile"] as? String,
-              let sourceIconURL = iconURL(named: rawIconName, in: sourceApp) else {
-            return nil
-        }
+    private static func linkBundleContents(sourceApp: URL, contentsURL: URL, macOSURL: URL, resourcesURL: URL, originalExecutable: String) throws {
+        let sourceContentsURL = sourceApp.appendingPathComponent("Contents", isDirectory: true)
+        let children = try FileManager.default.contentsOfDirectory(
+            at: sourceContentsURL,
+            includingPropertiesForKeys: nil,
+            options: []
+        )
 
-        let iconFileName = sourceIconURL.lastPathComponent
-        try FileManager.default.copyItem(at: sourceIconURL, to: resourcesURL.appendingPathComponent(iconFileName))
-        return iconFileName
+        for child in children {
+            switch child.lastPathComponent {
+            case "Info.plist", "_CodeSignature":
+                continue
+            case "MacOS":
+                try linkMacOSContents(from: child, to: macOSURL, originalExecutable: originalExecutable)
+            case "Resources":
+                try linkResources(from: child, to: resourcesURL)
+            default:
+                let destination = contentsURL.appendingPathComponent(child.lastPathComponent)
+                try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
+            }
+        }
     }
 
-    private static func iconURL(named rawIconName: String, in sourceApp: URL) -> URL? {
-        let resourcesURL = sourceApp
-            .appendingPathComponent("Contents")
-            .appendingPathComponent("Resources", isDirectory: true)
-        let rawURL = resourcesURL.appendingPathComponent(rawIconName)
-        if FileManager.default.fileExists(atPath: rawURL.path) {
-            return rawURL
+    private static func linkMacOSContents(from sourceMacOSURL: URL, to macOSURL: URL, originalExecutable: String) throws {
+        let children = try FileManager.default.contentsOfDirectory(
+            at: sourceMacOSURL,
+            includingPropertiesForKeys: nil,
+            options: []
+        )
+
+        for child in children where child.lastPathComponent != originalExecutable {
+            let destination = macOSURL.appendingPathComponent(child.lastPathComponent)
+            try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
         }
 
-        let icnsURL = rawURL.appendingPathExtension("icns")
-        if FileManager.default.fileExists(atPath: icnsURL.path) {
-            return icnsURL
-        }
+        let linkedExecutableURL = macOSURL.appendingPathComponent(linkedExecutableName(for: originalExecutable))
+        let sourceExecutableURL = sourceMacOSURL.appendingPathComponent(originalExecutable)
+        try FileManager.default.createSymbolicLink(atPath: linkedExecutableURL.path, withDestinationPath: sourceExecutableURL.path)
+    }
 
-        return nil
+    private static func linkResources(from sourceResourcesURL: URL, to resourcesURL: URL) throws {
+        let children = try FileManager.default.contentsOfDirectory(
+            at: sourceResourcesURL,
+            includingPropertiesForKeys: nil,
+            options: []
+        )
+
+        for child in children where child.lastPathComponent != "SpaceSetsLaunch.plist" {
+            let destination = resourcesURL.appendingPathComponent(child.lastPathComponent)
+            try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
+        }
+    }
+
+    private static func linkedExecutableName(for originalExecutable: String) -> String {
+        ".SpaceSetsOriginal-\(originalExecutable)"
     }
 }
 
@@ -408,7 +439,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var variantNameField: NSTextField!
     private var bundleIDField: NSTextField!
     private var argumentsField: NSTextField!
-    private var newInstanceCheckbox: NSButton!
     private var createVariantButton: NSButton!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -576,13 +606,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         argumentsRow.addArrangedSubview(formLabel("Arguments"))
         argumentsRow.addArrangedSubview(argumentsField)
         stack.addArrangedSubview(argumentsRow)
-
-        let instanceRow = horizontalRow()
-        newInstanceCheckbox = NSButton(checkboxWithTitle: "Open as new instance", target: nil, action: nil)
-        newInstanceCheckbox.state = .off
-        instanceRow.addArrangedSubview(formLabel(""))
-        instanceRow.addArrangedSubview(newInstanceCheckbox)
-        stack.addArrangedSubview(instanceRow)
 
         let actions = horizontalRow()
         createVariantButton = NSButton(title: "Create Variant", target: self, action: #selector(createVariant(_:)))
@@ -813,7 +836,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        let openAsNewInstance = newInstanceCheckbox.state == .on
         createVariantButton.isEnabled = false
         setStatus("Creating \(name)...")
 
@@ -824,7 +846,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     name: name,
                     bundleID: bundleID,
                     arguments: parsedArguments,
-                    openAsNewInstance: openAsNewInstance,
                     launcherURL: launcherURL
                 )
                 DispatchQueue.main.async {

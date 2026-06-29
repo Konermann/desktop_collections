@@ -4,6 +4,7 @@ enum LaunchError: Error, CustomStringConvertible {
     case missingBundle
     case missingConfig(URL)
     case malformedConfig(URL)
+    case missingLinkedExecutable(String)
     case missingSourceApp(String)
     case openFailed(String)
 
@@ -15,6 +16,8 @@ enum LaunchError: Error, CustomStringConvertible {
             return "Missing launch config at \(url.path)."
         case .malformedConfig(let url):
             return "Launch config is malformed at \(url.path)."
+        case .missingLinkedExecutable(let path):
+            return "Could not find the linked executable at \(path)."
         case .missingSourceApp(let path):
             return "Could not find the source app at \(path)."
         case .openFailed(let message):
@@ -24,7 +27,8 @@ enum LaunchError: Error, CustomStringConvertible {
 }
 
 func run() throws {
-    guard let resourcesURL = Bundle.main.resourceURL as URL? else {
+    guard let bundleURL = Bundle.main.bundleURL as URL?,
+          let resourcesURL = Bundle.main.resourceURL as URL? else {
         throw LaunchError.missingBundle
     }
 
@@ -34,18 +38,59 @@ func run() throws {
     }
 
     let data = try Data(contentsOf: configURL)
-    guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-          let sourceAppPath = plist["SourceAppPath"] as? String else {
+    guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
         throw LaunchError.malformedConfig(configURL)
     }
 
+    if let linkedExecutable = plist["LinkedExecutable"] as? String {
+        try execLinkedExecutable(
+            bundleURL: bundleURL,
+            linkedExecutable: linkedExecutable,
+            configuredArguments: plist["Arguments"] as? [String] ?? []
+        )
+    }
+
+    guard let sourceAppPath = plist["SourceAppPath"] as? String else {
+        throw LaunchError.malformedConfig(configURL)
+    }
+
+    try openSourceApp(
+        sourceAppPath: sourceAppPath,
+        configuredArguments: plist["Arguments"] as? [String] ?? [],
+        openAsNewInstance: plist["OpenAsNewInstance"] as? Bool ?? false
+    )
+}
+
+private func execLinkedExecutable(bundleURL: URL, linkedExecutable: String, configuredArguments: [String]) throws -> Never {
+    let executableURL = bundleURL
+        .appendingPathComponent("Contents")
+        .appendingPathComponent("MacOS")
+        .appendingPathComponent(linkedExecutable)
+
+    guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
+        throw LaunchError.missingLinkedExecutable(executableURL.path)
+    }
+
+    let launcherPath = CommandLine.arguments.first ?? executableURL.path
+    let inheritedArguments = Array(CommandLine.arguments.dropFirst())
+    let arguments = [launcherPath] + configuredArguments + inheritedArguments
+    let cArguments = arguments.map { strdup($0) } + [nil]
+    defer {
+        for pointer in cArguments where pointer != nil {
+            free(pointer)
+        }
+    }
+
+    execv(executableURL.path, cArguments)
+    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+}
+
+private func openSourceApp(sourceAppPath: String, configuredArguments: [String], openAsNewInstance: Bool) throws {
     guard FileManager.default.fileExists(atPath: sourceAppPath) else {
         throw LaunchError.missingSourceApp(sourceAppPath)
     }
 
-    let configuredArguments = plist["Arguments"] as? [String] ?? []
     let inheritedArguments = Array(CommandLine.arguments.dropFirst())
-    let openAsNewInstance = plist["OpenAsNewInstance"] as? Bool ?? false
 
     var openArguments: [String] = []
     if openAsNewInstance {
