@@ -180,6 +180,12 @@ struct AppSettings: Codable {
     var showShortcut: KeyboardShortcut? = nil
     var windowSwitcherShortcut: KeyboardShortcut? = nil
     var nativeCommandTabShortcut: KeyboardShortcut? = nil
+    var switcherBlocklist: [SwitcherBlockedApp]? = nil
+}
+
+struct SwitcherBlockedApp: Codable, Equatable {
+    var id: String
+    var name: String
 }
 
 struct DisplayInfo {
@@ -671,6 +677,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var showShortcutField: ShortcutField!
     private var windowSwitcherShortcutField: ShortcutField!
     private var nativeCommandTabShortcutField: ShortcutField!
+    private var switcherBlocklistPopup: NSPopUpButton!
+    private var switcherBlocklistAddButton: NSButton!
+    private var switcherBlocklistStack: NSStackView!
     private var statusLabel: NSTextField!
     private var desktopFields: [String: NSTextField] = [:]
 
@@ -704,8 +713,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         menu.addItem(appMenuItem)
 
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Show SpaceSets", action: #selector(showSpaceSets(_:)), keyEquivalent: "")
-        appMenu.addItem(withTitle: "Quit SpaceSets", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(menuItem("Show SpaceSets", action: #selector(showSpaceSets(_:))))
+        appMenu.addItem(menuItem("Restart SpaceSets", action: #selector(restartSpaceSets(_:))))
+        let quitItem = NSMenuItem(title: "Quit SpaceSets", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quitItem.target = NSApp
+        appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu
         NSApp.mainMenu = menu
     }
@@ -727,6 +739,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         startAtLoginMenuItem = menuItem("Start at Login", action: #selector(toggleStartAtLogin(_:)))
         menu.addItem(startAtLoginMenuItem)
         menu.addItem(NSMenuItem.separator())
+        menu.addItem(menuItem("Restart SpaceSets", action: #selector(restartSpaceSets(_:))))
         let quitItem = NSMenuItem(title: "Quit SpaceSets", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         quitItem.target = NSApp
         menu.addItem(quitItem)
@@ -762,13 +775,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     private func buildWindow() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 940, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 660),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "SpaceSets"
-        window.minSize = NSSize(width: 820, height: 460)
+        window.minSize = NSSize(width: 860, height: 560)
         window.isReleasedWhenClosed = false
         window.center()
 
@@ -863,6 +876,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         detailStack.addArrangedSubview(monitorStack)
 
         detailStack.addArrangedSubview(makeShortcutSection())
+        detailStack.addArrangedSubview(makeSwitcherBlocklistSection())
 
         let actions = NSStackView()
         actions.orientation = .horizontal
@@ -893,7 +907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         detailStack.addArrangedSubview(actions)
         contentRow.addArrangedSubview(detailStack)
 
-        stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 860).isActive = true
+        stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 900).isActive = true
         return stack
     }
 
@@ -1018,6 +1032,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         nativeRow.addArrangedSubview(formLabel("Old Cmd+Tab"))
         nativeRow.addArrangedSubview(nativeCommandTabShortcutField)
         stack.addArrangedSubview(nativeRow)
+
+        return stack
+    }
+
+    private func makeSwitcherBlocklistSection() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 7
+
+        stack.addArrangedSubview(sectionTitle("Hidden Switcher Apps"))
+
+        let pickerRow = horizontalRow()
+        switcherBlocklistPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        switcherBlocklistPopup.widthAnchor.constraint(equalToConstant: 250).isActive = true
+        switcherBlocklistPopup.toolTip = "Choose one of the currently visible switcher apps to hide from the SpaceSets app switcher."
+
+        switcherBlocklistAddButton = NSButton(title: "Hide App", target: self, action: #selector(addSelectedSwitcherBlockedApp(_:)))
+        switcherBlocklistAddButton.bezelStyle = .rounded
+        switcherBlocklistAddButton.toolTip = "Add the selected app to the switcher blocklist."
+
+        let refreshButton = NSButton(title: "Refresh Apps", target: self, action: #selector(refreshSwitcherBlocklistOptions(_:)))
+        refreshButton.bezelStyle = .rounded
+        refreshButton.toolTip = "Rescan the apps currently available to the SpaceSets switcher."
+
+        pickerRow.addArrangedSubview(switcherBlocklistPopup)
+        pickerRow.addArrangedSubview(switcherBlocklistAddButton)
+        pickerRow.addArrangedSubview(refreshButton)
+        stack.addArrangedSubview(pickerRow)
+
+        switcherBlocklistStack = NSStackView()
+        switcherBlocklistStack.orientation = .vertical
+        switcherBlocklistStack.alignment = .leading
+        switcherBlocklistStack.spacing = 4
+        stack.addArrangedSubview(switcherBlocklistStack)
 
         return stack
     }
@@ -1278,6 +1327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private func refreshAll() {
         reloadCollectionTable()
         refreshShortcutFields()
+        refreshSwitcherBlocklistControls()
         isRefreshingSelection = true
         if let selectedID = settings.selectedConfigurationID,
            let index = settings.configurations.firstIndex(where: { $0.id == selectedID }) {
@@ -1381,6 +1431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if !window.isVisible {
             window.center()
         }
+        refreshSwitcherBlocklistControls()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -1393,7 +1444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
         switcherItems = availableSwitcherApplications()
         guard !switcherItems.isEmpty else {
-            setStatus("No running apps are available for the switcher.", isError: true)
+            setStatus("No unblocked running apps are available for the switcher.", isError: true)
             return
         }
 
@@ -1404,14 +1455,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         installSwitcherKeyMonitor()
     }
 
-    private func availableSwitcherApplications() -> [NSRunningApplication] {
+    private func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
         let visibleWindowPIDs = visibleApplicationProcessIDs()
         return NSWorkspace.shared.runningApplications
             .filter { application in
                 application.activationPolicy == .regular &&
                     !application.isTerminated &&
                     application.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
-                    visibleWindowPIDs.contains(application.processIdentifier)
+                    visibleWindowPIDs.contains(application.processIdentifier) &&
+                    (includeBlocked || !isSwitcherBlocked(application))
             }
             .sorted { lhs, rhs in
                 let lhsUsage = usageScore(for: lhs)
@@ -1424,6 +1476,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                 let rhsName = rhs.localizedName ?? rhs.bundleIdentifier ?? ""
                 return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
             }
+    }
+
+    private func switcherBlocklistCandidateApplications() -> [NSRunningApplication] {
+        availableSwitcherApplications(includeBlocked: true)
+            .filter { !isSwitcherBlocked($0) }
+    }
+
+    private func isSwitcherBlocked(_ application: NSRunningApplication) -> Bool {
+        guard let id = switcherAppIdentifier(for: application) else {
+            return false
+        }
+        return Set(currentSwitcherBlocklist.map(\.id)).contains(id)
+    }
+
+    private var currentSwitcherBlocklist: [SwitcherBlockedApp] {
+        settings.switcherBlocklist ?? []
+    }
+
+    private func switcherAppIdentifier(for application: NSRunningApplication) -> String? {
+        if let bundleIdentifier = application.bundleIdentifier,
+           !bundleIdentifier.isEmpty {
+            return bundleIdentifier
+        }
+
+        if let executablePath = application.executableURL?.path,
+           !executablePath.isEmpty {
+            return executablePath
+        }
+
+        return application.localizedName
+    }
+
+    private func switcherAppName(for application: NSRunningApplication) -> String {
+        application.localizedName ??
+            application.bundleIdentifier ??
+            application.executableURL?.lastPathComponent ??
+            "Unknown App"
     }
 
     private func visibleApplicationProcessIDs() -> Set<pid_t> {
@@ -1813,6 +1902,166 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         default:
             startAtLoginMenuItem.title = "Enable Start at Login"
         }
+    }
+
+    @objc private func refreshSwitcherBlocklistOptions(_ sender: Any?) {
+        refreshSwitcherBlocklistControls()
+        setStatus("Switcher app list refreshed.")
+    }
+
+    @objc private func addSelectedSwitcherBlockedApp(_ sender: Any?) {
+        guard let entry = switcherBlocklistPopup.selectedItem?.representedObject as? SwitcherBlockedApp else {
+            setStatus("No switcher app is available to hide.", isError: true)
+            return
+        }
+
+        var blocklist = currentSwitcherBlocklist
+        guard !blocklist.contains(where: { $0.id == entry.id }) else {
+            refreshSwitcherBlocklistControls()
+            setStatus("\(entry.name) is already hidden from the switcher.")
+            return
+        }
+
+        blocklist.append(entry)
+        settings.switcherBlocklist = sortedSwitcherBlocklist(blocklist)
+        store.save(settings)
+        refreshSwitcherBlocklistControls()
+        refreshVisibleSwitcherAfterBlocklistChange()
+        setStatus("Hidden \(entry.name) from the switcher.")
+    }
+
+    @objc private func removeSwitcherBlockedApp(_ sender: Any?) {
+        guard let button = sender as? NSButton,
+              let id = button.identifier?.rawValue else {
+            return
+        }
+
+        let blocklist = currentSwitcherBlocklist
+        guard let removedEntry = blocklist.first(where: { $0.id == id }) else {
+            refreshSwitcherBlocklistControls()
+            return
+        }
+
+        settings.switcherBlocklist = blocklist.filter { $0.id != id }
+        store.save(settings)
+        refreshSwitcherBlocklistControls()
+        refreshVisibleSwitcherAfterBlocklistChange()
+        setStatus("\(removedEntry.name) can appear in the switcher again.")
+    }
+
+    @objc private func restartSpaceSets(_ sender: Any?) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-n", Bundle.main.bundleURL.path]
+
+        do {
+            try process.run()
+            NSApp.terminate(nil)
+        } catch {
+            setStatus("Could not restart SpaceSets: \(error.localizedDescription)", isError: true)
+        }
+    }
+
+    private func refreshSwitcherBlocklistControls() {
+        guard switcherBlocklistPopup != nil,
+              switcherBlocklistAddButton != nil,
+              switcherBlocklistStack != nil else {
+            return
+        }
+
+        switcherBlocklistPopup.removeAllItems()
+        let candidates = switcherBlocklistCandidateEntries()
+        if candidates.isEmpty {
+            switcherBlocklistPopup.addItem(withTitle: "No visible apps to hide")
+            switcherBlocklistPopup.isEnabled = false
+            switcherBlocklistAddButton.isEnabled = false
+        } else {
+            for (entry, application) in candidates {
+                switcherBlocklistPopup.addItem(withTitle: entry.name)
+                let item = switcherBlocklistPopup.lastItem
+                item?.representedObject = entry
+                item?.image = application.icon
+            }
+            switcherBlocklistPopup.isEnabled = true
+            switcherBlocklistAddButton.isEnabled = true
+        }
+
+        rebuildSwitcherBlocklistRows()
+    }
+
+    private func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningApplication)] {
+        var seenIDs = Set<String>()
+        return switcherBlocklistCandidateApplications().compactMap { application in
+            guard let id = switcherAppIdentifier(for: application),
+                  seenIDs.insert(id).inserted else {
+                return nil
+            }
+
+            return (
+                SwitcherBlockedApp(id: id, name: switcherAppName(for: application)),
+                application
+            )
+        }
+    }
+
+    private func rebuildSwitcherBlocklistRows() {
+        guard switcherBlocklistStack != nil else {
+            return
+        }
+
+        for subview in switcherBlocklistStack.arrangedSubviews {
+            switcherBlocklistStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+
+        let entries = currentSwitcherBlocklist
+        guard !entries.isEmpty else {
+            let emptyLabel = NSTextField(labelWithString: "No hidden apps.")
+            emptyLabel.textColor = .secondaryLabelColor
+            emptyLabel.font = .systemFont(ofSize: 12)
+            switcherBlocklistStack.addArrangedSubview(emptyLabel)
+            return
+        }
+
+        for entry in entries {
+            let row = horizontalRow()
+
+            let label = NSTextField(labelWithString: entry.name)
+            label.lineBreakMode = .byTruncatingTail
+            label.toolTip = entry.id
+            label.widthAnchor.constraint(equalToConstant: 250).isActive = true
+
+            let removeButton = NSButton(title: "Show", target: self, action: #selector(removeSwitcherBlockedApp(_:)))
+            removeButton.bezelStyle = .rounded
+            removeButton.identifier = NSUserInterfaceItemIdentifier(entry.id)
+            removeButton.toolTip = "Remove \(entry.name) from the switcher blocklist."
+
+            row.addArrangedSubview(label)
+            row.addArrangedSubview(removeButton)
+            switcherBlocklistStack.addArrangedSubview(row)
+        }
+    }
+
+    private func sortedSwitcherBlocklist(_ blocklist: [SwitcherBlockedApp]) -> [SwitcherBlockedApp] {
+        blocklist.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private func refreshVisibleSwitcherAfterBlocklistChange() {
+        guard switcherPanel?.isVisible == true else {
+            return
+        }
+
+        switcherItems = availableSwitcherApplications()
+        guard !switcherItems.isEmpty else {
+            hideWindowSwitcher()
+            return
+        }
+
+        selectedSwitcherIndex = min(selectedSwitcherIndex, switcherItems.count - 1)
+        renderSwitcherItems()
+        showSwitcherPanel()
     }
 
     @objc private func addConfiguration(_ sender: Any?) {
