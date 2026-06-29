@@ -23,6 +23,7 @@ swiftc \
 swiftc \
   -O \
   -module-cache-path "$MODULE_CACHE_DIR" \
+  -framework AppKit \
   -o "$RESOURCES_DIR/SpaceSetsLauncher" \
   "$ROOT_DIR/Sources/SpaceSetsLauncher/main.swift"
 

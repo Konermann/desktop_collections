@@ -1,10 +1,10 @@
+import AppKit
 import Foundation
 
 enum LaunchError: Error, CustomStringConvertible {
     case missingBundle
     case missingConfig(URL)
     case malformedConfig(URL)
-    case missingLinkedExecutable(String)
     case missingSourceApp(String)
     case openFailed(String)
 
@@ -16,8 +16,6 @@ enum LaunchError: Error, CustomStringConvertible {
             return "Missing launch config at \(url.path)."
         case .malformedConfig(let url):
             return "Launch config is malformed at \(url.path)."
-        case .missingLinkedExecutable(let path):
-            return "Could not find the linked executable at \(path)."
         case .missingSourceApp(let path):
             return "Could not find the source app at \(path)."
         case .openFailed(let message):
@@ -26,103 +24,114 @@ enum LaunchError: Error, CustomStringConvertible {
     }
 }
 
-func run() throws {
-    guard let bundleURL = Bundle.main.bundleURL as URL?,
-          let resourcesURL = Bundle.main.resourceURL as URL? else {
-        throw LaunchError.missingBundle
-    }
+struct LaunchConfig {
+    var sourceAppPath: String
+    var sourceBundleIdentifier: String?
+    var arguments: [String]
+    var environment: [String: String]
 
-    let configURL = resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist")
-    guard FileManager.default.fileExists(atPath: configURL.path) else {
-        throw LaunchError.missingConfig(configURL)
-    }
+    static func load() throws -> LaunchConfig {
+        guard let resourcesURL = Bundle.main.resourceURL as URL? else {
+            throw LaunchError.missingBundle
+        }
 
-    let data = try Data(contentsOf: configURL)
-    guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
-        throw LaunchError.malformedConfig(configURL)
-    }
+        let configURL = resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist")
+        guard FileManager.default.fileExists(atPath: configURL.path) else {
+            throw LaunchError.missingConfig(configURL)
+        }
 
-    if let linkedExecutable = plist["LinkedExecutable"] as? String {
-        applyEnvironment(stringDictionary(from: plist["Environment"]))
-        try execLinkedExecutable(
-            bundleURL: bundleURL,
-            linkedExecutable: linkedExecutable,
-            configuredArguments: plist["Arguments"] as? [String] ?? []
+        let data = try Data(contentsOf: configURL)
+        guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let sourceAppPath = plist["SourceAppPath"] as? String else {
+            throw LaunchError.malformedConfig(configURL)
+        }
+
+        return LaunchConfig(
+            sourceAppPath: sourceAppPath,
+            sourceBundleIdentifier: plist["SourceBundleIdentifier"] as? String,
+            arguments: plist["Arguments"] as? [String] ?? [],
+            environment: stringDictionary(from: plist["Environment"])
         )
     }
-
-    guard let sourceAppPath = plist["SourceAppPath"] as? String else {
-        throw LaunchError.malformedConfig(configURL)
-    }
-
-    try openSourceApp(
-        sourceAppPath: sourceAppPath,
-        configuredArguments: plist["Arguments"] as? [String] ?? [],
-        openAsNewInstance: plist["OpenAsNewInstance"] as? Bool ?? false,
-        environment: stringDictionary(from: plist["Environment"])
-    )
 }
 
-private func applyEnvironment(_ environment: [String: String]) {
-    for (key, value) in environment {
-        setenv(key, value, 1)
-    }
-}
+final class LauncherDelegate: NSObject, NSApplicationDelegate {
+    private let config: LaunchConfig
+    private var statusItem: NSStatusItem?
+    private var timer: Timer?
+    private var hasSeenSourceApp = false
 
-private func stringDictionary(from value: Any?) -> [String: String] {
-    guard let dictionary = value as? [String: Any] else {
-        return [:]
-    }
-    return dictionary.reduce(into: [:]) { result, item in
-        if let stringValue = item.value as? String {
-            result[item.key] = stringValue
-        }
-    }
-}
-
-private func execLinkedExecutable(bundleURL: URL, linkedExecutable: String, configuredArguments: [String]) throws -> Never {
-    let executableURL = bundleURL
-        .appendingPathComponent("Contents")
-        .appendingPathComponent("MacOS")
-        .appendingPathComponent(linkedExecutable)
-
-    guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
-        throw LaunchError.missingLinkedExecutable(executableURL.path)
+    init(config: LaunchConfig) {
+        self.config = config
     }
 
-    let launcherPath = CommandLine.arguments.first ?? executableURL.path
-    let inheritedArguments = Array(CommandLine.arguments.dropFirst())
-    let arguments = [launcherPath] + configuredArguments + inheritedArguments
-    let cArguments = arguments.map { strdup($0) } + [nil]
-    defer {
-        for pointer in cArguments where pointer != nil {
-            free(pointer)
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        openSourceApp()
+        startSourceAppWatcher()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSourceApp()
+        return true
+    }
+
+    private func openSourceApp() {
+        do {
+            try launchSourceApp(config)
+        } catch {
+            showError(error)
         }
     }
 
-    execv(executableURL.path, cArguments)
-    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-}
-
-private func openSourceApp(sourceAppPath: String, configuredArguments: [String], openAsNewInstance: Bool, environment: [String: String]) throws {
-    guard FileManager.default.fileExists(atPath: sourceAppPath) else {
-        throw LaunchError.missingSourceApp(sourceAppPath)
+    private func startSourceAppWatcher() {
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.checkSourceApp()
+        }
     }
 
-    applyEnvironment(environment)
+    private func checkSourceApp() {
+        guard let bundleIdentifier = config.sourceBundleIdentifier else {
+            return
+        }
 
-    let inheritedArguments = Array(CommandLine.arguments.dropFirst())
+        let isRunning = NSWorkspace.shared.runningApplications.contains { app in
+            app.bundleIdentifier == bundleIdentifier
+        }
+
+        if isRunning {
+            hasSeenSourceApp = true
+        } else if hasSeenSourceApp {
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func showError(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "Could not open source app"
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+}
+
+private func launchSourceApp(_ config: LaunchConfig) throws {
+    guard FileManager.default.fileExists(atPath: config.sourceAppPath) else {
+        throw LaunchError.missingSourceApp(config.sourceAppPath)
+    }
 
     var openArguments: [String] = []
-    if openAsNewInstance {
-        openArguments.append("-n")
+    for key in config.environment.keys.sorted() {
+        if let value = config.environment[key] {
+            openArguments.append("--env")
+            openArguments.append("\(key)=\(value)")
+        }
     }
-    openArguments.append(sourceAppPath)
+    openArguments.append(config.sourceAppPath)
 
-    let appArguments = configuredArguments + inheritedArguments
-    if !appArguments.isEmpty {
+    if !config.arguments.isEmpty {
         openArguments.append("--args")
-        openArguments.append(contentsOf: appArguments)
+        openArguments.append(contentsOf: config.arguments)
     }
 
     let process = Process()
@@ -144,8 +153,23 @@ private func openSourceApp(sourceAppPath: String, configuredArguments: [String],
     }
 }
 
+private func stringDictionary(from value: Any?) -> [String: String] {
+    guard let dictionary = value as? [String: Any] else {
+        return [:]
+    }
+    return dictionary.reduce(into: [:]) { result, item in
+        if let stringValue = item.value as? String {
+            result[item.key] = stringValue
+        }
+    }
+}
+
 do {
-    try run()
+    let config = try LaunchConfig.load()
+    let application = NSApplication.shared
+    let delegate = LauncherDelegate(config: config)
+    application.delegate = delegate
+    application.run()
 } catch {
     let message = "SpaceSetsLauncher: \(error)\n"
     FileHandle.standardError.write(Data(message.utf8))

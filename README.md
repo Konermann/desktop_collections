@@ -34,9 +34,9 @@ Choose an existing `.app`, enter a variant name, bundle ID, and optional launch 
 ~/Applications/SpaceSets Wrappers
 ```
 
-Each variant is an APFS copy-on-write clone with its own `CFBundleIdentifier`. It looks like a normal app bundle to macOS, Firefox, VS Code, and helper processes, but the file data is cloned instead of eagerly copied. This gives macOS a distinct Dock app identity without immediately duplicating a 500 MB app bundle on disk.
+Each variant is a tiny proxy app with its own `CFBundleIdentifier`. The proxy keeps its Dock identity alive and launches the original app bundle unchanged, similar to how Parallels exposes per-app Dock items while the real work is handled by another application. Firefox, VS Code, and other source apps keep their original bundle, profile data, signatures, helpers, and update path.
 
-For Firefox variants, SpaceSets adds `MOZ_LEGACY_PROFILES=1` to the app's launch environment so Firefox does not create a new profile just because the variant has a different app path. The generated app has its own Dock identity, so each variant can be kept in the Dock and assigned to a different Desktop.
+This means the variant Dock items remain separate, but the real app may also appear as a running Dock item because the real app is still the process that owns its windows. For Firefox, this is intentional: changing Firefox's bundle identity breaks profile selection and content-process sandboxing.
 
 Example arguments:
 
@@ -45,13 +45,10 @@ Example arguments:
 --user-data-dir /Users/you/Library/Application Support/Code-Space-A
 ```
 
-If you leave arguments empty, SpaceSets leaves the original executable untouched inside the clone. This is the most compatible mode for browsers. If you enter arguments, SpaceSets inserts its tiny launcher under the original executable name and moves the real executable aside inside the cloned bundle.
-
 After creating a variant, open it once, keep it in the Dock, and use the variant Dock item's Options menu to assign it to the desired Desktop.
 
 ## Notes
 
-- Variants made by older SpaceSets builds were full copies, open-forwarding wrappers, or symlinked bundles. Delete those and recreate them to get the APFS clone format.
-- Finder and `du` may show the logical app size for APFS clones even when storage blocks are shared copy-on-write.
-- If Firefox still opens the wrong profile, put an explicit profile argument in the variant, such as `-P default-release` or `--profile /Users/you/Library/Application Support/Firefox/Profiles/example.default-release`.
-- Recreate variants after updating the source app so the cloned app bundle matches the new version.
+- Variants made by older SpaceSets builds were full copies, APFS clones, open-forwarding wrappers, or symlinked bundles. Delete those and recreate them to get persistent proxy wrappers.
+- A proxy wrapper can influence where a launch starts because clicking an assigned Dock item switches Spaces before it opens the source app. It cannot make Firefox-owned windows become windows of the proxy app.
+- If you want a Firefox variant to always open a new window, use Firefox command-line arguments such as `--new-window about:blank`.

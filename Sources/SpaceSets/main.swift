@@ -263,65 +263,65 @@ enum VariantCreator {
 
     static func createVariant(sourceApp: URL, name: String, bundleID: String, arguments: [String], launcherURL: URL) throws -> URL {
         let destination = try uniqueDestination(in: wrappersDirectory(), name: name)
-        try cloneAppBundle(sourceApp: sourceApp, destination: destination)
-
         let contentsURL = destination.appendingPathComponent("Contents", isDirectory: true)
         let macOSURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
         let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
-        let infoURL = contentsURL.appendingPathComponent("Info.plist")
-        let data = try Data(contentsOf: infoURL)
-        var format = PropertyListSerialization.PropertyListFormat.xml
-        guard var info = try PropertyListSerialization.propertyList(from: data, options: [.mutableContainersAndLeaves], format: &format) as? [String: Any] else {
-            throw SpaceSetsError.message("Could not read Info.plist from \(sourceApp.lastPathComponent).")
-        }
 
-        guard let originalExecutable = info["CFBundleExecutable"] as? String,
-              !originalExecutable.isEmpty else {
-            throw SpaceSetsError.message("\(sourceApp.lastPathComponent) does not declare a CFBundleExecutable.")
-        }
+        try FileManager.default.createDirectory(at: macOSURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
 
         let sourceInfoURL = sourceApp
             .appendingPathComponent("Contents")
             .appendingPathComponent("Info.plist")
         let sourceInfoData = try Data(contentsOf: sourceInfoURL)
-        let sourceInfo = (try? PropertyListSerialization.propertyList(from: sourceInfoData, options: [], format: nil) as? [String: Any]) ?? [:]
-        let sourceBundleID = sourceInfo["CFBundleIdentifier"] as? String ?? info["CFBundleIdentifier"] as? String ?? ""
-        let environment = defaultEnvironment(sourceBundleID: sourceBundleID)
-
-        if !arguments.isEmpty {
-            try installLauncher(
-                launcherURL: launcherURL,
-                macOSURL: macOSURL,
-                resourcesURL: resourcesURL,
-                originalExecutable: originalExecutable,
-                arguments: arguments,
-                environment: environment,
-                sourceApp: sourceApp,
-                sourceBundleID: sourceBundleID
-            )
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        guard let sourceInfo = try PropertyListSerialization.propertyList(from: sourceInfoData, options: [], format: &format) as? [String: Any] else {
+            throw SpaceSetsError.message("Could not read Info.plist from \(sourceApp.lastPathComponent).")
         }
 
-        info["CFBundleIdentifier"] = bundleID
-        info["CFBundleName"] = name
-        info["CFBundleDisplayName"] = name
-        info["CFBundleExecutable"] = originalExecutable
-        info["LSMultipleInstancesProhibited"] = false
-        info["SpaceSetsSourceApp"] = sourceApp.path
-        info["SpaceSetsSourceBundleIdentifier"] = sourceBundleID
-        info["SpaceSetsOriginalExecutable"] = originalExecutable
+        let launcherName = "SpaceSetsLauncher"
+        let launcherDestination = macOSURL.appendingPathComponent(launcherName)
+        try FileManager.default.copyItem(at: launcherURL, to: launcherDestination)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: 0o755)],
+            ofItemAtPath: launcherDestination.path
+        )
 
-        if !environment.isEmpty {
-            var launchEnvironment = stringDictionary(from: info["LSEnvironment"])
-            for (key, value) in environment {
-                launchEnvironment[key] = value
-            }
-            info["LSEnvironment"] = launchEnvironment
+        let sourceBundleID = sourceInfo["CFBundleIdentifier"] as? String ?? ""
+        var info: [String: Any] = [
+            "CFBundleDevelopmentRegion": sourceInfo["CFBundleDevelopmentRegion"] as? String ?? "en",
+            "CFBundleExecutable": launcherName,
+            "CFBundleIdentifier": bundleID,
+            "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleName": name,
+            "CFBundleDisplayName": name,
+            "CFBundlePackageType": "APPL",
+            "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": "1",
+            "LSMinimumSystemVersion": "13.0",
+            "NSHighResolutionCapable": true,
+            "SpaceSetsSourceApp": sourceApp.path,
+            "SpaceSetsSourceBundleIdentifier": sourceBundleID
+        ]
+
+        if let iconName = try copyIconIfPossible(sourceInfo: sourceInfo, sourceApp: sourceApp, resourcesURL: resourcesURL) {
+            info["CFBundleIconFile"] = iconName
         }
 
+        let infoURL = contentsURL.appendingPathComponent("Info.plist")
         let newInfoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try newInfoData.write(to: infoURL, options: .atomic)
 
-        try run("/usr/bin/codesign", arguments: ["--force", "--deep", "--sign", "-", destination.path])
+        let launchConfig: [String: Any] = [
+            "SourceAppPath": sourceApp.path,
+            "SourceBundleIdentifier": sourceBundleID,
+            "Arguments": arguments
+        ]
+
+        let launchConfigData = try PropertyListSerialization.data(fromPropertyList: launchConfig, format: .xml, options: 0)
+        try launchConfigData.write(to: resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist"), options: .atomic)
+
+        try run("/usr/bin/codesign", arguments: ["--force", "--sign", "-", destination.path])
         return destination
     }
 
@@ -364,60 +364,32 @@ enum VariantCreator {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func cloneAppBundle(sourceApp: URL, destination: URL) throws {
-        try run("/bin/cp", arguments: ["-cR", sourceApp.path, destination.path])
+    private static func copyIconIfPossible(sourceInfo: [String: Any], sourceApp: URL, resourcesURL: URL) throws -> String? {
+        guard let rawIconName = sourceInfo["CFBundleIconFile"] as? String,
+              let sourceIconURL = iconURL(named: rawIconName, in: sourceApp) else {
+            return nil
+        }
+
+        let iconFileName = sourceIconURL.lastPathComponent
+        try FileManager.default.copyItem(at: sourceIconURL, to: resourcesURL.appendingPathComponent(iconFileName))
+        return iconFileName
     }
 
-    private static func installLauncher(launcherURL: URL, macOSURL: URL, resourcesURL: URL, originalExecutable: String, arguments: [String], environment: [String: String], sourceApp: URL, sourceBundleID: String) throws {
-        let originalExecutableURL = macOSURL.appendingPathComponent(originalExecutable)
-        let linkedExecutableURL = macOSURL.appendingPathComponent(linkedExecutableName(for: originalExecutable))
-
-        if FileManager.default.fileExists(atPath: linkedExecutableURL.path) {
-            try FileManager.default.removeItem(at: linkedExecutableURL)
+    private static func iconURL(named rawIconName: String, in sourceApp: URL) -> URL? {
+        let resourcesURL = sourceApp
+            .appendingPathComponent("Contents")
+            .appendingPathComponent("Resources", isDirectory: true)
+        let rawURL = resourcesURL.appendingPathComponent(rawIconName)
+        if FileManager.default.fileExists(atPath: rawURL.path) {
+            return rawURL
         }
 
-        try FileManager.default.moveItem(at: originalExecutableURL, to: linkedExecutableURL)
-        try FileManager.default.copyItem(at: launcherURL, to: originalExecutableURL)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: 0o755)],
-            ofItemAtPath: originalExecutableURL.path
-        )
-
-        var launchConfig: [String: Any] = [
-            "SourceAppPath": sourceApp.path,
-            "SourceBundleIdentifier": sourceBundleID,
-            "LinkedExecutable": linkedExecutableName(for: originalExecutable),
-            "Arguments": arguments
-        ]
-        if !environment.isEmpty {
-            launchConfig["Environment"] = environment
+        let icnsURL = rawURL.appendingPathExtension("icns")
+        if FileManager.default.fileExists(atPath: icnsURL.path) {
+            return icnsURL
         }
 
-        let launchConfigData = try PropertyListSerialization.data(fromPropertyList: launchConfig, format: .xml, options: 0)
-        try launchConfigData.write(to: resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist"), options: .atomic)
-    }
-
-    private static func linkedExecutableName(for originalExecutable: String) -> String {
-        ".SpaceSetsOriginal-\(originalExecutable)"
-    }
-
-    private static func defaultEnvironment(sourceBundleID: String) -> [String: String] {
-        let normalizedBundleID = sourceBundleID.lowercased()
-        if normalizedBundleID.contains("mozilla.firefox") {
-            return ["MOZ_LEGACY_PROFILES": "1"]
-        }
-        return [:]
-    }
-
-    private static func stringDictionary(from value: Any?) -> [String: String] {
-        guard let dictionary = value as? [String: Any] else {
-            return [:]
-        }
-        return dictionary.reduce(into: [:]) { result, item in
-            if let stringValue = item.value as? String {
-                result[item.key] = stringValue
-            }
-        }
+        return nil
     }
 }
 
