@@ -1,6 +1,6 @@
 # SpaceSets
 
-SpaceSets is a minimal macOS utility for saving named monitor-to-desktop presets, such as Desktop 1/2/3 on three displays for one set and Desktop 4/5/6 for another.
+SpaceSets is a minimal macOS utility for cycling coordinated desktop collections across multiple displays.
 
 ## Build
 
@@ -11,17 +11,27 @@ open build/SpaceSets.app
 
 The build only needs the Apple command line tools. It creates `build/SpaceSets.app`.
 
-## Desktop Presets
+## Desktop Collections
 
-SpaceSets applies a preset by moving the pointer to each display and posting the standard Control+number desktop shortcut for that display. This keeps the app small and avoids private Mission Control APIs.
+SpaceSets defaults to macOS's monitor-owned desktop numbering. With three displays and three desktops per display, the generated collections are:
 
-Before using Apply:
+```text
+Collection 1: 1+4+7
+Collection 2: 2+5+8
+Collection 3: 3+6+9
+```
+
+Use Control+Option+Right and Control+Option+Left to cycle through collections. The Previous and Next buttons use the same path. Each collection remains editable, so you can reuse desktop numbers for shared/custom layouts.
+
+Before using SpaceSets:
 
 1. Turn on "Displays have separate Spaces" in macOS Desktop & Dock settings.
 2. Enable the "Switch to Desktop 1" through "Switch to Desktop 9" keyboard shortcuts in Keyboard Shortcuts > Mission Control.
-3. Grant SpaceSets Accessibility permission when macOS prompts.
+3. Grant SpaceSets Accessibility permission when macOS prompts, then keep SpaceSets running.
 
-The built-in apply method supports Desktops 1 through 9. macOS does not provide a public API for directly assigning Spaces to displays.
+SpaceSets tracks the currently selected collection internally. If you switch Spaces outside SpaceSets, select or apply the matching collection to sync that state again.
+
+The built-in switch method supports Desktops 1 through 9. macOS does not provide a public API for directly assigning Spaces to displays.
 
 ## Notes
 

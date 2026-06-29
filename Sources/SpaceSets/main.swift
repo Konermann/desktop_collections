@@ -46,6 +46,7 @@ final class SettingsStore {
         if let data = try? Data(contentsOf: url),
            var settings = try? JSONDecoder().decode(AppSettings.self, from: data),
            !settings.configurations.isEmpty {
+            migrateLegacyDefaultsIfNeeded(&settings, displays: displays)
             normalize(&settings, displays: displays)
             return settings
         }
@@ -68,10 +69,15 @@ final class SettingsStore {
     }
 
     private func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+        let collectionCount = max(settings.configurations.count, Self.defaultCollectionCount(displays: displays))
         for index in settings.configurations.indices {
             for (displayIndex, display) in displays.enumerated() {
                 if settings.configurations[index].assignments[display.id] == nil {
-                    settings.configurations[index].assignments[display.id] = displayIndex + 1
+                    settings.configurations[index].assignments[display.id] = Self.defaultDesktopNumber(
+                        displayIndex: displayIndex,
+                        collectionIndex: index,
+                        collectionCount: collectionCount
+                    )
                 }
             }
         }
@@ -82,23 +88,65 @@ final class SettingsStore {
         }
     }
 
+    private func migrateLegacyDefaultsIfNeeded(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+        guard settings.configurations.count == 2,
+              settings.configurations[0].name == "Configuration A",
+              settings.configurations[1].name == "Configuration B",
+              isLegacyDefaultConfiguration(settings, displays: displays) else {
+            return
+        }
+
+        settings.configurations = Self.defaultConfigurations(displays: displays)
+        settings.selectedConfigurationID = settings.configurations.first?.id
+    }
+
+    private func isLegacyDefaultConfiguration(_ settings: AppSettings, displays: [DisplayInfo]) -> Bool {
+        let displayCount = max(displays.count, 1)
+        for (displayIndex, display) in displays.enumerated() {
+            guard settings.configurations[0].assignments[display.id] == displayIndex + 1,
+                  settings.configurations[1].assignments[display.id] == displayCount + displayIndex + 1 else {
+                return false
+            }
+        }
+        return true
+    }
+
     static func defaultConfigurations(displays: [DisplayInfo]) -> [DesktopConfiguration] {
-        let count = max(displays.count, 1)
-        let a = DesktopConfiguration(
-            id: UUID(),
-            name: "Configuration A",
-            assignments: Dictionary(uniqueKeysWithValues: displays.enumerated().map { index, display in
-                (display.id, index + 1)
-            })
-        )
-        let b = DesktopConfiguration(
-            id: UUID(),
-            name: "Configuration B",
-            assignments: Dictionary(uniqueKeysWithValues: displays.enumerated().map { index, display in
-                (display.id, count + index + 1)
-            })
-        )
-        return [a, b]
+        let collectionCount = defaultCollectionCount(displays: displays)
+        return (0..<collectionCount).map { collectionIndex in
+            DesktopConfiguration(
+                id: UUID(),
+                name: "Collection \(collectionIndex + 1)",
+                assignments: defaultAssignments(
+                    displays: displays,
+                    collectionIndex: collectionIndex,
+                    collectionCount: collectionCount
+                )
+            )
+        }
+    }
+
+    static func defaultCollectionCount(displays: [DisplayInfo]) -> Int {
+        let displayCount = max(displays.count, 1)
+        return max(1, 9 / displayCount)
+    }
+
+    static func defaultAssignments(displays: [DisplayInfo], collectionIndex: Int, collectionCount: Int) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: displays.enumerated().map { displayIndex, display in
+            (
+                display.id,
+                defaultDesktopNumber(
+                    displayIndex: displayIndex,
+                    collectionIndex: collectionIndex,
+                    collectionCount: collectionCount
+                )
+            )
+        })
+    }
+
+    static func defaultDesktopNumber(displayIndex: Int, collectionIndex: Int, collectionCount: Int) -> Int {
+        let desktopNumber = displayIndex * collectionCount + collectionIndex + 1
+        return desktopNumber <= 9 ? desktopNumber : min(displayIndex + 1, 9)
     }
 }
 
@@ -111,6 +159,7 @@ extension JSONEncoder {
 }
 
 enum SpaceSwitcher {
+    private static let controlKeyCode: CGKeyCode = 59
     private static let keyCodes: [Int: CGKeyCode] = [
         1: 18,
         2: 19,
@@ -123,13 +172,16 @@ enum SpaceSwitcher {
         9: 25
     ]
 
+    static func requestAccessibilityPrompt() {
+        _ = isAccessibilityTrusted(prompt: true)
+    }
+
     static func apply(configuration: DesktopConfiguration, displays: [DisplayInfo]) throws {
         guard !displays.isEmpty else {
             throw SpaceSetsError.message("No displays were detected.")
         }
 
-        let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        guard AXIsProcessTrustedWithOptions(options) else {
+        guard isAccessibilityTrusted(prompt: true) else {
             throw SpaceSetsError.message("Grant Accessibility access to SpaceSets, then try Apply again.")
         }
 
@@ -137,44 +189,55 @@ enum SpaceSwitcher {
             throw SpaceSetsError.message("Could not create a keyboard event source.")
         }
 
-        let originalMouseLocation = CGEvent(source: source)?.location
-        let desktopFrame = displays.map(\.frame).reduce(NSRect.null) { partial, frame in
-            partial.union(frame)
-        }
-
+        var seenDesktopNumbers = Set<Int>()
+        var keyCodesToPost: [CGKeyCode] = []
         for display in displays {
             let desktopNumber = configuration.assignments[display.id] ?? 1
             guard let keyCode = keyCodes[desktopNumber] else {
                 throw SpaceSetsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 9.")
             }
 
-            CGWarpMouseCursorPosition(quartzPoint(for: display.frame, in: desktopFrame))
-            usleep(150_000)
-            postControlKey(keyCode, source: source)
-            usleep(350_000)
+            if seenDesktopNumbers.insert(desktopNumber).inserted {
+                keyCodesToPost.append(keyCode)
+            }
         }
 
-        if let originalMouseLocation {
-            CGWarpMouseCursorPosition(originalMouseLocation)
+        postControlChord(keyCodesToPost, source: source)
+    }
+
+    private static func isAccessibilityTrusted(prompt: Bool) -> Bool {
+        let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt]
+        return AXIsProcessTrustedWithOptions(options)
+    }
+
+    private static func postControlChord(_ keyCodes: [CGKeyCode], source: CGEventSource) {
+        guard !keyCodes.isEmpty else {
+            return
         }
-    }
 
-    private static func quartzPoint(for frame: NSRect, in desktopFrame: NSRect) -> CGPoint {
-        CGPoint(
-            x: frame.midX,
-            y: desktopFrame.maxY - frame.midY
-        )
-    }
-
-    private static func postControlKey(_ keyCode: CGKeyCode, source: CGEventSource) {
         let flags: CGEventFlags = .maskControl
-        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
-        keyDown?.flags = flags
-        keyDown?.post(tap: .cghidEventTap)
+        postKey(controlKeyCode, keyDown: true, flags: flags, source: source)
+        usleep(20_000)
 
-        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        keyUp?.flags = flags
-        keyUp?.post(tap: .cghidEventTap)
+        for keyCode in keyCodes {
+            postKey(keyCode, keyDown: true, flags: flags, source: source)
+            usleep(8_000)
+        }
+
+        usleep(30_000)
+
+        for keyCode in keyCodes.reversed() {
+            postKey(keyCode, keyDown: false, flags: flags, source: source)
+            usleep(8_000)
+        }
+
+        postKey(controlKeyCode, keyDown: false, flags: [], source: source)
+    }
+
+    private static func postKey(_ keyCode: CGKeyCode, keyDown: Bool, flags: CGEventFlags, source: CGEventSource) {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: keyDown)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
     }
 }
 
@@ -182,6 +245,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = SettingsStore()
     private var settings = AppSettings(selectedConfigurationID: nil, configurations: [])
     private var displays: [DisplayInfo] = []
+    private var globalHotKeyMonitor: Any?
+    private var localHotKeyMonitor: Any?
+    private var isCyclingCollection = false
 
     private var window: NSWindow!
     private var configurationPopup: NSPopUpButton!
@@ -196,10 +262,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings = store.load(displays: displays)
         buildWindow()
         refreshAll()
+        installHotKeyMonitors()
+        SpaceSwitcher.requestAccessibilityPrompt()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        removeHotKeyMonitors()
     }
 
     private func buildMenu() {
@@ -263,7 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        stack.addArrangedSubview(sectionTitle("Desktop Sets"))
+        stack.addArrangedSubview(sectionTitle("Desktop Collections"))
 
         let controls = NSStackView()
         controls.orientation = .horizontal
@@ -306,15 +378,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let saveButton = NSButton(title: "Save", target: self, action: #selector(saveConfiguration(_:)))
         saveButton.bezelStyle = .rounded
 
+        let previousButton = NSButton(title: "Previous", target: self, action: #selector(cyclePreviousCollection(_:)))
+        previousButton.bezelStyle = .rounded
+        previousButton.toolTip = "Control+Option+Left"
+
         let applyButton = NSButton(title: "Apply", target: self, action: #selector(applyConfiguration(_:)))
         applyButton.bezelStyle = .rounded
         applyButton.keyEquivalent = "\r"
 
+        let nextButton = NSButton(title: "Next", target: self, action: #selector(cycleNextCollection(_:)))
+        nextButton.bezelStyle = .rounded
+        nextButton.toolTip = "Control+Option+Right"
+
         actions.addArrangedSubview(saveButton)
+        actions.addArrangedSubview(previousButton)
         actions.addArrangedSubview(applyButton)
+        actions.addArrangedSubview(nextButton)
         stack.addArrangedSubview(actions)
         stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 620).isActive = true
         return stack
+    }
+
+    private func installHotKeyMonitors() {
+        globalHotKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            DispatchQueue.main.async {
+                _ = self?.handleCycleHotKey(event)
+            }
+        }
+
+        localHotKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard self?.handleCycleHotKey(event) == true else {
+                return event
+            }
+            return nil
+        }
+    }
+
+    private func removeHotKeyMonitors() {
+        if let globalHotKeyMonitor {
+            NSEvent.removeMonitor(globalHotKeyMonitor)
+            self.globalHotKeyMonitor = nil
+        }
+
+        if let localHotKeyMonitor {
+            NSEvent.removeMonitor(localHotKeyMonitor)
+            self.localHotKeyMonitor = nil
+        }
+    }
+
+    @discardableResult
+    private func handleCycleHotKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard modifiers.contains(.control),
+              modifiers.contains(.option),
+              !modifiers.contains(.command),
+              !modifiers.contains(.shift) else {
+            return false
+        }
+
+        switch event.keyCode {
+        case 123:
+            cycleCollection(delta: -1)
+            return true
+        case 124:
+            cycleCollection(delta: 1)
+            return true
+        default:
+            return false
+        }
     }
 
     private func refreshAll() {
@@ -410,14 +541,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func addConfiguration(_ sender: Any?) {
         saveFieldsIntoSelectedConfiguration()
-        let nextLetter = Character(UnicodeScalar(65 + min(settings.configurations.count, 25))!)
-        let offset = max(displays.count, 1) * settings.configurations.count
+        let defaultCollectionCount = SettingsStore.defaultCollectionCount(displays: displays)
+        let collectionIndex = settings.configurations.count
+        let assignments: [String: Int]
+        if collectionIndex < defaultCollectionCount {
+            assignments = SettingsStore.defaultAssignments(
+                displays: displays,
+                collectionIndex: collectionIndex,
+                collectionCount: defaultCollectionCount
+            )
+        } else {
+            assignments = selectedConfiguration?.assignments ?? [:]
+        }
+
         let configuration = DesktopConfiguration(
             id: UUID(),
-            name: "Configuration \(nextLetter)",
-            assignments: Dictionary(uniqueKeysWithValues: displays.enumerated().map { index, display in
-                (display.id, offset + index + 1)
-            })
+            name: "Collection \(settings.configurations.count + 1)",
+            assignments: assignments
         )
         settings.configurations.append(configuration)
         settings.selectedConfigurationID = configuration.id
@@ -428,7 +568,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func removeConfiguration(_ sender: Any?) {
         guard settings.configurations.count > 1,
               let index = selectedConfigurationIndex else {
-            setStatus("Keep at least one configuration.")
+            setStatus("Keep at least one collection.")
             return
         }
         settings.configurations.remove(at: index)
@@ -440,10 +580,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func refreshDisplays(_ sender: Any?) {
         saveFieldsIntoSelectedConfiguration()
         reloadDisplays()
+        let collectionCount = max(settings.configurations.count, SettingsStore.defaultCollectionCount(displays: displays))
         for index in settings.configurations.indices {
             for (displayIndex, display) in displays.enumerated() {
                 if settings.configurations[index].assignments[display.id] == nil {
-                    settings.configurations[index].assignments[display.id] = displayIndex + 1
+                    settings.configurations[index].assignments[display.id] = SettingsStore.defaultDesktopNumber(
+                        displayIndex: displayIndex,
+                        collectionIndex: index,
+                        collectionCount: collectionCount
+                    )
                 }
             }
         }
@@ -463,13 +608,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.save(settings)
 
         guard let configuration = selectedConfiguration else {
-            setStatus("Select a configuration first.", isError: true)
+            setStatus("Select a collection first.", isError: true)
             return
         }
 
+        apply(configuration: configuration)
+    }
+
+    @objc private func cyclePreviousCollection(_ sender: Any?) {
+        cycleCollection(delta: -1)
+    }
+
+    @objc private func cycleNextCollection(_ sender: Any?) {
+        cycleCollection(delta: 1)
+    }
+
+    private func cycleCollection(delta: Int) {
+        guard !isCyclingCollection else {
+            return
+        }
+
+        saveFieldsIntoSelectedConfiguration()
+        guard !settings.configurations.isEmpty else {
+            setStatus("Create a collection first.", isError: true)
+            return
+        }
+
+        let count = settings.configurations.count
+        let currentIndex = selectedConfigurationIndex ?? 0
+        let nextIndex = (currentIndex + delta + count) % count
+        settings.selectedConfigurationID = settings.configurations[nextIndex].id
+        store.save(settings)
+        refreshAll()
+
+        isCyclingCollection = true
+        defer {
+            isCyclingCollection = false
+        }
+
+        apply(configuration: settings.configurations[nextIndex])
+    }
+
+    private func apply(configuration: DesktopConfiguration) {
         do {
             try SpaceSwitcher.apply(configuration: configuration, displays: displays)
-            setStatus("Applied \(configuration.name).")
+            setStatus("Applied \(configuration.name): \(desktopSummary(for: configuration)).")
         } catch {
             setStatus(error.localizedDescription, isError: true)
         }
@@ -485,6 +668,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings.configurations[index].assignments[displayID] = value
             }
         }
+    }
+
+    private func desktopSummary(for configuration: DesktopConfiguration) -> String {
+        displays
+            .compactMap { configuration.assignments[$0.id] }
+            .map(String.init)
+            .joined(separator: "+")
     }
 
     private func setStatus(_ message: String, isError: Bool = false) {
