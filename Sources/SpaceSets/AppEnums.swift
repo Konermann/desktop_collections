@@ -11,6 +11,7 @@ enum SettingsTab: String, CaseIterable {
     case collections
     case shortcuts
     case appSwitcher
+    case spaces
 
     var title: String {
         switch self {
@@ -20,6 +21,70 @@ enum SettingsTab: String, CaseIterable {
             return "Shortcuts"
         case .appSwitcher:
             return "App Switcher"
+        case .spaces:
+            return "Spaces API"
+        }
+    }
+}
+
+enum SpacesCommand: String, CaseIterable {
+    case refresh
+    case screensHaveSeparateSpaces
+    case dataManagedDisplaySpaces
+    case dataMissionControlAXUIElementData
+    case focusedSpace
+    case spacesForScreen
+    case activeSpaceOnScreen
+    case activeSpaces
+    case allSpaces
+    case spaceDisplay
+    case spaceType
+    case windowsForSpace
+    case windowSpaces
+    case moveWindowToSpace
+    case toggleShowDesktop
+    case toggleMissionControl
+    case openMissionControl
+    case closeMissionControl
+    case toggleAppExpose
+    case toggleLaunchPad
+    case missionControlSpaceNames
+    case addSpaceToScreen
+    case gotoSpace
+    case removeSpace
+    case saveMissionControlWaitTime
+    case startWatcher
+    case stopWatcher
+
+    var title: String {
+        switch self {
+        case .refresh: return "Refresh"
+        case .screensHaveSeparateSpaces: return "Separate Spaces?"
+        case .dataManagedDisplaySpaces: return "Managed Display Data"
+        case .dataMissionControlAXUIElementData: return "Mission Control AX Tree"
+        case .focusedSpace: return "Focused Space"
+        case .spacesForScreen: return "Spaces For Screen"
+        case .activeSpaceOnScreen: return "Active Space On Screen"
+        case .activeSpaces: return "Active Spaces"
+        case .allSpaces: return "All Spaces"
+        case .spaceDisplay: return "Space Display"
+        case .spaceType: return "Space Type"
+        case .windowsForSpace: return "Windows For Space"
+        case .windowSpaces: return "Window Spaces"
+        case .moveWindowToSpace: return "Move Window To Space"
+        case .toggleShowDesktop: return "Toggle Show Desktop"
+        case .toggleMissionControl: return "Toggle Mission Control"
+        case .openMissionControl: return "Open Mission Control"
+        case .closeMissionControl: return "Close Mission Control"
+        case .toggleAppExpose: return "Toggle App Expose"
+        case .toggleLaunchPad: return "Toggle Launchpad"
+        case .missionControlSpaceNames: return "Space Names"
+        case .addSpaceToScreen: return "Add Space"
+        case .gotoSpace: return "Go To Space"
+        case .removeSpace: return "Remove Space"
+        case .saveMissionControlWaitTime: return "Save MC Wait"
+        case .startWatcher: return "Start Watcher"
+        case .stopWatcher: return "Stop Watcher"
         }
     }
 }

@@ -188,6 +188,7 @@ struct AppSettings: Codable {
     var switcherBlocklist: [SwitcherBlockedApp]? = nil
     var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
     var switcherCollectionAppsAreManual: Bool? = nil
+    var spacesMissionControlWaitTime: Double? = nil
 }
 
 struct SwitcherBlockedApp: Codable, Equatable {
@@ -223,4 +224,3 @@ enum SpaceSetsError: LocalizedError {
         }
     }
 }
-

@@ -75,6 +75,8 @@ func makeSettingsTabContent(for tab: SettingsTab) -> NSView {
         return makeShortcutsTab()
     case .appSwitcher:
         return makeAppSwitcherTab()
+    case .spaces:
+        return makeSpacesTab()
     }
 }
 
