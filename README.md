@@ -11,6 +11,20 @@ open build/SpaceSets.app
 
 The build only needs the Apple command line tools. It creates `build/SpaceSets.app`.
 
+### Stable Accessibility Permission During Development
+
+macOS Accessibility permission is tied to the app's code-signing identity. If SpaceSets is rebuilt with an ad-hoc signature, macOS can treat it as a different app and ask for Accessibility permission again.
+
+To avoid that, create a stable local code-signing certificate once:
+
+1. Open Keychain Access.
+2. Choose Keychain Access > Certificate Assistant > Create a Certificate.
+3. Name it `SpaceSets Local Code Signing`.
+4. Set Certificate Type to `Code Signing`.
+5. Enable `Let me override defaults`, continue through the defaults, and create it in the login keychain.
+
+After that, `./build.sh` signs with `SpaceSets Local Code Signing` automatically. You will likely need to grant Accessibility one more time after switching from ad-hoc signing to the local certificate, but rebuilds after that should keep the same permission. To use a different signing identity, set `SPACESETS_CODESIGN_IDENTITY` or put the identity name in `.spacesets-codesign-identity`.
+
 ## Desktop Collections
 
 SpaceSets defaults to macOS's monitor-owned desktop numbering. With three displays and three desktops per display, the generated collections are:
