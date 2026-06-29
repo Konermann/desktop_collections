@@ -168,6 +168,7 @@ func reloadDisplays() {
         let name = screen.localizedName.isEmpty ? fallbackName : screen.localizedName
         return DisplayInfo(id: displayID(for: screen, fallbackIndex: index), name: name, frame: screen.frame)
     }
+    refreshDesktopSpaceCache()
 }
 
 func displayID(for screen: NSScreen, fallbackIndex: Int) -> String {

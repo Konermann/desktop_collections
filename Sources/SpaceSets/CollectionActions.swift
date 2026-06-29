@@ -30,6 +30,7 @@ extension AppDelegate {
     settings.configurations.append(configuration)
     settings.selectedConfigurationID = configuration.id
     store.save(settings)
+    refreshDesktopSpaceCache()
     refreshAll()
 }
 
@@ -43,6 +44,7 @@ extension AppDelegate {
     settings.configurations.remove(at: index)
     settings.selectedConfigurationID = settings.configurations.first?.id
     store.save(settings)
+    refreshDesktopSpaceCache()
     refreshAll()
 }
 
@@ -63,6 +65,7 @@ extension AppDelegate {
         }
     }
     store.save(settings)
+    refreshDesktopSpaceCache()
     refreshAll()
     setStatus("Displays refreshed.")
 }
@@ -81,6 +84,7 @@ extension AppDelegate {
     }
 
     store.save(settings)
+    refreshDesktopSpaceCache()
     refreshAll()
     setStatus("Reset desktop numbers for \(collectionCount) collections.")
 }

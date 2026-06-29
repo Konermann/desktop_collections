@@ -45,6 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     let spacesAPI = HammerspoonSpaces()
     var settings = AppSettings(selectedConfigurationID: nil, configurations: [])
     var displays: [DisplayInfo] = []
+    var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] = [:]
+    var managedDisplayIDByDisplayID: [String: String] = [:]
+    var screenParametersObserver: NSObjectProtocol?
     var hotKeyEventHandler: EventHandlerRef?
     var previousHotKey: EventHotKeyRef?
     var nextHotKey: EventHotKeyRef?
@@ -110,11 +113,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         reloadDisplays()
         settings = store.load(displays: displays)
         spacesAPI.missionControlWaitTime = settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
+        refreshDesktopSpaceCache()
         store.save(settings)
         buildWindow()
         refreshAll()
         installHotKeyMonitors()
         installApplicationActivationObserver()
+        installScreenParametersObserver()
         ensureStartAtLoginEnabled()
         SpaceSwitcher.requestAccessibilityPrompt()
     }
@@ -125,6 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     func applicationWillTerminate(_ notification: Notification) {
         stopSpacesWatcher()
+        if let screenParametersObserver {
+            NotificationCenter.default.removeObserver(screenParametersObserver)
+            self.screenParametersObserver = nil
+        }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         removeHotKeyMonitors()
     }
