@@ -18,6 +18,7 @@ swiftc \
   -framework AppKit \
   -framework ApplicationServices \
   -framework Carbon \
+  -framework ServiceManagement \
   -o "$MACOS_DIR/SpaceSets" \
   "$ROOT_DIR/Sources/SpaceSets/main.swift"
 

@@ -3,6 +3,7 @@ import ApplicationServices
 import Carbon
 import CoreGraphics
 import Foundation
+import ServiceManagement
 
 struct DesktopConfiguration: Codable, Equatable {
     var id: UUID
@@ -24,6 +25,11 @@ struct KeyboardShortcut: Codable, Equatable {
         keyCode: 124,
         modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
         keyName: "Right"
+    )
+    static let defaultShow = KeyboardShortcut(
+        keyCode: 126,
+        modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
+        keyName: "Up"
     )
 
     var displayName: String {
@@ -160,6 +166,7 @@ struct AppSettings: Codable {
     var configurations: [DesktopConfiguration]
     var previousShortcut: KeyboardShortcut? = nil
     var nextShortcut: KeyboardShortcut? = nil
+    var showShortcut: KeyboardShortcut? = nil
 }
 
 struct DisplayInfo {
@@ -272,6 +279,9 @@ final class SettingsStore {
         }
         if settings.nextShortcut == nil {
             settings.nextShortcut = .defaultNext
+        }
+        if settings.showShortcut == nil {
+            settings.showShortcut = .defaultShow
         }
     }
 
@@ -515,6 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private static let hotKeySignature: OSType = 0x53505354
     private static let previousHotKeyID: UInt32 = 1
     private static let nextHotKeyID: UInt32 = 2
+    private static let showHotKeyID: UInt32 = 3
     private static let hotKeyCallback: EventHandlerUPP = { _, event, userData in
         guard let event,
               let userData else {
@@ -548,31 +559,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var hotKeyEventHandler: EventHandlerRef?
     private var previousHotKey: EventHotKeyRef?
     private var nextHotKey: EventHotKeyRef?
+    private var showHotKey: EventHotKeyRef?
     private var isCyclingCollection = false
     private var isRefreshingSelection = false
 
     private var window: NSWindow!
+    private var statusItem: NSStatusItem!
+    private var startAtLoginMenuItem: NSMenuItem!
     private var collectionTableView: NSTableView!
     private var monitorStack: NSStackView!
     private var previousShortcutField: ShortcutField!
     private var nextShortcutField: ShortcutField!
+    private var showShortcutField: ShortcutField!
     private var statusLabel: NSTextField!
     private var desktopFields: [String: NSTextField] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         buildMenu()
+        buildStatusItem()
         reloadDisplays()
         settings = store.load(displays: displays)
         store.save(settings)
         buildWindow()
         refreshAll()
         installHotKeyMonitors()
+        ensureStartAtLoginEnabled()
         SpaceSwitcher.requestAccessibilityPrompt()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -585,9 +602,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         menu.addItem(appMenuItem)
 
         let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Show SpaceSets", action: #selector(showSpaceSets(_:)), keyEquivalent: "")
         appMenu.addItem(withTitle: "Quit SpaceSets", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         NSApp.mainMenu = menu
+    }
+
+    private func buildStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "SpaceSets")
+            button.toolTip = "SpaceSets"
+        }
+
+        let menu = NSMenu()
+        menu.addItem(menuItem("Show SpaceSets", action: #selector(showSpaceSets(_:))))
+        menu.addItem(menuItem("Previous Collection", action: #selector(cyclePreviousCollection(_:))))
+        menu.addItem(menuItem("Next Collection", action: #selector(cycleNextCollection(_:))))
+        menu.addItem(NSMenuItem.separator())
+
+        startAtLoginMenuItem = menuItem("Start at Login", action: #selector(toggleStartAtLogin(_:)))
+        menu.addItem(startAtLoginMenuItem)
+        menu.addItem(NSMenuItem.separator())
+        let quitItem = NSMenuItem(title: "Quit SpaceSets", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        quitItem.target = NSApp
+        menu.addItem(quitItem)
+        statusItem.menu = menu
+        refreshStartAtLoginMenuItem()
+    }
+
+    private func menuItem(_ title: String, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        return item
     }
 
     private func buildWindow() {
@@ -599,6 +646,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         )
         window.title = "SpaceSets"
         window.minSize = NSSize(width: 820, height: 460)
+        window.isReleasedWhenClosed = false
         window.center()
 
         let contentView = NSView()
@@ -629,8 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         root.addArrangedSubview(statusLabel)
         statusLabel.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        window.orderOut(nil)
     }
 
     private func makeConfigurationSection() -> NSView {
@@ -798,6 +845,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         nextRow.addArrangedSubview(nextShortcutField)
         stack.addArrangedSubview(nextRow)
 
+        let showRow = horizontalRow()
+        showShortcutField = shortcutField()
+        showShortcutField.toolTip = "Click, then press the shortcut that should show or hide the SpaceSets window."
+        showShortcutField.onBeginRecording = { [weak self] in
+            self?.unregisterHotKeys()
+        }
+        showShortcutField.onEndRecording = { [weak self] in
+            self?.registerHotKeys()
+            self?.refreshShortcutFields()
+        }
+        showShortcutField.onShortcutChanged = { [weak self] shortcut in
+            self?.setShowShortcut(shortcut) ?? false
+        }
+        showRow.addArrangedSubview(formLabel("Show App"))
+        showRow.addArrangedSubview(showShortcutField)
+        stack.addArrangedSubview(showRow)
+
         return stack
     }
 
@@ -852,8 +916,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             id: Self.nextHotKeyID,
             storage: &nextHotKey
         )
+        let showStatus = registerHotKey(
+            currentShowShortcut,
+            id: Self.showHotKeyID,
+            storage: &showHotKey
+        )
 
-        if previousStatus != noErr || nextStatus != noErr {
+        if previousStatus != noErr || nextStatus != noErr || showStatus != noErr {
             setStatus("Could not register one or more shortcuts. Try a different key combination.", isError: true)
         }
     }
@@ -867,6 +936,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let nextHotKey {
             UnregisterEventHotKey(nextHotKey)
             self.nextHotKey = nil
+        }
+
+        if let showHotKey {
+            UnregisterEventHotKey(showHotKey)
+            self.showHotKey = nil
         }
     }
 
@@ -892,6 +966,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             cycleCollection(delta: -1)
         case Self.nextHotKeyID:
             cycleCollection(delta: 1)
+        case Self.showHotKeyID:
+            toggleSpaceSetsWindow()
         default:
             break
         }
@@ -905,8 +981,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         settings.nextShortcut ?? .defaultNext
     }
 
+    private var currentShowShortcut: KeyboardShortcut {
+        settings.showShortcut ?? .defaultShow
+    }
+
     private var isEditingShortcut: Bool {
-        window?.firstResponder === previousShortcutField || window?.firstResponder === nextShortcutField
+        window?.firstResponder === previousShortcutField ||
+            window?.firstResponder === nextShortcutField ||
+            window?.firstResponder === showShortcutField
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -1093,6 +1175,95 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         return settings.configurations[index]
     }
 
+    @objc private func showSpaceSets(_ sender: Any?) {
+        showSpaceSetsWindow()
+    }
+
+    private func toggleSpaceSetsWindow() {
+        if window.isVisible && NSApp.isActive {
+            window.orderOut(nil)
+        } else {
+            showSpaceSetsWindow()
+        }
+    }
+
+    private func showSpaceSetsWindow() {
+        if window == nil {
+            buildWindow()
+            refreshAll()
+        }
+
+        if !window.isVisible {
+            window.center()
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func ensureStartAtLoginEnabled() {
+        guard #available(macOS 13.0, *) else {
+            return
+        }
+
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            break
+        case .requiresApproval:
+            setStatus("Approve SpaceSets in System Settings > General > Login Items.", isError: true)
+        default:
+            do {
+                try SMAppService.mainApp.register()
+            } catch {
+                setStatus("Could not add SpaceSets to Login Items: \(error.localizedDescription)", isError: true)
+            }
+        }
+
+        refreshStartAtLoginMenuItem()
+    }
+
+    @objc private func toggleStartAtLogin(_ sender: Any?) {
+        guard #available(macOS 13.0, *) else {
+            setStatus("Start at Login requires macOS 13 or newer.", isError: true)
+            return
+        }
+
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+                setStatus("Removed SpaceSets from Login Items.")
+            } else {
+                try SMAppService.mainApp.register()
+                setStatus("Added SpaceSets to Login Items.")
+            }
+        } catch {
+            setStatus(error.localizedDescription, isError: true)
+        }
+
+        refreshStartAtLoginMenuItem()
+    }
+
+    private func refreshStartAtLoginMenuItem() {
+        guard startAtLoginMenuItem != nil else {
+            return
+        }
+
+        guard #available(macOS 13.0, *) else {
+            startAtLoginMenuItem.title = "Start at Login Unavailable"
+            startAtLoginMenuItem.isEnabled = false
+            return
+        }
+
+        startAtLoginMenuItem.isEnabled = true
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            startAtLoginMenuItem.title = "Disable Start at Login"
+        case .requiresApproval:
+            startAtLoginMenuItem.title = "Start at Login Requires Approval"
+        default:
+            startAtLoginMenuItem.title = "Enable Start at Login"
+        }
+    }
+
     @objc private func addConfiguration(_ sender: Any?) {
         commitEditing()
         saveFieldsIntoSelectedConfiguration()
@@ -1221,15 +1392,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) -> Bool {
-        if forPrevious && shortcut == currentNextShortcut {
+        if forPrevious && (shortcut == currentNextShortcut || shortcut == currentShowShortcut) {
             refreshShortcutFields()
-            setStatus("Previous and Next cannot use the same shortcut.", isError: true)
+            setStatus("Each shortcut must use a different key combination.", isError: true)
             return false
         }
 
-        if !forPrevious && shortcut == currentPreviousShortcut {
+        if !forPrevious && (shortcut == currentPreviousShortcut || shortcut == currentShowShortcut) {
             refreshShortcutFields()
-            setStatus("Previous and Next cannot use the same shortcut.", isError: true)
+            setStatus("Each shortcut must use a different key combination.", isError: true)
             return false
         }
 
@@ -1245,9 +1416,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         return true
     }
 
+    private func setShowShortcut(_ shortcut: KeyboardShortcut) -> Bool {
+        guard shortcut != currentPreviousShortcut,
+              shortcut != currentNextShortcut else {
+            refreshShortcutFields()
+            setStatus("Each shortcut must use a different key combination.", isError: true)
+            return false
+        }
+
+        settings.showShortcut = shortcut
+        store.save(settings)
+        setStatus("Show App shortcut set to \(shortcut.displayName).")
+        return true
+    }
+
     private func refreshShortcutFields() {
         previousShortcutField.setShortcut(currentPreviousShortcut)
         nextShortcutField.setShortcut(currentNextShortcut)
+        showShortcutField.setShortcut(currentShowShortcut)
     }
 
     private func reloadCollectionTable() {
