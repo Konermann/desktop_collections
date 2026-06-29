@@ -9,9 +9,138 @@ struct DesktopConfiguration: Codable, Equatable {
     var assignments: [String: Int]
 }
 
+struct KeyboardShortcut: Codable, Equatable {
+    var keyCode: UInt16
+    var modifierRawValue: UInt
+    var keyName: String
+
+    static let defaultPrevious = KeyboardShortcut(
+        keyCode: 123,
+        modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
+        keyName: "Left"
+    )
+    static let defaultNext = KeyboardShortcut(
+        keyCode: 124,
+        modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
+        keyName: "Right"
+    )
+
+    var displayName: String {
+        var parts: [String] = []
+        let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
+        if modifiers.contains(.control) {
+            parts.append("Control")
+        }
+        if modifiers.contains(.option) {
+            parts.append("Option")
+        }
+        if modifiers.contains(.shift) {
+            parts.append("Shift")
+        }
+        if modifiers.contains(.command) {
+            parts.append("Command")
+        }
+        parts.append(keyName)
+        return parts.joined(separator: "+")
+    }
+
+    static func from(event: NSEvent) -> KeyboardShortcut? {
+        let modifiers = event.modifierFlags.intersection(shortcutModifiersMask)
+        guard !modifiers.isEmpty else {
+            return nil
+        }
+
+        return KeyboardShortcut(
+            keyCode: UInt16(event.keyCode),
+            modifierRawValue: modifiers.rawValue,
+            keyName: keyName(for: event)
+        )
+    }
+
+    func matches(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(Self.shortcutModifiersMask)
+        return event.keyCode == keyCode && modifiers.rawValue == modifierRawValue
+    }
+
+    private static let shortcutModifiersMask = shortcutModifiers([.control, .option, .shift, .command])
+
+    private static func shortcutModifiers(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        flags.intersection(.deviceIndependentFlagsMask)
+    }
+
+    private static func keyName(for event: NSEvent) -> String {
+        if let name = namedKeys[event.keyCode] {
+            return name
+        }
+
+        if let characters = event.charactersIgnoringModifiers?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !characters.isEmpty {
+            return characters.uppercased()
+        }
+
+        return "Key \(event.keyCode)"
+    }
+
+    private static let namedKeys: [UInt16: String] = [
+        0: "A",
+        1: "S",
+        2: "D",
+        3: "F",
+        4: "H",
+        5: "G",
+        6: "Z",
+        7: "X",
+        8: "C",
+        9: "V",
+        11: "B",
+        12: "Q",
+        13: "W",
+        14: "E",
+        15: "R",
+        16: "Y",
+        17: "T",
+        18: "1",
+        19: "2",
+        20: "3",
+        21: "4",
+        22: "6",
+        23: "5",
+        24: "=",
+        25: "9",
+        26: "7",
+        27: "-",
+        28: "8",
+        29: "0",
+        30: "]",
+        31: "O",
+        32: "U",
+        33: "[",
+        34: "I",
+        35: "P",
+        37: "L",
+        38: "J",
+        40: "K",
+        41: ";",
+        42: "\\",
+        43: ",",
+        44: "/",
+        45: "N",
+        46: "M",
+        47: ".",
+        50: "`",
+        53: "Esc",
+        123: "Left",
+        124: "Right",
+        125: "Down",
+        126: "Up"
+    ]
+}
+
 struct AppSettings: Codable {
     var selectedConfigurationID: UUID?
     var configurations: [DesktopConfiguration]
+    var previousShortcut: KeyboardShortcut? = nil
+    var nextShortcut: KeyboardShortcut? = nil
 }
 
 struct DisplayInfo {
@@ -48,6 +177,7 @@ final class SettingsStore {
            !settings.configurations.isEmpty {
             migrateLegacyDefaultsIfNeeded(&settings, displays: displays)
             normalize(&settings, displays: displays)
+            ensureShortcuts(&settings)
             return settings
         }
 
@@ -56,6 +186,7 @@ final class SettingsStore {
             configurations: Self.defaultConfigurations(displays: displays)
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
+        ensureShortcuts(&settings)
         return settings
     }
 
@@ -89,9 +220,7 @@ final class SettingsStore {
     }
 
     private func migrateLegacyDefaultsIfNeeded(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        guard settings.configurations.count == 2,
-              settings.configurations[0].name == "Configuration A",
-              settings.configurations[1].name == "Configuration B",
+        guard settings.configurations.indices.allSatisfy({ legacyConfigurationName(for: $0) == settings.configurations[$0].name }),
               isLegacyDefaultConfiguration(settings, displays: displays) else {
             return
         }
@@ -102,13 +231,29 @@ final class SettingsStore {
 
     private func isLegacyDefaultConfiguration(_ settings: AppSettings, displays: [DisplayInfo]) -> Bool {
         let displayCount = max(displays.count, 1)
-        for (displayIndex, display) in displays.enumerated() {
-            guard settings.configurations[0].assignments[display.id] == displayIndex + 1,
-                  settings.configurations[1].assignments[display.id] == displayCount + displayIndex + 1 else {
-                return false
+        for (configurationIndex, configuration) in settings.configurations.enumerated() {
+            for (displayIndex, display) in displays.enumerated() {
+                let legacyDesktopNumber = configurationIndex * displayCount + displayIndex + 1
+                guard configuration.assignments[display.id] == legacyDesktopNumber else {
+                    return false
+                }
             }
         }
         return true
+    }
+
+    private func legacyConfigurationName(for index: Int) -> String {
+        let letter = Character(UnicodeScalar(65 + min(index, 25))!)
+        return "Configuration \(letter)"
+    }
+
+    private func ensureShortcuts(_ settings: inout AppSettings) {
+        if settings.previousShortcut == nil {
+            settings.previousShortcut = .defaultPrevious
+        }
+        if settings.nextShortcut == nil {
+            settings.nextShortcut = .defaultNext
+        }
     }
 
     static func defaultConfigurations(displays: [DisplayInfo]) -> [DesktopConfiguration] {
@@ -241,17 +386,70 @@ enum SpaceSwitcher {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class ShortcutField: NSTextField {
+    var onShortcutChanged: ((KeyboardShortcut) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        configure()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        configure()
+    }
+
+    override var acceptsFirstResponder: Bool {
+        true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            window?.makeFirstResponder(nil)
+            return
+        }
+
+        guard let shortcut = KeyboardShortcut.from(event: event) else {
+            NSSound.beep()
+            return
+        }
+
+        stringValue = shortcut.displayName
+        onShortcutChanged?(shortcut)
+    }
+
+    private func configure() {
+        isEditable = false
+        isSelectable = false
+        isBordered = true
+        drawsBackground = true
+        focusRingType = .default
+        alignment = .center
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    private static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
+    private static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
+    private static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
+
     private let store = SettingsStore()
     private var settings = AppSettings(selectedConfigurationID: nil, configurations: [])
     private var displays: [DisplayInfo] = []
     private var globalHotKeyMonitor: Any?
     private var localHotKeyMonitor: Any?
     private var isCyclingCollection = false
+    private var isRefreshingSelection = false
 
     private var window: NSWindow!
-    private var configurationPopup: NSPopUpButton!
+    private var collectionTableView: NSTableView!
     private var monitorStack: NSStackView!
+    private var previousShortcutField: ShortcutField!
+    private var nextShortcutField: ShortcutField!
     private var statusLabel: NSTextField!
     private var desktopFields: [String: NSTextField] = [:]
 
@@ -260,6 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu()
         reloadDisplays()
         settings = store.load(displays: displays)
+        store.save(settings)
         buildWindow()
         refreshAll()
         installHotKeyMonitors()
@@ -287,13 +486,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildWindow() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 940, height: 560),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "SpaceSets"
-        window.minSize = NSSize(width: 680, height: 320)
+        window.minSize = NSSize(width: 820, height: 460)
         window.center()
 
         let contentView = NSView()
@@ -337,38 +536,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         stack.addArrangedSubview(sectionTitle("Desktop Collections"))
 
+        let contentRow = NSStackView()
+        contentRow.orientation = .horizontal
+        contentRow.alignment = .top
+        contentRow.spacing = 18
+        stack.addArrangedSubview(contentRow)
+
+        let collectionStack = NSStackView()
+        collectionStack.orientation = .vertical
+        collectionStack.alignment = .leading
+        collectionStack.spacing = 8
+
         let controls = NSStackView()
         controls.orientation = .horizontal
         controls.alignment = .centerY
         controls.spacing = 8
 
-        configurationPopup = NSPopUpButton()
-        configurationPopup.target = self
-        configurationPopup.action = #selector(configurationChanged(_:))
-        configurationPopup.widthAnchor.constraint(equalToConstant: 240).isActive = true
-
         let addButton = NSButton(title: "+", target: self, action: #selector(addConfiguration(_:)))
         addButton.bezelStyle = .rounded
         addButton.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        addButton.toolTip = "Add a desktop collection. Uses the next default monitor-owned mapping when available, otherwise copies the selected collection."
 
         let removeButton = NSButton(title: "-", target: self, action: #selector(removeConfiguration(_:)))
         removeButton.bezelStyle = .rounded
         removeButton.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        removeButton.toolTip = "Delete the selected desktop collection."
 
-        let refreshButton = NSButton(title: "Refresh Displays", target: self, action: #selector(refreshDisplays(_:)))
+        let refreshButton = NSButton(title: "Rescan Displays", target: self, action: #selector(refreshDisplays(_:)))
         refreshButton.bezelStyle = .rounded
+        refreshButton.toolTip = "Rescan connected displays and add missing display rows to every collection."
 
-        controls.addArrangedSubview(configurationPopup)
         controls.addArrangedSubview(addButton)
         controls.addArrangedSubview(removeButton)
         controls.addArrangedSubview(refreshButton)
-        stack.addArrangedSubview(controls)
+        collectionStack.addArrangedSubview(controls)
+
+        collectionStack.addArrangedSubview(makeCollectionTable())
+        contentRow.addArrangedSubview(collectionStack)
+
+        let detailStack = NSStackView()
+        detailStack.orientation = .vertical
+        detailStack.alignment = .leading
+        detailStack.spacing = 10
+        detailStack.addArrangedSubview(sectionTitle("Selected Collection"))
 
         monitorStack = NSStackView()
         monitorStack.orientation = .vertical
         monitorStack.alignment = .leading
         monitorStack.spacing = 7
-        stack.addArrangedSubview(monitorStack)
+        detailStack.addArrangedSubview(monitorStack)
+
+        detailStack.addArrangedSubview(makeShortcutSection())
 
         let actions = NSStackView()
         actions.orientation = .horizontal
@@ -377,25 +595,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let saveButton = NSButton(title: "Save", target: self, action: #selector(saveConfiguration(_:)))
         saveButton.bezelStyle = .rounded
+        saveButton.toolTip = "Save the selected collection's desktop numbers and the shortcut settings."
 
         let previousButton = NSButton(title: "Previous", target: self, action: #selector(cyclePreviousCollection(_:)))
         previousButton.bezelStyle = .rounded
-        previousButton.toolTip = "Control+Option+Left"
+        previousButton.toolTip = "Switch to the previous collection using the configured previous shortcut."
 
         let applyButton = NSButton(title: "Apply", target: self, action: #selector(applyConfiguration(_:)))
         applyButton.bezelStyle = .rounded
         applyButton.keyEquivalent = "\r"
+        applyButton.toolTip = "Switch displays to the selected collection without changing the collection order."
 
         let nextButton = NSButton(title: "Next", target: self, action: #selector(cycleNextCollection(_:)))
         nextButton.bezelStyle = .rounded
-        nextButton.toolTip = "Control+Option+Right"
+        nextButton.toolTip = "Switch to the next collection using the configured next shortcut."
 
         actions.addArrangedSubview(saveButton)
         actions.addArrangedSubview(previousButton)
         actions.addArrangedSubview(applyButton)
         actions.addArrangedSubview(nextButton)
-        stack.addArrangedSubview(actions)
-        stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 620).isActive = true
+        detailStack.addArrangedSubview(actions)
+        contentRow.addArrangedSubview(detailStack)
+
+        stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 860).isActive = true
+        return stack
+    }
+
+    private func makeCollectionTable() -> NSView {
+        collectionTableView = NSTableView()
+        collectionTableView.delegate = self
+        collectionTableView.dataSource = self
+        collectionTableView.allowsMultipleSelection = false
+        collectionTableView.usesAlternatingRowBackgroundColors = true
+        collectionTableView.rowHeight = 26
+        collectionTableView.registerForDraggedTypes([Self.collectionPasteboardType])
+        collectionTableView.setDraggingSourceOperationMask(.move, forLocal: true)
+
+        let nameColumn = NSTableColumn(identifier: Self.collectionNameColumnID)
+        nameColumn.title = "Name"
+        nameColumn.width = 170
+        nameColumn.minWidth = 130
+        collectionTableView.addTableColumn(nameColumn)
+
+        let desktopsColumn = NSTableColumn(identifier: Self.collectionDesktopsColumnID)
+        desktopsColumn.title = "Desktops"
+        desktopsColumn.width = 110
+        desktopsColumn.minWidth = 90
+        collectionTableView.addTableColumn(desktopsColumn)
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = collectionTableView
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .bezelBorder
+        scrollView.widthAnchor.constraint(equalToConstant: 310).isActive = true
+        scrollView.heightAnchor.constraint(equalToConstant: 310).isActive = true
+        return scrollView
+    }
+
+    private func makeShortcutSection() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 7
+
+        let previousRow = horizontalRow()
+        previousShortcutField = shortcutField()
+        previousShortcutField.toolTip = "Click, then press the shortcut that should switch to the previous collection."
+        previousShortcutField.onShortcutChanged = { [weak self] shortcut in
+            self?.setShortcut(shortcut, forPrevious: true)
+        }
+        previousRow.addArrangedSubview(formLabel("Previous"))
+        previousRow.addArrangedSubview(previousShortcutField)
+        stack.addArrangedSubview(previousRow)
+
+        let nextRow = horizontalRow()
+        nextShortcutField = shortcutField()
+        nextShortcutField.toolTip = "Click, then press the shortcut that should switch to the next collection."
+        nextShortcutField.onShortcutChanged = { [weak self] shortcut in
+            self?.setShortcut(shortcut, forPrevious: false)
+        }
+        nextRow.addArrangedSubview(formLabel("Next"))
+        nextRow.addArrangedSubview(nextShortcutField)
+        stack.addArrangedSubview(nextRow)
+
         return stack
     }
 
@@ -428,39 +710,150 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @discardableResult
     private func handleCycleHotKey(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard modifiers.contains(.control),
-              modifiers.contains(.option),
-              !modifiers.contains(.command),
-              !modifiers.contains(.shift) else {
+        guard !isEditingShortcut else {
             return false
         }
 
-        switch event.keyCode {
-        case 123:
+        if currentPreviousShortcut.matches(event) {
             cycleCollection(delta: -1)
             return true
-        case 124:
+        }
+
+        if currentNextShortcut.matches(event) {
             cycleCollection(delta: 1)
             return true
-        default:
+        }
+
+        return false
+    }
+
+    private var currentPreviousShortcut: KeyboardShortcut {
+        settings.previousShortcut ?? .defaultPrevious
+    }
+
+    private var currentNextShortcut: KeyboardShortcut {
+        settings.nextShortcut ?? .defaultNext
+    }
+
+    private var isEditingShortcut: Bool {
+        window?.firstResponder === previousShortcutField || window?.firstResponder === nextShortcutField
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        settings.configurations.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard settings.configurations.indices.contains(row),
+              let tableColumn else {
+            return nil
+        }
+
+        let identifier = tableColumn.identifier
+        let textField = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? NSTextField()
+        textField.identifier = identifier
+        textField.isBordered = false
+        textField.drawsBackground = false
+        textField.lineBreakMode = .byTruncatingTail
+        textField.tag = row
+
+        let configuration = settings.configurations[row]
+        if identifier == Self.collectionNameColumnID {
+            textField.stringValue = configuration.name
+            textField.isEditable = true
+            textField.delegate = self
+            textField.toolTip = "Edit this name directly. Drag the row to reorder collections."
+        } else {
+            textField.stringValue = desktopSummary(for: configuration)
+            textField.isEditable = false
+            textField.delegate = nil
+            textField.toolTip = fullDesktopSummary(for: configuration)
+        }
+
+        return textField
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard !isRefreshingSelection else {
+            return
+        }
+
+        saveFieldsIntoSelectedConfiguration()
+        let row = collectionTableView.selectedRow
+        guard settings.configurations.indices.contains(row) else {
+            return
+        }
+
+        settings.selectedConfigurationID = settings.configurations[row].id
+        store.save(settings)
+        rebuildMonitorRows()
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        let item = NSPasteboardItem()
+        item.setString(String(row), forType: Self.collectionPasteboardType)
+        return item
+    }
+
+    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        tableView.setDropRow(row, dropOperation: .above)
+        return .move
+    }
+
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+        guard let value = info.draggingPasteboard.string(forType: Self.collectionPasteboardType),
+              let sourceRow = Int(value),
+              settings.configurations.indices.contains(sourceRow) else {
             return false
+        }
+
+        commitEditing()
+        saveFieldsIntoSelectedConfiguration()
+
+        let movedConfiguration = settings.configurations.remove(at: sourceRow)
+        var destinationRow = row
+        if sourceRow < destinationRow {
+            destinationRow -= 1
+        }
+        destinationRow = max(0, min(destinationRow, settings.configurations.count))
+
+        settings.configurations.insert(movedConfiguration, at: destinationRow)
+        settings.selectedConfigurationID = movedConfiguration.id
+        store.save(settings)
+        refreshAll()
+        setStatus("Moved \(movedConfiguration.name).")
+        return true
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else {
+            return
+        }
+
+        if field.identifier == Self.collectionNameColumnID {
+            renameCollection(from: field)
+            return
+        }
+
+        if desktopFields.contains(where: { $0.value === field }) {
+            saveFieldsIntoSelectedConfiguration()
+            store.save(settings)
+            reloadCollectionTable()
         }
     }
 
     private func refreshAll() {
-        configurationPopup.removeAllItems()
-        for configuration in settings.configurations {
-            configurationPopup.addItem(withTitle: configuration.name)
-        }
-
+        reloadCollectionTable()
+        refreshShortcutFields()
+        isRefreshingSelection = true
         if let selectedID = settings.selectedConfigurationID,
            let index = settings.configurations.firstIndex(where: { $0.id == selectedID }) {
-            configurationPopup.selectItem(at: index)
+            collectionTableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         } else {
-            configurationPopup.selectItem(at: 0)
             settings.selectedConfigurationID = settings.configurations.first?.id
+            collectionTableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         }
+        isRefreshingSelection = false
 
         rebuildMonitorRows()
     }
@@ -487,6 +880,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             desktopField.alignment = .right
             desktopField.target = self
             desktopField.action = #selector(saveConfiguration(_:))
+            desktopField.delegate = self
+            desktopField.toolTip = "Desktop number to switch this display to when the selected collection is applied."
             desktopField.widthAnchor.constraint(equalToConstant: 64).isActive = true
 
             row.addArrangedSubview(label)
@@ -528,18 +923,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return settings.configurations[index]
     }
 
-    @objc private func configurationChanged(_ sender: NSPopUpButton) {
-        saveFieldsIntoSelectedConfiguration()
-        let index = sender.indexOfSelectedItem
-        guard settings.configurations.indices.contains(index) else {
-            return
-        }
-        settings.selectedConfigurationID = settings.configurations[index].id
-        store.save(settings)
-        rebuildMonitorRows()
-    }
-
     @objc private func addConfiguration(_ sender: Any?) {
+        commitEditing()
         saveFieldsIntoSelectedConfiguration()
         let defaultCollectionCount = SettingsStore.defaultCollectionCount(displays: displays)
         let collectionIndex = settings.configurations.count
@@ -566,6 +951,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func removeConfiguration(_ sender: Any?) {
+        commitEditing()
         guard settings.configurations.count > 1,
               let index = selectedConfigurationIndex else {
             setStatus("Keep at least one collection.")
@@ -578,6 +964,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func refreshDisplays(_ sender: Any?) {
+        commitEditing()
         saveFieldsIntoSelectedConfiguration()
         reloadDisplays()
         let collectionCount = max(settings.configurations.count, SettingsStore.defaultCollectionCount(displays: displays))
@@ -593,19 +980,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         store.save(settings)
-        rebuildMonitorRows()
+        refreshAll()
         setStatus("Displays refreshed.")
     }
 
     @objc private func saveConfiguration(_ sender: Any?) {
+        commitEditing()
         saveFieldsIntoSelectedConfiguration()
         store.save(settings)
+        reloadCollectionTable()
         setStatus("Saved.")
     }
 
     @objc private func applyConfiguration(_ sender: Any?) {
+        commitEditing()
         saveFieldsIntoSelectedConfiguration()
         store.save(settings)
+        reloadCollectionTable()
 
         guard let configuration = selectedConfiguration else {
             setStatus("Select a collection first.", isError: true)
@@ -628,6 +1019,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        commitEditing()
         saveFieldsIntoSelectedConfiguration()
         guard !settings.configurations.isEmpty else {
             setStatus("Create a collection first.", isError: true)
@@ -658,6 +1050,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) {
+        if forPrevious && shortcut == currentNextShortcut {
+            refreshShortcutFields()
+            setStatus("Previous and Next cannot use the same shortcut.", isError: true)
+            return
+        }
+
+        if !forPrevious && shortcut == currentPreviousShortcut {
+            refreshShortcutFields()
+            setStatus("Previous and Next cannot use the same shortcut.", isError: true)
+            return
+        }
+
+        if forPrevious {
+            settings.previousShortcut = shortcut
+            setStatus("Previous shortcut set to \(shortcut.displayName).")
+        } else {
+            settings.nextShortcut = shortcut
+            setStatus("Next shortcut set to \(shortcut.displayName).")
+        }
+
+        store.save(settings)
+        refreshShortcutFields()
+    }
+
+    private func refreshShortcutFields() {
+        previousShortcutField.stringValue = currentPreviousShortcut.displayName
+        nextShortcutField.stringValue = currentNextShortcut.displayName
+    }
+
+    private func reloadCollectionTable() {
+        collectionTableView.reloadData()
+    }
+
+    private func renameCollection(from field: NSTextField) {
+        let row = field.tag
+        guard settings.configurations.indices.contains(row) else {
+            reloadCollectionTable()
+            return
+        }
+
+        let trimmedName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            reloadCollectionTable()
+            setStatus("Collection names cannot be empty.", isError: true)
+            return
+        }
+
+        settings.configurations[row].name = trimmedName
+        settings.selectedConfigurationID = settings.configurations[row].id
+        store.save(settings)
+        reloadCollectionTable()
+        setStatus("Renamed collection.")
+    }
+
+    private func commitEditing() {
+        window?.makeFirstResponder(nil)
+    }
+
     private func saveFieldsIntoSelectedConfiguration() {
         guard let index = selectedConfigurationIndex else {
             return
@@ -675,6 +1126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .compactMap { configuration.assignments[$0.id] }
             .map(String.init)
             .joined(separator: "+")
+    }
+
+    private func fullDesktopSummary(for configuration: DesktopConfiguration) -> String {
+        displays
+            .map { display in
+                let desktopNumber = configuration.assignments[display.id] ?? 1
+                return "\(display.name): Desktop \(desktopNumber)"
+            }
+            .joined(separator: "\n")
     }
 
     private func setStatus(_ message: String, isError: Bool = false) {
@@ -701,6 +1161,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         row.alignment = .centerY
         row.spacing = 8
         return row
+    }
+
+    private func shortcutField() -> ShortcutField {
+        let field = ShortcutField(frame: .zero)
+        field.widthAnchor.constraint(equalToConstant: 190).isActive = true
+        return field
     }
 }
 

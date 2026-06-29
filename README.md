@@ -21,7 +21,9 @@ Collection 2: 2+5+8
 Collection 3: 3+6+9
 ```
 
-Use Control+Option+Right and Control+Option+Left to cycle through collections. The Previous and Next buttons use the same path. Each collection remains editable, so you can reuse desktop numbers for shared/custom layouts.
+Use Control+Option+Right and Control+Option+Left to cycle through collections. The Previous and Next buttons use the same path, and both shortcuts are editable in the app.
+
+The collection table shows each collection's desktop numbers at a glance. Edit a collection name directly in the table, drag rows to reorder the cycle, and edit the selected collection's per-display desktop numbers on the right. Reusing a desktop number across displays is allowed for shared/custom layouts.
 
 Before using SpaceSets:
 
