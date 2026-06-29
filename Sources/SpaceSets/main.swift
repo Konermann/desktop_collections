@@ -764,6 +764,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var selectedSwitcherIndex = 0
     private var switcherKeyMonitor: Any?
     private var switcherMouseMonitor: Any?
+    private var switcherGlobalMouseDownMonitor: Any?
+    private var switcherResignActiveObserver: NSObjectProtocol?
     private var lastSwitcherMouseMovementTime: TimeInterval = 0
     private var suppressSwitcherShortcutKeyUntil: TimeInterval = 0
     private var switcherPreviousApplication: NSRunningApplication?
@@ -1935,6 +1937,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let switcherMouseMonitor {
             NSEvent.removeMonitor(switcherMouseMonitor)
         }
+        if let switcherGlobalMouseDownMonitor {
+            NSEvent.removeMonitor(switcherGlobalMouseDownMonitor)
+        }
+        if let switcherResignActiveObserver {
+            NotificationCenter.default.removeObserver(switcherResignActiveObserver)
+        }
 
         switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handleSwitcherKey(event) == true ? nil : event
@@ -1944,6 +1952,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         ) { [weak self] event in
             self?.recordSwitcherMouseMovement(event)
             return event
+        }
+        switcherGlobalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.hideWindowSwitcher(restoreFocus: false)
+            }
+        }
+        switcherResignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: NSApp,
+            queue: .main
+        ) { [weak self] _ in
+            self?.hideWindowSwitcher(restoreFocus: false)
         }
     }
 
@@ -2059,6 +2081,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let switcherMouseMonitor {
             NSEvent.removeMonitor(switcherMouseMonitor)
             self.switcherMouseMonitor = nil
+        }
+        if let switcherGlobalMouseDownMonitor {
+            NSEvent.removeMonitor(switcherGlobalMouseDownMonitor)
+            self.switcherGlobalMouseDownMonitor = nil
+        }
+        if let switcherResignActiveObserver {
+            NotificationCenter.default.removeObserver(switcherResignActiveObserver)
+            self.switcherResignActiveObserver = nil
         }
 
         if restoreFocus,
