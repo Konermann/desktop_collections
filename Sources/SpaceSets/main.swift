@@ -33,6 +33,11 @@ struct KeyboardShortcut: Codable, Equatable {
     )
     static let defaultWindowSwitcher = KeyboardShortcut(
         keyCode: 48,
+        modifierRawValue: shortcutModifiers([.option]).rawValue,
+        keyName: "Tab"
+    )
+    static let legacyWindowSwitcher = KeyboardShortcut(
+        keyCode: 48,
         modifierRawValue: shortcutModifiers([.command, .option]).rawValue,
         keyName: "Tab"
     )
@@ -182,6 +187,7 @@ struct AppSettings: Codable {
     var nativeCommandTabShortcut: KeyboardShortcut? = nil
     var switcherBlocklist: [SwitcherBlockedApp]? = nil
     var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
+    var switcherCollectionAppsAreManual: Bool? = nil
 }
 
 struct SwitcherBlockedApp: Codable, Equatable {
@@ -198,6 +204,7 @@ struct SwitcherCollectionRow {
     var configurationIndex: Int
     var configuration: DesktopConfiguration
     var applications: [NSRunningApplication]
+    var isNonCollection: Bool = false
 }
 
 struct DisplayInfo {
@@ -233,6 +240,7 @@ final class SettingsStore {
            var settings = try? JSONDecoder().decode(AppSettings.self, from: data),
            !settings.configurations.isEmpty {
             migrateLegacyDefaultsIfNeeded(&settings, displays: displays)
+            migrateManualSwitcherAssignmentsIfNeeded(&settings)
             normalize(&settings, displays: displays)
             ensureShortcuts(&settings)
             return settings
@@ -243,6 +251,7 @@ final class SettingsStore {
             configurations: Self.defaultConfigurations(displays: displays)
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
+        settings.switcherCollectionAppsAreManual = true
         ensureShortcuts(&settings)
         return settings
     }
@@ -286,6 +295,15 @@ final class SettingsStore {
         settings.selectedConfigurationID = settings.configurations.first?.id
     }
 
+    private func migrateManualSwitcherAssignmentsIfNeeded(_ settings: inout AppSettings) {
+        guard settings.switcherCollectionAppsAreManual != true else {
+            return
+        }
+
+        settings.switcherCollectionApps = nil
+        settings.switcherCollectionAppsAreManual = true
+    }
+
     private func isLegacyDefaultConfiguration(_ settings: AppSettings, displays: [DisplayInfo]) -> Bool {
         let displayCount = max(displays.count, 1)
         for (configurationIndex, configuration) in settings.configurations.enumerated() {
@@ -314,7 +332,7 @@ final class SettingsStore {
         if settings.showShortcut == nil {
             settings.showShortcut = .defaultShow
         }
-        if settings.windowSwitcherShortcut == nil {
+        if settings.windowSwitcherShortcut == nil || settings.windowSwitcherShortcut == .legacyWindowSwitcher {
             settings.windowSwitcherShortcut = .defaultWindowSwitcher
         }
         if settings.nativeCommandTabShortcut == nil {
@@ -720,6 +738,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     private static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     private static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
+    private static let nonCollectionConfigurationID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    private static let nonCollectionName = "Non-Collection"
     private static let hotKeySignature: OSType = 0x53505354
     private static let previousHotKeyID: UInt32 = 1
     private static let nextHotKeyID: UInt32 = 2
@@ -778,6 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var suppressSwitcherShortcutKeyUntil: TimeInterval = 0
     private var switcherPreviousApplication: NSRunningApplication?
     private var switcherPreviewedApplication: NSRunningApplication?
+    private var switcherAppOrderSnapshot: [NSRunningApplication] = []
     private var isSwitcherPreviewActivation = false
     private var appUsageOrder: [String: TimeInterval] = [:]
 
@@ -794,6 +815,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var switcherBlocklistPopup: NSPopUpButton!
     private var switcherBlocklistAddButton: NSButton!
     private var switcherBlocklistStack: NSStackView!
+    private var switcherAssignmentAppPopup: NSPopUpButton!
+    private var switcherAssignmentCollectionPopup: NSPopUpButton!
+    private var switcherAssignmentAddButton: NSButton!
+    private var switcherAssignmentStack: NSStackView!
     private var statusLabel: NSTextField!
     private var desktopFields: [String: NSTextField] = [:]
 
@@ -990,6 +1015,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         detailStack.addArrangedSubview(monitorStack)
 
         detailStack.addArrangedSubview(makeShortcutSection())
+        detailStack.addArrangedSubview(makeSwitcherAssignmentSection())
         detailStack.addArrangedSubview(makeSwitcherBlocklistSection())
 
         let actions = NSStackView()
@@ -1181,6 +1207,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         switcherBlocklistStack.alignment = .leading
         switcherBlocklistStack.spacing = 4
         stack.addArrangedSubview(switcherBlocklistStack)
+
+        return stack
+    }
+
+    private func makeSwitcherAssignmentSection() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 7
+
+        stack.addArrangedSubview(sectionTitle("Switcher App Collections"))
+
+        let pickerRow = horizontalRow()
+        switcherAssignmentAppPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        switcherAssignmentAppPopup.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        switcherAssignmentAppPopup.toolTip = "Choose a currently running unassigned app to add to a switcher collection."
+
+        switcherAssignmentCollectionPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        switcherAssignmentCollectionPopup.widthAnchor.constraint(equalToConstant: 190).isActive = true
+        switcherAssignmentCollectionPopup.toolTip = "Choose the collection that should contain this app in the switcher."
+
+        switcherAssignmentAddButton = NSButton(title: "Add", target: self, action: #selector(addSelectedSwitcherAssignedApp(_:)))
+        switcherAssignmentAddButton.bezelStyle = .rounded
+        switcherAssignmentAddButton.toolTip = "Add the selected app to the selected switcher collection whitelist."
+
+        let refreshButton = NSButton(title: "Refresh Apps", target: self, action: #selector(refreshSwitcherAssignmentOptions(_:)))
+        refreshButton.bezelStyle = .rounded
+        refreshButton.toolTip = "Rescan currently running apps that are not assigned to any switcher collection."
+
+        pickerRow.addArrangedSubview(switcherAssignmentAppPopup)
+        pickerRow.addArrangedSubview(switcherAssignmentCollectionPopup)
+        pickerRow.addArrangedSubview(switcherAssignmentAddButton)
+        pickerRow.addArrangedSubview(refreshButton)
+        stack.addArrangedSubview(pickerRow)
+
+        switcherAssignmentStack = NSStackView()
+        switcherAssignmentStack.orientation = .vertical
+        switcherAssignmentStack.alignment = .leading
+        switcherAssignmentStack.spacing = 4
+        stack.addArrangedSubview(switcherAssignmentStack)
 
         return stack
     }
@@ -1441,6 +1507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private func refreshAll() {
         reloadCollectionTable()
         refreshShortcutFields()
+        refreshSwitcherAssignmentControls()
         refreshSwitcherBlocklistControls()
         isRefreshingSelection = true
         if let selectedID = settings.selectedConfigurationID,
@@ -1546,6 +1613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             window.center()
         }
         refreshSwitcherBlocklistControls()
+        refreshSwitcherAssignmentControls()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -1557,9 +1625,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         captureSwitcherPreviousApplication()
+        captureSwitcherAppOrderSnapshot()
         switcherRows = availableSwitcherCollectionRows()
         guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
             switcherPreviousApplication = nil
+            switcherAppOrderSnapshot.removeAll()
             setStatus("No unblocked running apps are available for the switcher.", isError: true)
             return
         }
@@ -1583,27 +1653,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherCollectionRow] {
-        let visibleApplications = visibleSwitcherApplications(includeBlocked: true)
-        rememberVisibleSwitcherApplications(visibleApplications)
-
         var runningAppsByID: [String: NSRunningApplication] = [:]
         for application in runningSwitcherApplications(includeBlocked: includeBlocked) {
             guard let id = switcherAppIdentifier(for: application) else {
                 continue
             }
+            if let existingApplication = runningAppsByID[id],
+               sortSwitcherApplications(existingApplication, application) {
+                continue
+            }
             runningAppsByID[id] = application
         }
 
-        return settings.configurations.enumerated().map { configurationIndex, configuration in
-            var assignedIDs = switcherApplicationIDs(
-                for: configuration,
-                visibleApplications: configuration.id == selectedConfiguration?.id ? visibleApplications : []
-            )
+        let collectionApps = settings.switcherCollectionApps ?? [:]
+        var allAssignedIDs = Set<String>()
 
-            if assignedIDs.isEmpty,
-               configuration.id == selectedConfiguration?.id {
-                assignedIDs = Set(visibleApplications.compactMap { switcherAppIdentifier(for: $0) })
-            }
+        var rows = settings.configurations.enumerated().map { configurationIndex, configuration in
+            let assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
+            allAssignedIDs.formUnion(assignedIDs)
 
             let applications = assignedIDs
                 .compactMap { runningAppsByID[$0] }
@@ -1615,6 +1682,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                 applications: applications
             )
         }
+
+        let nonCollectionApplications = runningAppsByID
+            .filter { !allAssignedIDs.contains($0.key) }
+            .map { $0.value }
+            .sorted(by: sortSwitcherApplications)
+
+        rows.append(SwitcherCollectionRow(
+            configurationIndex: settings.configurations.count,
+            configuration: DesktopConfiguration(
+                id: Self.nonCollectionConfigurationID,
+                name: Self.nonCollectionName,
+                assignments: [:]
+            ),
+            applications: nonCollectionApplications,
+            isNonCollection: true
+        ))
+
+        return rows
     }
 
     private func runningSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
@@ -1650,63 +1735,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             }
     }
 
-    private func switcherApplicationIDs(
-        for configuration: DesktopConfiguration,
-        visibleApplications: [NSRunningApplication]
-    ) -> Set<String> {
-        var ids = Set(visibleApplications.compactMap { switcherAppIdentifier(for: $0) })
-
-        let collectionID = configuration.id.uuidString
-        if let knownApps = settings.switcherCollectionApps?[collectionID] {
-            ids.formUnion(knownApps.map(\.id))
-        }
-
-        return ids
-    }
-
-    private func rememberVisibleSwitcherApplications(_ applications: [NSRunningApplication]) {
-        guard let collectionID = selectedConfiguration?.id.uuidString else {
-            return
-        }
-
-        let entries = applications.compactMap { application -> SwitcherKnownApp? in
-            guard let id = switcherAppIdentifier(for: application) else {
-                return nil
-            }
-            return SwitcherKnownApp(id: id, name: switcherAppName(for: application))
-        }
-
-        guard !entries.isEmpty else {
-            return
-        }
-
-        var collectionApps = settings.switcherCollectionApps ?? [:]
-        var knownByID: [String: SwitcherKnownApp] = [:]
-        for entry in collectionApps[collectionID] ?? [] {
-            knownByID[entry.id] = entry
-        }
-        var didChange = false
-        for entry in entries {
-            if knownByID[entry.id] != entry {
-                knownByID[entry.id] = entry
-                didChange = true
-            }
-        }
-
-        guard didChange else {
-            return
-        }
-
-        collectionApps[collectionID] = knownByID.values.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
-        settings.switcherCollectionApps = collectionApps
-        store.save(settings)
-    }
-
     private func switcherBlocklistCandidateApplications() -> [NSRunningApplication] {
-        availableSwitcherApplications(includeBlocked: true)
+        runningSwitcherApplications(includeBlocked: true)
             .filter { !isSwitcherBlocked($0) }
+            .sorted(by: sortSwitcherApplications)
     }
 
     private func isSwitcherBlocked(_ application: NSRunningApplication) -> Bool {
@@ -1750,30 +1782,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
     }
 
-    private func rememberSwitcherApplication(_ application: NSRunningApplication, collectionIndex: Int) {
-        guard settings.configurations.indices.contains(collectionIndex),
-              let id = switcherAppIdentifier(for: application) else {
+    private func captureSwitcherAppOrderSnapshot() {
+        var applicationsByPID: [pid_t: NSRunningApplication] = [:]
+        for application in NSWorkspace.shared.runningApplications {
+            guard application.activationPolicy == .regular,
+                  !application.isTerminated,
+                  application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+                continue
+            }
+            applicationsByPID[application.processIdentifier] = application
+        }
+
+        switcherAppOrderSnapshot = visibleApplicationProcessIDsInFrontToBackOrder()
+            .compactMap { applicationsByPID[$0] }
+    }
+
+    private func restoreSwitcherAppOrderSnapshot() {
+        guard !switcherAppOrderSnapshot.isEmpty else {
             return
         }
 
+        for application in switcherAppOrderSnapshot.reversed() where !application.isTerminated {
+            application.activate(options: [])
+        }
+    }
+
+    private func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
+        guard let windowInfo = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else {
+            return []
+        }
+
+        var seenPIDs = Set<pid_t>()
+        return windowInfo.compactMap { window in
+            guard let layer = intValue(window[kCGWindowLayer as String]),
+                  layer == 0,
+                  let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
+                  seenPIDs.insert(ownerPID).inserted,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let width = cgFloatValue(bounds["Width"]),
+                  let height = cgFloatValue(bounds["Height"]),
+                  width > 32,
+                  height > 32 else {
+                return nil
+            }
+
+            return ownerPID
+        }
+    }
+
+    @discardableResult
+    private func addSwitcherApplication(_ entry: SwitcherKnownApp, toCollectionAt collectionIndex: Int) -> Bool {
+        guard settings.configurations.indices.contains(collectionIndex) else {
+            return false
+        }
+
         let collectionID = settings.configurations[collectionIndex].id.uuidString
-        let entry = SwitcherKnownApp(id: id, name: switcherAppName(for: application))
         var collectionApps = settings.switcherCollectionApps ?? [:]
         var knownByID: [String: SwitcherKnownApp] = [:]
         for knownApp in collectionApps[collectionID] ?? [] {
             knownByID[knownApp.id] = knownApp
         }
 
-        guard knownByID[id] != entry else {
-            return
+        guard knownByID[entry.id] != entry else {
+            return false
         }
 
-        knownByID[id] = entry
-        collectionApps[collectionID] = knownByID.values.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
+        knownByID[entry.id] = entry
+        collectionApps[collectionID] = knownByID.values.sorted(by: sortSwitcherKnownApps)
         settings.switcherCollectionApps = collectionApps
-        store.save(settings)
+        settings.switcherCollectionAppsAreManual = true
+        return true
+    }
+
+    private func removeSwitcherApplication(id: String, fromCollectionAt collectionIndex: Int) -> SwitcherKnownApp? {
+        guard settings.configurations.indices.contains(collectionIndex) else {
+            return nil
+        }
+
+        let collectionID = settings.configurations[collectionIndex].id.uuidString
+        var collectionApps = settings.switcherCollectionApps ?? [:]
+        guard var entries = collectionApps[collectionID],
+              let removedEntry = entries.first(where: { $0.id == id }) else {
+            return nil
+        }
+
+        entries.removeAll { $0.id == id }
+        if entries.isEmpty {
+            collectionApps.removeValue(forKey: collectionID)
+        } else {
+            collectionApps[collectionID] = entries.sorted(by: sortSwitcherKnownApps)
+        }
+        settings.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
+        settings.switcherCollectionAppsAreManual = true
+        return removedEntry
+    }
+
+    private func sortSwitcherKnownApps(_ lhs: SwitcherKnownApp, _ rhs: SwitcherKnownApp) -> Bool {
+        lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
     }
 
     private func visibleApplicationProcessIDs() -> Set<pid_t> {
@@ -2226,7 +2334,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         refreshSelectedSwitcherItems()
         renderSwitcherItems()
         showSwitcherPanel()
-        previewSelectedSwitcherItem()
+        let didSwitchCollection = applySwitcherCollectionIfNeeded(at: selectedSwitcherCollectionIndex)
+        if didSwitchCollection {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                self?.previewSelectedSwitcherItem()
+            }
+        } else {
+            previewSelectedSwitcherItem()
+        }
     }
 
     private func selectSwitcherCollection(index: Int, appIndex: Int, preview: Bool) {
@@ -2267,7 +2382,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         return switcherItems[selectedSwitcherIndex]
     }
 
+    private var selectedSwitcherRowIsActiveCollection: Bool {
+        guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
+            return false
+        }
+
+        let row = switcherRows[selectedSwitcherCollectionIndex]
+        return !row.isNonCollection && row.configuration.id == settings.selectedConfigurationID
+    }
+
     private func previewSelectedSwitcherItem() {
+        guard selectedSwitcherRowIsActiveCollection else {
+            return
+        }
+
         guard let application = selectedSwitcherApplication() else {
             return
         }
@@ -2277,7 +2405,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         switcherPreviewedApplication = application
-        rememberSwitcherApplication(application, collectionIndex: selectedSwitcherCollectionIndex)
         isSwitcherPreviewActivation = true
         application.activate(options: [.activateAllWindows])
 
@@ -2331,7 +2458,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let application = switcherItems[selectedSwitcherIndex]
         let collectionIndex = selectedSwitcherCollectionIndex
         hideWindowSwitcher(restoreFocus: false)
-        rememberSwitcherApplication(application, collectionIndex: collectionIndex)
         let didSwitchCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
         markApplicationUsed(application)
         let activateApplication = {
@@ -2348,11 +2474,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
-        guard settings.configurations.indices.contains(index) else {
+        guard switcherRows.indices.contains(index) else {
             return false
         }
 
-        let configuration = settings.configurations[index]
+        let row = switcherRows[index]
+        guard !row.isNonCollection,
+              settings.configurations.indices.contains(row.configurationIndex) else {
+            return false
+        }
+
+        let configuration = settings.configurations[row.configurationIndex]
         guard settings.selectedConfigurationID != configuration.id else {
             return false
         }
@@ -2392,13 +2524,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             self.switcherResignActiveObserver = nil
         }
 
-        if restoreFocus,
-           let switcherPreviousApplication,
-           !switcherPreviousApplication.isTerminated {
-            switcherPreviousApplication.activate(options: [])
+        if restoreFocus {
+            restoreSwitcherAppOrderSnapshot()
+            if let switcherPreviousApplication,
+               !switcherPreviousApplication.isTerminated {
+                switcherPreviousApplication.activate(options: [])
+            }
         }
 
         switcherPreviousApplication = nil
+        switcherAppOrderSnapshot.removeAll()
     }
 
     private func ensureStartAtLoginEnabled() {
@@ -2470,6 +2605,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         setStatus("Switcher app list refreshed.")
     }
 
+    @objc private func refreshSwitcherAssignmentOptions(_ sender: Any?) {
+        refreshSwitcherAssignmentControls()
+        setStatus("Switcher assignment app list refreshed.")
+    }
+
+    @objc private func addSelectedSwitcherAssignedApp(_ sender: Any?) {
+        guard let entry = switcherAssignmentAppPopup.selectedItem?.representedObject as? SwitcherKnownApp else {
+            setStatus("No unassigned app is available to add.", isError: true)
+            return
+        }
+
+        guard let collectionID = switcherAssignmentCollectionPopup.selectedItem?.representedObject as? String,
+              let collectionIndex = settings.configurations.firstIndex(where: { $0.id.uuidString == collectionID }) else {
+            setStatus("Choose a collection first.", isError: true)
+            return
+        }
+
+        guard addSwitcherApplication(entry, toCollectionAt: collectionIndex) else {
+            setStatus("\(entry.name) is already assigned to \(settings.configurations[collectionIndex].name).")
+            refreshSwitcherAssignmentControls()
+            return
+        }
+
+        store.save(settings)
+        refreshSwitcherAssignmentControls()
+        refreshVisibleSwitcherAfterAssignmentChange()
+        setStatus("Added \(entry.name) to \(settings.configurations[collectionIndex].name).")
+    }
+
     @objc private func addSelectedSwitcherBlockedApp(_ sender: Any?) {
         guard let entry = switcherBlocklistPopup.selectedItem?.representedObject as? SwitcherBlockedApp else {
             setStatus("No switcher app is available to hide.", isError: true)
@@ -2487,6 +2651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         settings.switcherBlocklist = sortedSwitcherBlocklist(blocklist)
         store.save(settings)
         refreshSwitcherBlocklistControls()
+        refreshSwitcherAssignmentControls()
         refreshVisibleSwitcherAfterBlocklistChange()
         setStatus("Hidden \(entry.name) from the switcher.")
     }
@@ -2506,8 +2671,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         settings.switcherBlocklist = blocklist.filter { $0.id != id }
         store.save(settings)
         refreshSwitcherBlocklistControls()
+        refreshSwitcherAssignmentControls()
         refreshVisibleSwitcherAfterBlocklistChange()
         setStatus("\(removedEntry.name) can appear in the switcher again.")
+    }
+
+    @objc private func removeSwitcherAssignedApp(_ sender: Any?) {
+        guard let button = sender as? NSButton,
+              let rawValue = button.identifier?.rawValue else {
+            return
+        }
+
+        let parts = rawValue.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let collectionIndex = Int(parts[0]),
+              settings.configurations.indices.contains(collectionIndex) else {
+            refreshSwitcherAssignmentControls()
+            return
+        }
+
+        let appID = String(parts[1])
+        guard let removedEntry = removeSwitcherApplication(id: appID, fromCollectionAt: collectionIndex) else {
+            refreshSwitcherAssignmentControls()
+            return
+        }
+
+        store.save(settings)
+        refreshSwitcherAssignmentControls()
+        refreshVisibleSwitcherAfterAssignmentChange()
+        setStatus("Removed \(removedEntry.name) from \(settings.configurations[collectionIndex].name).")
     }
 
     @objc private func restartSpaceSets(_ sender: Any?) {
@@ -2548,6 +2740,123 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
 
         rebuildSwitcherBlocklistRows()
+    }
+
+    private func refreshSwitcherAssignmentControls() {
+        guard switcherAssignmentAppPopup != nil,
+              switcherAssignmentCollectionPopup != nil,
+              switcherAssignmentAddButton != nil,
+              switcherAssignmentStack != nil else {
+            return
+        }
+
+        switcherAssignmentAppPopup.removeAllItems()
+        let candidates = switcherAssignmentCandidateEntries()
+        if candidates.isEmpty {
+            switcherAssignmentAppPopup.addItem(withTitle: "No unassigned running apps")
+            switcherAssignmentAppPopup.isEnabled = false
+        } else {
+            for (entry, application) in candidates {
+                switcherAssignmentAppPopup.addItem(withTitle: entry.name)
+                let item = switcherAssignmentAppPopup.lastItem
+                item?.representedObject = entry
+                item?.image = application.icon
+            }
+            switcherAssignmentAppPopup.isEnabled = true
+        }
+
+        switcherAssignmentCollectionPopup.removeAllItems()
+        for (index, configuration) in settings.configurations.enumerated() {
+            switcherAssignmentCollectionPopup.addItem(withTitle: configuration.name)
+            let item = switcherAssignmentCollectionPopup.lastItem
+            item?.representedObject = configuration.id.uuidString
+            if configuration.id == settings.selectedConfigurationID {
+                switcherAssignmentCollectionPopup.selectItem(at: index)
+            }
+        }
+        switcherAssignmentCollectionPopup.isEnabled = !settings.configurations.isEmpty
+        switcherAssignmentAddButton.isEnabled = switcherAssignmentAppPopup.isEnabled &&
+            switcherAssignmentCollectionPopup.isEnabled
+
+        rebuildSwitcherAssignmentRows()
+    }
+
+    private func switcherAssignmentCandidateEntries() -> [(SwitcherKnownApp, NSRunningApplication)] {
+        let assignedIDs = currentSwitcherAssignedApplicationIDs()
+        var seenIDs = Set<String>()
+        return runningSwitcherApplications()
+            .sorted(by: sortSwitcherApplications)
+            .compactMap { application in
+                guard let id = switcherAppIdentifier(for: application),
+                      !assignedIDs.contains(id),
+                      seenIDs.insert(id).inserted else {
+                    return nil
+                }
+
+                return (
+                    SwitcherKnownApp(id: id, name: switcherAppName(for: application)),
+                    application
+                )
+            }
+    }
+
+    private func currentSwitcherAssignedApplicationIDs() -> Set<String> {
+        let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
+        return Set((settings.switcherCollectionApps ?? [:]).flatMap { item in
+            validCollectionIDs.contains(item.key) ? item.value.map(\.id) : []
+        })
+    }
+
+    private func rebuildSwitcherAssignmentRows() {
+        guard switcherAssignmentStack != nil else {
+            return
+        }
+
+        for subview in switcherAssignmentStack.arrangedSubviews {
+            switcherAssignmentStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+
+        let collectionApps = settings.switcherCollectionApps ?? [:]
+        var didAddRow = false
+
+        for (collectionIndex, configuration) in settings.configurations.enumerated() {
+            let entries = (collectionApps[configuration.id.uuidString] ?? []).sorted(by: sortSwitcherKnownApps)
+            guard !entries.isEmpty else {
+                continue
+            }
+
+            let collectionLabel = NSTextField(labelWithString: configuration.name)
+            collectionLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+            collectionLabel.textColor = .secondaryLabelColor
+            switcherAssignmentStack.addArrangedSubview(collectionLabel)
+            didAddRow = true
+
+            for entry in entries {
+                let row = horizontalRow()
+
+                let label = NSTextField(labelWithString: entry.name)
+                label.lineBreakMode = .byTruncatingTail
+                label.toolTip = entry.id
+                label.widthAnchor.constraint(equalToConstant: 250).isActive = true
+
+                let removeButton = NSButton(title: "Remove", target: self, action: #selector(removeSwitcherAssignedApp(_:)))
+                removeButton.bezelStyle = .rounded
+                removeButton.identifier = NSUserInterfaceItemIdentifier("\(collectionIndex)\t\(entry.id)")
+                removeButton.toolTip = "Remove \(entry.name) from this switcher collection."
+
+                row.addArrangedSubview(label)
+                row.addArrangedSubview(removeButton)
+                switcherAssignmentStack.addArrangedSubview(row)
+            }
+        }
+
+        if !didAddRow {
+            let emptyLabel = NSTextField(labelWithString: "No apps assigned. Unassigned apps appear under Non-Collection.")
+            emptyLabel.textColor = .secondaryLabelColor
+            emptyLabel.font = .systemFont(ofSize: 12)
+            switcherAssignmentStack.addArrangedSubview(emptyLabel)
+        }
     }
 
     private func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningApplication)] {
@@ -2614,13 +2923,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             return
         }
 
-        switcherItems = availableSwitcherApplications()
+        switcherRows = availableSwitcherCollectionRows()
+        guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
+            hideWindowSwitcher()
+            return
+        }
+
+        selectedSwitcherCollectionIndex = min(selectedSwitcherCollectionIndex, switcherRows.count - 1)
+        refreshSelectedSwitcherItems()
         guard !switcherItems.isEmpty else {
             hideWindowSwitcher()
             return
         }
 
         selectedSwitcherIndex = min(selectedSwitcherIndex, switcherItems.count - 1)
+        renderSwitcherItems()
+        showSwitcherPanel()
+    }
+
+    private func refreshVisibleSwitcherAfterAssignmentChange() {
+        guard switcherPanel?.isVisible == true else {
+            return
+        }
+
+        switcherRows = availableSwitcherCollectionRows()
+        guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
+            hideWindowSwitcher()
+            return
+        }
+
+        selectedSwitcherCollectionIndex = min(selectedSwitcherCollectionIndex, switcherRows.count - 1)
+        refreshSelectedSwitcherItems()
         renderSwitcherItems()
         showSwitcherPanel()
     }
