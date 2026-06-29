@@ -23,6 +23,8 @@ Collection 3: 3+6+9
 
 SpaceSets hides in the menu bar by default and automatically registers itself as a Login Item on launch. Use Control+Option+Up to show or hide the SpaceSets window while it is running. Use Control+Option+Right and Control+Option+Left to cycle through collections, even when another app is active. The Previous and Next buttons use the same path. To change a shortcut, click its shortcut field and press the replacement key combination.
 
+Use Command+Option+Tab to open the SpaceSets window switcher. The first version lists running regular apps, supports Tab/arrow navigation, Return to activate the selected app, and Esc to close. The configured Old Cmd+Tab shortcut is stored for the future native Cmd+Tab replacement, but it is not active yet.
+
 The collection table shows each collection's desktop numbers at a glance. Edit a collection name directly in the table, drag rows to reorder the cycle, and edit the selected collection's per-display desktop numbers on the right. Reusing a desktop number across displays is allowed for shared/custom layouts.
 
 Before using SpaceSets:

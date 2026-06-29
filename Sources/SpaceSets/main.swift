@@ -31,6 +31,16 @@ struct KeyboardShortcut: Codable, Equatable {
         modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
         keyName: "Up"
     )
+    static let defaultWindowSwitcher = KeyboardShortcut(
+        keyCode: 48,
+        modifierRawValue: shortcutModifiers([.command, .option]).rawValue,
+        keyName: "Tab"
+    )
+    static let defaultNativeCommandTab = KeyboardShortcut(
+        keyCode: 48,
+        modifierRawValue: shortcutModifiers([.command]).rawValue,
+        keyName: "Tab"
+    )
 
     var displayName: String {
         var parts: [String] = []
@@ -152,6 +162,7 @@ struct KeyboardShortcut: Codable, Equatable {
         45: "N",
         46: "M",
         47: ".",
+        48: "Tab",
         50: "`",
         53: "Esc",
         123: "Left",
@@ -167,6 +178,8 @@ struct AppSettings: Codable {
     var previousShortcut: KeyboardShortcut? = nil
     var nextShortcut: KeyboardShortcut? = nil
     var showShortcut: KeyboardShortcut? = nil
+    var windowSwitcherShortcut: KeyboardShortcut? = nil
+    var nativeCommandTabShortcut: KeyboardShortcut? = nil
 }
 
 struct DisplayInfo {
@@ -282,6 +295,12 @@ final class SettingsStore {
         }
         if settings.showShortcut == nil {
             settings.showShortcut = .defaultShow
+        }
+        if settings.windowSwitcherShortcut == nil {
+            settings.windowSwitcherShortcut = .defaultWindowSwitcher
+        }
+        if settings.nativeCommandTabShortcut == nil {
+            settings.nativeCommandTabShortcut = .defaultNativeCommandTab
         }
     }
 
@@ -518,6 +537,40 @@ final class ShortcutField: NSTextField {
     }
 }
 
+final class SwitcherPanel: NSPanel {
+    override var canBecomeKey: Bool {
+        true
+    }
+
+    override var canBecomeMain: Bool {
+        true
+    }
+}
+
+final class SwitcherRowView: NSView {
+    var isSelected = false {
+        didSet {
+            needsDisplay = true
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard isSelected else {
+            return
+        }
+
+        NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
+        bounds.insetBy(dx: 4, dy: 2).roundedPath(radius: 8).fill()
+    }
+}
+
+extension NSRect {
+    func roundedPath(radius: CGFloat) -> NSBezierPath {
+        NSBezierPath(roundedRect: self, xRadius: radius, yRadius: radius)
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     private static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     private static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
@@ -526,6 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private static let previousHotKeyID: UInt32 = 1
     private static let nextHotKeyID: UInt32 = 2
     private static let showHotKeyID: UInt32 = 3
+    private static let windowSwitcherHotKeyID: UInt32 = 4
     private static let hotKeyCallback: EventHandlerUPP = { _, event, userData in
         guard let event,
               let userData else {
@@ -560,8 +614,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var previousHotKey: EventHotKeyRef?
     private var nextHotKey: EventHotKeyRef?
     private var showHotKey: EventHotKeyRef?
+    private var windowSwitcherHotKey: EventHotKeyRef?
     private var isCyclingCollection = false
     private var isRefreshingSelection = false
+    private var switcherPanel: SwitcherPanel?
+    private var switcherStack: NSStackView?
+    private var switcherItems: [NSRunningApplication] = []
+    private var selectedSwitcherIndex = 0
+    private var switcherKeyMonitor: Any?
 
     private var window: NSWindow!
     private var statusItem: NSStatusItem!
@@ -571,6 +631,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var previousShortcutField: ShortcutField!
     private var nextShortcutField: ShortcutField!
     private var showShortcutField: ShortcutField!
+    private var windowSwitcherShortcutField: ShortcutField!
+    private var nativeCommandTabShortcutField: ShortcutField!
     private var statusLabel: NSTextField!
     private var desktopFields: [String: NSTextField] = [:]
 
@@ -617,6 +679,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
         let menu = NSMenu()
         menu.addItem(menuItem("Show SpaceSets", action: #selector(showSpaceSets(_:))))
+        menu.addItem(menuItem("Window Switcher", action: #selector(openWindowSwitcher(_:))))
         menu.addItem(menuItem("Previous Collection", action: #selector(cyclePreviousCollection(_:))))
         menu.addItem(menuItem("Next Collection", action: #selector(cycleNextCollection(_:))))
         menu.addItem(NSMenuItem.separator())
@@ -862,6 +925,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         showRow.addArrangedSubview(showShortcutField)
         stack.addArrangedSubview(showRow)
 
+        let switcherRow = horizontalRow()
+        windowSwitcherShortcutField = shortcutField()
+        windowSwitcherShortcutField.toolTip = "Click, then press the shortcut that should open the SpaceSets window switcher."
+        windowSwitcherShortcutField.onBeginRecording = { [weak self] in
+            self?.unregisterHotKeys()
+        }
+        windowSwitcherShortcutField.onEndRecording = { [weak self] in
+            self?.registerHotKeys()
+            self?.refreshShortcutFields()
+        }
+        windowSwitcherShortcutField.onShortcutChanged = { [weak self] shortcut in
+            self?.setWindowSwitcherShortcut(shortcut) ?? false
+        }
+        switcherRow.addArrangedSubview(formLabel("Switcher"))
+        switcherRow.addArrangedSubview(windowSwitcherShortcutField)
+        stack.addArrangedSubview(switcherRow)
+
+        let nativeRow = horizontalRow()
+        nativeCommandTabShortcutField = shortcutField()
+        nativeCommandTabShortcutField.toolTip = "Stored for a future native Cmd+Tab replacement. This shortcut is configurable but not active yet."
+        nativeCommandTabShortcutField.onBeginRecording = { [weak self] in
+            self?.unregisterHotKeys()
+        }
+        nativeCommandTabShortcutField.onEndRecording = { [weak self] in
+            self?.registerHotKeys()
+            self?.refreshShortcutFields()
+        }
+        nativeCommandTabShortcutField.onShortcutChanged = { [weak self] shortcut in
+            self?.setNativeCommandTabShortcut(shortcut) ?? false
+        }
+        nativeRow.addArrangedSubview(formLabel("Old Cmd+Tab"))
+        nativeRow.addArrangedSubview(nativeCommandTabShortcutField)
+        stack.addArrangedSubview(nativeRow)
+
         return stack
     }
 
@@ -871,6 +968,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func removeHotKeyMonitors() {
+        hideWindowSwitcher()
         unregisterHotKeys()
 
         if let hotKeyEventHandler {
@@ -921,8 +1019,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             id: Self.showHotKeyID,
             storage: &showHotKey
         )
+        let switcherStatus = registerHotKey(
+            currentWindowSwitcherShortcut,
+            id: Self.windowSwitcherHotKeyID,
+            storage: &windowSwitcherHotKey
+        )
 
-        if previousStatus != noErr || nextStatus != noErr || showStatus != noErr {
+        if previousStatus != noErr || nextStatus != noErr || showStatus != noErr || switcherStatus != noErr {
             setStatus("Could not register one or more shortcuts. Try a different key combination.", isError: true)
         }
     }
@@ -941,6 +1044,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let showHotKey {
             UnregisterEventHotKey(showHotKey)
             self.showHotKey = nil
+        }
+
+        if let windowSwitcherHotKey {
+            UnregisterEventHotKey(windowSwitcherHotKey)
+            self.windowSwitcherHotKey = nil
         }
     }
 
@@ -968,6 +1076,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             cycleCollection(delta: 1)
         case Self.showHotKeyID:
             toggleSpaceSetsWindow()
+        case Self.windowSwitcherHotKeyID:
+            showOrAdvanceWindowSwitcher()
         default:
             break
         }
@@ -985,10 +1095,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         settings.showShortcut ?? .defaultShow
     }
 
+    private var currentWindowSwitcherShortcut: KeyboardShortcut {
+        settings.windowSwitcherShortcut ?? .defaultWindowSwitcher
+    }
+
+    private var currentNativeCommandTabShortcut: KeyboardShortcut {
+        settings.nativeCommandTabShortcut ?? .defaultNativeCommandTab
+    }
+
     private var isEditingShortcut: Bool {
         window?.firstResponder === previousShortcutField ||
             window?.firstResponder === nextShortcutField ||
-            window?.firstResponder === showShortcutField
+            window?.firstResponder === showShortcutField ||
+            window?.firstResponder === windowSwitcherShortcutField ||
+            window?.firstResponder === nativeCommandTabShortcutField
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -1179,6 +1299,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         showSpaceSetsWindow()
     }
 
+    @objc private func openWindowSwitcher(_ sender: Any?) {
+        showOrAdvanceWindowSwitcher()
+    }
+
     private func toggleSpaceSetsWindow() {
         if window.isVisible && NSApp.isActive {
             window.orderOut(nil)
@@ -1198,6 +1322,219 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func showOrAdvanceWindowSwitcher() {
+        if switcherPanel?.isVisible == true {
+            selectSwitcherItem(offset: 1)
+            return
+        }
+
+        switcherItems = availableSwitcherApplications()
+        guard !switcherItems.isEmpty else {
+            setStatus("No running apps are available for the switcher.", isError: true)
+            return
+        }
+
+        selectedSwitcherIndex = 0
+        buildSwitcherPanelIfNeeded()
+        renderSwitcherItems()
+        showSwitcherPanel()
+        installSwitcherKeyMonitor()
+    }
+
+    private func availableSwitcherApplications() -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications
+            .filter { application in
+                application.activationPolicy == .regular &&
+                    !application.isTerminated &&
+                    application.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            }
+            .sorted { lhs, rhs in
+                let lhsName = lhs.localizedName ?? lhs.bundleIdentifier ?? ""
+                let rhsName = rhs.localizedName ?? rhs.bundleIdentifier ?? ""
+                return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
+            }
+    }
+
+    private func buildSwitcherPanelIfNeeded() {
+        guard switcherPanel == nil else {
+            return
+        }
+
+        let panel = SwitcherPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 360),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+
+        let effectView = NSVisualEffectView()
+        effectView.material = .hudWindow
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        effectView.wantsLayer = true
+        effectView.layer?.cornerRadius = 14
+        effectView.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        effectView.addSubview(stack)
+
+        let contentView = NSView()
+        contentView.addSubview(effectView)
+        panel.contentView = contentView
+
+        NSLayoutConstraint.activate([
+            effectView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            effectView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            effectView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            effectView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: effectView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
+        ])
+
+        switcherPanel = panel
+        switcherStack = stack
+    }
+
+    private func renderSwitcherItems() {
+        guard let switcherStack else {
+            return
+        }
+
+        for subview in switcherStack.arrangedSubviews {
+            switcherStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+
+        for (index, application) in switcherItems.enumerated() {
+            switcherStack.addArrangedSubview(makeSwitcherRow(application: application, index: index))
+        }
+    }
+
+    private func makeSwitcherRow(application: NSRunningApplication, index: Int) -> NSView {
+        let row = SwitcherRowView()
+        row.isSelected = index == selectedSwitcherIndex
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.widthAnchor.constraint(equalToConstant: 432).isActive = true
+        row.heightAnchor.constraint(equalToConstant: 54).isActive = true
+
+        let content = NSStackView()
+        content.orientation = .horizontal
+        content.alignment = .centerY
+        content.spacing = 10
+        content.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(content)
+
+        let imageView = NSImageView()
+        imageView.image = application.icon
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: 32).isActive = true
+
+        let label = NSTextField(labelWithString: application.localizedName ?? application.bundleIdentifier ?? "Unknown App")
+        label.font = .systemFont(ofSize: 15, weight: index == selectedSwitcherIndex ? .semibold : .regular)
+        label.lineBreakMode = .byTruncatingTail
+        label.textColor = .labelColor
+        label.widthAnchor.constraint(equalToConstant: 345).isActive = true
+
+        content.addArrangedSubview(imageView)
+        content.addArrangedSubview(label)
+
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 12),
+            content.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -12),
+            content.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+        ])
+
+        return row
+    }
+
+    private func showSwitcherPanel() {
+        guard let panel = switcherPanel else {
+            return
+        }
+
+        let visibleFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 700)
+        let height = min(CGFloat(max(switcherItems.count, 1)) * 58 + 28, 520)
+        let width: CGFloat = 460
+        let frame = NSRect(
+            x: visibleFrame.midX - width / 2,
+            y: visibleFrame.midY - height / 2,
+            width: width,
+            height: height
+        )
+        panel.setFrame(frame, display: true)
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func installSwitcherKeyMonitor() {
+        if let switcherKeyMonitor {
+            NSEvent.removeMonitor(switcherKeyMonitor)
+        }
+
+        switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleSwitcherKey(event) == true ? nil : event
+        }
+    }
+
+    private func handleSwitcherKey(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 36, 76:
+            activateSelectedSwitcherItem()
+            return true
+        case 48, 124, 125:
+            selectSwitcherItem(offset: event.modifierFlags.contains(.shift) ? -1 : 1)
+            return true
+        case 123, 126:
+            selectSwitcherItem(offset: -1)
+            return true
+        case 53:
+            hideWindowSwitcher()
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func selectSwitcherItem(offset: Int) {
+        guard !switcherItems.isEmpty else {
+            return
+        }
+
+        selectedSwitcherIndex = (selectedSwitcherIndex + offset + switcherItems.count) % switcherItems.count
+        renderSwitcherItems()
+    }
+
+    private func activateSelectedSwitcherItem() {
+        guard switcherItems.indices.contains(selectedSwitcherIndex) else {
+            hideWindowSwitcher()
+            return
+        }
+
+        let application = switcherItems[selectedSwitcherIndex]
+        hideWindowSwitcher()
+        application.activate(options: [.activateAllWindows])
+    }
+
+    private func hideWindowSwitcher() {
+        switcherPanel?.orderOut(nil)
+        if let switcherKeyMonitor {
+            NSEvent.removeMonitor(switcherKeyMonitor)
+            self.switcherKeyMonitor = nil
+        }
     }
 
     private func ensureStartAtLoginEnabled() {
@@ -1392,13 +1729,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) -> Bool {
-        if forPrevious && (shortcut == currentNextShortcut || shortcut == currentShowShortcut) {
+        if forPrevious && activeShortcuts(excluding: currentPreviousShortcut).contains(shortcut) {
             refreshShortcutFields()
             setStatus("Each shortcut must use a different key combination.", isError: true)
             return false
         }
 
-        if !forPrevious && (shortcut == currentPreviousShortcut || shortcut == currentShowShortcut) {
+        if !forPrevious && activeShortcuts(excluding: currentNextShortcut).contains(shortcut) {
             refreshShortcutFields()
             setStatus("Each shortcut must use a different key combination.", isError: true)
             return false
@@ -1417,8 +1754,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     private func setShowShortcut(_ shortcut: KeyboardShortcut) -> Bool {
-        guard shortcut != currentPreviousShortcut,
-              shortcut != currentNextShortcut else {
+        guard !activeShortcuts(excluding: currentShowShortcut).contains(shortcut) else {
             refreshShortcutFields()
             setStatus("Each shortcut must use a different key combination.", isError: true)
             return false
@@ -1430,10 +1766,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         return true
     }
 
+    private func setWindowSwitcherShortcut(_ shortcut: KeyboardShortcut) -> Bool {
+        guard !activeShortcuts(excluding: currentWindowSwitcherShortcut).contains(shortcut) else {
+            refreshShortcutFields()
+            setStatus("Each active shortcut must use a different key combination.", isError: true)
+            return false
+        }
+
+        settings.windowSwitcherShortcut = shortcut
+        store.save(settings)
+        setStatus("Window Switcher shortcut set to \(shortcut.displayName).")
+        return true
+    }
+
+    private func setNativeCommandTabShortcut(_ shortcut: KeyboardShortcut) -> Bool {
+        settings.nativeCommandTabShortcut = shortcut
+        store.save(settings)
+        setStatus("Old Cmd+Tab shortcut saved as \(shortcut.displayName). It is not active yet.")
+        return true
+    }
+
+    private func activeShortcuts(excluding excludedShortcut: KeyboardShortcut) -> [KeyboardShortcut] {
+        [
+            currentPreviousShortcut,
+            currentNextShortcut,
+            currentShowShortcut,
+            currentWindowSwitcherShortcut
+        ].filter { $0 != excludedShortcut }
+    }
+
     private func refreshShortcutFields() {
         previousShortcutField.setShortcut(currentPreviousShortcut)
         nextShortcutField.setShortcut(currentNextShortcut)
         showShortcutField.setShortcut(currentShowShortcut)
+        windowSwitcherShortcutField.setShortcut(currentWindowSwitcherShortcut)
+        nativeCommandTabShortcutField.setShortcut(currentNativeCommandTabShortcut)
     }
 
     private func reloadCollectionTable() {
@@ -1507,7 +1874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private func formLabel(_ title: String) -> NSTextField {
         let label = NSTextField(labelWithString: title)
         label.alignment = .right
-        label.widthAnchor.constraint(equalToConstant: 76).isActive = true
+        label.widthAnchor.constraint(equalToConstant: 96).isActive = true
         return label
     }
 
