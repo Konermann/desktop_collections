@@ -4,7 +4,8 @@ enum LaunchError: Error, CustomStringConvertible {
     case missingBundle
     case missingConfig(URL)
     case malformedConfig(URL)
-    case missingExecutable(String)
+    case missingSourceApp(String)
+    case openFailed(String)
 
     var description: String {
         switch self {
@@ -14,15 +15,16 @@ enum LaunchError: Error, CustomStringConvertible {
             return "Missing launch config at \(url.path)."
         case .malformedConfig(let url):
             return "Launch config is malformed at \(url.path)."
-        case .missingExecutable(let name):
-            return "Could not find the original executable named \(name)."
+        case .missingSourceApp(let path):
+            return "Could not find the source app at \(path)."
+        case .openFailed(let message):
+            return message
         }
     }
 }
 
-func run() throws -> Never {
-    guard let bundleURL = Bundle.main.bundleURL as URL?,
-          let resourcesURL = Bundle.main.resourceURL as URL? else {
+func run() throws {
+    guard let resourcesURL = Bundle.main.resourceURL as URL? else {
         throw LaunchError.missingBundle
     }
 
@@ -33,31 +35,47 @@ func run() throws -> Never {
 
     let data = try Data(contentsOf: configURL)
     guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-          let originalExecutable = plist["OriginalExecutable"] as? String else {
+          let sourceAppPath = plist["SourceAppPath"] as? String else {
         throw LaunchError.malformedConfig(configURL)
     }
 
+    guard FileManager.default.fileExists(atPath: sourceAppPath) else {
+        throw LaunchError.missingSourceApp(sourceAppPath)
+    }
+
     let configuredArguments = plist["Arguments"] as? [String] ?? []
-    let executableURL = bundleURL
-        .appendingPathComponent("Contents")
-        .appendingPathComponent("MacOS")
-        .appendingPathComponent(originalExecutable)
-
-    guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
-        throw LaunchError.missingExecutable(originalExecutable)
-    }
-
     let inheritedArguments = Array(CommandLine.arguments.dropFirst())
-    let arguments = [executableURL.path] + configuredArguments + inheritedArguments
-    let cArguments = arguments.map { strdup($0) } + [nil]
-    defer {
-        for pointer in cArguments where pointer != nil {
-            free(pointer)
-        }
+    let openAsNewInstance = plist["OpenAsNewInstance"] as? Bool ?? false
+
+    var openArguments: [String] = []
+    if openAsNewInstance {
+        openArguments.append("-n")
+    }
+    openArguments.append(sourceAppPath)
+
+    let appArguments = configuredArguments + inheritedArguments
+    if !appArguments.isEmpty {
+        openArguments.append("--args")
+        openArguments.append(contentsOf: appArguments)
     }
 
-    execv(executableURL.path, cArguments)
-    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = openArguments
+
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = output
+
+    try process.run()
+    process.waitUntilExit()
+
+    if process.terminationStatus != 0 {
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let message = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        throw LaunchError.openFailed(message?.isEmpty == false ? message! : "/usr/bin/open failed.")
+    }
 }
 
 do {

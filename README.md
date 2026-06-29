@@ -28,13 +28,15 @@ The built-in apply method supports Desktops 1 through 9. macOS does not provide 
 
 ## Dock App Variants
 
-Choose an existing `.app`, enter a display name, bundle ID, and optional launch arguments, then create a variant. Variants are written to:
+Choose an existing `.app`, enter a variant name, bundle ID, and optional launch arguments, then create a variant. Variants are written to:
 
 ```text
 ~/Applications/SpaceSets Wrappers
 ```
 
-Each variant is a copied app bundle with a rewritten `CFBundleIdentifier` and a tiny launcher that execs the original executable inside that copied bundle. This matters because Dock desktop assignment is tied to the app identity that owns the windows; a simple external launcher usually still gives the windows to the original app.
+Each variant is a tiny wrapper app with its own `CFBundleIdentifier`. It opens the original app bundle with LaunchServices instead of copying or modifying the app. This keeps Firefox, VS Code, and other apps on their normal profiles, settings, caches, signatures, and update path.
+
+The wrapper identity is useful for Dock placement and Dock desktop assignment. The launched windows still belong to the original app, so leave the original app's Dock assignment set to "None" when you want the wrapper's assigned desktop to decide where new windows appear.
 
 Example arguments:
 
@@ -43,10 +45,12 @@ Example arguments:
 --user-data-dir /Users/you/Library/Application Support/Code-Space-A
 ```
 
-After creating a variant, open it once, keep it in the Dock, and use the Dock item's Options menu to assign it to the desired Desktop.
+Enable "Open as new instance" when the app needs a fresh process for those arguments. Firefox profile-specific variants often need it; ordinary "open this app from this Dock desktop" variants usually do not.
+
+After creating a variant, open it once, keep it in the Dock, and use the wrapper Dock item's Options menu to assign it to the desired Desktop.
 
 ## Notes
 
-- Copied app variants will not update automatically when the source app updates.
-- Some signed or hardened apps may resist being copied, modified, and ad-hoc signed.
-- Each unique bundle ID gets its own macOS privacy permissions.
+- Variants made by older SpaceSets builds were full app copies. Delete those and recreate them to get lightweight shared-config wrappers.
+- If the original app itself is assigned to a Desktop in the Dock, macOS may prefer that assignment over the wrapper's launch desktop.
+- Each wrapper has its own Dock identity, but app permissions and settings remain with the original app because the original app is what actually launches.
