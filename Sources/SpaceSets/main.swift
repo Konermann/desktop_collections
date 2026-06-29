@@ -2,7 +2,6 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
-import UniformTypeIdentifiers
 
 struct DesktopConfiguration: Codable, Equatable {
     var id: UUID
@@ -111,78 +110,6 @@ extension JSONEncoder {
     }
 }
 
-extension String {
-    var nonEmptyTrimmed: String? {
-        let value = trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? nil : value
-    }
-}
-
-enum ArgumentParser {
-    static func parse(_ rawValue: String) throws -> [String] {
-        let rawValue = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawValue.isEmpty else {
-            return []
-        }
-
-        var arguments: [String] = []
-        var current = ""
-        var quote: Character?
-        var escaping = false
-
-        for character in rawValue {
-            if escaping {
-                current.append(character)
-                escaping = false
-                continue
-            }
-
-            if character == "\\" {
-                escaping = true
-                continue
-            }
-
-            if let activeQuote = quote {
-                if character == activeQuote {
-                    quote = nil
-                } else {
-                    current.append(character)
-                }
-                continue
-            }
-
-            if character == "\"" || character == "'" {
-                quote = character
-                continue
-            }
-
-            if character.isWhitespace {
-                if !current.isEmpty {
-                    arguments.append(current)
-                    current = ""
-                }
-                continue
-            }
-
-            current.append(character)
-        }
-
-        if escaping {
-            current.append("\\")
-        }
-
-        if quote != nil {
-            throw SpaceSetsError.message("The launch arguments have an unterminated quote.")
-        }
-
-        if !current.isEmpty {
-            arguments.append(current)
-        }
-
-        return arguments
-    }
-}
-
 enum SpaceSwitcher {
     private static let keyCodes: [Int: CGKeyCode] = [
         1: 18,
@@ -251,371 +178,16 @@ enum SpaceSwitcher {
     }
 }
 
-enum VariantCreator {
-    enum LaunchMode: String {
-        case dockShortcut
-        case systemLaunch
-    }
-
-    static func wrappersDirectory() throws -> URL {
-        let base = FileManager.default
-            .urls(for: .applicationDirectory, in: .userDomainMask)
-            .first ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
-        let url = base.appendingPathComponent("SpaceSets Wrappers", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
-    static func createVariant(sourceApp: URL, name: String, bundleID: String, arguments: [String], launchMode: LaunchMode, launcherURL: URL) throws -> URL {
-        switch launchMode {
-        case .dockShortcut:
-            try createDockShortcutVariant(
-                sourceApp: sourceApp,
-                name: name,
-                bundleID: bundleID,
-                arguments: arguments,
-                launcherURL: launcherURL
-            )
-        case .systemLaunch:
-            try createSystemLaunchVariant(
-                sourceApp: sourceApp,
-                name: name,
-                bundleID: bundleID,
-                arguments: arguments,
-                launcherURL: launcherURL
-            )
-        }
-    }
-
-    private static func createDockShortcutVariant(sourceApp: URL, name: String, bundleID: String, arguments: [String], launcherURL: URL) throws -> URL {
-        let destination = try uniqueDestination(in: wrappersDirectory(), name: name)
-        let contentsURL = destination.appendingPathComponent("Contents", isDirectory: true)
-        let macOSURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
-        let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
-
-        try FileManager.default.createDirectory(at: macOSURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
-
-        let sourceInfo = try readInfoPlist(sourceApp: sourceApp)
-        guard let originalExecutable = sourceInfo["CFBundleExecutable"] as? String,
-              !originalExecutable.isEmpty else {
-            throw SpaceSetsError.message("\(sourceApp.lastPathComponent) does not declare a CFBundleExecutable.")
-        }
-
-        try linkBundleContents(
-            sourceApp: sourceApp,
-            contentsURL: contentsURL,
-            macOSURL: macOSURL,
-            resourcesURL: resourcesURL,
-            originalExecutable: originalExecutable,
-            usesLauncher: true
-        )
-
-        let sourceBundleID = sourceInfo["CFBundleIdentifier"] as? String ?? ""
-        var info = sourceInfo
-        info["CFBundleIdentifier"] = bundleID
-        info["CFBundleName"] = name
-        info["CFBundleDisplayName"] = name
-        info["CFBundleExecutable"] = originalExecutable
-        info["LSMultipleInstancesProhibited"] = false
-        info["SpaceSetsLaunchMode"] = LaunchMode.dockShortcut.rawValue
-        info["SpaceSetsSourceApp"] = sourceApp.path
-        info["SpaceSetsSourceBundleIdentifier"] = sourceBundleID
-        info["SpaceSetsOriginalExecutable"] = originalExecutable
-
-        let environment = defaultEnvironment(sourceBundleID: sourceBundleID)
-        if !environment.isEmpty {
-            var launchEnvironment = stringDictionary(from: info["LSEnvironment"])
-            for (key, value) in environment {
-                launchEnvironment[key] = value
-            }
-            info["LSEnvironment"] = launchEnvironment
-        }
-
-        let infoURL = contentsURL.appendingPathComponent("Info.plist")
-        let newInfoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
-        try newInfoData.write(to: infoURL, options: .atomic)
-
-        let launchConfig = launchConfigDictionary(
-            sourceApp: sourceApp,
-            sourceBundleID: sourceBundleID,
-            mode: .dockShortcut,
-            arguments: arguments,
-            environment: environment,
-            linkedExecutable: linkedExecutableName(for: originalExecutable)
-        )
-        try writeLaunchConfig(launchConfig, resourcesURL: resourcesURL)
-
-        let launcherDestination = macOSURL.appendingPathComponent(originalExecutable)
-        try FileManager.default.copyItem(at: launcherURL, to: launcherDestination)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: 0o755)],
-            ofItemAtPath: launcherDestination.path
-        )
-
-        return destination
-    }
-
-    private static func createSystemLaunchVariant(sourceApp: URL, name: String, bundleID: String, arguments: [String], launcherURL: URL) throws -> URL {
-        let destination = try uniqueDestination(in: wrappersDirectory(), name: name)
-        let contentsURL = destination.appendingPathComponent("Contents", isDirectory: true)
-        let macOSURL = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
-        let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
-
-        try FileManager.default.createDirectory(at: macOSURL, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
-
-        let sourceInfo = try readInfoPlist(sourceApp: sourceApp)
-        let sourceBundleID = sourceInfo["CFBundleIdentifier"] as? String ?? ""
-
-        let launcherName = "SpaceSetsLauncher"
-        let launcherDestination = macOSURL.appendingPathComponent(launcherName)
-        try FileManager.default.copyItem(at: launcherURL, to: launcherDestination)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: 0o755)],
-            ofItemAtPath: launcherDestination.path
-        )
-
-        var info: [String: Any] = [
-            "CFBundleDevelopmentRegion": sourceInfo["CFBundleDevelopmentRegion"] as? String ?? "en",
-            "CFBundleExecutable": launcherName,
-            "CFBundleIdentifier": bundleID,
-            "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleName": name,
-            "CFBundleDisplayName": name,
-            "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": "0.1.0",
-            "CFBundleVersion": "1",
-            "LSMinimumSystemVersion": "13.0",
-            "NSHighResolutionCapable": true,
-            "SpaceSetsLaunchMode": LaunchMode.systemLaunch.rawValue,
-            "SpaceSetsSourceApp": sourceApp.path,
-            "SpaceSetsSourceBundleIdentifier": sourceBundleID
-        ]
-
-        if let iconName = try copyIconIfPossible(sourceInfo: sourceInfo, sourceApp: sourceApp, resourcesURL: resourcesURL) {
-            info["CFBundleIconFile"] = iconName
-        }
-
-        let infoURL = contentsURL.appendingPathComponent("Info.plist")
-        let newInfoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
-        try newInfoData.write(to: infoURL, options: .atomic)
-
-        let launchConfig = launchConfigDictionary(
-            sourceApp: sourceApp,
-            sourceBundleID: sourceBundleID,
-            mode: .systemLaunch,
-            arguments: arguments,
-            environment: [:],
-            linkedExecutable: nil
-        )
-        try writeLaunchConfig(launchConfig, resourcesURL: resourcesURL)
-
-        try run("/usr/bin/codesign", arguments: ["--force", "--sign", "-", destination.path])
-        return destination
-    }
-
-    private static func uniqueDestination(in directory: URL, name: String) throws -> URL {
-        let fileName = sanitizedFileName(name).nonEmptyTrimmed ?? "App Variant"
-        var candidate = directory.appendingPathComponent(fileName).appendingPathExtension("app")
-        var counter = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = directory.appendingPathComponent("\(fileName) \(counter)").appendingPathExtension("app")
-            counter += 1
-        }
-        return candidate
-    }
-
-    private static func run(_ executable: String, arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-
-        try process.run()
-        process.waitUntilExit()
-
-        if process.terminationStatus != 0 {
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            let message = String(data: data, encoding: .utf8)?.nonEmptyTrimmed ?? "\(executable) failed."
-            throw SpaceSetsError.message(message)
-        }
-    }
-
-    private static func sanitizedFileName(_ value: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/:")
-        let scalars = value.unicodeScalars.map { scalar -> Character in
-            invalid.contains(scalar) ? "-" : Character(scalar)
-        }
-        return String(scalars)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func readInfoPlist(sourceApp: URL) throws -> [String: Any] {
-        let sourceInfoURL = sourceApp
-            .appendingPathComponent("Contents")
-            .appendingPathComponent("Info.plist")
-        let sourceInfoData = try Data(contentsOf: sourceInfoURL)
-        var format = PropertyListSerialization.PropertyListFormat.xml
-        guard let sourceInfo = try PropertyListSerialization.propertyList(from: sourceInfoData, options: [.mutableContainersAndLeaves], format: &format) as? [String: Any] else {
-            throw SpaceSetsError.message("Could not read Info.plist from \(sourceApp.lastPathComponent).")
-        }
-        return sourceInfo
-    }
-
-    private static func linkBundleContents(sourceApp: URL, contentsURL: URL, macOSURL: URL, resourcesURL: URL, originalExecutable: String, usesLauncher: Bool) throws {
-        let sourceContentsURL = sourceApp.appendingPathComponent("Contents", isDirectory: true)
-        let children = try FileManager.default.contentsOfDirectory(
-            at: sourceContentsURL,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
-
-        for child in children {
-            switch child.lastPathComponent {
-            case "Info.plist", "_CodeSignature", "CodeResources":
-                continue
-            case "MacOS":
-                try linkMacOSContents(
-                    from: child,
-                    to: macOSURL,
-                    originalExecutable: originalExecutable,
-                    usesLauncher: usesLauncher
-                )
-            case "Resources":
-                try linkResources(from: child, to: resourcesURL)
-            default:
-                let destination = contentsURL.appendingPathComponent(child.lastPathComponent)
-                try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
-            }
-        }
-    }
-
-    private static func linkMacOSContents(from sourceMacOSURL: URL, to macOSURL: URL, originalExecutable: String, usesLauncher: Bool) throws {
-        let children = try FileManager.default.contentsOfDirectory(
-            at: sourceMacOSURL,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
-
-        for child in children {
-            let name = child.lastPathComponent
-            if name == originalExecutable && usesLauncher {
-                let linkedExecutableURL = macOSURL.appendingPathComponent(linkedExecutableName(for: originalExecutable))
-                try FileManager.default.createSymbolicLink(atPath: linkedExecutableURL.path, withDestinationPath: child.path)
-            } else {
-                let destination = macOSURL.appendingPathComponent(name)
-                try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
-            }
-        }
-    }
-
-    private static func linkResources(from sourceResourcesURL: URL, to resourcesURL: URL) throws {
-        let children = try FileManager.default.contentsOfDirectory(
-            at: sourceResourcesURL,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
-
-        for child in children where child.lastPathComponent != "SpaceSetsLaunch.plist" {
-            let destination = resourcesURL.appendingPathComponent(child.lastPathComponent)
-            try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: child.path)
-        }
-    }
-
-    private static func launchConfigDictionary(sourceApp: URL, sourceBundleID: String, mode: LaunchMode, arguments: [String], environment: [String: String], linkedExecutable: String?) -> [String: Any] {
-        var launchConfig: [String: Any] = [
-            "LaunchMode": mode.rawValue,
-            "SourceAppPath": sourceApp.path,
-            "SourceBundleIdentifier": sourceBundleID,
-            "Arguments": arguments
-        ]
-        if !environment.isEmpty {
-            launchConfig["Environment"] = environment
-        }
-        if let linkedExecutable {
-            launchConfig["LinkedExecutable"] = linkedExecutable
-        }
-        return launchConfig
-    }
-
-    private static func writeLaunchConfig(_ launchConfig: [String: Any], resourcesURL: URL) throws {
-        let launchConfigData = try PropertyListSerialization.data(fromPropertyList: launchConfig, format: .xml, options: 0)
-        try launchConfigData.write(to: resourcesURL.appendingPathComponent("SpaceSetsLaunch.plist"), options: .atomic)
-    }
-
-    private static func linkedExecutableName(for originalExecutable: String) -> String {
-        ".SpaceSetsOriginal-\(originalExecutable)"
-    }
-
-    private static func defaultEnvironment(sourceBundleID: String) -> [String: String] {
-        let normalizedBundleID = sourceBundleID.lowercased()
-        if normalizedBundleID.contains("mozilla.firefox") {
-            return ["MOZ_LEGACY_PROFILES": "1"]
-        }
-        return [:]
-    }
-
-    private static func stringDictionary(from value: Any?) -> [String: String] {
-        guard let dictionary = value as? [String: Any] else {
-            return [:]
-        }
-        return dictionary.reduce(into: [:]) { result, item in
-            if let stringValue = item.value as? String {
-                result[item.key] = stringValue
-            }
-        }
-    }
-
-    private static func copyIconIfPossible(sourceInfo: [String: Any], sourceApp: URL, resourcesURL: URL) throws -> String? {
-        guard let rawIconName = sourceInfo["CFBundleIconFile"] as? String,
-              let sourceIconURL = iconURL(named: rawIconName, in: sourceApp) else {
-            return nil
-        }
-
-        let iconFileName = sourceIconURL.lastPathComponent
-        try FileManager.default.copyItem(at: sourceIconURL, to: resourcesURL.appendingPathComponent(iconFileName))
-        return iconFileName
-    }
-
-    private static func iconURL(named rawIconName: String, in sourceApp: URL) -> URL? {
-        let resourcesURL = sourceApp
-            .appendingPathComponent("Contents")
-            .appendingPathComponent("Resources", isDirectory: true)
-        let rawURL = resourcesURL.appendingPathComponent(rawIconName)
-        if FileManager.default.fileExists(atPath: rawURL.path) {
-            return rawURL
-        }
-
-        let icnsURL = rawURL.appendingPathExtension("icns")
-        if FileManager.default.fileExists(atPath: icnsURL.path) {
-            return icnsURL
-        }
-
-        return nil
-    }
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = SettingsStore()
     private var settings = AppSettings(selectedConfigurationID: nil, configurations: [])
     private var displays: [DisplayInfo] = []
-    private var selectedSourceApp: URL?
 
     private var window: NSWindow!
     private var configurationPopup: NSPopUpButton!
     private var monitorStack: NSStackView!
     private var statusLabel: NSTextField!
     private var desktopFields: [String: NSTextField] = [:]
-    private var sourcePathField: NSTextField!
-    private var variantNameField: NSTextField!
-    private var bundleIDField: NSTextField!
-    private var argumentsField: NSTextField!
-    private var launchModePopup: NSPopUpButton!
-    private var createVariantButton: NSButton!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -643,13 +215,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildWindow() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 650),
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "SpaceSets"
-        window.minSize = NSSize(width: 680, height: 560)
+        window.minSize = NSSize(width: 680, height: 320)
         window.center()
 
         let contentView = NSView()
@@ -670,7 +242,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
 
         root.addArrangedSubview(makeConfigurationSection())
-        root.addArrangedSubview(makeWrapperSection())
 
         statusLabel = NSTextField(labelWithString: "")
         statusLabel.font = .systemFont(ofSize: 12)
@@ -741,65 +312,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         actions.addArrangedSubview(saveButton)
         actions.addArrangedSubview(applyButton)
-        stack.addArrangedSubview(actions)
-        stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 620).isActive = true
-        return stack
-    }
-
-    private func makeWrapperSection() -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(sectionTitle("Dock App Variants"))
-
-        let sourceRow = horizontalRow()
-        sourcePathField = NSTextField(labelWithString: "No app selected")
-        sourcePathField.lineBreakMode = .byTruncatingMiddle
-        sourcePathField.widthAnchor.constraint(greaterThanOrEqualToConstant: 420).isActive = true
-        let chooseButton = NSButton(title: "Choose App...", target: self, action: #selector(chooseSourceApp(_:)))
-        chooseButton.bezelStyle = .rounded
-        sourceRow.addArrangedSubview(formLabel("Source"))
-        sourceRow.addArrangedSubview(sourcePathField)
-        sourceRow.addArrangedSubview(chooseButton)
-        stack.addArrangedSubview(sourceRow)
-
-        let nameRow = horizontalRow()
-        variantNameField = editableTextField(placeholder: "Firefox Configuration A")
-        nameRow.addArrangedSubview(formLabel("Name"))
-        nameRow.addArrangedSubview(variantNameField)
-        stack.addArrangedSubview(nameRow)
-
-        let bundleRow = horizontalRow()
-        bundleIDField = editableTextField(placeholder: "local.spacesets.firefox.configuration-a")
-        bundleRow.addArrangedSubview(formLabel("Bundle ID"))
-        bundleRow.addArrangedSubview(bundleIDField)
-        stack.addArrangedSubview(bundleRow)
-
-        let argumentsRow = horizontalRow()
-        argumentsField = editableTextField(placeholder: "--profile Work")
-        argumentsRow.addArrangedSubview(formLabel("Arguments"))
-        argumentsRow.addArrangedSubview(argumentsField)
-        stack.addArrangedSubview(argumentsRow)
-
-        let launchModeRow = horizontalRow()
-        launchModePopup = NSPopUpButton()
-        launchModePopup.addItem(withTitle: "Dock Shortcut")
-        launchModePopup.addItem(withTitle: "System Launch")
-        launchModePopup.selectItem(at: 0)
-        launchModePopup.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        launchModeRow.addArrangedSubview(formLabel("Mode"))
-        launchModeRow.addArrangedSubview(launchModePopup)
-        stack.addArrangedSubview(launchModeRow)
-
-        let actions = horizontalRow()
-        createVariantButton = NSButton(title: "Create Variant", target: self, action: #selector(createVariant(_:)))
-        createVariantButton.bezelStyle = .rounded
-        let revealButton = NSButton(title: "Reveal Variants", target: self, action: #selector(revealVariants(_:)))
-        revealButton.bezelStyle = .rounded
-        actions.addArrangedSubview(createVariantButton)
-        actions.addArrangedSubview(revealButton)
         stack.addArrangedSubview(actions)
         stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 620).isActive = true
         return stack
@@ -975,118 +487,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func chooseSourceApp(_ sender: Any?) {
-        let panel = NSOpenPanel()
-        panel.title = "Choose App"
-        panel.allowsMultipleSelection = false
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.applicationBundle]
-
-        if panel.runModal() == .OK, let url = panel.url {
-            selectedSourceApp = url
-            sourcePathField.stringValue = url.path
-
-            let baseName = url.deletingPathExtension().lastPathComponent
-            let configName = selectedConfiguration?.name ?? "Variant"
-            let variantName = "\(baseName) \(configName)"
-            variantNameField.stringValue = variantName
-            bundleIDField.stringValue = defaultBundleID(sourceApp: url, variantName: variantName)
-        }
-    }
-
-    @objc private func createVariant(_ sender: Any?) {
-        guard let sourceApp = selectedSourceApp else {
-            setStatus("Choose a source app first.", isError: true)
-            return
-        }
-
-        guard let name = variantNameField.stringValue.nonEmptyTrimmed else {
-            setStatus("Enter a variant name.", isError: true)
-            return
-        }
-
-        let bundleID = bundleIDField.stringValue.nonEmptyTrimmed ?? defaultBundleID(sourceApp: sourceApp, variantName: name)
-
-        let parsedArguments: [String]
-        do {
-            parsedArguments = try ArgumentParser.parse(argumentsField.stringValue)
-        } catch {
-            setStatus(error.localizedDescription, isError: true)
-            return
-        }
-
-        guard let launcherURL = Bundle.main.resourceURL?.appendingPathComponent("SpaceSetsLauncher"),
-              FileManager.default.isExecutableFile(atPath: launcherURL.path) else {
-            setStatus("The SpaceSetsLauncher helper is missing from the app bundle.", isError: true)
-            return
-        }
-
-        let launchMode: VariantCreator.LaunchMode = launchModePopup.indexOfSelectedItem == 1 ? .systemLaunch : .dockShortcut
-        createVariantButton.isEnabled = false
-        setStatus("Creating \(name)...")
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let destination = try VariantCreator.createVariant(
-                    sourceApp: sourceApp,
-                    name: name,
-                    bundleID: bundleID,
-                    arguments: parsedArguments,
-                    launchMode: launchMode,
-                    launcherURL: launcherURL
-                )
-                DispatchQueue.main.async {
-                    self.createVariantButton.isEnabled = true
-                    self.setStatus("Created \(destination.path).")
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self.createVariantButton.isEnabled = true
-                    self.setStatus(error.localizedDescription, isError: true)
-                }
-            }
-        }
-    }
-
-    @objc private func revealVariants(_ sender: Any?) {
-        do {
-            let directory = try VariantCreator.wrappersDirectory()
-            NSWorkspace.shared.activateFileViewerSelecting([directory])
-        } catch {
-            setStatus(error.localizedDescription, isError: true)
-        }
-    }
-
-    private func defaultBundleID(sourceApp: URL, variantName: String) -> String {
-        let sourceBundleID = Bundle(url: sourceApp)?.bundleIdentifier ?? sourceApp.deletingPathExtension().lastPathComponent
-        return "local.spacesets.\(identifierComponent(sourceBundleID)).\(identifierComponent(variantName))"
-    }
-
-    private func identifierComponent(_ value: String) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
-        var output = ""
-        for scalar in value.lowercased().unicodeScalars {
-            if allowed.contains(scalar) {
-                output.unicodeScalars.append(scalar)
-            } else if scalar == "." {
-                output.append(".")
-            } else {
-                output.append("-")
-            }
-        }
-
-        while output.contains("--") {
-            output = output.replacingOccurrences(of: "--", with: "-")
-        }
-
-        output = output.trimmingCharacters(in: CharacterSet(charactersIn: "-."))
-        if output.first?.isNumber == true {
-            output = "x" + output
-        }
-        return output.isEmpty ? "app" : output
-    }
-
     private func setStatus(_ message: String, isError: Bool = false) {
         statusLabel.stringValue = message
         statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
@@ -1111,13 +511,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         row.alignment = .centerY
         row.spacing = 8
         return row
-    }
-
-    private func editableTextField(placeholder: String) -> NSTextField {
-        let field = NSTextField(string: "")
-        field.placeholderString = placeholder
-        field.widthAnchor.constraint(equalToConstant: 500).isActive = true
-        return field
     }
 }
 

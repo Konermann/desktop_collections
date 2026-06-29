@@ -20,17 +20,9 @@ swiftc \
   -o "$MACOS_DIR/SpaceSets" \
   "$ROOT_DIR/Sources/SpaceSets/main.swift"
 
-swiftc \
-  -O \
-  -module-cache-path "$MODULE_CACHE_DIR" \
-  -framework AppKit \
-  -o "$RESOURCES_DIR/SpaceSetsLauncher" \
-  "$ROOT_DIR/Sources/SpaceSetsLauncher/main.swift"
-
 cp "$ROOT_DIR/Resources/SpaceSets-Info.plist" "$CONTENTS_DIR/Info.plist"
-chmod +x "$MACOS_DIR/SpaceSets" "$RESOURCES_DIR/SpaceSetsLauncher"
+chmod +x "$MACOS_DIR/SpaceSets"
 
-/usr/bin/codesign --force --sign - "$RESOURCES_DIR/SpaceSetsLauncher" >/dev/null 2>&1 || true
 /usr/bin/codesign --force --sign - "$APP_DIR" >/dev/null 2>&1 || true
 
 echo "$APP_DIR"
