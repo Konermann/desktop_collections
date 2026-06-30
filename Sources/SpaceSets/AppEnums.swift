@@ -8,7 +8,7 @@ enum RegisteredHotKey: UInt32 {
     case restoreCollection = 5
 }
 
-enum SettingsTab: String, CaseIterable {
+enum SettingsTab: String, CaseIterable, Hashable {
     case collections
     case shortcuts
     case appSwitcher

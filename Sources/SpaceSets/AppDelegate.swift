@@ -87,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var isPreparingCollectionNameEdit = false
     var settingsWindowDidCalculateInitialSize = false
     var isCalculatingSettingsWindowSize = false
+    var builtSettingsTabs: Set<SettingsTab> = []
+    var isSettingsTabLayoutScheduled = false
     var settingsWindowMouseMonitor: Any?
     var pendingSettingsScrollTabIdentifier: String?
     var pendingSettingsScrollOrigin: NSPoint?

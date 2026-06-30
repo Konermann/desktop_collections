@@ -298,8 +298,11 @@ func refreshSwitcherAssignmentControls() {
     }
 
     let checkedCollectionIDs = selectedSwitcherAssignmentCollectionIDs()
+    let runningRecords = profiler.measure("running_records") {
+        switcherRunningAppRecords(includeBlocked: true)
+    }
     let candidates = profiler.measure("candidate_entries") {
-        switcherAssignmentCandidateEntries()
+        switcherAssignmentCandidateEntries(runningRecords: runningRecords)
     }
     let availableIDs = Set(candidates.map { $0.0.id })
     highlightedSwitcherAssignmentAppIDs.formIntersection(availableIDs)
@@ -331,7 +334,7 @@ func refreshSwitcherAssignmentControls() {
     switcherAssignmentClearHighlightsButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty
 
     profiler.measure("rebuild_assignment_rows") {
-        rebuildSwitcherAssignmentRows()
+        rebuildSwitcherAssignmentRows(runningRecords: runningRecords)
     }
     profiler.measure("schedule_layout") {
         scheduleSettingsTabLayout()
@@ -394,7 +397,13 @@ func selectedSwitcherAssignmentCollectionKeys() -> [String] {
 }
 
 func switcherAssignmentCandidateEntries() -> [(SwitcherKnownApp, NSRunningApplication)] {
-    let records = switcherRunningAppRecords()
+    switcherAssignmentCandidateEntries(runningRecords: switcherRunningAppRecords(includeBlocked: true))
+}
+
+func switcherAssignmentCandidateEntries(runningRecords: [SwitcherRunningAppRecord]) -> [(SwitcherKnownApp, NSRunningApplication)] {
+    let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
+    let records = runningRecords
+        .filter { !switcherRecord($0, isAssignedBy: blockedIDs, runningRecords: runningRecords) }
         .sorted { sortSwitcherApplications($0.application, $1.application) }
     logSwitcherDuplicateAppRecords(records, context: "assignment candidates")
     return records.map { record in
@@ -411,7 +420,7 @@ func highlightedSwitcherAssignmentEntries() -> [SwitcherKnownApp] {
         .filter { highlightedSwitcherAssignmentAppIDs.contains($0.id) }
 }
 
-func rebuildSwitcherAssignmentRows() {
+func rebuildSwitcherAssignmentRows(runningRecords: [SwitcherRunningAppRecord]? = nil) {
     guard switcherAssignmentStack != nil else {
         return
     }
@@ -422,6 +431,7 @@ func rebuildSwitcherAssignmentRows() {
     }
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
+    let iconRecords = runningRecords ?? switcherRunningAppRecords(includeBlocked: true)
     let sharedEntries = (collectionApps[Self.switcherEveryCollectionKey] ?? []).sorted(by: sortSwitcherKnownApps)
     let sharedIDs = Set(sharedEntries.map(\.id))
     var didAddAssignedApp = !sharedEntries.isEmpty
@@ -430,6 +440,7 @@ func rebuildSwitcherAssignmentRows() {
         title: "Every Collection",
         entries: sharedEntries,
         collectionKey: Self.switcherEveryCollectionKey,
+        runningRecords: iconRecords,
         emptyMessage: "No shared apps."
     )
 
@@ -444,7 +455,8 @@ func rebuildSwitcherAssignmentRows() {
         addSwitcherAssignmentBucket(
             title: configuration.name,
             entries: entries,
-            collectionKey: configuration.id.uuidString
+            collectionKey: configuration.id.uuidString,
+            runningRecords: iconRecords
         )
         didAddAssignedApp = true
     }
@@ -461,6 +473,7 @@ func addSwitcherAssignmentBucket(
     title: String,
     entries: [SwitcherKnownApp],
     collectionKey: String,
+    runningRecords: [SwitcherRunningAppRecord],
     emptyMessage: String = "No apps assigned."
 ) {
     let bucket = NSStackView()
@@ -483,7 +496,7 @@ func addSwitcherAssignmentBucket(
         return SwitcherAppGridItem(
             id: appID,
             title: appName,
-            icon: switcherIcon(for: entry),
+            icon: switcherIcon(for: entry, runningRecords: runningRecords),
             toolTip: "\(appName)\n\(appID)",
             removeToolTip: "Remove \(appName) from \(title).",
             onActivate: nil,
@@ -509,8 +522,11 @@ func switcherAssignmentTargetName(for collectionKey: String) -> String {
 }
 
 func switcherIcon(for entry: SwitcherKnownApp) -> NSImage {
-    let records = switcherRunningAppRecords(includeBlocked: true)
-    if let record = records.first(where: { $0.aliases.contains(entry.id) }) {
+    switcherIcon(for: entry, runningRecords: switcherRunningAppRecords(includeBlocked: true))
+}
+
+func switcherIcon(for entry: SwitcherKnownApp, runningRecords: [SwitcherRunningAppRecord]) -> NSImage {
+    if let record = runningRecords.first(where: { $0.aliases.contains(entry.id) }) {
         if let iconPath = record.iconPathOverride,
            FileManager.default.fileExists(atPath: iconPath) {
             return NSWorkspace.shared.icon(forFile: iconPath)
