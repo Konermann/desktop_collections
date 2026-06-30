@@ -407,14 +407,12 @@ func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
         rows.append(((currentIndex - 1 + count) % count, "previous"))
     }
     rows.append((currentIndex, "current"))
-    if count > 2 {
+    if count > 1 {
         rows.append(((currentIndex + 1) % count, "next"))
     }
 
-    var seen = Set<Int>()
     return rows.compactMap { rowIndex, role in
-        guard seen.insert(rowIndex).inserted,
-              switcherRows.indices.contains(rowIndex) else {
+        guard switcherRows.indices.contains(rowIndex) else {
             return nil
         }
         return (switcherRows[rowIndex], role)
@@ -443,6 +441,9 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
     let title = NSTextField(labelWithString: "\(labelPrefix)\(row.configuration.name)")
     title.font = isCurrentRow ? .boldSystemFont(ofSize: 12) : .systemFont(ofSize: 11, weight: .medium)
     title.textColor = isCurrentRow ? .labelColor : .secondaryLabelColor
+    title.alignment = .center
+    title.setContentHuggingPriority(.required, for: .horizontal)
+    title.setContentCompressionResistancePriority(.required, for: .horizontal)
     rowStack.addArrangedSubview(title)
 
     let iconRow = NSStackView()
@@ -450,6 +451,8 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
     iconRow.alignment = .centerY
     iconRow.distribution = .fill
     iconRow.spacing = 14
+    iconRow.setContentHuggingPriority(.required, for: .horizontal)
+    iconRow.setContentCompressionResistancePriority(.required, for: .horizontal)
     rowStack.addArrangedSubview(iconRow)
 
     if row.applications.isEmpty {

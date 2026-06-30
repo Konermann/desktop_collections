@@ -150,6 +150,30 @@ extension AppDelegate {
             NSLog(
                 "SpaceSets moving window \(windowID) from spaces \(formatSpaceIDs(currentSpaceIDs)) to space \(targetSpaceID)."
             )
+            do {
+                if let yabaiResult = try YabaiWindowMover.moveWindow(
+                    windowID: windowID,
+                    targetSpaceID: targetSpaceID,
+                    targetDesktopNumber: desktopNumber(forSpaceID: targetSpaceID)
+                ) {
+                    let yabaiVerifiedSpaceIDs = waitForWindow(windowID, toReach: targetSpaceID)
+                    if yabaiVerifiedSpaceIDs?.contains(targetSpaceID) == true {
+                        PlacementDiagnostics.append(
+                            "MOVE yabai verified \(windowSummary(windowID)) selector=\(yabaiResult.selector) target=\(targetSpaceID) after=\(formatSpaceIDs(yabaiVerifiedSpaceIDs)) output=\"\(yabaiResult.output)\""
+                        )
+                        return .moved
+                    }
+
+                    PlacementDiagnostics.append(
+                        "MOVE yabai submitted but not verified \(windowSummary(windowID)) selector=\(yabaiResult.selector) target=\(targetSpaceID) after=\(formatSpaceIDs(yabaiVerifiedSpaceIDs)); trying in-process SkyLight"
+                    )
+                }
+            } catch {
+                PlacementDiagnostics.append(
+                    "MOVE yabai failed \(windowSummary(windowID)) target=\(targetSpaceID) error=\(error.localizedDescription); trying in-process SkyLight"
+                )
+            }
+
             try spacesAPI.moveWindowToSpace(windowID: windowID, spaceID: targetSpaceID)
             let verifiedSpaceIDs = waitForWindow(windowID, toReach: targetSpaceID)
             guard verifiedSpaceIDs?.contains(targetSpaceID) == true else {
@@ -314,6 +338,15 @@ extension AppDelegate {
         }
 
         return "window=\(windowID) owner=\(owner) pid=\(pid) title=\"\(title)\" layer=\(layer) alpha=\(alpha) bounds=\(boundsSummary)"
+    }
+
+    fileprivate func desktopNumber(forSpaceID spaceID: SpaceID) -> Int? {
+        for desktopMap in desktopSpaceIDByDisplayID.values {
+            if let match = desktopMap.first(where: { $0.value == spaceID }) {
+                return match.key
+            }
+        }
+        return nil
     }
 
     func formatSpaceIDs(_ spaceIDs: [SpaceID]?) -> String {
