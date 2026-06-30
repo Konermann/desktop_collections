@@ -10,6 +10,15 @@ extension AppDelegate {
     showSpaceSetsWindow()
 }
 
+@objc func closeSpaceSetsWindow(_ sender: Any?) {
+    if switcherPanel?.isVisible == true {
+        hideWindowSwitcher(restoreFocus: true)
+        return
+    }
+
+    window?.performClose(sender)
+}
+
 @objc func openWindowSwitcher(_ sender: Any?) {
     showOrAdvanceWindowSwitcher()
 }

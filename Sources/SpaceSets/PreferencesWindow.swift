@@ -148,6 +148,8 @@ func makeSettingsTabContent(for tab: SettingsTab) -> NSView {
         return makeShortcutsTab()
     case .appSwitcher:
         return makeAppSwitcherTab()
+    case .settings:
+        return makeSettingsTab()
     case .spaces:
         return makeSpacesTab()
     }
@@ -265,6 +267,27 @@ func makeAppSwitcherTab() -> NSView {
     let stack = makeTabStack()
     stack.addArrangedSubview(sectionTitle("App Switcher"))
 
+    let assignmentSection = makeSwitcherAssignmentSection()
+    stack.addArrangedSubview(assignmentSection)
+    assignmentSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+    let blocklistSection = makeSwitcherBlocklistSection()
+    stack.addArrangedSubview(blocklistSection)
+    return makeTabContainer(stack)
+}
+
+func makeSettingsTab() -> NSView {
+    let stack = makeTabStack()
+    stack.addArrangedSubview(sectionTitle("Settings"))
+
+    startAtLoginCheckbox = NSButton(
+        checkboxWithTitle: "Start SpaceSets at Login",
+        target: self,
+        action: #selector(toggleStartAtLogin(_:))
+    )
+    startAtLoginCheckbox.toolTip = "Add or remove SpaceSets from macOS Login Items."
+    stack.addArrangedSubview(startAtLoginCheckbox)
+
     switcherAutoHighlightCheckbox = NSButton(
         checkboxWithTitle: "Auto Highlight Selected App",
         target: self,
@@ -274,12 +297,11 @@ func makeAppSwitcherTab() -> NSView {
     switcherAutoHighlightCheckbox.toolTip = "When enabled, moving through the tab switcher previews the selected app in the background. Off by default."
     stack.addArrangedSubview(switcherAutoHighlightCheckbox)
 
-    let assignmentSection = makeSwitcherAssignmentSection()
-    stack.addArrangedSubview(assignmentSection)
-    assignmentSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    let restartButton = NSButton(title: "Restart SpaceSets", target: self, action: #selector(restartSpaceSets(_:)))
+    restartButton.bezelStyle = .rounded
+    restartButton.toolTip = "Quit and reopen SpaceSets. Useful after local development builds."
+    stack.addArrangedSubview(restartButton)
 
-    let blocklistSection = makeSwitcherBlocklistSection()
-    stack.addArrangedSubview(blocklistSection)
     return makeTabContainer(stack)
 }
 

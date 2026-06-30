@@ -176,12 +176,6 @@ final class SwitcherAppGridItemView: NSView {
             return nil
         }
 
-        let removePoint = convert(point, to: removeButton)
-        if !removeButton.isHidden,
-           removeButton.bounds.contains(removePoint) {
-            return removeButton
-        }
-
         return self
     }
 
@@ -208,6 +202,14 @@ final class SwitcherAppGridItemView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if !removeButton.isHidden,
+           removeButton.frame.contains(point),
+           item.onRemove != nil {
+            item.onRemove?()
+            return
+        }
+
         item.onActivate?()
     }
 
@@ -232,8 +234,8 @@ final class SwitcherAppGridItemView: NSView {
         removeButton.bezelStyle = .circular
         removeButton.isBordered = false
         removeButton.toolTip = item.removeToolTip
-        removeButton.target = self
-        removeButton.action = #selector(removeItem(_:))
+        removeButton.target = nil
+        removeButton.action = nil
         removeButton.isHidden = true
         removeButton.wantsLayer = true
         removeButton.layer?.cornerRadius = 11
@@ -266,9 +268,5 @@ final class SwitcherAppGridItemView: NSView {
             layer?.borderWidth = 0
         }
         removeButton.isHidden = !isHovered || item.onRemove == nil
-    }
-
-    @objc private func removeItem(_ sender: Any?) {
-        item.onRemove?()
     }
 }

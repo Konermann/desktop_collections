@@ -11,6 +11,7 @@ enum SettingsTab: String, CaseIterable {
     case collections
     case shortcuts
     case appSwitcher
+    case settings
     case spaces
 
     var title: String {
@@ -21,6 +22,8 @@ enum SettingsTab: String, CaseIterable {
             return "Shortcuts"
         case .appSwitcher:
             return "App Switcher"
+        case .settings:
+            return "Settings"
         case .spaces:
             return "Spaces API"
         }

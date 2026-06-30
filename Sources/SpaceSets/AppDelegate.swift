@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var startAtLoginMenuItem: NSMenuItem!
     var settingsTabView: NSTabView!
     var settingsTabViewHeightConstraint: NSLayoutConstraint!
+    var startAtLoginCheckbox: NSButton!
     var collectionTableView: NSTableView!
     var monitorStack: NSStackView!
     var previousShortcutField: ShortcutField!
@@ -159,6 +160,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         quitItem.target = NSApp
         appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu
+
+        let fileMenuItem = NSMenuItem()
+        menu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        let closeItem = NSMenuItem(title: "Close Window", action: #selector(closeSpaceSetsWindow(_:)), keyEquivalent: "w")
+        closeItem.target = self
+        fileMenu.addItem(closeItem)
+        fileMenuItem.submenu = fileMenu
 
         let editMenuItem = NSMenuItem()
         menu.addItem(editMenuItem)

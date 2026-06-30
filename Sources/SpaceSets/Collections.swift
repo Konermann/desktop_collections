@@ -157,6 +157,7 @@ func controlTextDidEndEditing(_ notification: Notification) {
 func refreshAll() {
     reloadCollectionTable()
     refreshShortcutFields()
+    refreshStartAtLoginMenuItem()
     refreshSwitcherAutoHighlightControl()
     refreshSwitcherAssignmentControls()
     refreshSwitcherBlocklistControls()
