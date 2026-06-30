@@ -180,7 +180,9 @@ func repairSettingsTabLayout(reason: String) {
     settingsTabView?.layoutSubtreeIfNeeded()
     resizeSettingsTabItemViewsToContentRect()
     relayoutSettingsTabScrollViews()
-    scrollSelectedSettingsTabToTop()
+    if !restorePendingSettingsTabScrollPositionIfNeeded() {
+        scrollSelectedSettingsTabToTop()
+    }
     window?.displayIfNeeded()
     spacesetsDebugLog("repaired settings tab layout reason=\(reason)", category: "Window")
 }
@@ -333,6 +335,69 @@ func scrollSelectedSettingsTabToTop() {
     scrollView.contentView.scroll(to: .zero)
     scrollView.reflectScrolledClipView(scrollView.contentView)
     spacesetsDebugLog("scrolled selected tab to top", category: "Window")
+}
+
+func preserveSelectedSettingsTabScrollPosition(restorePasses: Int = 3) {
+    guard let tabIdentifier = settingsTabView?.selectedTabViewItem?.identifier as? String,
+          let scrollView = settingsTabView?.selectedTabViewItem?.view as? NSScrollView else {
+        return
+    }
+
+    pendingSettingsScrollTabIdentifier = tabIdentifier
+    pendingSettingsScrollOrigin = scrollView.contentView.bounds.origin
+    pendingSettingsScrollRestorePasses = restorePasses
+    spacesetsDebugLog(
+        "preserving settings tab scroll tab=\(tabIdentifier) origin=\(NSStringFromPoint(scrollView.contentView.bounds.origin)) passes=\(restorePasses)",
+        category: "Window"
+    )
+}
+
+@discardableResult
+func restorePendingSettingsTabScrollPositionIfNeeded() -> Bool {
+    guard pendingSettingsScrollRestorePasses > 0,
+          let origin = pendingSettingsScrollOrigin else {
+        return false
+    }
+
+    guard let tabIdentifier = settingsTabView?.selectedTabViewItem?.identifier as? String,
+          tabIdentifier == pendingSettingsScrollTabIdentifier,
+          let scrollView = settingsTabView?.selectedTabViewItem?.view as? NSScrollView else {
+        clearPendingSettingsTabScrollPosition()
+        return false
+    }
+
+    restoreSettingsTabScrollPosition(scrollView: scrollView, origin: origin)
+    pendingSettingsScrollRestorePasses -= 1
+    if pendingSettingsScrollRestorePasses <= 0 {
+        clearPendingSettingsTabScrollPosition()
+    }
+    return true
+}
+
+func restoreSettingsTabScrollPosition(scrollView: NSScrollView, origin: NSPoint) {
+    (scrollView as? TabScrollView)?.relayoutDocument()
+    scrollView.documentView?.layoutSubtreeIfNeeded()
+
+    let documentSize = scrollView.documentView?.bounds.size ?? .zero
+    let visibleSize = scrollView.contentView.bounds.size
+    let maxX = max(0, documentSize.width - visibleSize.width)
+    let maxY = max(0, documentSize.height - visibleSize.height)
+    let clampedOrigin = NSPoint(
+        x: min(max(origin.x, 0), maxX),
+        y: min(max(origin.y, 0), maxY)
+    )
+    scrollView.contentView.scroll(to: clampedOrigin)
+    scrollView.reflectScrolledClipView(scrollView.contentView)
+    spacesetsDebugLog(
+        "restored settings tab scroll origin=\(NSStringFromPoint(clampedOrigin)) requested=\(NSStringFromPoint(origin)) maxY=\(Int(maxY))",
+        category: "Window"
+    )
+}
+
+func clearPendingSettingsTabScrollPosition() {
+    pendingSettingsScrollTabIdentifier = nil
+    pendingSettingsScrollOrigin = nil
+    pendingSettingsScrollRestorePasses = 0
 }
 
 func spacesetsLogAppSwitcherLayout(reason: String) {

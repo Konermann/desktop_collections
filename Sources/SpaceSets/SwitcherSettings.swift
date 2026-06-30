@@ -192,13 +192,16 @@ func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
 }
 
 func removeSwitcherAssignedApp(collectionKey: String, appID: String) {
+    preserveSelectedSettingsTabScrollPosition()
     guard let removedEntry = removeSwitcherApplication(id: appID, fromCollectionKey: collectionKey) else {
         refreshSwitcherAssignmentControls()
+        restorePendingSettingsTabScrollPositionIfNeeded()
         return
     }
 
     store.save(settings)
     refreshSwitcherAssignmentControls()
+    restorePendingSettingsTabScrollPositionIfNeeded()
     refreshVisibleSwitcherAfterAssignmentChange()
     setStatus("Removed \(removedEntry.name) from \(switcherAssignmentTargetName(for: collectionKey)).")
 }

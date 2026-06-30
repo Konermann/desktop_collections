@@ -85,6 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var settingsWindowDidCalculateInitialSize = false
     var isCalculatingSettingsWindowSize = false
     var settingsWindowMouseMonitor: Any?
+    var pendingSettingsScrollTabIdentifier: String?
+    var pendingSettingsScrollOrigin: NSPoint?
+    var pendingSettingsScrollRestorePasses = 0
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
