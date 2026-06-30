@@ -95,7 +95,10 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
     let shouldIncludeConfiguredApp: (SwitcherKnownApp) -> Bool = { entry in
         includeBlocked || !blockedIDs.contains(entry.id)
     }
-    let sharedIDs = Set((collectionApps[Self.switcherEveryCollectionKey] ?? []).map(\.id))
+    let sharedEntries = (collectionApps[Self.switcherEveryCollectionKey] ?? [])
+        .filter(shouldIncludeConfiguredApp)
+    let sharedIDs = Set(sharedEntries.map(\.id))
+    let everywhereMode = currentSwitcherEverywhereAppsDisplayMode
     let globallyAssignedIDs = Set(collectionApps.flatMap { item in
         item.key == Self.switcherEveryCollectionKey || validCollectionIDs.contains(item.key) ?
             item.value.map(\.id) :
@@ -109,14 +112,39 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
         "build_collection_rows",
         metadata: "configs=\(settings.configurations.count) assignedIDs=\(globallyAssignedIDs.count) unknown=\(unknownRecords.count)"
     ) {
-        settings.configurations.enumerated().map { configurationIndex, configuration in
+        var builtRows: [SwitcherCollectionRow] = []
+
+        if everywhereMode == .separateTopRow {
+            var sharedItemsByKey: [String: SwitcherItem] = [:]
+            for entry in sharedEntries {
+                insertSwitcherItem(
+                    switcherItem(
+                        for: entry,
+                        runningRecords: runningRecords,
+                        runningItemsByID: runningItemsByID
+                    ),
+                    into: &sharedItemsByKey
+                )
+            }
+
+            let sharedItems = Array(sharedItemsByKey.values)
+                .sorted(by: sortSwitcherItems)
+            if !sharedItems.isEmpty {
+                builtRows.append(SwitcherCollectionRow(
+                    configurationIndex: -1,
+                    configuration: everywhereSwitcherConfiguration(),
+                    items: sharedItems,
+                    isEverywhereRow: true
+                ))
+            }
+        }
+
+        for (configurationIndex, configuration) in settings.configurations.enumerated() {
             let collectionEntries = (collectionApps[configuration.id.uuidString] ?? [])
                 .filter { !sharedIDs.contains($0.id) }
                 .filter(shouldIncludeConfiguredApp)
-            let sharedEntries = shouldHideEveryCollectionAppsInViewer ? [] :
-                (collectionApps[Self.switcherEveryCollectionKey] ?? [])
-                    .filter(shouldIncludeConfiguredApp)
-            let assignedEntries = collectionEntries + sharedEntries
+            let mergedSharedEntries = everywhereMode == .mergedIntoCollections ? sharedEntries : []
+            let assignedEntries = collectionEntries + mergedSharedEntries
             var itemsByKey: [String: SwitcherItem] = [:]
             for entry in assignedEntries {
                 insertSwitcherItem(
@@ -138,16 +166,26 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
             let items = Array(itemsByKey.values)
                 .sorted(by: sortSwitcherItems)
 
-            return SwitcherCollectionRow(
+            builtRows.append(SwitcherCollectionRow(
                 configurationIndex: configurationIndex,
                 configuration: configuration,
                 items: items
-            )
+            ))
         }
+
+        return builtRows
     }
     let appCount = rows.reduce(0) { $0 + $1.items.count }
     profileResult = "result=ok records=\(runningRecords.count) rows=\(rows.count) apps=\(appCount) unknown=\(unknownRecords.count)"
     return rows
+}
+
+func everywhereSwitcherConfiguration() -> DesktopConfiguration {
+    DesktopConfiguration(
+        id: Self.switcherEverywhereRowID,
+        name: "Everywhere Apps",
+        assignments: [:]
+    )
 }
 
 func runningSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
@@ -1235,24 +1273,78 @@ func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
         return []
     }
 
-    let count = switcherRows.count
-    let currentIndex = max(0, min(selectedSwitcherCollectionIndex, count - 1))
+    let currentIndex = max(0, min(selectedSwitcherCollectionIndex, switcherRows.count - 1))
+    let selectedRow = switcherRows[currentIndex]
+    let everywhereIndex = switcherRows.firstIndex { $0.isEverywhereRow }
+    let normalIndices = switcherRows.indices.filter { !switcherRows[$0].isEverywhereRow }
     var rows: [(Int, String)] = []
 
-    if count > 1 {
-        rows.append(((currentIndex - 1 + count) % count, "previous"))
-    }
-    rows.append((currentIndex, "current"))
-    if count > 1 {
-        rows.append(((currentIndex + 1) % count, "next"))
+    if let everywhereIndex {
+        rows.append((everywhereIndex, selectedRow.isEverywhereRow ? "current" : "everywhere"))
     }
 
+    if selectedRow.isEverywhereRow {
+        let fallbackIndex = validSwitcherReturnIndexFromEverywhere() ?? selectedConfigurationSwitcherRowIndex()
+        if switcherRows.indices.contains(fallbackIndex),
+           !switcherRows[fallbackIndex].isEverywhereRow {
+            rows.append((fallbackIndex, "next"))
+        }
+    } else if let currentNormalPosition = normalIndices.firstIndex(of: currentIndex) {
+        let normalCount = normalIndices.count
+        if normalCount > 1 {
+            rows.append((normalIndices[(currentNormalPosition - 1 + normalCount) % normalCount], "previous"))
+        }
+        rows.append((currentIndex, "current"))
+        if normalCount > 1 {
+            rows.append((normalIndices[(currentNormalPosition + 1) % normalCount], "next"))
+        }
+    } else {
+        rows.append((currentIndex, "current"))
+    }
+
+    var seen = Set<UUID>()
     return rows.compactMap { rowIndex, role in
         guard switcherRows.indices.contains(rowIndex) else {
             return nil
         }
-        return (switcherRows[rowIndex], role)
+        let row = switcherRows[rowIndex]
+        guard !seen.contains(row.configuration.id) else {
+            return nil
+        }
+        seen.insert(row.configuration.id)
+        return (row, role)
     }
+}
+
+func selectedConfigurationSwitcherRowIndex() -> Int {
+    if let selectedID = settings.selectedConfigurationID,
+       let rowIndex = switcherRows.firstIndex(where: { !$0.isEverywhereRow && $0.configuration.id == selectedID }) {
+        return rowIndex
+    }
+    return switcherRows.firstIndex { !$0.isEverywhereRow } ?? 0
+}
+
+func selectedSwitcherRow() -> SwitcherCollectionRow? {
+    guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
+        return nil
+    }
+    return switcherRows[selectedSwitcherCollectionIndex]
+}
+
+func isSelectedSwitcherRow(_ row: SwitcherCollectionRow) -> Bool {
+    guard let selectedRow = selectedSwitcherRow() else {
+        return false
+    }
+    return selectedRow.configuration.id == row.configuration.id
+}
+
+func validSwitcherReturnIndexFromEverywhere() -> Int? {
+    guard let rowIndex = returnSwitcherCollectionIndexBeforeEverywhere,
+          switcherRows.indices.contains(rowIndex),
+          !switcherRows[rowIndex].isEverywhereRow else {
+        return nil
+    }
+    return rowIndex
 }
 
 func switcherRowAppearance(isCurrent: Bool, scale: CGFloat = 1) -> SwitcherRowAppearance {
@@ -1282,6 +1374,10 @@ func switcherRowAppearance(isCurrent: Bool, scale: CGFloat = 1) -> SwitcherRowAp
 }
 
 func switcherCollectionTitleText(for row: SwitcherCollectionRow) -> String {
+    if row.isEverywhereRow {
+        return row.configuration.name
+    }
+
     let collectionNumber = row.configurationIndex + 1
     let desktopText = switcherDesktopText(for: row.configuration)
     guard !desktopText.isEmpty else {
@@ -1291,6 +1387,16 @@ func switcherCollectionTitleText(for row: SwitcherCollectionRow) -> String {
 }
 
 func switcherCollectionTitle(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> NSAttributedString {
+    if row.isEverywhereRow {
+        return NSAttributedString(
+            string: row.configuration.name,
+            attributes: [
+                .font: appearance.titleFont,
+                .foregroundColor: NSColor.labelColor
+            ]
+        )
+    }
+
     let collectionNumber = row.configurationIndex + 1
     let primaryText = "\(row.configuration.name) – \(collectionNumber)"
     let desktopText = switcherDesktopText(for: row.configuration)
@@ -1363,7 +1469,7 @@ func switcherCurrentRowScale(
     maxPanelHeight: CGFloat,
     targetColumns: Int
 ) -> CGFloat {
-    guard displayedRows.contains(where: { $0.row.configurationIndex == selectedSwitcherCollectionIndex }) else {
+    guard displayedRows.contains(where: { isSelectedSwitcherRow($0.row) }) else {
         return 1
     }
 
@@ -1378,7 +1484,7 @@ func switcherCurrentRowScale(
         }
 
         let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
-            let isCurrentRow = rowInfo.row.configurationIndex == selectedSwitcherCollectionIndex
+            let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
             let appearance = isCurrentRow ? currentAppearance : neighborAppearance
             let iconWidth = isCurrentRow ?
                 currentIconWidth :
@@ -1393,7 +1499,7 @@ func switcherCurrentRowScale(
         let sharedWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
         let rowsHeight = displayedRows
             .map { rowInfo -> CGFloat in
-                let isCurrentRow = rowInfo.row.configurationIndex == selectedSwitcherCollectionIndex
+                let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
                 let appearance = isCurrentRow ? currentAppearance : neighborAppearance
                 return switcherRowHeight(row: rowInfo.row, width: sharedWidth, appearance: appearance)
             }
@@ -1435,7 +1541,8 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String, metrics: Switcher
         thresholdMs: 6,
         metadata: "role=\(role) collectionIndex=\(row.configurationIndex) apps=\(row.items.count) collection=\"\(row.configuration.name)\""
     ) {
-    let isCurrentRow = row.configurationIndex == selectedSwitcherCollectionIndex
+    let isCurrentRow = isSelectedSwitcherRow(row)
+    let rowIndex = switcherRows.firstIndex { $0.configuration.id == row.configuration.id } ?? row.configurationIndex
 
     let rowStack = NSStackView()
     rowStack.orientation = .vertical
@@ -1478,14 +1585,20 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String, metrics: Switcher
         iconFlow.addSubview(emptyLabel)
     } else {
         for (index, item) in row.items.enumerated() {
-            let placementStatus = switcherPlacementStatusForRendering(
-                item: item,
-                configuration: row.configuration
-            )
+            let placementStatus = row.isEverywhereRow ?
+                SwitcherAppPlacementStatus(
+                    isMisplaced: false,
+                    note: "Everywhere",
+                    detail: "\(item.name) is assigned to every collection."
+                ) :
+                switcherPlacementStatusForRendering(
+                    item: item,
+                    configuration: row.configuration
+                )
             iconFlow.addSubview(makeSwitcherIcon(
                 item: item,
                 index: index,
-                collectionIndex: row.configurationIndex,
+                rowIndex: rowIndex,
                 placementStatus: placementStatus,
                 appearance: appearance
             ))
@@ -1527,21 +1640,21 @@ func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
 func makeSwitcherIcon(
     item: SwitcherItem,
     index: Int,
-    collectionIndex: Int,
+    rowIndex: Int,
     placementStatus: SwitcherAppPlacementStatus,
     appearance: SwitcherRowAppearance
 ) -> NSView {
     let tile = SwitcherIconView()
-    tile.isSelected = collectionIndex == selectedSwitcherCollectionIndex && index == selectedSwitcherIndex
+    tile.isSelected = rowIndex == selectedSwitcherCollectionIndex && index == selectedSwitcherIndex
     tile.isMisplaced = placementStatus.isMisplaced
     tile.onClick = { [weak self] in
         guard let self,
-              self.switcherRows.indices.contains(collectionIndex) else {
+              self.switcherRows.indices.contains(rowIndex) else {
             return
         }
-        if self.selectedSwitcherCollectionIndex != collectionIndex {
+        if self.selectedSwitcherCollectionIndex != rowIndex {
             self.rememberSelectedSwitcherIndexForCurrentCollection()
-            self.selectedSwitcherCollectionIndex = collectionIndex
+            self.selectedSwitcherCollectionIndex = rowIndex
             self.selectedSwitcherIndex = index
             self.refreshSelectedSwitcherItems()
         } else {
@@ -1550,7 +1663,7 @@ func makeSwitcherIcon(
         self.activateSwitcherItem(at: index)
     }
     tile.onHover = { [weak self] in
-        guard self?.selectedSwitcherCollectionIndex == collectionIndex,
+        guard self?.selectedSwitcherCollectionIndex == rowIndex,
               self?.shouldHonorSwitcherHover == true else {
             return
         }
@@ -1558,7 +1671,7 @@ func makeSwitcherIcon(
     }
     tile.onMouseMoved = { [weak self] event in
         self?.recordSwitcherMouseMovement(event)
-        guard self?.selectedSwitcherCollectionIndex == collectionIndex else {
+        guard self?.selectedSwitcherCollectionIndex == rowIndex else {
             return
         }
         self?.selectSwitcherItem(index: index)
@@ -1651,7 +1764,7 @@ func switcherLayoutMetrics(
     let maxContentWidth = max(224, maxAvailableWidth - 56)
     let safetyMargin: CGFloat = 2
     let baseCurrentAppearance = switcherRowAppearance(isCurrent: true)
-    let currentRow = displayedRows.first(where: { $0.row.configurationIndex == selectedSwitcherCollectionIndex })?.row
+    let currentRow = displayedRows.first(where: { isSelectedSwitcherRow($0.row) })?.row
     let currentItemCount = max(currentRow?.items.count ?? 1, 1)
     let baseColumnsThatFit = switcherIconColumnCount(
         for: max(baseCurrentAppearance.itemSize.width, maxContentWidth - safetyMargin),
@@ -1668,7 +1781,7 @@ func switcherLayoutMetrics(
     let neighborAppearance = switcherRowAppearance(isCurrent: false)
 
     let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
-        let isCurrentRow = rowInfo.row.configurationIndex == selectedSwitcherCollectionIndex
+        let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
         let appearance = isCurrentRow ? currentAppearance : neighborAppearance
         let iconWidth = isCurrentRow ?
             switcherIconWidth(columns: targetCurrentColumns, appearance: currentAppearance) :
@@ -1685,7 +1798,7 @@ func switcherLayoutMetrics(
     let panelWidth = min(max(iconRowWidth + 56, 280), maxAvailableWidth)
 
     let rowHeights = displayedRows.map { rowInfo -> CGFloat in
-        let isCurrentRow = rowInfo.row.configurationIndex == selectedSwitcherCollectionIndex
+        let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
         let appearance = isCurrentRow ? currentAppearance : neighborAppearance
         return switcherRowHeight(row: rowInfo.row, width: iconRowWidth, appearance: appearance)
     }
@@ -1715,6 +1828,9 @@ func installSwitcherKeyMonitor() {
     if let switcherKeyMonitor {
         NSEvent.removeMonitor(switcherKeyMonitor)
     }
+    if let switcherFlagsMonitor {
+        NSEvent.removeMonitor(switcherFlagsMonitor)
+    }
     if let switcherMouseMonitor {
         NSEvent.removeMonitor(switcherMouseMonitor)
     }
@@ -1727,6 +1843,10 @@ func installSwitcherKeyMonitor() {
 
     switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
         self?.handleSwitcherKey(event) == true ? nil : event
+    }
+    switcherFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+        self?.handleSwitcherModifierFlags(event)
+        return nil
     }
     switcherMouseMonitor = NSEvent.addLocalMonitorForEvents(
         matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
@@ -1767,6 +1887,32 @@ var shouldHonorSwitcherHover: Bool {
     return ProcessInfo.processInfo.systemUptime - lastSwitcherMouseMovementTime < 0.35
 }
 
+func resetSwitcherModifierStateFromCurrentFlags() {
+    let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    wasSwitcherCommandModifierDown = flags.contains(.command)
+    wasSwitcherOptionModifierDown = flags.contains(.option)
+}
+
+func handleSwitcherModifierFlags(_ event: NSEvent) {
+    guard switcherPanel?.isVisible == true else {
+        return
+    }
+
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    let commandDown = flags.contains(.command)
+    let optionDown = flags.contains(.option)
+
+    if commandDown && !wasSwitcherCommandModifierDown {
+        _ = selectEverywhereSwitcherRow()
+    }
+    if optionDown && !wasSwitcherOptionModifierDown {
+        _ = returnToSwitcherCollectionRowFromEverywhere()
+    }
+
+    wasSwitcherCommandModifierDown = commandDown
+    wasSwitcherOptionModifierDown = optionDown
+}
+
 func handleSwitcherKey(_ event: NSEvent) -> Bool {
     guard switcherPanel?.isVisible == true else {
         return false
@@ -1774,6 +1920,16 @@ func handleSwitcherKey(_ event: NSEvent) -> Bool {
 
     if currentWindowSwitcherShortcut.matches(event),
        ProcessInfo.processInfo.systemUptime < suppressSwitcherShortcutKeyUntil {
+        return true
+    }
+
+    if let number = switcherNumberSelection(for: event) {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
+           !selectEverywhereSwitcherRow(),
+           selectedSwitcherRow()?.isEverywhereRow != true {
+            return true
+        }
+        selectSwitcherItem(number: number)
         return true
     }
 
@@ -1801,6 +1957,33 @@ func handleSwitcherKey(_ event: NSEvent) -> Bool {
         return true
     default:
         return true
+    }
+}
+
+func switcherNumberSelection(for event: NSEvent) -> Int? {
+    switch event.keyCode {
+    case 18, 83:
+        return 1
+    case 19, 84:
+        return 2
+    case 20, 85:
+        return 3
+    case 21, 86:
+        return 4
+    case 23, 87:
+        return 5
+    case 22, 88:
+        return 6
+    case 26, 89:
+        return 7
+    case 28, 91:
+        return 8
+    case 25, 92:
+        return 9
+    case 29, 82:
+        return 10
+    default:
+        return nil
     }
 }
 
@@ -1842,14 +2025,38 @@ func selectSwitcherItem(index: Int) {
     previewSelectedSwitcherItem()
 }
 
+func selectSwitcherItem(number: Int) {
+    selectSwitcherItem(index: number - 1)
+}
+
 func selectSwitcherCollection(offset: Int) {
-    guard !switcherRows.isEmpty else {
+    let navigableIndices = switcherRows.indices.filter { !switcherRows[$0].isEverywhereRow }
+    guard !navigableIndices.isEmpty else {
+        return
+    }
+
+    let currentIndex = switcherRows.indices.contains(selectedSwitcherCollectionIndex) ?
+        selectedSwitcherCollectionIndex :
+        selectedConfigurationSwitcherRowIndex()
+    let baseIndex = switcherRows[currentIndex].isEverywhereRow ?
+        (validSwitcherReturnIndexFromEverywhere() ?? selectedConfigurationSwitcherRowIndex()) :
+        currentIndex
+    let currentPosition = navigableIndices.firstIndex(of: baseIndex) ?? 0
+    let nextPosition = (currentPosition + offset + navigableIndices.count) % navigableIndices.count
+    selectSwitcherCollection(at: navigableIndices[nextPosition])
+}
+
+func selectSwitcherCollection(at rowIndex: Int) {
+    guard switcherRows.indices.contains(rowIndex) else {
         return
     }
 
     rememberSelectedSwitcherIndexForCurrentCollection()
     let previousSelectedIndex = selectedSwitcherIndex
-    selectedSwitcherCollectionIndex = (selectedSwitcherCollectionIndex + offset + switcherRows.count) % switcherRows.count
+    selectedSwitcherCollectionIndex = rowIndex
+    if !switcherRows[rowIndex].isEverywhereRow {
+        returnSwitcherCollectionIndexBeforeEverywhere = nil
+    }
     selectedSwitcherIndex = restoredSwitcherIndex(
         forCollectionAt: selectedSwitcherCollectionIndex,
         fallback: previousSelectedIndex
@@ -1867,6 +2074,38 @@ func selectSwitcherCollection(offset: Int) {
     showSwitcherPanel()
     refocusSwitcherPanel()
     previewSelectedSwitcherItem()
+}
+
+@discardableResult
+func selectEverywhereSwitcherRow() -> Bool {
+    guard let everywhereIndex = switcherRows.firstIndex(where: { $0.isEverywhereRow }) else {
+        return false
+    }
+
+    if selectedSwitcherCollectionIndex != everywhereIndex {
+        if switcherRows.indices.contains(selectedSwitcherCollectionIndex),
+           !switcherRows[selectedSwitcherCollectionIndex].isEverywhereRow {
+            returnSwitcherCollectionIndexBeforeEverywhere = selectedSwitcherCollectionIndex
+        }
+        selectSwitcherCollection(at: everywhereIndex)
+    }
+    return true
+}
+
+@discardableResult
+func returnToSwitcherCollectionRowFromEverywhere() -> Bool {
+    guard selectedSwitcherRow()?.isEverywhereRow == true else {
+        return false
+    }
+
+    let targetIndex = validSwitcherReturnIndexFromEverywhere() ?? selectedConfigurationSwitcherRowIndex()
+    guard switcherRows.indices.contains(targetIndex),
+          !switcherRows[targetIndex].isEverywhereRow else {
+        return false
+    }
+
+    selectSwitcherCollection(at: targetIndex)
+    return true
 }
 
 func rememberSelectedSwitcherIndexForCurrentCollection() {
@@ -1914,6 +2153,9 @@ var selectedSwitcherRowIsActiveCollection: Bool {
     }
 
     let row = switcherRows[selectedSwitcherCollectionIndex]
+    guard !row.isEverywhereRow else {
+        return false
+    }
     return row.configuration.id == settings.selectedConfigurationID
 }
 
@@ -2012,6 +2254,9 @@ func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
     }
 
     let row = switcherRows[index]
+    guard !row.isEverywhereRow else {
+        return false
+    }
     guard settings.configurations.indices.contains(row.configurationIndex) else {
         return false
     }
@@ -2131,6 +2376,10 @@ func hideWindowSwitcher(restoreFocus: Bool = true) {
         NSEvent.removeMonitor(switcherKeyMonitor)
         self.switcherKeyMonitor = nil
     }
+    if let switcherFlagsMonitor {
+        NSEvent.removeMonitor(switcherFlagsMonitor)
+        self.switcherFlagsMonitor = nil
+    }
     if let switcherMouseMonitor {
         NSEvent.removeMonitor(switcherMouseMonitor)
         self.switcherMouseMonitor = nil
@@ -2154,6 +2403,9 @@ func hideWindowSwitcher(restoreFocus: Bool = true) {
 
     switcherPreviousApplication = nil
     switcherAppOrderSnapshot.removeAll()
+    returnSwitcherCollectionIndexBeforeEverywhere = nil
+    wasSwitcherCommandModifierDown = false
+    wasSwitcherOptionModifierDown = false
 }
 
 }

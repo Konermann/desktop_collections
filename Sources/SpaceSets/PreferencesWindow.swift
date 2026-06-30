@@ -744,14 +744,22 @@ func makeSettingsTab() -> NSView {
     switcherApplyCollectionWhileBrowsingCheckbox.toolTip = "When enabled, Up and Down in the tab switcher immediately switch desktops. Off by default; otherwise Up and Down only choose a collection until you activate an app."
     stack.addArrangedSubview(switcherApplyCollectionWhileBrowsingCheckbox)
 
-    switcherHideEveryCollectionAppsInViewerCheckbox = NSButton(
-        checkboxWithTitle: "Hide Every Collection Apps in App Viewer",
-        target: self,
-        action: #selector(toggleSwitcherHideEveryCollectionAppsInViewer(_:))
-    )
-    switcherHideEveryCollectionAppsInViewerCheckbox.state = shouldHideEveryCollectionAppsInViewer ? .on : .off
-    switcherHideEveryCollectionAppsInViewerCheckbox.toolTip = "When enabled, apps assigned to Every Collection stay launchable from their assignment list but are not repeated in the tab switcher app viewer. On by default."
-    stack.addArrangedSubview(switcherHideEveryCollectionAppsInViewerCheckbox)
+    let everywhereRow = horizontalRow()
+    let everywhereLabel = copyableLabel("Everywhere Apps")
+    everywhereLabel.widthAnchor.constraint(equalToConstant: 150).isActive = true
+    switcherEverywhereAppsDisplayModePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    switcherEverywhereAppsDisplayModePopup.widthAnchor.constraint(equalToConstant: 230).isActive = true
+    for mode in SwitcherEverywhereAppsDisplayMode.allCases {
+        switcherEverywhereAppsDisplayModePopup.addItem(withTitle: mode.title)
+        switcherEverywhereAppsDisplayModePopup.lastItem?.representedObject = mode.rawValue
+    }
+    switcherEverywhereAppsDisplayModePopup.target = self
+    switcherEverywhereAppsDisplayModePopup.action = #selector(changeSwitcherEverywhereAppsDisplayMode(_:))
+    switcherEverywhereAppsDisplayModePopup.selectItem(withTitle: currentSwitcherEverywhereAppsDisplayMode.title)
+    switcherEverywhereAppsDisplayModePopup.toolTip = "Choose whether apps assigned to Every Collection are hidden, repeated in normal rows, or shown as a separate top row in the tab switcher."
+    everywhereRow.addArrangedSubview(everywhereLabel)
+    everywhereRow.addArrangedSubview(switcherEverywhereAppsDisplayModePopup)
+    stack.addArrangedSubview(everywhereRow)
 
     switcherReopenRunningAppsWithoutWindowsCheckbox = NSButton(
         checkboxWithTitle: "Reopen Running Apps Without Visible Windows",

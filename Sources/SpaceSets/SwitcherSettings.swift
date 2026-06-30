@@ -14,8 +14,14 @@ var shouldApplySwitcherCollectionWhileBrowsing: Bool {
     settings.switcherApplyCollectionWhileBrowsing ?? false
 }
 
-var shouldHideEveryCollectionAppsInViewer: Bool {
-    settings.switcherHideEveryCollectionAppsInViewer ?? true
+var currentSwitcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode {
+    if let mode = settings.switcherEverywhereAppsDisplayMode {
+        return mode
+    }
+
+    return (settings.switcherHideEveryCollectionAppsInViewer ?? true) ?
+        .hidden :
+        .mergedIntoCollections
 }
 
 var shouldReopenRunningAppsWithoutWindows: Bool {
@@ -39,12 +45,14 @@ var shouldReopenRunningAppsWithoutWindows: Bool {
     setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
 }
 
-@objc func toggleSwitcherHideEveryCollectionAppsInViewer(_ sender: Any?) {
-    let isEnabled = switcherHideEveryCollectionAppsInViewerCheckbox?.state == .on
-    settings.switcherHideEveryCollectionAppsInViewer = isEnabled
+@objc func changeSwitcherEverywhereAppsDisplayMode(_ sender: Any?) {
+    let rawValue = switcherEverywhereAppsDisplayModePopup?.selectedItem?.representedObject as? String
+    let mode = rawValue.flatMap(SwitcherEverywhereAppsDisplayMode.init(rawValue:)) ?? .hidden
+    settings.switcherEverywhereAppsDisplayMode = mode
+    settings.switcherHideEveryCollectionAppsInViewer = mode == .hidden
     store.save(settings)
     refreshVisibleSwitcherAfterAssignmentChange()
-    setStatus(isEnabled ? "Every Collection apps hidden in the app viewer." : "Every Collection apps shown in the app viewer.")
+    setStatus(mode.statusText)
 }
 
 @objc func toggleSwitcherReopenRunningAppsWithoutWindows(_ sender: Any?) {
@@ -69,10 +77,11 @@ func refreshSwitcherCollectionBrowsingControl() {
 }
 
 func refreshSwitcherViewerSharedAppsControl() {
-    guard switcherHideEveryCollectionAppsInViewerCheckbox != nil else {
+    guard switcherEverywhereAppsDisplayModePopup != nil else {
         return
     }
-    switcherHideEveryCollectionAppsInViewerCheckbox.state = shouldHideEveryCollectionAppsInViewer ? .on : .off
+    let mode = currentSwitcherEverywhereAppsDisplayMode
+    switcherEverywhereAppsDisplayModePopup.selectItem(withTitle: mode.title)
 }
 
 func refreshSwitcherReopenWithoutWindowsControl() {
@@ -654,13 +663,19 @@ func refreshVisibleSwitcherAfterBlocklistChange() {
         return
     }
 
+    let previousSelectedRowID = selectedSwitcherRow()?.configuration.id
     switcherRows = availableSwitcherCollectionRows()
     guard switcherRows.contains(where: { !$0.items.isEmpty }) else {
         hideWindowSwitcher()
         return
     }
 
-    selectedSwitcherCollectionIndex = min(selectedSwitcherCollectionIndex, switcherRows.count - 1)
+    if let previousSelectedRowID,
+       let rowIndex = switcherRows.firstIndex(where: { $0.configuration.id == previousSelectedRowID }) {
+        selectedSwitcherCollectionIndex = rowIndex
+    } else {
+        selectedSwitcherCollectionIndex = min(selectedSwitcherCollectionIndex, switcherRows.count - 1)
+    }
     refreshSelectedSwitcherItems()
     guard !switcherItems.isEmpty else {
         hideWindowSwitcher()
@@ -677,13 +692,19 @@ func refreshVisibleSwitcherAfterAssignmentChange() {
         return
     }
 
+    let previousSelectedRowID = selectedSwitcherRow()?.configuration.id
     switcherRows = availableSwitcherCollectionRows()
     guard switcherRows.contains(where: { !$0.items.isEmpty }) else {
         hideWindowSwitcher()
         return
     }
 
-    selectedSwitcherCollectionIndex = min(selectedSwitcherCollectionIndex, switcherRows.count - 1)
+    if let previousSelectedRowID,
+       let rowIndex = switcherRows.firstIndex(where: { $0.configuration.id == previousSelectedRowID }) {
+        selectedSwitcherCollectionIndex = rowIndex
+    } else {
+        selectedSwitcherCollectionIndex = min(selectedSwitcherCollectionIndex, switcherRows.count - 1)
+    }
     refreshSelectedSwitcherItems()
     renderSwitcherItems()
     showSwitcherPanel()

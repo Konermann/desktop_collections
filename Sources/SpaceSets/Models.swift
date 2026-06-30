@@ -197,8 +197,37 @@ struct AppSettings: Codable {
     var switcherAutoHighlight: Bool? = nil
     var switcherApplyCollectionWhileBrowsing: Bool? = nil
     var switcherHideEveryCollectionAppsInViewer: Bool? = nil
+    var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
     var spacesMissionControlWaitTime: Double? = nil
+}
+
+enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
+    case hidden
+    case mergedIntoCollections
+    case separateTopRow
+
+    var title: String {
+        switch self {
+        case .hidden:
+            return "Hide in App Viewer"
+        case .mergedIntoCollections:
+            return "Show in Every Collection"
+        case .separateTopRow:
+            return "Show as Top Row"
+        }
+    }
+
+    var statusText: String {
+        switch self {
+        case .hidden:
+            return "Every Collection apps are hidden in the app viewer."
+        case .mergedIntoCollections:
+            return "Every Collection apps are shown inside each collection row."
+        case .separateTopRow:
+            return "Every Collection apps are shown as a separate top row."
+        }
+    }
 }
 
 struct SwitcherBlockedApp: Codable, Equatable {
@@ -234,6 +263,7 @@ struct SwitcherCollectionRow {
     var configurationIndex: Int
     var configuration: DesktopConfiguration
     var items: [SwitcherItem]
+    var isEverywhereRow: Bool = false
 }
 
 struct DisplayInfo {

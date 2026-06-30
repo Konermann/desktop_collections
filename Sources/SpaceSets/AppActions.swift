@@ -117,10 +117,12 @@ func showOrAdvanceWindowSwitcher() {
     }
 
     profiler.measure("select_initial_items", metadata: "rows=\(rowCount) apps=\(appCount)") {
-        selectedSwitcherCollectionIndex = selectedConfigurationIndex ?? 0
+        selectedSwitcherCollectionIndex = selectedConfigurationSwitcherRowIndex()
         selectedSwitcherIndex = 0
         refreshSelectedSwitcherItems()
         lastSwitcherMouseMovementTime = 0
+        returnSwitcherCollectionIndexBeforeEverywhere = nil
+        resetSwitcherModifierStateFromCurrentFlags()
     }
     profiler.measure("build_panel_if_needed") {
         buildSwitcherPanelIfNeeded()

@@ -104,7 +104,8 @@ extension AppDelegate {
         guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
             return selectedConfiguration
         }
-        return switcherRows[selectedSwitcherCollectionIndex].configuration
+        let row = switcherRows[selectedSwitcherCollectionIndex]
+        return row.isEverywhereRow ? selectedConfiguration : row.configuration
     }
 
     func targetSpaceID(forWindowCurrentSpaceIDs currentSpaceIDs: [SpaceID], configuration: DesktopConfiguration) -> SpaceID? {

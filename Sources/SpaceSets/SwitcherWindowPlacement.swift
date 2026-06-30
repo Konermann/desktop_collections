@@ -194,6 +194,9 @@ extension AppDelegate {
             let appCount = displayedRows.reduce(0) { $0 + $1.row.items.count }
             self.invalidateSwitcherPlacementStatusCache()
             for displayedRow in displayedRows {
+                guard !displayedRow.row.isEverywhereRow else {
+                    continue
+                }
                 for item in displayedRow.row.items {
                     guard let application = item.application else {
                         continue

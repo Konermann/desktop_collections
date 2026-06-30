@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
     static let switcherEveryCollectionKey = "__spacesets_every_collection__"
+    static let switcherEverywhereRowID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
     static let hotKeySignature: OSType = 0x53505354
     static let previousHotKeyID = RegisteredHotKey.previousCollection.rawValue
     static let nextHotKeyID = RegisteredHotKey.nextCollection.rawValue
@@ -68,9 +69,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var selectedSwitcherCollectionIndex = 0
     var selectedSwitcherIndex = 0
     var switcherKeyMonitor: Any?
+    var switcherFlagsMonitor: Any?
     var switcherMouseMonitor: Any?
     var switcherGlobalMouseDownMonitor: Any?
     var switcherResignActiveObserver: NSObjectProtocol?
+    var returnSwitcherCollectionIndexBeforeEverywhere: Int?
+    var wasSwitcherCommandModifierDown = false
+    var wasSwitcherOptionModifierDown = false
     var lastSwitcherMouseMovementTime: TimeInterval = 0
     var suppressSwitcherShortcutKeyUntil: TimeInterval = 0
     var switcherPreviousApplication: NSRunningApplication?
@@ -117,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var nativeCommandTabShortcutField: ShortcutField!
     var switcherAutoHighlightCheckbox: NSButton!
     var switcherApplyCollectionWhileBrowsingCheckbox: NSButton!
-    var switcherHideEveryCollectionAppsInViewerCheckbox: NSButton!
+    var switcherEverywhereAppsDisplayModePopup: NSPopUpButton!
     var switcherReopenRunningAppsWithoutWindowsCheckbox: NSButton!
     var switcherBlocklistPopup: NSPopUpButton!
     var switcherBlocklistAddButton: NSButton!
