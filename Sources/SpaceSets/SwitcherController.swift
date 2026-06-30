@@ -463,10 +463,15 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
         iconRow.addArrangedSubview(emptyLabel)
     } else {
         for (index, application) in row.applications.enumerated() {
+            let placementStatus = switcherPlacementStatus(
+                for: application,
+                configuration: row.configuration
+            )
             iconRow.addArrangedSubview(makeSwitcherIcon(
                 application: application,
                 index: index,
-                collectionIndex: row.configurationIndex
+                collectionIndex: row.configurationIndex,
+                placementStatus: placementStatus
             ))
         }
     }
@@ -474,9 +479,15 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
     return rowStack
 }
 
-func makeSwitcherIcon(application: NSRunningApplication, index: Int, collectionIndex: Int) -> NSView {
+func makeSwitcherIcon(
+    application: NSRunningApplication,
+    index: Int,
+    collectionIndex: Int,
+    placementStatus: SwitcherAppPlacementStatus
+) -> NSView {
     let tile = SwitcherIconView()
     tile.isSelected = collectionIndex == selectedSwitcherCollectionIndex && index == selectedSwitcherIndex
+    tile.isMisplaced = placementStatus.isMisplaced
     tile.onClick = { [weak self] in
         guard self?.selectedSwitcherCollectionIndex == collectionIndex else {
             return
@@ -499,14 +510,14 @@ func makeSwitcherIcon(application: NSRunningApplication, index: Int, collectionI
         self?.selectSwitcherItem(index: index)
     }
     tile.translatesAutoresizingMaskIntoConstraints = false
-    tile.widthAnchor.constraint(equalToConstant: 88).isActive = true
-    tile.heightAnchor.constraint(equalToConstant: 88).isActive = true
-    tile.toolTip = application.localizedName ?? application.bundleIdentifier
+    tile.widthAnchor.constraint(equalToConstant: 98).isActive = true
+    tile.heightAnchor.constraint(equalToConstant: 108).isActive = true
+    tile.toolTip = placementStatus.detail
 
     let content = NSStackView()
     content.orientation = .vertical
     content.alignment = .centerX
-    content.spacing = 7
+    content.spacing = 4
     content.translatesAutoresizingMaskIntoConstraints = false
     tile.addSubview(content)
 
@@ -517,6 +528,16 @@ func makeSwitcherIcon(application: NSRunningApplication, index: Int, collectionI
     imageView.heightAnchor.constraint(equalToConstant: 64).isActive = true
 
     content.addArrangedSubview(imageView)
+
+    let placementLabel = NSTextField(labelWithString: placementStatus.note)
+    placementLabel.font = .systemFont(ofSize: 9, weight: placementStatus.isMisplaced ? .semibold : .medium)
+    placementLabel.textColor = placementStatus.isMisplaced ? .systemRed : .secondaryLabelColor
+    placementLabel.alignment = .center
+    placementLabel.lineBreakMode = .byTruncatingMiddle
+    placementLabel.maximumNumberOfLines = 1
+    placementLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 88).isActive = true
+    placementLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    content.addArrangedSubview(placementLabel)
 
     NSLayoutConstraint.activate([
         content.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
@@ -536,8 +557,8 @@ func showSwitcherPanel() {
     let visibleFrame = screen.visibleFrame
     let displayedRows = displayedSwitcherRows()
     let iconCount = CGFloat(max(displayedRows.map { max($0.row.applications.count, 1) }.max() ?? 1, 1))
-    let width = min(max(iconCount * 102 + 56, 260), visibleFrame.width - 80)
-    let height = min(max(CGFloat(displayedRows.count) * 116 + 36, 150), visibleFrame.height - 80)
+    let width = min(max(iconCount * 112 + 56, 280), visibleFrame.width - 80)
+    let height = min(max(CGFloat(displayedRows.count) * 136 + 36, 170), visibleFrame.height - 80)
     switcherContainerWidthConstraint?.constant = width
     switcherContainerHeightConstraint?.constant = height
     panel.setFrame(screenFrame, display: true)
@@ -779,8 +800,20 @@ func previewSelectedSwitcherItem() {
     guard let application = selectedSwitcherApplication() else {
         return
     }
+    guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
+        return
+    }
 
     if switcherPreviewedApplication?.processIdentifier == application.processIdentifier {
+        return
+    }
+
+    let placementStatus = switcherPlacementStatus(
+        for: application,
+        configuration: switcherRows[selectedSwitcherCollectionIndex].configuration
+    )
+    guard !placementStatus.isMisplaced else {
+        switcherPreviewedApplication = nil
         return
     }
 

@@ -2,197 +2,86 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-struct SwitcherWindowPlacementResult {
-    let applicationName: String
-    var inspectedWindowIDs: [WindowID] = []
-    var readyWindowCount = 0
-    var ignoredWindows: [String] = []
-    var attemptedMoves = 0
-    var completedMoves = 0
-    var failedMoves: [String] = []
-
-    var canActivateWithoutDesktopJump: Bool {
-        failedMoves.isEmpty || readyWindowCount > 0
-    }
-
-    var firstFailure: String? {
-        failedMoves.first
-    }
-}
-
-private enum SwitcherWindowMoveOutcome {
-    case notNeeded
-    case moved
-    case ignored(String)
-    case failed(String)
+struct SwitcherAppPlacementStatus {
+    var isMisplaced: Bool
+    var note: String
+    var detail: String
 }
 
 extension AppDelegate {
+    func switcherPlacementStatus(
+        for application: NSRunningApplication,
+        configuration: DesktopConfiguration
+    ) -> SwitcherAppPlacementStatus {
+        if desktopSpaceIDByDisplayID.isEmpty || managedDisplayIDByDisplayID.isEmpty {
+            refreshDesktopSpaceCache()
+        }
+
+        let expectedSpaceIDs = targetSpaceIDs(for: configuration)
+        guard !expectedSpaceIDs.isEmpty else {
+            return SwitcherAppPlacementStatus(
+                isMisplaced: false,
+                note: "No desktop map",
+                detail: "SpaceSets could not map this collection to native Space IDs."
+            )
+        }
+
+        var knownSpaceIDs = Set<SpaceID>()
+        var hasWindowInExpectedCollection = false
+        var managedWindowCount = 0
+
+        for windowID in windowIDs(for: application) {
+            guard let spaceIDs = try? spacesAPI.windowSpaces(windowID),
+                  !spaceIDs.isEmpty else {
+                continue
+            }
+
+            managedWindowCount += 1
+            let windowSpaceSet = Set(spaceIDs)
+            knownSpaceIDs.formUnion(windowSpaceSet)
+            if !windowSpaceSet.isDisjoint(with: expectedSpaceIDs) {
+                hasWindowInExpectedCollection = true
+            }
+        }
+
+        let locations = formattedSpaceLocations(Array(knownSpaceIDs))
+        let expectedLocations = formattedSpaceLocations(Array(expectedSpaceIDs))
+        let note: String
+        if locations.isEmpty {
+            note = "Desktop unknown"
+        } else if locations.count <= 2 {
+            note = locations.joined(separator: ", ")
+        } else {
+            note = "\(locations.prefix(2).joined(separator: ", ")) +\(locations.count - 2)"
+        }
+
+        let isMisplaced = managedWindowCount > 0 && !hasWindowInExpectedCollection
+        let detail: String
+        if locations.isEmpty {
+            detail = "\(switcherAppName(for: application)): no Space-managed windows reported. Expected \(expectedLocations.joined(separator: ", "))."
+        } else if isMisplaced {
+            detail = "\(switcherAppName(for: application)) is on \(locations.joined(separator: ", ")); expected \(expectedLocations.joined(separator: ", "))."
+        } else {
+            detail = "\(switcherAppName(for: application)) is on \(locations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
+        }
+
+        return SwitcherAppPlacementStatus(
+            isMisplaced: isMisplaced,
+            note: note,
+            detail: detail
+        )
+    }
+
     @discardableResult
     func activateApplicationForSwitcher(
         _ application: NSRunningApplication,
         updateStatusOnFailure: Bool = false
     ) -> Bool {
-        let placement = prepareApplicationForSwitcherPreview(application)
-        guard placement.canActivateWithoutDesktopJump else {
-            let details = placement.failedMoves.prefix(2).joined(separator: " ")
-            PlacementDiagnostics.append(
-                "ACTIVATE skip app=\(placement.applicationName) ready=\(placement.readyWindowCount) attempted=\(placement.attemptedMoves) completed=\(placement.completedMoves) ignored=\(placement.ignoredWindows) failed=\(placement.failedMoves)"
-            )
-            NSLog(
-                "SpaceSets skipped activating \(placement.applicationName) to avoid switching desktops. \(details)"
-            )
-            if updateStatusOnFailure {
-                let suffix = placement.firstFailure.map { " \($0)" } ?? ""
-                setStatus(
-                    "Could not move \(placement.applicationName) into this collection; not activating to avoid switching desktops.\(suffix)",
-                    isError: true
-                )
-            }
-            return false
-        }
-
         let activated = application.activate(options: [.activateAllWindows])
-        PlacementDiagnostics.append(
-            "ACTIVATE app=\(placement.applicationName) activated=\(activated) ready=\(placement.readyWindowCount) attempted=\(placement.attemptedMoves) completed=\(placement.completedMoves) ignored=\(placement.ignoredWindows) failed=\(placement.failedMoves)"
-        )
+        if !activated && updateStatusOnFailure {
+            setStatus("Could not activate \(switcherAppName(for: application)).", isError: true)
+        }
         return activated
-    }
-
-    func prepareApplicationForSwitcherPreview(_ application: NSRunningApplication) -> SwitcherWindowPlacementResult {
-        var result = SwitcherWindowPlacementResult(applicationName: switcherAppName(for: application))
-        guard let configuration = selectedSwitcherConfiguration else {
-            return result
-        }
-
-        if desktopSpaceIDByDisplayID.isEmpty || managedDisplayIDByDisplayID.isEmpty {
-            refreshDesktopSpaceCache()
-        }
-
-        let targetSpaces = selectedCollectionTargetSpaceIDs()
-        guard !targetSpaces.isEmpty else {
-            return result
-        }
-
-        result.inspectedWindowIDs = windowIDs(for: application)
-        for windowID in result.inspectedWindowIDs {
-            switch moveWindowToSelectedCollectionSpaceIfNeeded(
-                windowID: windowID,
-                configuration: configuration,
-                targetSpaces: targetSpaces
-            ) {
-            case .notNeeded:
-                result.readyWindowCount += 1
-            case .moved:
-                result.readyWindowCount += 1
-                result.attemptedMoves += 1
-                result.completedMoves += 1
-            case .ignored(let message):
-                result.ignoredWindows.append(message)
-            case .failed(let message):
-                result.attemptedMoves += 1
-                result.failedMoves.append(message)
-            }
-        }
-
-        if !result.failedMoves.isEmpty || !result.ignoredWindows.isEmpty {
-            PlacementDiagnostics.append(
-                "SUMMARY app=\(result.applicationName) inspected=\(result.inspectedWindowIDs) ready=\(result.readyWindowCount) attempted=\(result.attemptedMoves) completed=\(result.completedMoves) ignored=\(result.ignoredWindows) failed=\(result.failedMoves)"
-            )
-            NSLog(
-                "SpaceSets placement for \(result.applicationName): inspected=\(result.inspectedWindowIDs), ready=\(result.readyWindowCount), completed=\(result.completedMoves), ignored=\(result.ignoredWindows), failed=\(result.failedMoves)"
-            )
-        } else {
-            PlacementDiagnostics.append(
-                "SUMMARY app=\(result.applicationName) inspected=\(result.inspectedWindowIDs) ready=\(result.readyWindowCount) attempted=\(result.attemptedMoves) completed=\(result.completedMoves)"
-            )
-        }
-
-        return result
-    }
-
-    fileprivate func moveWindowToSelectedCollectionSpaceIfNeeded(
-        windowID: WindowID,
-        configuration: DesktopConfiguration,
-        targetSpaces: Set<SpaceID>
-    ) -> SwitcherWindowMoveOutcome {
-        do {
-            let currentSpaceIDs = try spacesAPI.windowSpaces(windowID)
-            let currentSpaceIDSet = Set(currentSpaceIDs)
-
-            guard !currentSpaceIDs.isEmpty else {
-                PlacementDiagnostics.append("IGNORE \(windowSummary(windowID)) reason=no-window-spaces")
-                return .ignored("Window \(windowID) did not report any spaces.")
-            }
-
-            guard currentSpaceIDSet.isDisjoint(with: targetSpaces) else {
-                PlacementDiagnostics.append(
-                    "READY \(windowSummary(windowID)) spaces=\(formatSpaceIDs(currentSpaceIDs)) targetSpaces=\(formatSpaceIDs(Array(targetSpaces).sorted()))"
-                )
-                return .notNeeded
-            }
-
-            guard let targetSpaceID = targetSpaceID(
-                    forWindowCurrentSpaceIDs: currentSpaceIDs,
-                    configuration: configuration
-            ) else {
-                PlacementDiagnostics.append(
-                    "FAIL \(windowSummary(windowID)) reason=no-same-display-target spaces=\(formatSpaceIDs(currentSpaceIDs)) targetSpaces=\(formatSpaceIDs(Array(targetSpaces).sorted())) configuration=\(configuration.name)"
-                )
-                return .failed(
-                    "Window \(windowID) is on spaces \(formatSpaceIDs(currentSpaceIDs)), but no same-display target space was found."
-                )
-            }
-
-            PlacementDiagnostics.append(
-                "MOVE request \(windowSummary(windowID)) from=\(formatSpaceIDs(currentSpaceIDs)) target=\(targetSpaceID) configuration=\(configuration.name)"
-            )
-            NSLog(
-                "SpaceSets moving window \(windowID) from spaces \(formatSpaceIDs(currentSpaceIDs)) to space \(targetSpaceID)."
-            )
-            do {
-                if let yabaiResult = try YabaiWindowMover.moveWindow(
-                    windowID: windowID,
-                    targetSpaceID: targetSpaceID,
-                    targetDesktopNumber: desktopNumber(forSpaceID: targetSpaceID)
-                ) {
-                    let yabaiVerifiedSpaceIDs = waitForWindow(windowID, toReach: targetSpaceID)
-                    if yabaiVerifiedSpaceIDs?.contains(targetSpaceID) == true {
-                        PlacementDiagnostics.append(
-                            "MOVE yabai verified \(windowSummary(windowID)) selector=\(yabaiResult.selector) target=\(targetSpaceID) after=\(formatSpaceIDs(yabaiVerifiedSpaceIDs)) output=\"\(yabaiResult.output)\""
-                        )
-                        return .moved
-                    }
-
-                    PlacementDiagnostics.append(
-                        "MOVE yabai submitted but not verified \(windowSummary(windowID)) selector=\(yabaiResult.selector) target=\(targetSpaceID) after=\(formatSpaceIDs(yabaiVerifiedSpaceIDs)); trying in-process SkyLight"
-                    )
-                }
-            } catch {
-                PlacementDiagnostics.append(
-                    "MOVE yabai failed \(windowSummary(windowID)) target=\(targetSpaceID) error=\(error.localizedDescription); trying in-process SkyLight"
-                )
-            }
-
-            try spacesAPI.moveWindowToSpace(windowID: windowID, spaceID: targetSpaceID)
-            let verifiedSpaceIDs = waitForWindow(windowID, toReach: targetSpaceID)
-            guard verifiedSpaceIDs?.contains(targetSpaceID) == true else {
-                PlacementDiagnostics.append(
-                    "FAIL \(windowSummary(windowID)) reason=verify-failed target=\(targetSpaceID) after=\(formatSpaceIDs(verifiedSpaceIDs))"
-                )
-                return .failed(
-                    "Window \(windowID) move to space \(targetSpaceID) did not verify; spaces now \(formatSpaceIDs(verifiedSpaceIDs))."
-                )
-            }
-
-            PlacementDiagnostics.append(
-                "MOVE verified \(windowSummary(windowID)) target=\(targetSpaceID) after=\(formatSpaceIDs(verifiedSpaceIDs))"
-            )
-            return .moved
-        } catch {
-            PlacementDiagnostics.append("FAIL \(windowSummary(windowID)) reason=throw error=\(error.localizedDescription)")
-            return .failed("Window \(windowID) move failed: \(error.localizedDescription)")
-        }
     }
 
     func waitForWindow(
@@ -316,37 +205,69 @@ extension AppDelegate {
         return width > 32 && height > 32
     }
 
-    fileprivate func windowSummary(_ windowID: WindowID) -> String {
-        guard let window = windowDescriptions(for: [windowID]).first else {
-            return "window=\(windowID) description=unavailable"
-        }
-
-        let owner = window[kCGWindowOwnerName as String] as? String ?? "unknown"
-        let title = window[kCGWindowName as String] as? String ?? ""
-        let pid = processIDValue(window[kCGWindowOwnerPID as String]).map(String.init) ?? "unknown"
-        let layer = intValue(window[kCGWindowLayer as String]).map(String.init) ?? "unknown"
-        let alpha = cgFloatValue(window[kCGWindowAlpha as String]).map { String(format: "%.2f", Double($0)) } ?? "unknown"
-        let boundsSummary: String
-        if let bounds = window[kCGWindowBounds as String] as? [String: Any],
-           let x = cgFloatValue(bounds["X"]),
-           let y = cgFloatValue(bounds["Y"]),
-           let width = cgFloatValue(bounds["Width"]),
-           let height = cgFloatValue(bounds["Height"]) {
-            boundsSummary = "\(Int(x)),\(Int(y)),\(Int(width))x\(Int(height))"
-        } else {
-            boundsSummary = "unknown"
-        }
-
-        return "window=\(windowID) owner=\(owner) pid=\(pid) title=\"\(title)\" layer=\(layer) alpha=\(alpha) bounds=\(boundsSummary)"
+    fileprivate func formattedSpaceLocations(_ spaceIDs: [SpaceID]) -> [String] {
+        spaceIDs
+            .compactMap { spaceLocation($0) }
+            .sorted { lhs, rhs in
+                if lhs.displayIndex != rhs.displayIndex {
+                    return lhs.displayIndex < rhs.displayIndex
+                }
+                if lhs.desktopNumber != rhs.desktopNumber {
+                    return lhs.desktopNumber < rhs.desktopNumber
+                }
+                return lhs.spaceID < rhs.spaceID
+            }
+            .map { $0.label }
+            .reduce(into: [String]()) { result, label in
+                if !result.contains(label) {
+                    result.append(label)
+                }
+            }
     }
 
-    fileprivate func desktopNumber(forSpaceID spaceID: SpaceID) -> Int? {
-        for desktopMap in desktopSpaceIDByDisplayID.values {
-            if let match = desktopMap.first(where: { $0.value == spaceID }) {
-                return match.key
+    fileprivate func spaceLocation(_ spaceID: SpaceID) -> (
+        displayIndex: Int,
+        desktopNumber: Int,
+        spaceID: SpaceID,
+        label: String
+    )? {
+        for (displayIndex, display) in displays.enumerated() {
+            guard let desktopMap = desktopSpaceIDByDisplayID[display.id] else {
+                continue
+            }
+
+            if let desktopNumber = desktopMap.first(where: { $0.value == spaceID })?.key {
+                return (
+                    displayIndex,
+                    desktopNumber,
+                    spaceID,
+                    "\(shortDisplayName(display.name)) D\(desktopNumber)"
+                )
             }
         }
-        return nil
+
+        if let managedDisplayIdentifier = try? spacesAPI.spaceDisplay(spaceID),
+           let displayID = managedDisplayIDByDisplayID.first(where: { $0.value == managedDisplayIdentifier })?.key,
+           let displayIndex = displays.firstIndex(where: { $0.id == displayID }) {
+            return (
+                displayIndex,
+                Int.max,
+                spaceID,
+                "\(shortDisplayName(displays[displayIndex].name)) S\(spaceID)"
+            )
+        }
+
+        return (Int.max, Int.max, spaceID, "S\(spaceID)")
+    }
+
+    fileprivate func shortDisplayName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return "Display"
+        }
+        return trimmed
+            .replacingOccurrences(of: "Built-in ", with: "")
+            .replacingOccurrences(of: " Display", with: "")
     }
 
     func formatSpaceIDs(_ spaceIDs: [SpaceID]?) -> String {

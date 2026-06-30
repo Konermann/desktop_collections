@@ -82,7 +82,10 @@ extension AppDelegate {
         guard let configuration = selectedSwitcherConfiguration else {
             return []
         }
+        return targetSpaceIDs(for: configuration)
+    }
 
+    func targetSpaceIDs(for configuration: DesktopConfiguration) -> Set<SpaceID> {
         return Set(displays.compactMap { display in
             guard let desktopNumber = configuration.assignments[display.id] else {
                 return nil

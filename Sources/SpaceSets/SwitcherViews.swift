@@ -106,6 +106,11 @@ final class SwitcherIconView: NSView {
             needsDisplay = true
         }
     }
+    var isMisplaced = false {
+        didSet {
+            needsDisplay = true
+        }
+    }
     var onClick: (() -> Void)?
     var onHover: (() -> Void)?
     var onMouseMoved: ((NSEvent) -> Void)?
@@ -130,12 +135,21 @@ final class SwitcherIconView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard isSelected else {
-            return
+
+        let highlightRect = bounds.insetBy(dx: 3, dy: 3)
+        if isSelected {
+            NSColor.controlAccentColor.withAlphaComponent(isMisplaced ? 0.18 : 0.22).setFill()
+            highlightRect.roundedPath(radius: 12).fill()
         }
 
-        NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
-        bounds.insetBy(dx: 3, dy: 3).roundedPath(radius: 12).fill()
+        if isMisplaced {
+            NSColor.systemRed.withAlphaComponent(isSelected ? 0.28 : 0.18).setFill()
+            highlightRect.roundedPath(radius: 12).fill()
+            NSColor.systemRed.withAlphaComponent(0.78).setStroke()
+            let strokePath = highlightRect.roundedPath(radius: 12)
+            strokePath.lineWidth = 1.5
+            strokePath.stroke()
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -160,4 +174,3 @@ extension NSRect {
         NSBezierPath(roundedRect: self, xRadius: radius, yRadius: radius)
     }
 }
-
