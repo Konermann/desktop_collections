@@ -20,6 +20,13 @@ struct SwitcherRunningAppRecord {
     var usesRuntimeIdentifier: Bool
 }
 
+struct SwitcherLayoutMetrics {
+    var panelWidth: CGFloat
+    var panelHeight: CGFloat
+    var iconRowWidth: CGFloat
+    var iconColumns: Int
+}
+
 extension AppDelegate {
 func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
     let selectedID = selectedConfiguration?.id
@@ -322,6 +329,9 @@ func logSwitcherDuplicateAppRecords(_ records: [SwitcherRunningAppRecord], conte
         "duplicate switcher app ids context=\(context) groups=\(duplicateGroups.count) signature=\(signature)",
         category: "SwitcherDiscovery"
     )
+    guard context != "collection rows" else {
+        return
+    }
 
     for stableID in duplicateGroups.keys.sorted() {
         let group = duplicateGroups[stableID] ?? []
@@ -760,29 +770,33 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
     title.setContentCompressionResistancePriority(.required, for: .horizontal)
     rowStack.addArrangedSubview(title)
 
-    let iconRow = NSStackView()
-    iconRow.orientation = .horizontal
-    iconRow.alignment = .centerY
-    iconRow.distribution = .fill
-    iconRow.spacing = 14
-    iconRow.alphaValue = isCurrentRow ? 1 : 0.36
-    iconRow.setContentHuggingPriority(.required, for: .horizontal)
-    iconRow.setContentCompressionResistancePriority(.required, for: .horizontal)
-    rowStack.addArrangedSubview(iconRow)
+    let metrics = switcherLayoutMetrics()
+    let iconFlow = SwitcherIconFlowView()
+    iconFlow.preferredWidth = metrics.iconRowWidth
+    iconFlow.alphaValue = isCurrentRow ? 1 : 0.36
+    iconFlow.translatesAutoresizingMaskIntoConstraints = false
+    iconFlow.widthAnchor.constraint(equalToConstant: metrics.iconRowWidth).isActive = true
+    let appCount = max(row.applications.count, 1)
+    let iconRows = Int(ceil(Double(appCount) / Double(max(metrics.iconColumns, 1))))
+    let iconFlowHeight = CGFloat(iconRows) * iconFlow.itemSize.height +
+        CGFloat(max(iconRows - 1, 0)) * iconFlow.verticalSpacing
+    iconFlow.heightAnchor.constraint(equalToConstant: iconFlowHeight).isActive = true
+    rowStack.addArrangedSubview(iconFlow)
 
     if row.applications.isEmpty {
         let emptyLabel = NSTextField(labelWithString: "No running apps")
         emptyLabel.font = .systemFont(ofSize: 11)
         emptyLabel.textColor = .tertiaryLabelColor
-        emptyLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        iconRow.addArrangedSubview(emptyLabel)
+        emptyLabel.alignment = .center
+        emptyLabel.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
+        iconFlow.addSubview(emptyLabel)
     } else {
         for (index, application) in row.applications.enumerated() {
             let placementStatus = switcherPlacementStatus(
                 for: application,
                 configuration: row.configuration
             )
-            iconRow.addArrangedSubview(makeSwitcherIcon(
+            iconFlow.addSubview(makeSwitcherIcon(
                 application: application,
                 index: index,
                 collectionIndex: row.configurationIndex,
@@ -860,9 +874,7 @@ func makeSwitcherIcon(
         }
         self?.selectSwitcherItem(index: index)
     }
-    tile.translatesAutoresizingMaskIntoConstraints = false
-    tile.widthAnchor.constraint(equalToConstant: 98).isActive = true
-    tile.heightAnchor.constraint(equalToConstant: 108).isActive = true
+    tile.translatesAutoresizingMaskIntoConstraints = true
     tile.toolTip = placementStatus.detail
 
     let content = NSStackView()
@@ -905,18 +917,42 @@ func showSwitcherPanel() {
 
     let screen = switcherScreen()
     let screenFrame = screen.frame
-    let visibleFrame = screen.visibleFrame
-    let displayedRows = displayedSwitcherRows()
-    let iconCount = CGFloat(max(displayedRows.map { max($0.row.applications.count, 1) }.max() ?? 1, 1))
-    let width = min(max(iconCount * 112 + 56, 280), visibleFrame.width - 80)
-    let height = min(max(CGFloat(displayedRows.count) * 136 + 36, 170), visibleFrame.height - 80)
-    switcherContainerWidthConstraint?.constant = width
-    switcherContainerHeightConstraint?.constant = height
+    let metrics = switcherLayoutMetrics(for: screen)
+    switcherContainerWidthConstraint?.constant = metrics.panelWidth
+    switcherContainerHeightConstraint?.constant = metrics.panelHeight
     panel.setFrame(screenFrame, display: true)
     panel.contentView?.layoutSubtreeIfNeeded()
     NSApp.activate(ignoringOtherApps: true)
     panel.makeKeyAndOrderFront(nil)
     panel.makeFirstResponder(panel.contentView)
+}
+
+func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics {
+    let visibleFrame = (screen ?? switcherScreen()).visibleFrame
+    let displayedRows = displayedSwitcherRows()
+    let maxAvailableWidth = max(280, visibleFrame.width - 80)
+    let maxColumns = max(1, Int((maxAvailableWidth - 56 + 14) / 112))
+    let largestRowCount = max(displayedRows.map { max($0.row.applications.count, 1) }.max() ?? 1, 1)
+    let iconColumns = max(1, min(largestRowCount, maxColumns))
+    let iconRowWidth = CGFloat(iconColumns) * 98 + CGFloat(max(iconColumns - 1, 0)) * 14
+    let panelWidth = min(max(iconRowWidth + 56, 280), maxAvailableWidth)
+
+    let rowHeights = displayedRows.map { rowInfo -> CGFloat in
+        let appCount = max(rowInfo.row.applications.count, 1)
+        let iconRows = Int(ceil(Double(appCount) / Double(iconColumns)))
+        let iconHeight = CGFloat(iconRows) * 108 + CGFloat(max(iconRows - 1, 0)) * 8
+        return 18 + iconHeight + 5
+    }
+    let rowsHeight = rowHeights.reduce(0, +)
+    let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
+    let panelHeight = min(max(rowsHeight + interRowSpacing + 36, 170), max(170, visibleFrame.height - 80))
+
+    return SwitcherLayoutMetrics(
+        panelWidth: panelWidth,
+        panelHeight: panelHeight,
+        iconRowWidth: iconRowWidth,
+        iconColumns: iconColumns
+    )
 }
 
 func switcherScreen() -> NSScreen {

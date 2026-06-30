@@ -77,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherPreviewedApplication: NSRunningApplication?
     var switcherAppOrderSnapshot: [NSRunningApplication] = []
     var switcherSelectedIndexByCollectionID: [UUID: Int] = [:]
+    var switcherPlacementStatusCache: [String: SwitcherAppPlacementStatus] = [:]
+    var switcherPlacementStatusCacheGeneration = 0
     var isSwitcherPreviewActivation = false
     var appUsageOrder: [String: TimeInterval] = [:]
     var highlightedSwitcherAssignmentAppIDs: Set<String> = []
@@ -133,19 +135,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         NSApp.setActivationPolicy(.accessory)
         buildMenu()
         buildStatusItem()
-        reloadDisplays()
+        reloadDisplays(refreshSpaceCache: false)
         settings = store.load(displays: displays)
         spacesAPI.missionControlWaitTime = settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
-        refreshDesktopSpaceCache()
         store.save(settings)
-        buildWindow()
-        refreshAll()
-        calculateInitialSettingsWindowSizeIfNeeded()
         installHotKeyMonitors()
         installApplicationActivationObserver()
         installScreenParametersObserver()
         ensureStartAtLoginEnabled()
         SpaceSwitcher.requestAccessibilityPrompt()
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshDesktopSpaceCache()
+        }
         spacesetsDebugLog("application did finish launching", category: "Lifecycle")
     }
 

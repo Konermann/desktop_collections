@@ -28,13 +28,23 @@ extension AppDelegate {
             refreshDesktopSpaceCache()
         }
 
+        let cacheKey = switcherPlacementStatusCacheKey(
+            application: application,
+            configuration: configuration
+        )
+        if let cachedStatus = switcherPlacementStatusCache[cacheKey] {
+            return cachedStatus
+        }
+
         let expectedSpaceIDs = targetSpaceIDs(for: configuration)
         guard !expectedSpaceIDs.isEmpty else {
-            return SwitcherAppPlacementStatus(
+            let status = SwitcherAppPlacementStatus(
                 isMisplaced: false,
                 note: "No desktop map",
                 detail: "SpaceSets could not map this collection to native Space IDs."
             )
+            switcherPlacementStatusCache[cacheKey] = status
+            return status
         }
 
         let placements = windowIDs(for: application).compactMap { windowID -> SwitcherWindowSpacePlacement? in
@@ -97,11 +107,20 @@ extension AppDelegate {
             detail = "\(switcherAppName(for: application)) is on \(locations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
         }
 
-        return SwitcherAppPlacementStatus(
+        let status = SwitcherAppPlacementStatus(
             isMisplaced: isMisplaced,
             note: note,
             detail: detail
         )
+        switcherPlacementStatusCache[cacheKey] = status
+        return status
+    }
+
+    func switcherPlacementStatusCacheKey(
+        application: NSRunningApplication,
+        configuration: DesktopConfiguration
+    ) -> String {
+        "\(switcherPlacementStatusCacheGeneration):\(configuration.id.uuidString):\(application.processIdentifier)"
     }
 
     @discardableResult

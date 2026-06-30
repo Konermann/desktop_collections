@@ -24,7 +24,8 @@ extension AppDelegate {
 }
 
 func toggleSpaceSetsWindow() {
-    if window.isVisible && NSApp.isActive {
+    if let window,
+       window.isVisible && NSApp.isActive {
         window.orderOut(nil)
     } else {
         showSpaceSetsWindow()
@@ -61,6 +62,7 @@ func showOrAdvanceWindowSwitcher() {
     captureSwitcherPreviousApplication()
     captureSwitcherAppOrderSnapshot()
     switcherSelectedIndexByCollectionID.removeAll()
+    invalidateSwitcherPlacementStatusCache()
     switcherRows = availableSwitcherCollectionRows()
     guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
         switcherPreviousApplication = nil

@@ -21,6 +21,7 @@ extension AppDelegate {
     func refreshDesktopSpaceCache() {
         desktopSpaceIDByDisplayID.removeAll()
         managedDisplayIDByDisplayID.removeAll()
+        invalidateSwitcherPlacementStatusCache()
 
         guard !displays.isEmpty else {
             return
@@ -54,6 +55,11 @@ extension AppDelegate {
         } catch {
             NSLog("SpaceSets could not refresh desktop/space cache: \(error.localizedDescription)")
         }
+    }
+
+    func invalidateSwitcherPlacementStatusCache() {
+        switcherPlacementStatusCache.removeAll()
+        switcherPlacementStatusCacheGeneration += 1
     }
 
     func rawManagedDisplayIdentifier(for display: DisplayInfo, displayIndex: Int) -> String? {

@@ -122,6 +122,59 @@ final class SwitcherPassThroughOverlayView: NSView {
     }
 }
 
+final class SwitcherIconFlowView: NSView {
+    var itemSize = NSSize(width: 98, height: 108)
+    var horizontalSpacing: CGFloat = 14
+    var verticalSpacing: CGFloat = 8
+    var preferredWidth: CGFloat = 98 {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+        }
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: preferredWidth, height: preferredHeight(for: preferredWidth))
+    }
+
+    func preferredHeight(for width: CGFloat) -> CGFloat {
+        guard !subviews.isEmpty else {
+            return itemSize.height
+        }
+        let columns = columnCount(for: width)
+        let rows = Int(ceil(Double(subviews.count) / Double(columns)))
+        return CGFloat(rows) * itemSize.height + CGFloat(max(rows - 1, 0)) * verticalSpacing
+    }
+
+    override func layout() {
+        super.layout()
+
+        let columns = columnCount(for: bounds.width)
+        guard columns > 0 else {
+            return
+        }
+
+        for (index, subview) in subviews.enumerated() {
+            let row = index / columns
+            let column = index % columns
+            let itemsInRow = min(columns, subviews.count - row * columns)
+            let rowWidth = CGFloat(itemsInRow) * itemSize.width + CGFloat(max(itemsInRow - 1, 0)) * horizontalSpacing
+            let x = max(0, (bounds.width - rowWidth) / 2) + CGFloat(column) * (itemSize.width + horizontalSpacing)
+            let y = CGFloat(row) * (itemSize.height + verticalSpacing)
+            subview.frame = NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+        }
+    }
+
+    private func columnCount(for width: CGFloat) -> Int {
+        let availableWidth = max(width, itemSize.width)
+        return max(1, Int((availableWidth + horizontalSpacing) / (itemSize.width + horizontalSpacing)))
+    }
+}
+
 final class SwitcherIconView: NSView {
     var isSelected = false {
         didSet {
