@@ -112,9 +112,72 @@ func fullDesktopSummary(for configuration: DesktopConfiguration) -> String {
     displays
         .map { display in
             let desktopNumber = configuration.assignments[display.id] ?? 1
-            return "\(display.name): Desktop \(desktopNumber)"
+            return "\(monitorLabel(for: display)) (\(display.name)): Desktop \(desktopNumber)"
         }
         .joined(separator: "\n")
+}
+
+func monitorLabel(for display: DisplayInfo) -> String {
+    guard let index = displays.firstIndex(where: { $0.id == display.id }) else {
+        return "M?"
+    }
+    return monitorLabel(forDisplayAt: index)
+}
+
+func monitorLabel(forDisplayAt index: Int) -> String {
+    "M\(index + 1)"
+}
+
+func monitorLabel(for screen: NSScreen) -> String {
+    let key = NSDeviceDescriptionKey("NSScreenNumber")
+    guard let targetID = (screen.deviceDescription[key] as? NSNumber)?.uint32Value,
+          let index = NSScreen.screens.firstIndex(where: { candidate in
+              (candidate.deviceDescription[key] as? NSNumber)?.uint32Value == targetID
+          }) else {
+        return "M?"
+    }
+    return monitorLabel(forDisplayAt: index)
+}
+
+func monitorNumberBadge(_ number: Int) -> NSTextField {
+    let badge = NSTextField(labelWithString: String(number))
+    badge.alignment = .center
+    badge.font = .boldSystemFont(ofSize: 9)
+    badge.textColor = .white
+    badge.wantsLayer = true
+    badge.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+    badge.layer?.cornerRadius = 7
+    badge.translatesAutoresizingMaskIntoConstraints = false
+    badge.widthAnchor.constraint(equalToConstant: 14).isActive = true
+    badge.heightAnchor.constraint(equalToConstant: 14).isActive = true
+    return badge
+}
+
+func monitorLabelView(for display: DisplayInfo, index: Int) -> NSView {
+    let container = NSView()
+    container.translatesAutoresizingMaskIntoConstraints = false
+    container.toolTip = display.name
+
+    let badge = monitorNumberBadge(index + 1)
+    container.addSubview(badge)
+
+    let label = copyableLabel(monitorLabel(forDisplayAt: index))
+    label.font = .systemFont(ofSize: 13, weight: .semibold)
+    label.toolTip = display.name
+    label.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(label)
+
+    NSLayoutConstraint.activate([
+        container.widthAnchor.constraint(equalToConstant: 92),
+        container.heightAnchor.constraint(equalToConstant: 26),
+        badge.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+        badge.topAnchor.constraint(equalTo: container.topAnchor),
+        label.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 7),
+        label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor)
+    ])
+
+    return container
 }
 
 func setStatus(_ message: String, isError: Bool = false) {

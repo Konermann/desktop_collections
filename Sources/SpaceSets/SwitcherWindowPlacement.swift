@@ -280,7 +280,7 @@ extension AppDelegate {
                     displayIndex,
                     desktopNumber,
                     spaceID,
-                    "\(shortDisplayName(display.name)) D\(desktopNumber)"
+                    "\(monitorLabel(forDisplayAt: displayIndex)) D\(desktopNumber)"
                 )
             }
         }
@@ -292,21 +292,11 @@ extension AppDelegate {
                 displayIndex,
                 Int.max,
                 spaceID,
-                "\(shortDisplayName(displays[displayIndex].name)) S\(spaceID)"
+                "\(monitorLabel(forDisplayAt: displayIndex)) S\(spaceID)"
             )
         }
 
         return (Int.max, Int.max, spaceID, "S\(spaceID)")
-    }
-
-    fileprivate func shortDisplayName(_ name: String) -> String {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return "Display"
-        }
-        return trimmed
-            .replacingOccurrences(of: "Built-in ", with: "")
-            .replacingOccurrences(of: " Display", with: "")
     }
 
     func formatSpaceIDs(_ spaceIDs: [SpaceID]?) -> String {

@@ -122,8 +122,9 @@ extension AppDelegate {
             let name = screen.localizedName.isEmpty ? "Display \(index + 1)" : screen.localizedName
             let displayID = screenCGDisplayID(screen)
             let uuid = displayID.flatMap { displayUUIDString(for: $0) } ?? "unknown"
-            spacesScreenPopup.addItem(withTitle: "\(name) (\(uuid))")
+            spacesScreenPopup.addItem(withTitle: monitorLabel(forDisplayAt: index))
             spacesScreenPopup.lastItem?.representedObject = displayID.map { NSNumber(value: $0) }
+            spacesScreenPopup.lastItem?.toolTip = "\(name) (\(uuid))"
         }
         spacesScreenPopup.isEnabled = spacesScreenPopup.numberOfItems > 0
     }
@@ -489,8 +490,7 @@ extension AppDelegate {
     func displayTitle(forManagedDisplayIdentifier identifier: String) -> String {
         if identifier == "Main",
            let screen = NSScreen.main {
-            let name = screen.localizedName.isEmpty ? "Main Display" : screen.localizedName
-            return "\(name) [Main]"
+            return "\(monitorLabel(for: screen)) [Main]"
         }
 
         if let screen = NSScreen.screens.first(where: { screen in
@@ -500,8 +500,7 @@ extension AppDelegate {
             }
             return uuid == identifier
         }) {
-            let name = screen.localizedName.isEmpty ? "Display" : screen.localizedName
-            return "\(name) [\(identifier)]"
+            return "\(monitorLabel(for: screen)) [\(identifier)]"
         }
 
         return "Display [\(identifier)]"

@@ -281,9 +281,7 @@ func rebuildMonitorRows() {
     for (index, display) in displays.enumerated() {
         let row = horizontalRow()
 
-        let label = copyableLabel("\(index + 1). \(display.name)")
-        label.lineBreakMode = .byTruncatingMiddle
-        label.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        let label = monitorLabelView(for: display, index: index)
 
         let desktopField = NSTextField(string: String(configuration.assignments[display.id] ?? index + 1))
         desktopField.alignment = .right
