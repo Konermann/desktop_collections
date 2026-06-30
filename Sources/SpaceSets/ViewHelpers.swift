@@ -184,7 +184,7 @@ func monitorLabelView(for display: DisplayInfo, index: Int) -> NSView {
 }
 
 func setStatus(_ message: String, isError: Bool = false) {
-    settingsWindowModel.setStatus(message, isError: isError)
+    settingsWindowController.model.setStatus(message, isError: isError)
     if statusLabel != nil {
         statusLabel.stringValue = message
         statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor

@@ -25,12 +25,10 @@ func buildWindow() {
     window.isReleasedWhenClosed = false
     window.center()
 
-    selectedSettingsTabValue = .collections
-    settingsWindowModel.selectedTab = selectedSettingsTabValue
-    settingsWindowModel.onSelectionChanged = { [weak self] tab in
+    settingsWindowController.reset(to: .collections)
+    settingsWindowController.onSelectionChanged = { [weak self] tab in
         self?.handleSettingsTabSelection(tab)
     }
-    settingsTabContentViews.removeAll()
     profiler.measure("build_tab_cache") {
         for tab in SettingsTab.allCases {
             _ = ensureSettingsTabContent(for: tab)
@@ -38,7 +36,7 @@ func buildWindow() {
     }
 
     let rootView = SpaceSetsSettingsRootView(
-        model: settingsWindowModel,
+        model: settingsWindowController.model,
         contentProvider: self
     )
     let hostingView = NSHostingView(rootView: rootView)
@@ -136,24 +134,19 @@ func settingsContentView(for tab: SettingsTab) -> NSView {
 }
 
 func ensureSettingsTabContent(for tab: SettingsTab) -> NSView {
-    if let view = settingsTabContentViews[tab] {
-        return view
+    settingsWindowController.contentView(for: tab) {
+        SpaceSetsProfiler.measure(
+            "SettingsWindow.buildTab",
+            thresholdMs: 5,
+            metadata: "tab=\(tab.rawValue)"
+        ) {
+            makeSettingsTabContent(for: tab)
+        }
     }
-
-    let view = SpaceSetsProfiler.measure(
-        "SettingsWindow.buildTab",
-        thresholdMs: 5,
-        metadata: "tab=\(tab.rawValue)"
-    ) {
-        makeSettingsTabContent(for: tab)
-    }
-    view.autoresizingMask = [.width, .height]
-    settingsTabContentViews[tab] = view
-    return view
 }
 
 func selectedSettingsTab() -> SettingsTab? {
-    selectedSettingsTabValue
+    settingsWindowController.selectedTab
 }
 
 func isSelectedSettingsTab(_ tab: SettingsTab) -> Bool {
@@ -214,7 +207,6 @@ func handleSettingsTabSelection(_ selectedTab: SettingsTab) {
         return
     }
 
-    selectedSettingsTabValue = selectedTab
     _ = ensureSettingsTabContent(for: selectedTab)
     spacesetsDebugLog("selected settings tab \(selectedTab.title)", category: "Window")
     scheduleSettingsTabLayout()
@@ -268,7 +260,7 @@ func repairSettingsTabLayout(reason: String) {
 }
 
 func relayoutSettingsTabScrollViews() {
-    for view in settingsTabContentViews.values {
+    for view in settingsWindowController.contentViews.values {
         (view as? TabScrollView)?.relayoutDocument()
     }
 }
@@ -277,7 +269,7 @@ func resizeSettingsTabItemViewsToContentRect() {
     let fallbackWidth = max((window?.contentView?.bounds.width ?? 980) - 44, 856)
     let fallbackHeight = max((window?.contentView?.bounds.height ?? 720) - 120, 560)
     let contentRect = NSRect(x: 0, y: 0, width: fallbackWidth, height: fallbackHeight)
-    for (tab, view) in settingsTabContentViews where view.superview == nil && view.frame.size != contentRect.size {
+    for (tab, view) in settingsWindowController.contentViews where view.superview == nil && view.frame.size != contentRect.size {
         spacesetsDebugLog(
             "resizing cached SwiftUI tab \(tab.title) from=\(NSStringFromRect(view.frame)) to=\(NSStringFromRect(contentRect))",
             category: "Window"

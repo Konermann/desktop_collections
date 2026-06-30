@@ -1,0 +1,130 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+final class SwitcherActivationService {
+    private let currentProcessID: pid_t
+
+    init(currentProcessID: pid_t = ProcessInfo.processInfo.processIdentifier) {
+        self.currentProcessID = currentProcessID
+    }
+
+    func capturePreviousApplication() -> NSRunningApplication? {
+        let currentApplication = NSWorkspace.shared.frontmostApplication
+        guard currentApplication?.processIdentifier != currentProcessID else {
+            return nil
+        }
+        return currentApplication
+    }
+
+    func captureAppOrderSnapshot() -> [NSRunningApplication] {
+        var applicationsByPID: [pid_t: NSRunningApplication] = [:]
+        for application in NSWorkspace.shared.runningApplications {
+            guard application.activationPolicy == .regular,
+                  !application.isTerminated,
+                  application.processIdentifier != currentProcessID else {
+                continue
+            }
+            applicationsByPID[application.processIdentifier] = application
+        }
+
+        return visibleApplicationProcessIDsInFrontToBackOrder()
+            .compactMap { applicationsByPID[$0] }
+    }
+
+    func restoreAppOrderSnapshot(_ applications: [NSRunningApplication]) {
+        guard !applications.isEmpty else {
+            return
+        }
+
+        for application in applications.reversed() where !application.isTerminated {
+            application.activate(options: [])
+        }
+    }
+
+    func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
+        visibleWindowInfo().compactMap { window in
+            guard normalWindowDetails(from: window) != nil else {
+                return nil
+            }
+            return Self.processIDValue(window[kCGWindowOwnerPID as String])
+        }
+        .deduplicated()
+    }
+
+    func visibleApplicationProcessIDs() -> Set<pid_t> {
+        visibleWindowInfo().reduce(into: Set<pid_t>()) { result, window in
+            guard let details = normalWindowDetails(from: window) else {
+                return
+            }
+            result.insert(details.processID)
+        }
+    }
+
+    func applicationHasVisibleNormalWindow(_ application: NSRunningApplication) -> Bool {
+        visibleWindowInfo().contains { window in
+            guard let details = normalWindowDetails(from: window) else {
+                return false
+            }
+            return details.processID == application.processIdentifier
+        }
+    }
+
+    private func visibleWindowInfo() -> [[String: Any]] {
+        CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] ?? []
+    }
+
+    private func normalWindowDetails(from window: [String: Any]) -> (processID: pid_t, width: CGFloat, height: CGFloat)? {
+        guard let layer = Self.intValue(window[kCGWindowLayer as String]),
+              layer == 0,
+              let ownerPID = Self.processIDValue(window[kCGWindowOwnerPID as String]),
+              let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let width = Self.cgFloatValue(bounds["Width"]),
+              let height = Self.cgFloatValue(bounds["Height"]),
+              width > 32,
+              height > 32 else {
+            return nil
+        }
+        return (ownerPID, width, height)
+    }
+
+    static func intValue(_ value: Any?) -> Int? {
+        if let number = value as? NSNumber {
+            return number.intValue
+        }
+        return value as? Int
+    }
+
+    static func processIDValue(_ value: Any?) -> pid_t? {
+        if let number = value as? NSNumber {
+            return pid_t(number.int32Value)
+        }
+        if let int = value as? Int {
+            return pid_t(int)
+        }
+        return nil
+    }
+
+    static func cgFloatValue(_ value: Any?) -> CGFloat? {
+        if let number = value as? NSNumber {
+            return CGFloat(truncating: number)
+        }
+        if let double = value as? Double {
+            return CGFloat(double)
+        }
+        if let int = value as? Int {
+            return CGFloat(int)
+        }
+        return nil
+    }
+}
+
+private extension Array where Element == pid_t {
+    func deduplicated() -> [pid_t] {
+        var seen = Set<pid_t>()
+        return filter { seen.insert($0).inserted }
+    }
+}

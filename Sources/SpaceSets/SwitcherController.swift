@@ -32,26 +32,6 @@ private struct PendingSwitcherRunningAppRecord {
     var iconPathOverride: String?
 }
 
-struct SwitcherLayoutMetrics {
-    var panelWidth: CGFloat
-    var panelHeight: CGFloat
-    var iconRowWidth: CGFloat
-    var iconColumns: Int
-    var currentAppearance: SwitcherRowAppearance
-    var neighborAppearance: SwitcherRowAppearance
-}
-
-struct SwitcherRowAppearance {
-    var itemSize: NSSize
-    var imageSize: CGFloat
-    var titleFont: NSFont
-    var placementFontSize: CGFloat
-    var placementLabelWidth: CGFloat
-    var horizontalSpacing: CGFloat
-    var verticalSpacing: CGFloat
-    var contentSpacing: CGFloat
-}
-
 extension AppDelegate {
 func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
     let selectedID = selectedConfiguration?.id
@@ -295,8 +275,10 @@ func makeSwitcherRunningAppRecords(from applications: [NSRunningApplication]) ->
         }
     }
 
-    switcherDisplayNameByPID = displayNamesByPID
-    switcherIconPathByPID = iconPathsByPID
+    switcherSession.appIdentityService.setOverrides(
+        displayNamesByPID: displayNamesByPID,
+        iconPathsByPID: iconPathsByPID
+    )
     profileResult = "result=ok records=\(records.count) parallMatches=\(displayNamesByPID.count) runtimeFallbacks=\(records.filter(\.usesRuntimeIdentifier).count)"
     return records
 }
@@ -741,30 +723,17 @@ func processInspectionLine(forProcessID processID: pid_t, includeEnvironment: Bo
 }
 
 func processInspectionLines(forProcessIDs processIDs: [pid_t], includeEnvironment: Bool) -> [pid_t: String] {
-    let uniqueProcessIDs = Array(Set(processIDs)).sorted()
-    guard !uniqueProcessIDs.isEmpty else {
-        return [:]
-    }
-
-    let cache = includeEnvironment ? switcherProcessEnvironmentLineCache : switcherProcessCommandLineCache
-    let missingProcessIDs = uniqueProcessIDs.filter { cache[$0] == nil }
-    if !missingProcessIDs.isEmpty {
-        let fetchedLines = fetchProcessInspectionLines(
+    switcherSession.appIdentityService.processInspectionLines(
+        forProcessIDs: processIDs,
+        includeEnvironment: includeEnvironment
+    ) { [weak self] missingProcessIDs, includeEnvironment in
+        guard let self else {
+            return [:]
+        }
+        return self.fetchProcessInspectionLines(
             forProcessIDs: missingProcessIDs,
             includeEnvironment: includeEnvironment
         )
-        if includeEnvironment {
-            switcherProcessEnvironmentLineCache.merge(fetchedLines) { _, new in new }
-        } else {
-            switcherProcessCommandLineCache.merge(fetchedLines) { _, new in new }
-        }
-    }
-
-    let updatedCache = includeEnvironment ? switcherProcessEnvironmentLineCache : switcherProcessCommandLineCache
-    return uniqueProcessIDs.reduce(into: [pid_t: String]()) { result, processID in
-        if let line = updatedCache[processID] {
-            result[processID] = line
-        }
     }
 }
 
@@ -811,63 +780,19 @@ func fetchProcessInspectionLines(forProcessIDs processIDs: [pid_t], includeEnvir
 }
 
 func captureSwitcherPreviousApplication() {
-    let currentApplication = NSWorkspace.shared.frontmostApplication
-    if currentApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
-        switcherPreviousApplication = nil
-    } else {
-        switcherPreviousApplication = currentApplication
-    }
+    switcherPreviousApplication = switcherActivationService.capturePreviousApplication()
 }
 
 func captureSwitcherAppOrderSnapshot() {
-    var applicationsByPID: [pid_t: NSRunningApplication] = [:]
-    for application in NSWorkspace.shared.runningApplications {
-        guard application.activationPolicy == .regular,
-              !application.isTerminated,
-              application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
-            continue
-        }
-        applicationsByPID[application.processIdentifier] = application
-    }
-
-    switcherAppOrderSnapshot = visibleApplicationProcessIDsInFrontToBackOrder()
-        .compactMap { applicationsByPID[$0] }
+    switcherAppOrderSnapshot = switcherActivationService.captureAppOrderSnapshot()
 }
 
 func restoreSwitcherAppOrderSnapshot() {
-    guard !switcherAppOrderSnapshot.isEmpty else {
-        return
-    }
-
-    for application in switcherAppOrderSnapshot.reversed() where !application.isTerminated {
-        application.activate(options: [])
-    }
+    switcherActivationService.restoreAppOrderSnapshot(switcherAppOrderSnapshot)
 }
 
 func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
-    guard let windowInfo = CGWindowListCopyWindowInfo(
-        [.optionOnScreenOnly, .excludeDesktopElements],
-        kCGNullWindowID
-    ) as? [[String: Any]] else {
-        return []
-    }
-
-    var seenPIDs = Set<pid_t>()
-    return windowInfo.compactMap { window in
-        guard let layer = intValue(window[kCGWindowLayer as String]),
-              layer == 0,
-              let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
-              seenPIDs.insert(ownerPID).inserted,
-              let bounds = window[kCGWindowBounds as String] as? [String: Any],
-              let width = cgFloatValue(bounds["Width"]),
-              let height = cgFloatValue(bounds["Height"]),
-              width > 32,
-              height > 32 else {
-            return nil
-        }
-
-        return ownerPID
-    }
+    switcherActivationService.visibleApplicationProcessIDsInFrontToBackOrder()
 }
 
 func isSwitcherApplicationAssignedToEveryCollection(_ id: String) -> Bool {
@@ -939,57 +864,19 @@ func sortSwitcherKnownApps(_ lhs: SwitcherKnownApp, _ rhs: SwitcherKnownApp) -> 
 }
 
 func visibleApplicationProcessIDs() -> Set<pid_t> {
-    guard let windowInfo = CGWindowListCopyWindowInfo(
-        [.optionOnScreenOnly, .excludeDesktopElements],
-        kCGNullWindowID
-    ) as? [[String: Any]] else {
-        return []
-    }
-
-    return windowInfo.reduce(into: Set<pid_t>()) { result, window in
-        guard let layer = intValue(window[kCGWindowLayer as String]),
-              layer == 0,
-              let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
-              let bounds = window[kCGWindowBounds as String] as? [String: Any],
-              let width = cgFloatValue(bounds["Width"]),
-              let height = cgFloatValue(bounds["Height"]),
-              width > 32,
-              height > 32 else {
-            return
-        }
-
-        result.insert(ownerPID)
-    }
+    switcherActivationService.visibleApplicationProcessIDs()
 }
 
 func intValue(_ value: Any?) -> Int? {
-    if let number = value as? NSNumber {
-        return number.intValue
-    }
-    return value as? Int
+    SwitcherActivationService.intValue(value)
 }
 
 func processIDValue(_ value: Any?) -> pid_t? {
-    if let number = value as? NSNumber {
-        return pid_t(number.int32Value)
-    }
-    if let int = value as? Int {
-        return pid_t(int)
-    }
-    return nil
+    SwitcherActivationService.processIDValue(value)
 }
 
 func cgFloatValue(_ value: Any?) -> CGFloat? {
-    if let number = value as? NSNumber {
-        return CGFloat(truncating: number)
-    }
-    if let double = value as? Double {
-        return CGFloat(double)
-    }
-    if let int = value as? Int {
-        return CGFloat(int)
-    }
-    return nil
+    SwitcherActivationService.cgFloatValue(value)
 }
 
 func usageScore(for application: NSRunningApplication) -> TimeInterval {
@@ -1018,92 +905,17 @@ func usageKey(for item: SwitcherItem) -> String? {
 }
 
 func buildSwitcherPanelIfNeeded() {
-    guard switcherPanel == nil else {
-        return
-    }
-
-    let panel = SwitcherPanel(
-        contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
-        styleMask: [.borderless],
-        backing: .buffered,
-        defer: false
+    switcherSession.renderer.buildPanelIfNeeded(
+        onScroll: { [weak self] event in
+            self?.handleSwitcherScroll(event)
+        },
+        onCancel: { [weak self] in
+            self?.hideWindowSwitcher(restoreFocus: true)
+        },
+        onMouseMoved: { [weak self] event in
+            self?.recordSwitcherMouseMovement(event)
+        }
     )
-    panel.acceptsMouseMovedEvents = true
-    panel.level = .floating
-    panel.isOpaque = false
-    panel.backgroundColor = .clear
-    panel.hasShadow = false
-    panel.hidesOnDeactivate = false
-    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-    panel.onScroll = { [weak self] event in
-        self?.handleSwitcherScroll(event)
-    }
-
-    let overlayView = SwitcherOverlayView()
-    overlayView.wantsLayer = true
-    overlayView.layer?.backgroundColor = NSColor.clear.cgColor
-    overlayView.onCancel = { [weak self] in
-        self?.hideWindowSwitcher(restoreFocus: true)
-    }
-    overlayView.onScroll = { [weak self] event in
-        self?.handleSwitcherScroll(event)
-    }
-    overlayView.onMouseMoved = { [weak self] event in
-        self?.recordSwitcherMouseMovement(event)
-    }
-    panel.contentView = overlayView
-
-    let effectView = NSVisualEffectView()
-    effectView.material = .hudWindow
-    effectView.blendingMode = .behindWindow
-    effectView.state = .active
-    effectView.wantsLayer = true
-    effectView.layer?.cornerRadius = 14
-    effectView.translatesAutoresizingMaskIntoConstraints = false
-
-    let stack = NSStackView()
-    stack.orientation = .vertical
-    stack.alignment = .centerX
-    stack.distribution = .fill
-    stack.spacing = 10
-    stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    effectView.addSubview(stack)
-
-    let titleOverlayView = SwitcherPassThroughOverlayView()
-    titleOverlayView.wantsLayer = true
-    titleOverlayView.layer?.zPosition = 10_000
-    titleOverlayView.translatesAutoresizingMaskIntoConstraints = false
-    effectView.addSubview(titleOverlayView)
-
-    overlayView.addSubview(effectView)
-    overlayView.switcherContentView = effectView
-
-    let widthConstraint = effectView.widthAnchor.constraint(equalToConstant: 560)
-    let heightConstraint = effectView.heightAnchor.constraint(equalToConstant: 124)
-
-    NSLayoutConstraint.activate([
-        effectView.centerXAnchor.constraint(equalTo: overlayView.centerXAnchor),
-        effectView.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor),
-        widthConstraint,
-        heightConstraint,
-        stack.centerXAnchor.constraint(equalTo: effectView.centerXAnchor),
-        stack.centerYAnchor.constraint(equalTo: effectView.centerYAnchor),
-        stack.leadingAnchor.constraint(greaterThanOrEqualTo: effectView.leadingAnchor, constant: 14),
-        stack.trailingAnchor.constraint(lessThanOrEqualTo: effectView.trailingAnchor, constant: -14),
-        stack.topAnchor.constraint(greaterThanOrEqualTo: effectView.topAnchor, constant: 14),
-        stack.bottomAnchor.constraint(lessThanOrEqualTo: effectView.bottomAnchor, constant: -14),
-        titleOverlayView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-        titleOverlayView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-        titleOverlayView.topAnchor.constraint(equalTo: effectView.topAnchor),
-        titleOverlayView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
-    ])
-
-    switcherPanel = panel
-    switcherStack = stack
-    switcherTitleOverlayView = titleOverlayView
-    switcherContainerWidthConstraint = widthConstraint
-    switcherContainerHeightConstraint = heightConstraint
 }
 
 func renderSwitcherItems() {
@@ -1242,42 +1054,14 @@ func validSwitcherReturnIndexFromEverywhere() -> Int? {
 }
 
 func switcherRowAppearance(isCurrent: Bool, scale: CGFloat = 1) -> SwitcherRowAppearance {
-    if isCurrent {
-        return SwitcherRowAppearance(
-            itemSize: NSSize(width: 98 * scale, height: 108 * scale),
-            imageSize: 64 * scale,
-            titleFont: .systemFont(ofSize: 15 * scale, weight: .semibold),
-            placementFontSize: 9 * scale,
-            placementLabelWidth: 88 * scale,
-            horizontalSpacing: 14 * scale,
-            verticalSpacing: 8 * scale,
-            contentSpacing: 4 * scale
-        )
-    }
-
-    return SwitcherRowAppearance(
-        itemSize: NSSize(width: 56, height: 62),
-        imageSize: 37,
-        titleFont: .systemFont(ofSize: 12, weight: .medium),
-        placementFontSize: 7,
-        placementLabelWidth: 50,
-        horizontalSpacing: 8,
-        verticalSpacing: 5,
-        contentSpacing: 2
-    )
+    SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent, scale: scale)
 }
 
 func switcherCollectionTitleText(for row: SwitcherCollectionRow) -> String {
-    if row.isEverywhereRow {
-        return row.configuration.name
-    }
-
-    let collectionNumber = row.configurationIndex + 1
-    let desktopText = switcherDesktopText(for: row.configuration)
-    guard !desktopText.isEmpty else {
-        return "\(row.configuration.name) – \(collectionNumber)"
-    }
-    return "\(row.configuration.name) – \(collectionNumber) – \(desktopText)"
+    SwitcherLayoutEngine.collectionTitleText(
+        for: row,
+        orderedDisplayIDs: displays.map(\.id)
+    )
 }
 
 func switcherCollectionTitle(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> NSAttributedString {
@@ -1317,116 +1101,46 @@ func switcherCollectionTitle(for row: SwitcherCollectionRow, appearance: Switche
 }
 
 func switcherDesktopText(for configuration: DesktopConfiguration) -> String {
-    let desktopNumbers = displays
-        .compactMap { configuration.assignments[$0.id] }
-
-    let orderedNumbers = desktopNumbers.isEmpty ?
-        configuration.assignments.values.sorted() :
-        desktopNumbers
-
-    return orderedNumbers
-        .map { "D\($0)" }
-        .joined(separator: " ")
+    SwitcherLayoutEngine.desktopText(
+        for: configuration,
+        orderedDisplayIDs: displays.map(\.id)
+    )
 }
 
 func switcherIconColumnCount(for width: CGFloat, appearance: SwitcherRowAppearance) -> Int {
-    let effectiveWidth = max(width, appearance.itemSize.width)
-    return max(1, Int((effectiveWidth + appearance.horizontalSpacing) / (appearance.itemSize.width + appearance.horizontalSpacing)))
+    SwitcherLayoutEngine.iconColumnCount(for: width, appearance: appearance)
 }
 
 func switcherIconWidth(columns: Int, appearance: SwitcherRowAppearance) -> CGFloat {
-    let columnCount = max(columns, 1)
-    return CGFloat(columnCount) * appearance.itemSize.width +
-        CGFloat(max(columnCount - 1, 0)) * appearance.horizontalSpacing
+    SwitcherLayoutEngine.iconWidth(columns: columns, appearance: appearance)
 }
 
 func switcherIconRowWidth(itemCount: Int, maxContentWidth: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
-    let usableWidth = max(appearance.itemSize.width, maxContentWidth)
-    let columns = min(max(itemCount, 1), switcherIconColumnCount(for: usableWidth, appearance: appearance))
-    return switcherIconWidth(columns: columns, appearance: appearance)
+    SwitcherLayoutEngine.iconRowWidth(
+        itemCount: itemCount,
+        maxContentWidth: maxContentWidth,
+        appearance: appearance
+    )
 }
 
 func switcherIconFlowHeight(itemCount: Int, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
-    let columns = switcherIconColumnCount(for: width, appearance: appearance)
-    let rows = Int(ceil(Double(max(itemCount, 1)) / Double(columns)))
-    return CGFloat(rows) * appearance.itemSize.height +
-        CGFloat(max(rows - 1, 0)) * appearance.verticalSpacing
+    SwitcherLayoutEngine.iconFlowHeight(
+        itemCount: itemCount,
+        width: width,
+        appearance: appearance
+    )
 }
 
 func switcherTitleWidth(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> CGFloat {
     ceil(switcherCollectionTitle(for: row, appearance: appearance).size().width)
 }
 
-func switcherCurrentRowScale(
-    displayedRows: [(row: SwitcherCollectionRow, role: String)],
-    maxContentWidth: CGFloat,
-    maxPanelHeight: CGFloat,
-    targetColumns: Int
-) -> CGFloat {
-    guard displayedRows.contains(where: { isSelectedSwitcherRow($0.row) }) else {
-        return 1
-    }
-
-    let neighborAppearance = switcherRowAppearance(isCurrent: false)
-    let safetyMargin: CGFloat = 2
-
-    func isValidScale(_ scale: CGFloat) -> Bool {
-        let currentAppearance = switcherRowAppearance(isCurrent: true, scale: scale)
-        let currentIconWidth = switcherIconWidth(columns: targetColumns, appearance: currentAppearance)
-        guard currentIconWidth + safetyMargin <= maxContentWidth else {
-            return false
-        }
-
-        let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
-            let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
-            let appearance = isCurrentRow ? currentAppearance : neighborAppearance
-            let iconWidth = isCurrentRow ?
-                currentIconWidth :
-                switcherIconRowWidth(
-                    itemCount: max(rowInfo.row.items.count, 1),
-                    maxContentWidth: maxContentWidth,
-                    appearance: appearance
-                )
-            let titleWidth = min(maxContentWidth, switcherTitleWidth(for: rowInfo.row, appearance: appearance))
-            return min(maxContentWidth, max(iconWidth + safetyMargin, titleWidth))
-        }
-        let sharedWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
-        let rowsHeight = displayedRows
-            .map { rowInfo -> CGFloat in
-                let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
-                let appearance = isCurrentRow ? currentAppearance : neighborAppearance
-                return switcherRowHeight(row: rowInfo.row, width: sharedWidth, appearance: appearance)
-            }
-            .reduce(0, +)
-        let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
-        return rowsHeight + interRowSpacing + 36 + safetyMargin <= maxPanelHeight
-    }
-
-    guard isValidScale(1) else {
-        return 1
-    }
-
-    var low: CGFloat = 1
-    var high: CGFloat = 2
-    for _ in 0..<18 {
-        let candidate = (low + high) / 2
-        if isValidScale(candidate) {
-            low = candidate
-        } else {
-            high = candidate
-        }
-    }
-    return low
-}
-
 func switcherRowHeight(row: SwitcherCollectionRow, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
-    let iconHeight = switcherIconFlowHeight(
-        itemCount: max(row.items.count, 1),
+    SwitcherLayoutEngine.rowHeight(
+        itemCount: row.items.count,
         width: width,
         appearance: appearance
     )
-    let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
-    return titleHeight + iconHeight + 5
 }
 
 func makeSwitcherRow(row: SwitcherCollectionRow, role: String, metrics: SwitcherLayoutMetrics) -> RenderedSwitcherRow {
@@ -1653,62 +1367,12 @@ func switcherLayoutMetrics(
     displayedRows: [(row: SwitcherCollectionRow, role: String)]
 ) -> SwitcherLayoutMetrics {
     return SpaceSetsProfiler.measure("Switcher.layoutMetrics", thresholdMs: 2) {
-    let visibleFrame = (screen ?? switcherScreen()).visibleFrame
-    let maxAvailableWidth = max(280, visibleFrame.width - 80)
-    let maxPanelHeight = max(170, visibleFrame.height - 80)
-    let maxContentWidth = max(224, maxAvailableWidth - 56)
-    let safetyMargin: CGFloat = 2
-    let baseCurrentAppearance = switcherRowAppearance(isCurrent: true)
-    let currentRow = displayedRows.first(where: { isSelectedSwitcherRow($0.row) })?.row
-    let currentItemCount = max(currentRow?.items.count ?? 1, 1)
-    let baseColumnsThatFit = switcherIconColumnCount(
-        for: max(baseCurrentAppearance.itemSize.width, maxContentWidth - safetyMargin),
-        appearance: baseCurrentAppearance
-    )
-    let targetCurrentColumns = min(currentItemCount, max(1, baseColumnsThatFit))
-    let currentScale = switcherCurrentRowScale(
-        displayedRows: displayedRows,
-        maxContentWidth: maxContentWidth,
-        maxPanelHeight: maxPanelHeight,
-        targetColumns: targetCurrentColumns
-    )
-    let currentAppearance = switcherRowAppearance(isCurrent: true, scale: currentScale)
-    let neighborAppearance = switcherRowAppearance(isCurrent: false)
-
-    let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
-        let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
-        let appearance = isCurrentRow ? currentAppearance : neighborAppearance
-        let iconWidth = isCurrentRow ?
-            switcherIconWidth(columns: targetCurrentColumns, appearance: currentAppearance) :
-            switcherIconRowWidth(
-                itemCount: max(rowInfo.row.items.count, 1),
-                maxContentWidth: maxContentWidth,
-                appearance: appearance
-            )
-        let titleWidth = min(maxContentWidth, switcherTitleWidth(for: rowInfo.row, appearance: appearance))
-        return min(maxContentWidth, max(iconWidth + safetyMargin, titleWidth))
-    }
-    let iconRowWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
-    let iconColumns = switcherIconColumnCount(for: iconRowWidth, appearance: currentAppearance)
-    let panelWidth = min(max(iconRowWidth + 56, 280), maxAvailableWidth)
-
-    let rowHeights = displayedRows.map { rowInfo -> CGFloat in
-        let isCurrentRow = isSelectedSwitcherRow(rowInfo.row)
-        let appearance = isCurrentRow ? currentAppearance : neighborAppearance
-        return switcherRowHeight(row: rowInfo.row, width: iconRowWidth, appearance: appearance)
-    }
-    let rowsHeight = rowHeights.reduce(0, +)
-    let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
-    let panelHeight = min(max(rowsHeight + interRowSpacing + 36, 170), maxPanelHeight)
-
-    return SwitcherLayoutMetrics(
-        panelWidth: panelWidth,
-        panelHeight: panelHeight,
-        iconRowWidth: iconRowWidth,
-        iconColumns: iconColumns,
-        currentAppearance: currentAppearance,
-        neighborAppearance: neighborAppearance
-    )
+    SwitcherLayoutEngine(
+        visibleFrame: (screen ?? switcherScreen()).visibleFrame,
+        displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
+        selectedRowID: selectedSwitcherRow()?.configuration.id,
+        orderedDisplayIDs: displays.map(\.id)
+    ).metrics()
     }
 }
 
@@ -1720,38 +1384,26 @@ func switcherScreen() -> NSScreen {
 }
 
 func installSwitcherKeyMonitor() {
-    switcherSession.inputController.removeMonitors()
-
-    switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-        self?.handleSwitcherKey(event) == true ? nil : event
-    }
-    switcherFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-        self?.handleSwitcherModifierFlags(event)
-        return nil
-    }
-    switcherMouseMonitor = NSEvent.addLocalMonitorForEvents(
-        matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
-    ) { [weak self] event in
-        self?.recordSwitcherMouseMovement(event)
-        return event
-    }
-    switcherGlobalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(
-        matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-    ) { [weak self] _ in
-        DispatchQueue.main.async {
+    switcherSession.inputController.install(
+        handleKey: { [weak self] event in
+            self?.handleSwitcherKey(event) == true
+        },
+        handleFlags: { [weak self] event in
+            self?.handleSwitcherModifierFlags(event)
+        },
+        recordMouseMovement: { [weak self] event in
+            self?.recordSwitcherMouseMovement(event)
+        },
+        cancelFromOutsideClick: { [weak self] in
+            self?.hideWindowSwitcher(restoreFocus: false)
+        },
+        shouldIgnoreResignActive: { [weak self] in
+            self?.isSwitcherPreviewActivation == true
+        },
+        cancelFromResignActive: { [weak self] in
             self?.hideWindowSwitcher(restoreFocus: false)
         }
-    }
-    switcherResignActiveObserver = NotificationCenter.default.addObserver(
-        forName: NSApplication.didResignActiveNotification,
-        object: NSApp,
-        queue: .main
-    ) { [weak self] _ in
-        guard self?.isSwitcherPreviewActivation != true else {
-            return
-        }
-        self?.hideWindowSwitcher(restoreFocus: false)
-    }
+    )
 }
 
 func recordSwitcherMouseMovement(_ event: NSEvent) {
@@ -2208,27 +1860,7 @@ func openSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false)
 }
 
 func switcherApplicationHasVisibleNormalWindow(_ application: NSRunningApplication) -> Bool {
-    guard let windowInfo = CGWindowListCopyWindowInfo(
-        [.optionOnScreenOnly, .excludeDesktopElements],
-        kCGNullWindowID
-    ) as? [[String: Any]] else {
-        return true
-    }
-
-    return windowInfo.contains { window in
-        guard let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
-              ownerPID == application.processIdentifier,
-              let layer = intValue(window[kCGWindowLayer as String]),
-              layer == 0,
-              let bounds = window[kCGWindowBounds as String] as? [String: Any],
-              let width = cgFloatValue(bounds["Width"]),
-              let height = cgFloatValue(bounds["Height"]),
-              width > 32,
-              height > 32 else {
-            return false
-        }
-        return true
-    }
+    switcherActivationService.applicationHasVisibleNormalWindow(application)
 }
 
 func markApplicationUsed(_ application: NSRunningApplication) {

@@ -28,10 +28,16 @@ do {
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
     try suite.run("settings schema migration", testSettingsSchemaMigration)
+    try suite.run("settings reset desktop assignments", testSettingsResetDesktopAssignments)
+    try suite.run("settings add missing display assignments", testSettingsAddMissingDisplayAssignments)
     try suite.run("switcher row hidden mode", testSwitcherRowsHiddenMode)
     try suite.run("switcher row merged mode", testSwitcherRowsMergedMode)
     try suite.run("switcher row top mode", testSwitcherRowsTopMode)
     try suite.run("switcher row blocklist filtering", testSwitcherRowsBlocklistFiltering)
+    try suite.run("switcher row alias assignment", testSwitcherRowsAliasAssignment)
+    try suite.run("switcher row multi collection assignment", testSwitcherRowsMultiCollectionAssignment)
+    try suite.run("switcher layout scales up without wrapping", testSwitcherLayoutScalesUpWithoutWrapping)
+    try suite.run("switcher layout shrinks before adding rows", testSwitcherLayoutShrinksBeforeAddingRows)
     suite.finish()
 } catch {
     fputs("\(error)\n", stderr)
@@ -118,6 +124,47 @@ func testSettingsSchemaMigration() throws {
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
 }
 
+func testSettingsResetDesktopAssignments() throws {
+    let displays = [display("m1"), display("m2"), display("m3")]
+    var settings = AppSettings(
+        selectedConfigurationID: nil,
+        configurations: (0..<4).map { index in
+            DesktopConfiguration(
+                id: UUID(),
+                name: "Collection \(index + 1)",
+                assignments: ["stale": 99]
+            )
+        }
+    )
+
+    let collectionCount = SettingsService.resetDesktopAssignments(&settings, displays: displays)
+
+    try expect(collectionCount == 4, "reset should use the current collection count")
+    try expect(settings.configurations[0].assignments == ["m1": 1, "m2": 5, "m3": 9], "collection 1 should own first desktop of each display group")
+    try expect(settings.configurations[1].assignments == ["m1": 2, "m2": 6, "m3": 10], "collection 2 should own second desktop of each display group")
+    try expect(settings.configurations[2].assignments == ["m1": 3, "m2": 7, "m3": 11], "collection 3 should own third desktop of each display group")
+    try expect(settings.configurations[3].assignments == ["m1": 4, "m2": 8, "m3": 12], "collection 4 should own fourth desktop of each display group")
+}
+
+func testSettingsAddMissingDisplayAssignments() throws {
+    let firstID = UUID(uuidString: "55555555-5555-5555-5555-555555555555")!
+    let secondID = UUID(uuidString: "66666666-6666-6666-6666-666666666666")!
+    var settings = AppSettings(
+        selectedConfigurationID: firstID,
+        configurations: [
+            DesktopConfiguration(id: firstID, name: "One", assignments: ["m1": 42]),
+            DesktopConfiguration(id: secondID, name: "Two", assignments: [:])
+        ]
+    )
+
+    SettingsService.addMissingDisplayAssignments(&settings, displays: [display("m1"), display("m2")])
+
+    try expect(settings.configurations[0].assignments["m1"] == 42, "existing assignments should not be overwritten")
+    try expect(settings.configurations[0].assignments["m2"] == 5, "first collection should get display 2 desktop 5 when two displays reserve four collections")
+    try expect(settings.configurations[1].assignments["m1"] == 2, "second collection should get display 1 desktop 2")
+    try expect(settings.configurations[1].assignments["m2"] == 6, "second collection should get display 2 desktop 6 when two displays reserve four collections")
+}
+
 func testSwitcherRowsHiddenMode() throws {
     let rows = makeRows(mode: .hidden)
     try expect(rows.count == 2, "hidden mode should only render collection rows")
@@ -159,6 +206,76 @@ func testSwitcherRowsBlocklistFiltering() throws {
     try expect(rows.count == 2, "blocklist test should render collection rows")
     try expect(rows[0].items.isEmpty, "blocked assigned apps should not be shown or re-added as unknown")
     try expect(rows[1].items.isEmpty, "blocked shared apps should not be merged")
+}
+
+func testSwitcherRowsAliasAssignment() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("alias-alpha", "Stored Alpha")]
+        ],
+        runningItems: [
+            runningItem(id: "alpha", name: "Alpha", aliases: ["alias-alpha"])
+        ]
+    )
+
+    try expect(rows.count == 2, "alias assignment should keep normal collection rows")
+    try expect(itemNames(rows[0]) == ["Alpha"], "stored alias should resolve to the running app")
+    try expect(rows[0].items.first?.id == "alpha", "resolved alias should use the running app identity")
+    try expect(rows[1].items.isEmpty, "alias-resolved app should not be re-added as unknown elsewhere")
+}
+
+func testSwitcherRowsMultiCollectionAssignment() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("gamma", "Gamma")],
+            context.configurations[1].id.uuidString: [known("gamma", "Gamma")]
+        ],
+        runningItems: [
+            runningItem(id: "gamma", name: "Gamma")
+        ]
+    )
+
+    try expect(rows.count == 2, "multi-collection assignment should keep collection rows")
+    try expect(itemNames(rows[0]) == ["Gamma"], "first collection should include the assigned app")
+    try expect(itemNames(rows[1]) == ["Gamma"], "second collection should include the same assigned app")
+}
+
+func testSwitcherLayoutScalesUpWithoutWrapping() throws {
+    let row = layoutRow(itemCount: 3, name: "Current")
+    let engine = SwitcherLayoutEngine(
+        visibleFrame: NSRect(x: 0, y: 0, width: 1600, height: 1000),
+        displayedRows: [SwitcherLayoutRow(row: row, role: "current")],
+        selectedRowID: row.configuration.id,
+        orderedDisplayIDs: ["m1"]
+    )
+
+    let metrics = engine.metrics()
+
+    try expect(metrics.currentAppearance.itemSize.width > 98, "few apps should allow current row icons to grow")
+    try expect(metrics.currentAppearance.itemSize.width <= 196.01, "current row icons should stay within the 2x cap")
+    try expect(metrics.iconColumns >= 3, "scaling should preserve the base one-row column count")
+    try expect(metrics.panelWidth <= 1520, "panel should fit within visible width minus margin")
+}
+
+func testSwitcherLayoutShrinksBeforeAddingRows() throws {
+    let row = layoutRow(itemCount: 6, name: "Crowded")
+    let engine = SwitcherLayoutEngine(
+        visibleFrame: NSRect(x: 0, y: 0, width: 420, height: 260),
+        displayedRows: [SwitcherLayoutRow(row: row, role: "current")],
+        selectedRowID: row.configuration.id,
+        orderedDisplayIDs: ["m1"]
+    )
+
+    let metrics = engine.metrics()
+
+    try expect(abs(metrics.currentAppearance.itemSize.width - 98) < 0.01, "narrow layouts should stay at base scale before wrapping")
+    try expect(metrics.iconColumns >= 1, "narrow layouts should still expose at least one column")
+    try expect(metrics.panelWidth <= 340.01, "panel should fit within the narrow visible width margin")
+    try expect(metrics.panelHeight <= 180.01, "panel should fit within the constrained visible height margin")
 }
 
 func makeRows(
@@ -218,4 +335,20 @@ func switcherBuilderContext() -> (
 
 func runningItem(id: String, name: String, aliases: Set<String> = []) -> SwitcherModelRunningItem {
     SwitcherModelRunningItem(id: id, aliases: aliases.union([id]), item: item(id, name))
+}
+
+func layoutRow(itemCount: Int, name: String) -> SwitcherCollectionRow {
+    let configurationID = UUID()
+    let items = (0..<itemCount).map { index in
+        item("app-\(index)", "App \(index + 1)")
+    }
+    return SwitcherCollectionRow(
+        configurationIndex: 0,
+        configuration: DesktopConfiguration(
+            id: configurationID,
+            name: name,
+            assignments: ["m1": 1]
+        ),
+        items: items
+    )
 }

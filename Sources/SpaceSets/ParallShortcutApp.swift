@@ -103,10 +103,6 @@ extension AppDelegate {
     }
 
     func clearSwitcherAppIdentityCaches() {
-        switcherParallShortcutAppsCache = nil
-        switcherProcessCommandLineCache.removeAll()
-        switcherProcessEnvironmentLineCache.removeAll()
-        switcherDisplayNameByPID.removeAll()
-        switcherIconPathByPID.removeAll()
+        switcherSession.appIdentityService.clearCaches()
     }
 }

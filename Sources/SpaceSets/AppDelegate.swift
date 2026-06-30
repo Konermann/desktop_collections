@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     let settingsService = SettingsService()
     let spaceService = SpaceService()
+    let switcherActivationService = SwitcherActivationService()
     lazy var appCoordinator = AppCoordinator(appDelegate: self)
     lazy var hotKeyManager = HotKeyManager { [weak self] hotKey in
         self?.handleRegisteredHotKey(hotKey)
@@ -83,26 +84,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         get { switcherSession.selectedIndex }
         set { switcherSession.selectedIndex = newValue }
     }
-    var switcherKeyMonitor: Any? {
-        get { switcherSession.inputController.keyMonitor }
-        set { switcherSession.inputController.keyMonitor = newValue }
-    }
-    var switcherFlagsMonitor: Any? {
-        get { switcherSession.inputController.flagsMonitor }
-        set { switcherSession.inputController.flagsMonitor = newValue }
-    }
-    var switcherMouseMonitor: Any? {
-        get { switcherSession.inputController.mouseMonitor }
-        set { switcherSession.inputController.mouseMonitor = newValue }
-    }
-    var switcherGlobalMouseDownMonitor: Any? {
-        get { switcherSession.inputController.globalMouseDownMonitor }
-        set { switcherSession.inputController.globalMouseDownMonitor = newValue }
-    }
-    var switcherResignActiveObserver: NSObjectProtocol? {
-        get { switcherSession.inputController.resignActiveObserver }
-        set { switcherSession.inputController.resignActiveObserver = newValue }
-    }
     var returnSwitcherCollectionIndexBeforeEverywhere: Int? {
         get { switcherSession.returnCollectionIndexBeforeEverywhere }
         set { switcherSession.returnCollectionIndexBeforeEverywhere = newValue }
@@ -167,9 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var isPreparingCollectionNameEdit = false
     var settingsWindowDidCalculateInitialSize = false
     var isCalculatingSettingsWindowSize = false
-    let settingsWindowModel = SettingsWindowModel()
-    var selectedSettingsTabValue: SettingsTab = .collections
-    var settingsTabContentViews: [SettingsTab: NSView] = [:]
+    let settingsWindowController = SpaceSetsSettingsWindowController()
     var isSettingsTabLayoutScheduled = false
     var settingsWindowMouseMonitor: Any?
     var pendingSettingsScrollTabIdentifier: String?
@@ -184,24 +163,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         set { switcherSession.lastDuplicateLogTime = newValue }
     }
     var switcherDisplayNameByPID: [pid_t: String] {
-        get { switcherSession.displayNameByPID }
-        set { switcherSession.displayNameByPID = newValue }
+        get { switcherSession.appIdentityService.displayNameByPID }
+        set { switcherSession.appIdentityService.displayNameByPID = newValue }
     }
     var switcherIconPathByPID: [pid_t: String] {
-        get { switcherSession.iconPathByPID }
-        set { switcherSession.iconPathByPID = newValue }
+        get { switcherSession.appIdentityService.iconPathByPID }
+        set { switcherSession.appIdentityService.iconPathByPID = newValue }
     }
     var switcherProcessCommandLineCache: [pid_t: String] {
-        get { switcherSession.processCommandLineCache }
-        set { switcherSession.processCommandLineCache = newValue }
+        get { switcherSession.appIdentityService.processCommandLineCache }
+        set { switcherSession.appIdentityService.processCommandLineCache = newValue }
     }
     var switcherProcessEnvironmentLineCache: [pid_t: String] {
-        get { switcherSession.processEnvironmentLineCache }
-        set { switcherSession.processEnvironmentLineCache = newValue }
+        get { switcherSession.appIdentityService.processEnvironmentLineCache }
+        set { switcherSession.appIdentityService.processEnvironmentLineCache = newValue }
     }
     var switcherParallShortcutAppsCache: [ParallShortcutApp]? {
-        get { switcherSession.parallShortcutAppsCache }
-        set { switcherSession.parallShortcutAppsCache = newValue }
+        get { switcherSession.appIdentityService.parallShortcutAppsCache }
+        set { switcherSession.appIdentityService.parallShortcutAppsCache = newValue }
     }
 
     var window: NSWindow!

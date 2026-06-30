@@ -52,18 +52,7 @@ extension AppDelegate {
     commitEditing()
     saveFieldsIntoSelectedConfiguration()
     reloadDisplays()
-    let collectionCount = max(settings.configurations.count, SettingsStore.defaultCollectionCount(displays: displays))
-    for index in settings.configurations.indices {
-        for (displayIndex, display) in displays.enumerated() {
-            if settings.configurations[index].assignments[display.id] == nil {
-                settings.configurations[index].assignments[display.id] = SettingsStore.defaultDesktopNumber(
-                    displayIndex: displayIndex,
-                    collectionIndex: index,
-                    collectionCount: collectionCount
-                )
-            }
-        }
-    }
+    settingsService.addMissingDisplayAssignments(displays: displays)
     saveSettings()
     refreshDesktopSpaceCache()
     refreshAll()
@@ -74,14 +63,7 @@ extension AppDelegate {
     commitEditing()
     reloadDisplays()
 
-    let collectionCount = max(settings.configurations.count, 1)
-    for collectionIndex in settings.configurations.indices {
-        settings.configurations[collectionIndex].assignments = SettingsStore.defaultAssignments(
-            displays: displays,
-            collectionIndex: collectionIndex,
-            collectionCount: collectionCount
-        )
-    }
+    let collectionCount = settingsService.resetDesktopAssignments(displays: displays)
 
     saveSettings()
     refreshDesktopSpaceCache()

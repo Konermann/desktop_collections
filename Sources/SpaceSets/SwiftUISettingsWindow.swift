@@ -23,6 +23,76 @@ final class SettingsWindowModel: ObservableObject {
     }
 }
 
+final class SpaceSetsSettingsWindowController {
+    let model = SettingsWindowModel()
+    private let tabBridge = SettingsTabAppKitBridge()
+    private(set) var selectedTab: SettingsTab = .collections
+    var onSelectionChanged: ((SettingsTab) -> Void)?
+
+    var contentViews: [SettingsTab: NSView] {
+        tabBridge.contentViews
+    }
+
+    init() {
+        model.onSelectionChanged = { [weak self] tab in
+            self?.selectedTab = tab
+            self?.onSelectionChanged?(tab)
+        }
+    }
+
+    func reset(to tab: SettingsTab) {
+        selectedTab = tab
+        model.selectedTab = tab
+        tabBridge.reset()
+    }
+
+    func contentView(for tab: SettingsTab, build: () -> NSView) -> NSView {
+        tabBridge.contentView(for: tab, build: build)
+    }
+}
+
+final class SettingsTabAppKitBridge {
+    private var owners: [SettingsTab: SettingsTabAppKitContentOwner] = [:]
+
+    var contentViews: [SettingsTab: NSView] {
+        owners.reduce(into: [SettingsTab: NSView]()) { result, entry in
+            if let view = entry.value.view {
+                result[entry.key] = view
+            }
+        }
+    }
+
+    func reset() {
+        owners.removeAll()
+    }
+
+    func contentView(for tab: SettingsTab, build: () -> NSView) -> NSView {
+        let owner = owners[tab] ?? SettingsTabAppKitContentOwner(tab: tab)
+        owners[tab] = owner
+        return owner.contentView(build: build)
+    }
+}
+
+final class SettingsTabAppKitContentOwner {
+    let tab: SettingsTab
+    private(set) var view: NSView?
+
+    init(tab: SettingsTab) {
+        self.tab = tab
+    }
+
+    func contentView(build: () -> NSView) -> NSView {
+        if let view {
+            return view
+        }
+
+        let view = build()
+        view.autoresizingMask = [.width, .height]
+        self.view = view
+        return view
+    }
+}
+
 protocol SettingsTabContentProvider: AnyObject {
     func settingsContentView(for tab: SettingsTab) -> NSView
 }

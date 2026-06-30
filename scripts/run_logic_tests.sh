@@ -18,9 +18,10 @@ swiftc \
   -o "$TEST_BINARY" \
   "$ROOT_DIR"/Sources/SpaceSets/Models.swift \
   "$ROOT_DIR"/Sources/SpaceSets/SettingsStore.swift \
+  "$ROOT_DIR"/Sources/SpaceSets/SettingsService.swift \
   "$ROOT_DIR"/Sources/SpaceSets/SpaceSwitcher.swift \
+  "$ROOT_DIR"/Sources/SpaceSets/SwitcherLayoutEngine.swift \
   "$ROOT_DIR"/Sources/SpaceSets/SwitcherModelBuilder.swift \
   "$ROOT_DIR"/Tests/SpaceSetsLogicTests/main.swift
 
 "$TEST_BINARY"
-

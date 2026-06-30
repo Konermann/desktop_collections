@@ -341,22 +341,14 @@ func rebuildMonitorRows() {
 }
 
 func reloadDisplays(refreshSpaceCache: Bool = true) {
-    displays = NSScreen.screens.enumerated().map { index, screen in
-        let fallbackName = "Display \(index + 1)"
-        let name = screen.localizedName.isEmpty ? fallbackName : screen.localizedName
-        return DisplayInfo(id: displayID(for: screen, fallbackIndex: index), name: name, frame: screen.frame)
-    }
+    spaceService.reloadDisplays()
     if refreshSpaceCache {
         refreshDesktopSpaceCache()
     }
 }
 
 func displayID(for screen: NSScreen, fallbackIndex: Int) -> String {
-    let key = NSDeviceDescriptionKey("NSScreenNumber")
-    if let number = screen.deviceDescription[key] as? NSNumber {
-        return number.stringValue
-    }
-    return "display-\(fallbackIndex + 1)"
+    SpaceService.displayID(for: screen, fallbackIndex: fallbackIndex)
 }
 
 var selectedConfigurationIndex: Int? {
