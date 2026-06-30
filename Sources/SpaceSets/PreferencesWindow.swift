@@ -570,6 +570,15 @@ func makeSettingsTab() -> NSView {
     switcherAutoHighlightCheckbox.toolTip = "When enabled, moving through the tab switcher previews the selected app in the background. Off by default."
     stack.addArrangedSubview(switcherAutoHighlightCheckbox)
 
+    switcherApplyCollectionWhileBrowsingCheckbox = NSButton(
+        checkboxWithTitle: "Apply Collections While Browsing Switcher",
+        target: self,
+        action: #selector(toggleSwitcherApplyCollectionWhileBrowsing(_:))
+    )
+    switcherApplyCollectionWhileBrowsingCheckbox.state = shouldApplySwitcherCollectionWhileBrowsing ? .on : .off
+    switcherApplyCollectionWhileBrowsingCheckbox.toolTip = "When enabled, Up and Down in the tab switcher immediately switch desktops. Off by default; otherwise Up and Down only choose a collection until you activate an app."
+    stack.addArrangedSubview(switcherApplyCollectionWhileBrowsingCheckbox)
+
     let restartButton = NSButton(title: "Restart SpaceSets", target: self, action: #selector(restartSpaceSets(_:)))
     restartButton.bezelStyle = .rounded
     restartButton.toolTip = "Quit and reopen SpaceSets. Useful after local development builds."

@@ -252,6 +252,7 @@ func refreshAll() {
     refreshShortcutFields()
     refreshStartAtLoginMenuItem()
     refreshSwitcherAutoHighlightControl()
+    refreshSwitcherCollectionBrowsingControl()
     refreshSwitcherAssignmentControls()
     refreshSwitcherBlocklistControls()
     isRefreshingSelection = true

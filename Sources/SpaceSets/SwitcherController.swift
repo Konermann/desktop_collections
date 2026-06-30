@@ -832,11 +832,19 @@ func makeSwitcherIcon(
     tile.isSelected = collectionIndex == selectedSwitcherCollectionIndex && index == selectedSwitcherIndex
     tile.isMisplaced = placementStatus.isMisplaced
     tile.onClick = { [weak self] in
-        guard self?.selectedSwitcherCollectionIndex == collectionIndex else {
+        guard let self,
+              self.switcherRows.indices.contains(collectionIndex) else {
             return
         }
-        self?.selectSwitcherItem(index: index)
-        self?.activateSwitcherItem(at: index)
+        if self.selectedSwitcherCollectionIndex != collectionIndex {
+            self.rememberSelectedSwitcherIndexForCurrentCollection()
+            self.selectedSwitcherCollectionIndex = collectionIndex
+            self.selectedSwitcherIndex = index
+            self.refreshSelectedSwitcherItems()
+        } else {
+            self.selectSwitcherItem(index: index)
+        }
+        self.activateSwitcherItem(at: index)
     }
     tile.onHover = { [weak self] in
         guard self?.selectedSwitcherCollectionIndex == collectionIndex,
@@ -1062,7 +1070,9 @@ func selectSwitcherCollection(offset: Int) {
         fallback: previousSelectedIndex
     )
     refreshSelectedSwitcherItems()
-    _ = applySwitcherCollectionIfNeeded(at: selectedSwitcherCollectionIndex)
+    if shouldApplySwitcherCollectionWhileBrowsing {
+        _ = applySwitcherCollectionIfNeeded(at: selectedSwitcherCollectionIndex)
+    }
     guard switcherPanel?.isVisible == true else {
         return
     }
@@ -1194,9 +1204,19 @@ func activateSwitcherItem(at index: Int) {
     let application = switcherItems[selectedSwitcherIndex]
     let collectionIndex = selectedSwitcherCollectionIndex
     hideWindowSwitcher(restoreFocus: false)
-    _ = applySwitcherCollectionIfNeeded(at: collectionIndex)
-    if activateApplicationForSwitcher(application, updateStatusOnFailure: true) {
-        markApplicationUsed(application)
+    let didApplyCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
+    let activate = { [weak self, application] in
+        guard let self else {
+            return
+        }
+        if self.activateApplicationForSwitcher(application, updateStatusOnFailure: true) {
+            self.markApplicationUsed(application)
+        }
+    }
+    if didApplyCollection {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: activate)
+    } else {
+        activate()
     }
 }
 

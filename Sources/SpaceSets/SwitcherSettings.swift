@@ -10,6 +10,10 @@ var isSwitcherAutoHighlightEnabled: Bool {
     settings.switcherAutoHighlight ?? false
 }
 
+var shouldApplySwitcherCollectionWhileBrowsing: Bool {
+    settings.switcherApplyCollectionWhileBrowsing ?? false
+}
+
 @objc func toggleSwitcherAutoHighlight(_ sender: Any?) {
     let isEnabled = switcherAutoHighlightCheckbox?.state == .on
     settings.switcherAutoHighlight = isEnabled
@@ -20,11 +24,25 @@ var isSwitcherAutoHighlightEnabled: Bool {
     setStatus(isEnabled ? "Auto highlight enabled." : "Auto highlight disabled.")
 }
 
+@objc func toggleSwitcherApplyCollectionWhileBrowsing(_ sender: Any?) {
+    let isEnabled = switcherApplyCollectionWhileBrowsingCheckbox?.state == .on
+    settings.switcherApplyCollectionWhileBrowsing = isEnabled
+    store.save(settings)
+    setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
+}
+
 func refreshSwitcherAutoHighlightControl() {
     guard switcherAutoHighlightCheckbox != nil else {
         return
     }
     switcherAutoHighlightCheckbox.state = isSwitcherAutoHighlightEnabled ? .on : .off
+}
+
+func refreshSwitcherCollectionBrowsingControl() {
+    guard switcherApplyCollectionWhileBrowsingCheckbox != nil else {
+        return
+    }
+    switcherApplyCollectionWhileBrowsingCheckbox.state = shouldApplySwitcherCollectionWhileBrowsing ? .on : .off
 }
 
 @objc func refreshSwitcherBlocklistOptions(_ sender: Any?) {
