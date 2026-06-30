@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherContainerWidthConstraint: NSLayoutConstraint?
     var switcherContainerHeightConstraint: NSLayoutConstraint?
     var switcherRows: [SwitcherCollectionRow] = []
-    var switcherItems: [NSRunningApplication] = []
+    var switcherItems: [SwitcherItem] = []
     var selectedSwitcherCollectionIndex = 0
     var selectedSwitcherIndex = 0
     var switcherKeyMonitor: Any?

@@ -43,7 +43,8 @@ func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningAp
     let selectedID = selectedConfiguration?.id
     return availableSwitcherCollectionRows(includeBlocked: includeBlocked)
         .first { $0.configuration.id == selectedID }?
-        .applications ?? []
+        .items
+        .compactMap(\.application) ?? []
 }
 
 func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherCollectionRow] {
@@ -62,19 +63,24 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
     profiler.measure("log_duplicates") {
         logSwitcherDuplicateAppRecords(runningRecords, context: "collection rows")
     }
-    var runningAppsByID: [String: NSRunningApplication] = [:]
+    var runningItemsByID: [String: SwitcherItem] = [:]
     profiler.measure("index_running_apps", metadata: "records=\(runningRecords.count)") {
         for record in runningRecords {
-            if let existingApplication = runningAppsByID[record.id],
-               sortSwitcherApplications(existingApplication, record.application) {
+            let item = switcherItem(for: record)
+            if let existingItem = runningItemsByID[record.id],
+               sortSwitcherItems(existingItem, item) {
                 continue
             }
-            runningAppsByID[record.id] = record.application
+            runningItemsByID[record.id] = item
         }
     }
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
     let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
+    let blockedIDs = includeBlocked ? Set<String>() : Set(currentSwitcherBlocklist.map(\.id))
+    let shouldIncludeConfiguredApp: (SwitcherKnownApp) -> Bool = { entry in
+        includeBlocked || !blockedIDs.contains(entry.id)
+    }
     let sharedIDs = Set((collectionApps[Self.switcherEveryCollectionKey] ?? []).map(\.id))
     let globallyAssignedIDs = Set(collectionApps.flatMap { item in
         item.key == Self.switcherEveryCollectionKey || validCollectionIDs.contains(item.key) ?
@@ -90,33 +96,41 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
         metadata: "configs=\(settings.configurations.count) assignedIDs=\(globallyAssignedIDs.count) unknown=\(unknownRecords.count)"
     ) {
         settings.configurations.enumerated().map { configurationIndex, configuration in
-            var assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
-            assignedIDs.subtract(sharedIDs)
-            assignedIDs.formUnion(sharedIDs)
-            var applicationsByPID: [pid_t: NSRunningApplication] = [:]
-            for assignedID in assignedIDs {
-                if let application = switcherApplication(forStoredID: assignedID, runningRecords: runningRecords, runningAppsByID: runningAppsByID) {
-                    applicationsByPID[application.processIdentifier] = application
-                }
+            let collectionEntries = (collectionApps[configuration.id.uuidString] ?? [])
+                .filter { !sharedIDs.contains($0.id) }
+                .filter(shouldIncludeConfiguredApp)
+            let sharedEntries = (collectionApps[Self.switcherEveryCollectionKey] ?? [])
+                .filter(shouldIncludeConfiguredApp)
+            let assignedEntries = collectionEntries + sharedEntries
+            var itemsByKey: [String: SwitcherItem] = [:]
+            for entry in assignedEntries {
+                insertSwitcherItem(
+                    switcherItem(
+                        for: entry,
+                        runningRecords: runningRecords,
+                        runningItemsByID: runningItemsByID
+                    ),
+                    into: &itemsByKey
+                )
             }
 
             if configurationIndex == 0 {
                 for record in unknownRecords {
-                    applicationsByPID[record.application.processIdentifier] = record.application
+                    insertSwitcherItem(switcherItem(for: record), into: &itemsByKey)
                 }
             }
 
-            let applications = Array(applicationsByPID.values)
-                .sorted(by: sortSwitcherApplications)
+            let items = Array(itemsByKey.values)
+                .sorted(by: sortSwitcherItems)
 
             return SwitcherCollectionRow(
                 configurationIndex: configurationIndex,
                 configuration: configuration,
-                applications: applications
+                items: items
             )
         }
     }
-    let appCount = rows.reduce(0) { $0 + $1.applications.count }
+    let appCount = rows.reduce(0) { $0 + $1.items.count }
     profileResult = "result=ok records=\(runningRecords.count) rows=\(rows.count) apps=\(appCount) unknown=\(unknownRecords.count)"
     return rows
 }
@@ -299,6 +313,20 @@ func sortSwitcherApplications(_ lhs: NSRunningApplication, _ rhs: NSRunningAppli
     return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
 }
 
+func sortSwitcherItems(_ lhs: SwitcherItem, _ rhs: SwitcherItem) -> Bool {
+    let lhsUsage = usageScore(for: lhs)
+    let rhsUsage = usageScore(for: rhs)
+    if lhsUsage != rhsUsage {
+        return lhsUsage > rhsUsage
+    }
+
+    if lhs.isRunning != rhs.isRunning {
+        return lhs.isRunning
+    }
+
+    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+}
+
 func visibleSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
     let visibleWindowPIDs = visibleApplicationProcessIDs()
     return NSWorkspace.shared.runningApplications
@@ -378,6 +406,21 @@ func switcherAppIdentifiers(for application: NSRunningApplication) -> Set<String
 
 func switcherRuntimeIdentifier(for application: NSRunningApplication, stableID: String) -> String {
     "__spacesets_runtime_pid__:\(application.processIdentifier):\(stableID)"
+}
+
+func stableIDFromSwitcherRuntimeIdentifier(_ id: String) -> String? {
+    let prefix = "__spacesets_runtime_pid__:"
+    guard id.hasPrefix(prefix) else {
+        return nil
+    }
+
+    let remainder = id.dropFirst(prefix.count)
+    guard let separator = remainder.firstIndex(of: ":") else {
+        return nil
+    }
+
+    let stableID = remainder[remainder.index(after: separator)...]
+    return stableID.isEmpty ? nil : String(stableID)
 }
 
 func parallShortcutCandidates(
@@ -464,6 +507,106 @@ func normalizedPath(_ url: URL?) -> String? {
     return path
 }
 
+func switcherItem(for record: SwitcherRunningAppRecord) -> SwitcherItem {
+    let name = switcherAppName(for: record)
+    let knownApp = SwitcherKnownApp(id: record.id, name: name)
+    let launchURL = switcherLaunchURL(for: knownApp) ??
+        record.iconPathOverride.map { URL(fileURLWithPath: $0) } ??
+        record.application.bundleURL
+    let iconPath = record.iconPathOverride ?? launchURL?.path ?? record.application.bundleURL?.path
+
+    return SwitcherItem(
+        id: record.id,
+        name: name,
+        application: record.application,
+        launchURL: launchURL,
+        iconPath: iconPath
+    )
+}
+
+func switcherItem(
+    for entry: SwitcherKnownApp,
+    runningRecords: [SwitcherRunningAppRecord],
+    runningItemsByID: [String: SwitcherItem]
+) -> SwitcherItem {
+    if let record = switcherRunningRecord(
+        forStoredID: entry.id,
+        runningRecords: runningRecords,
+        runningItemsByID: runningItemsByID
+    ) {
+        return switcherItem(for: record)
+    }
+
+    let launchURL = switcherLaunchURL(for: entry)
+    return SwitcherItem(
+        id: entry.id,
+        name: entry.name,
+        application: nil,
+        launchURL: launchURL,
+        iconPath: launchURL?.path
+    )
+}
+
+func insertSwitcherItem(_ item: SwitcherItem, into itemsByKey: inout [String: SwitcherItem]) {
+    let key = item.dedupeKey
+    guard let existingItem = itemsByKey[key] else {
+        itemsByKey[key] = item
+        return
+    }
+
+    if sortSwitcherItems(item, existingItem) {
+        itemsByKey[key] = item
+    }
+}
+
+func switcherRunningRecord(
+    forStoredID storedID: String,
+    runningRecords: [SwitcherRunningAppRecord],
+    runningItemsByID: [String: SwitcherItem]
+) -> SwitcherRunningAppRecord? {
+    if runningItemsByID[storedID] != nil {
+        return runningRecords.first { $0.id == storedID }
+    }
+
+    let aliasMatches = runningRecords.filter { record in
+        record.aliases.contains(storedID)
+    }
+    guard aliasMatches.count == 1 else {
+        return nil
+    }
+    return aliasMatches.first
+}
+
+func switcherLaunchURL(for entry: SwitcherKnownApp) -> URL? {
+    let launchID = stableIDFromSwitcherRuntimeIdentifier(entry.id) ?? entry.id
+    let shortcuts = parallShortcutApps()
+    if let shortcut = shortcuts.first(where: {
+        $0.bundleID == entry.id ||
+            $0.bundlePath == entry.id ||
+            $0.aliases.contains(entry.id) ||
+            $0.bundleID == launchID ||
+            $0.bundlePath == launchID ||
+            $0.aliases.contains(launchID)
+    }) {
+        return shortcut.bundleURL
+    }
+
+    if FileManager.default.fileExists(atPath: launchID) {
+        return URL(fileURLWithPath: launchID).standardizedFileURL
+    }
+
+    if let bundleURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: launchID) {
+        return bundleURL
+    }
+
+    let displayNameMatches = shortcuts.filter { $0.displayName == entry.name }
+    if displayNameMatches.count == 1 {
+        return displayNameMatches[0].bundleURL
+    }
+
+    return nil
+}
+
 func switcherApplication(
     forStoredID storedID: String,
     runningRecords: [SwitcherRunningAppRecord],
@@ -531,6 +674,28 @@ func switcherIcon(for application: NSRunningApplication) -> NSImage? {
     }
 
     return application.icon
+}
+
+func switcherIcon(for item: SwitcherItem) -> NSImage? {
+    if let application = item.application,
+       let icon = switcherIcon(for: application) {
+        return icon
+    }
+
+    if let iconPath = item.iconPath,
+       FileManager.default.fileExists(atPath: iconPath) {
+        return NSWorkspace.shared.icon(forFile: iconPath)
+    }
+
+    if let launchURL = item.launchURL {
+        return NSWorkspace.shared.icon(forFile: launchURL.path)
+    }
+
+    if FileManager.default.fileExists(atPath: item.id) {
+        return NSWorkspace.shared.icon(forFile: item.id)
+    }
+
+    return NSImage(named: NSImage.applicationIconName)
 }
 
 func logSwitcherDuplicateAppRecords(_ records: [SwitcherRunningAppRecord], context: String) {
@@ -887,8 +1052,22 @@ func usageScore(for application: NSRunningApplication) -> TimeInterval {
     return appUsageOrder[key] ?? 0
 }
 
+func usageScore(for item: SwitcherItem) -> TimeInterval {
+    guard let key = usageKey(for: item) else {
+        return 0
+    }
+    return appUsageOrder[key] ?? 0
+}
+
 func usageKey(for application: NSRunningApplication) -> String? {
     switcherAppIdentifier(for: application)
+}
+
+func usageKey(for item: SwitcherItem) -> String? {
+    if let application = item.application {
+        return usageKey(for: application)
+    }
+    return item.id
 }
 
 func buildSwitcherPanelIfNeeded() {
@@ -1028,7 +1207,7 @@ func renderSwitcherItems() {
             addSwitcherTitleOverlay(for: renderedRow)
         }
     }
-    let renderedAppCount = displayedRows.reduce(0) { $0 + $1.row.applications.count }
+    let renderedAppCount = displayedRows.reduce(0) { $0 + $1.row.items.count }
     profileResult = "result=ok displayedRows=\(displayedRows.count) renderedApps=\(renderedAppCount)"
 }
 
@@ -1061,7 +1240,7 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
     return SpaceSetsProfiler.measure(
         "Switcher.makeRow",
         thresholdMs: 6,
-        metadata: "role=\(role) collectionIndex=\(row.configurationIndex) apps=\(row.applications.count) collection=\"\(row.configuration.name)\""
+        metadata: "role=\(role) collectionIndex=\(row.configurationIndex) apps=\(row.items.count) collection=\"\(row.configuration.name)\""
     ) {
     let isCurrentRow = row.configurationIndex == selectedSwitcherCollectionIndex
 
@@ -1095,28 +1274,28 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
     iconFlow.alphaValue = isCurrentRow ? 1 : 0.36
     iconFlow.translatesAutoresizingMaskIntoConstraints = false
     iconFlow.widthAnchor.constraint(equalToConstant: metrics.iconRowWidth).isActive = true
-    let appCount = max(row.applications.count, 1)
+    let appCount = max(row.items.count, 1)
     let iconRows = Int(ceil(Double(appCount) / Double(max(metrics.iconColumns, 1))))
     let iconFlowHeight = CGFloat(iconRows) * iconFlow.itemSize.height +
         CGFloat(max(iconRows - 1, 0)) * iconFlow.verticalSpacing
     iconFlow.heightAnchor.constraint(equalToConstant: iconFlowHeight).isActive = true
     rowStack.addArrangedSubview(iconFlow)
 
-    if row.applications.isEmpty {
-        let emptyLabel = NSTextField(labelWithString: "No running apps")
+    if row.items.isEmpty {
+        let emptyLabel = NSTextField(labelWithString: "No apps")
         emptyLabel.font = .systemFont(ofSize: 11)
         emptyLabel.textColor = .tertiaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
         iconFlow.addSubview(emptyLabel)
     } else {
-        for (index, application) in row.applications.enumerated() {
+        for (index, item) in row.items.enumerated() {
             let placementStatus = switcherPlacementStatusForRendering(
-                application: application,
+                item: item,
                 configuration: row.configuration
             )
             iconFlow.addSubview(makeSwitcherIcon(
-                application: application,
+                item: item,
                 index: index,
                 collectionIndex: row.configurationIndex,
                 placementStatus: placementStatus
@@ -1157,7 +1336,7 @@ func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
 }
 
 func makeSwitcherIcon(
-    application: NSRunningApplication,
+    item: SwitcherItem,
     index: Int,
     collectionIndex: Int,
     placementStatus: SwitcherAppPlacementStatus
@@ -1205,7 +1384,7 @@ func makeSwitcherIcon(
     tile.addSubview(content)
 
     let imageView = NSImageView()
-    imageView.image = switcherIcon(for: application)
+    imageView.image = switcherIcon(for: item)
     imageView.imageScaling = .scaleProportionallyUpOrDown
     imageView.widthAnchor.constraint(equalToConstant: 64).isActive = true
     imageView.heightAnchor.constraint(equalToConstant: 64).isActive = true
@@ -1273,13 +1452,13 @@ func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics
     let displayedRows = displayedSwitcherRows()
     let maxAvailableWidth = max(280, visibleFrame.width - 80)
     let maxColumns = max(1, Int((maxAvailableWidth - 56 + 14) / 112))
-    let largestRowCount = max(displayedRows.map { max($0.row.applications.count, 1) }.max() ?? 1, 1)
+    let largestRowCount = max(displayedRows.map { max($0.row.items.count, 1) }.max() ?? 1, 1)
     let iconColumns = max(1, min(largestRowCount, maxColumns))
     let iconRowWidth = CGFloat(iconColumns) * 98 + CGFloat(max(iconColumns - 1, 0)) * 14
     let panelWidth = min(max(iconRowWidth + 56, 280), maxAvailableWidth)
 
     let rowHeights = displayedRows.map { rowInfo -> CGFloat in
-        let appCount = max(rowInfo.row.applications.count, 1)
+        let appCount = max(rowInfo.row.items.count, 1)
         let iconRows = Int(ceil(Double(appCount) / Double(iconColumns)))
         let iconHeight = CGFloat(iconRows) * 108 + CGFloat(max(iconRows - 1, 0)) * 8
         return 18 + iconHeight + 5
@@ -1476,7 +1655,7 @@ func restoredSwitcherIndex(forCollectionAt collectionIndex: Int, fallback: Int) 
     }
     let row = switcherRows[collectionIndex]
     let restoredIndex = switcherSelectedIndexByCollectionID[row.configuration.id] ?? fallback
-    return min(restoredIndex, max(row.applications.count - 1, 0))
+    return min(restoredIndex, max(row.items.count - 1, 0))
 }
 
 func refreshSelectedSwitcherItems() {
@@ -1486,7 +1665,7 @@ func refreshSelectedSwitcherItems() {
         return
     }
 
-    switcherItems = switcherRows[selectedSwitcherCollectionIndex].applications
+    switcherItems = switcherRows[selectedSwitcherCollectionIndex].items
     if switcherItems.isEmpty {
         selectedSwitcherIndex = 0
     } else {
@@ -1494,7 +1673,7 @@ func refreshSelectedSwitcherItems() {
     }
 }
 
-func selectedSwitcherApplication() -> NSRunningApplication? {
+func selectedSwitcherItem() -> SwitcherItem? {
     guard switcherItems.indices.contains(selectedSwitcherIndex) else {
         return nil
     }
@@ -1520,7 +1699,8 @@ func previewSelectedSwitcherItem() {
         return
     }
 
-    guard let application = selectedSwitcherApplication() else {
+    guard let selectedItem = selectedSwitcherItem(),
+          let application = selectedItem.application else {
         return
     }
     guard switcherRows.indices.contains(selectedSwitcherCollectionIndex) else {
@@ -1579,16 +1759,16 @@ func activateSwitcherItem(at index: Int) {
     }
 
     selectedSwitcherIndex = index
-    let application = switcherItems[selectedSwitcherIndex]
+    let item = switcherItems[selectedSwitcherIndex]
     let collectionIndex = selectedSwitcherCollectionIndex
     hideWindowSwitcher(restoreFocus: false)
     let didApplyCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
-    let activate = { [weak self, application] in
+    let activate = { [weak self, item] in
         guard let self else {
             return
         }
-        if self.activateApplicationForSwitcher(application, updateStatusOnFailure: true) {
-            self.markApplicationUsed(application)
+        if self.activateSwitcherItem(item, updateStatusOnFailure: true) {
+            self.markSwitcherItemUsed(item)
         }
     }
     if didApplyCollection {
@@ -1620,8 +1800,55 @@ func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
     return true
 }
 
+@discardableResult
+func activateSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false) -> Bool {
+    if let application = item.application {
+        return activateApplicationForSwitcher(application, updateStatusOnFailure: updateStatusOnFailure)
+    }
+
+    guard let launchURL = item.launchURL else {
+        if updateStatusOnFailure {
+            setStatus("Could not find \(item.name) to launch.", isError: true)
+        }
+        return false
+    }
+
+    if launchURL.pathExtension == "app" {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: launchURL, configuration: configuration) { [weak self, item] application, error in
+            DispatchQueue.main.async {
+                if let application {
+                    self?.markApplicationUsed(application)
+                    self?.markSwitcherItemUsed(item)
+                } else if let error {
+                    self?.setStatus("Could not launch \(item.name): \(error.localizedDescription)", isError: true)
+                }
+            }
+        }
+        return true
+    }
+
+    let opened = NSWorkspace.shared.open(launchURL)
+    if !opened && updateStatusOnFailure {
+        setStatus("Could not launch \(item.name).", isError: true)
+    }
+    return opened
+}
+
 func markApplicationUsed(_ application: NSRunningApplication) {
     guard let key = usageKey(for: application) else {
+        return
+    }
+    appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
+}
+
+func markSwitcherItemUsed(_ item: SwitcherItem) {
+    if let application = item.application {
+        markApplicationUsed(application)
+    }
+
+    guard let key = usageKey(for: item) else {
         return
     }
     appUsageOrder[key] = Date().timeIntervalSinceReferenceDate

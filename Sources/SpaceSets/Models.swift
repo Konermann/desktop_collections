@@ -209,10 +209,29 @@ struct SwitcherKnownApp: Codable, Equatable {
     var name: String
 }
 
+struct SwitcherItem {
+    var id: String
+    var name: String
+    var application: NSRunningApplication?
+    var launchURL: URL?
+    var iconPath: String?
+
+    var isRunning: Bool {
+        application != nil
+    }
+
+    var dedupeKey: String {
+        if let application {
+            return "pid:\(application.processIdentifier)"
+        }
+        return "id:\(id)"
+    }
+}
+
 struct SwitcherCollectionRow {
     var configurationIndex: Int
     var configuration: DesktopConfiguration
-    var applications: [NSRunningApplication]
+    var items: [SwitcherItem]
 }
 
 struct DisplayInfo {

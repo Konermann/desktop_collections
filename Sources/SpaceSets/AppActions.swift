@@ -107,11 +107,11 @@ func showOrAdvanceWindowSwitcher() {
         availableSwitcherCollectionRows()
     }
     let rowCount = switcherRows.count
-    let appCount = switcherRows.reduce(0) { $0 + $1.applications.count }
-    guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
+    let appCount = switcherRows.reduce(0) { $0 + $1.items.count }
+    guard switcherRows.contains(where: { !$0.items.isEmpty }) else {
         switcherPreviousApplication = nil
         switcherAppOrderSnapshot.removeAll()
-        setStatus("No unblocked running apps are available for the switcher.", isError: true)
+        setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
         profileResult = "result=no_apps rows=\(rowCount) apps=\(appCount)"
         return
     }

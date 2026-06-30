@@ -123,6 +123,30 @@ extension AppDelegate {
     }
 
     func switcherPlacementStatusForRendering(
+        item: SwitcherItem,
+        configuration: DesktopConfiguration
+    ) -> SwitcherAppPlacementStatus {
+        guard let application = item.application else {
+            let detail: String
+            if let launchURL = item.launchURL {
+                detail = "\(item.name) is not running. Activate it to launch \(launchURL.path)."
+            } else {
+                detail = "\(item.name) is not running and SpaceSets could not resolve a launch target."
+            }
+            return SwitcherAppPlacementStatus(
+                isMisplaced: false,
+                note: "Not running",
+                detail: detail
+            )
+        }
+
+        return switcherPlacementStatusForRendering(
+            application: application,
+            configuration: configuration
+        )
+    }
+
+    func switcherPlacementStatusForRendering(
         application: NSRunningApplication,
         configuration: DesktopConfiguration
     ) -> SwitcherAppPlacementStatus {
@@ -167,10 +191,13 @@ extension AppDelegate {
                 metadata: "displayedRows=\(self.displayedSwitcherRows().count)"
             )
             let displayedRows = self.displayedSwitcherRows()
-            let appCount = displayedRows.reduce(0) { $0 + $1.row.applications.count }
+            let appCount = displayedRows.reduce(0) { $0 + $1.row.items.count }
             self.invalidateSwitcherPlacementStatusCache()
             for displayedRow in displayedRows {
-                for application in displayedRow.row.applications {
+                for item in displayedRow.row.items {
+                    guard let application = item.application else {
+                        continue
+                    }
                     _ = self.switcherPlacementStatus(
                         for: application,
                         configuration: displayedRow.row.configuration

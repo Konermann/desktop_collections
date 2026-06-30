@@ -618,7 +618,7 @@ func refreshVisibleSwitcherAfterBlocklistChange() {
     }
 
     switcherRows = availableSwitcherCollectionRows()
-    guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
+    guard switcherRows.contains(where: { !$0.items.isEmpty }) else {
         hideWindowSwitcher()
         return
     }
@@ -641,7 +641,7 @@ func refreshVisibleSwitcherAfterAssignmentChange() {
     }
 
     switcherRows = availableSwitcherCollectionRows()
-    guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
+    guard switcherRows.contains(where: { !$0.items.isEmpty }) else {
         hideWindowSwitcher()
         return
     }
