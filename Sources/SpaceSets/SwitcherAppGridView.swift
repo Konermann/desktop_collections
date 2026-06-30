@@ -32,6 +32,8 @@ final class SwitcherAppGridView: NSView {
     private var heightConstraint: NSLayoutConstraint?
     private var lastHitTestLogTime: TimeInterval = 0
     private weak var hoveredItemView: SwitcherAppGridItemView?
+    private weak var observedClipView: NSClipView?
+    private var scrollBoundsObserver: NSObjectProtocol?
     private let emptyLabel = NSTextField(labelWithString: "")
 
     override var isFlipped: Bool {
@@ -48,9 +50,24 @@ final class SwitcherAppGridView: NSView {
         configure()
     }
 
+    deinit {
+        uninstallScrollBoundsObserver()
+    }
+
     override var intrinsicContentSize: NSSize {
         let width = bounds.width > 0 ? bounds.width : 760
         return NSSize(width: NSView.noIntrinsicMetric, height: calculatedHeight(for: width))
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        installScrollBoundsObserver()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        installScrollBoundsObserver()
+        syncHoverWithMouseLocation()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -191,6 +208,36 @@ final class SwitcherAppGridView: NSView {
         invalidateIntrinsicContentSize()
         updateHeight(for: bounds.width > 0 ? bounds.width : 760)
         layoutItems(width: bounds.width > 0 ? bounds.width : 760)
+    }
+
+    private func installScrollBoundsObserver() {
+        let clipView = enclosingScrollView?.contentView
+        guard observedClipView !== clipView else {
+            return
+        }
+
+        uninstallScrollBoundsObserver()
+        guard let clipView else {
+            return
+        }
+
+        clipView.postsBoundsChangedNotifications = true
+        observedClipView = clipView
+        scrollBoundsObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: clipView,
+            queue: .main
+        ) { [weak self] _ in
+            self?.syncHoverWithMouseLocation()
+        }
+    }
+
+    private func uninstallScrollBoundsObserver() {
+        if let scrollBoundsObserver {
+            NotificationCenter.default.removeObserver(scrollBoundsObserver)
+            self.scrollBoundsObserver = nil
+        }
+        observedClipView = nil
     }
 
     func itemViewDidEnterHover(_ itemView: SwitcherAppGridItemView) {
