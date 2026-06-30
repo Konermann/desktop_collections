@@ -18,6 +18,10 @@ var shouldHideEveryCollectionAppsInViewer: Bool {
     settings.switcherHideEveryCollectionAppsInViewer ?? true
 }
 
+var shouldReopenRunningAppsWithoutWindows: Bool {
+    settings.switcherReopenRunningAppsWithoutWindows ?? true
+}
+
 @objc func toggleSwitcherAutoHighlight(_ sender: Any?) {
     let isEnabled = switcherAutoHighlightCheckbox?.state == .on
     settings.switcherAutoHighlight = isEnabled
@@ -43,6 +47,13 @@ var shouldHideEveryCollectionAppsInViewer: Bool {
     setStatus(isEnabled ? "Every Collection apps hidden in the app viewer." : "Every Collection apps shown in the app viewer.")
 }
 
+@objc func toggleSwitcherReopenRunningAppsWithoutWindows(_ sender: Any?) {
+    let isEnabled = switcherReopenRunningAppsWithoutWindowsCheckbox?.state == .on
+    settings.switcherReopenRunningAppsWithoutWindows = isEnabled
+    store.save(settings)
+    setStatus(isEnabled ? "Running apps without visible windows will be reopened." : "Running apps without visible windows will only be activated.")
+}
+
 func refreshSwitcherAutoHighlightControl() {
     guard switcherAutoHighlightCheckbox != nil else {
         return
@@ -62,6 +73,13 @@ func refreshSwitcherViewerSharedAppsControl() {
         return
     }
     switcherHideEveryCollectionAppsInViewerCheckbox.state = shouldHideEveryCollectionAppsInViewer ? .on : .off
+}
+
+func refreshSwitcherReopenWithoutWindowsControl() {
+    guard switcherReopenRunningAppsWithoutWindowsCheckbox != nil else {
+        return
+    }
+    switcherReopenRunningAppsWithoutWindowsCheckbox.state = shouldReopenRunningAppsWithoutWindows ? .on : .off
 }
 
 @objc func refreshSwitcherBlocklistOptions(_ sender: Any?) {

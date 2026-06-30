@@ -249,6 +249,8 @@ func refreshSelectedSettingsTabControls() {
         profiler.measure("refresh_switcher_toggles") {
             refreshSwitcherAutoHighlightControl()
             refreshSwitcherCollectionBrowsingControl()
+            refreshSwitcherViewerSharedAppsControl()
+            refreshSwitcherReopenWithoutWindowsControl()
         }
         profiler.measure("refresh_blocklist") {
             refreshSwitcherBlocklistControls()
@@ -260,6 +262,7 @@ func refreshSelectedSettingsTabControls() {
         profiler.measure("refresh_settings") {
             refreshStartAtLoginMenuItem()
             refreshSwitcherViewerSharedAppsControl()
+            refreshSwitcherReopenWithoutWindowsControl()
         }
     case .spaces:
         break
@@ -749,6 +752,15 @@ func makeSettingsTab() -> NSView {
     switcherHideEveryCollectionAppsInViewerCheckbox.state = shouldHideEveryCollectionAppsInViewer ? .on : .off
     switcherHideEveryCollectionAppsInViewerCheckbox.toolTip = "When enabled, apps assigned to Every Collection stay launchable from their assignment list but are not repeated in the tab switcher app viewer. On by default."
     stack.addArrangedSubview(switcherHideEveryCollectionAppsInViewerCheckbox)
+
+    switcherReopenRunningAppsWithoutWindowsCheckbox = NSButton(
+        checkboxWithTitle: "Reopen Running Apps Without Visible Windows",
+        target: self,
+        action: #selector(toggleSwitcherReopenRunningAppsWithoutWindows(_:))
+    )
+    switcherReopenRunningAppsWithoutWindowsCheckbox.state = shouldReopenRunningAppsWithoutWindows ? .on : .off
+    switcherReopenRunningAppsWithoutWindowsCheckbox.toolTip = "When enabled, selecting a running app with no visible normal window sends an open/reopen request instead of only activating it. On by default."
+    stack.addArrangedSubview(switcherReopenRunningAppsWithoutWindowsCheckbox)
 
     let restartButton = NSButton(title: "Restart SpaceSets", target: self, action: #selector(restartSpaceSets(_:)))
     restartButton.bezelStyle = .rounded

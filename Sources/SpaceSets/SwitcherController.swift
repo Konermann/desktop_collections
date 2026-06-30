@@ -1804,9 +1804,26 @@ func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
 @discardableResult
 func activateSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false) -> Bool {
     if let application = item.application {
+        if shouldReopenRunningAppsWithoutWindows,
+           !switcherApplicationHasVisibleNormalWindow(application),
+           item.launchURL != nil {
+            spacesetsDebugLog(
+                "reopening running app without visible windows name=\(item.name) pid=\(application.processIdentifier)",
+                category: "Switcher"
+            )
+            if openSwitcherItem(item, updateStatusOnFailure: false) {
+                return true
+            }
+        }
+
         return activateApplicationForSwitcher(application, updateStatusOnFailure: updateStatusOnFailure)
     }
 
+    return openSwitcherItem(item, updateStatusOnFailure: updateStatusOnFailure)
+}
+
+@discardableResult
+func openSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false) -> Bool {
     guard let launchURL = item.launchURL else {
         if updateStatusOnFailure {
             setStatus("Could not find \(item.name) to launch.", isError: true)
@@ -1835,6 +1852,30 @@ func activateSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = fa
         setStatus("Could not launch \(item.name).", isError: true)
     }
     return opened
+}
+
+func switcherApplicationHasVisibleNormalWindow(_ application: NSRunningApplication) -> Bool {
+    guard let windowInfo = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements],
+        kCGNullWindowID
+    ) as? [[String: Any]] else {
+        return true
+    }
+
+    return windowInfo.contains { window in
+        guard let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
+              ownerPID == application.processIdentifier,
+              let layer = intValue(window[kCGWindowLayer as String]),
+              layer == 0,
+              let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let width = cgFloatValue(bounds["Width"]),
+              let height = cgFloatValue(bounds["Height"]),
+              width > 32,
+              height > 32 else {
+            return false
+        }
+        return true
+    }
 }
 
 func markApplicationUsed(_ application: NSRunningApplication) {
