@@ -145,8 +145,15 @@ final class SwitcherAppGridView: NSView {
     }
 }
 
+private final class SwitcherAppGridButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+}
+
 final class SwitcherAppGridItemView: NSView {
     private let item: SwitcherAppGridItem
+    private let activateButton = SwitcherAppGridButton(title: "", target: nil, action: nil)
     private let imageView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let removeButton = NSButton(title: "", target: nil, action: nil)
@@ -174,6 +181,7 @@ final class SwitcherAppGridItemView: NSView {
         titleField.frame = NSRect(x: 4, y: 60, width: bounds.width - 8, height: 30)
         removeButton.frame = NSRect(x: bounds.width - 24, y: 2, width: 22, height: 22)
         selectedBadge.frame = NSRect(x: 3, y: 3, width: 20, height: 20)
+        activateButton.frame = bounds
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -181,7 +189,13 @@ final class SwitcherAppGridItemView: NSView {
             return nil
         }
 
-        return self
+        if !removeButton.isHidden,
+           removeButton.frame.contains(point),
+           item.onRemove != nil {
+            return self
+        }
+
+        return item.onActivate == nil ? self : activateButton
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -219,7 +233,7 @@ final class SwitcherAppGridItemView: NSView {
             return
         }
 
-        item.onActivate?()
+        activateItem(nil)
     }
 
     private func configure() {
@@ -227,6 +241,14 @@ final class SwitcherAppGridItemView: NSView {
         layer?.cornerRadius = 8
         toolTip = item.toolTip ?? item.title
         setAccessibilityLabel(item.title)
+
+        activateButton.isBordered = false
+        activateButton.title = ""
+        activateButton.target = self
+        activateButton.action = #selector(activateItem(_:))
+        activateButton.focusRingType = .none
+        activateButton.toolTip = item.toolTip ?? item.title
+        addSubview(activateButton)
 
         imageView.image = item.icon
         imageView.imageScaling = .scaleProportionallyUpOrDown
@@ -284,5 +306,9 @@ final class SwitcherAppGridItemView: NSView {
         }
         selectedBadge.isHidden = !item.isHighlighted
         removeButton.isHidden = !isHovered || item.onRemove == nil
+    }
+
+    @objc private func activateItem(_ sender: Any?) {
+        item.onActivate?()
     }
 }

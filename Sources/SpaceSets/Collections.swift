@@ -5,6 +5,28 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
+private final class CollectionNameTextField: NSTextField {
+    var onSelectRow: ((Int) -> Void)?
+    var onEditRow: ((Int) -> Void)?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if isEditable {
+            super.mouseDown(with: event)
+            return
+        }
+
+        if event.clickCount >= 2 {
+            onEditRow?(tag)
+        } else {
+            onSelectRow?(tag)
+        }
+    }
+}
+
 extension AppDelegate {
 func numberOfRows(in tableView: NSTableView) -> Int {
     settings.configurations.count
@@ -17,7 +39,12 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
     }
 
     let identifier = tableColumn.identifier
-    let textField = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? NSTextField()
+    let textField: NSTextField
+    if identifier == Self.collectionNameColumnID {
+        textField = tableView.makeView(withIdentifier: identifier, owner: self) as? CollectionNameTextField ?? CollectionNameTextField()
+    } else {
+        textField = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? NSTextField()
+    }
     textField.identifier = identifier
     textField.isBordered = false
     textField.drawsBackground = false
@@ -33,6 +60,14 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
         textField.isSelectable = isEditingName
         textField.delegate = self
         textField.toolTip = "Double-click to rename. Drag the row to reorder collections."
+        if let nameField = textField as? CollectionNameTextField {
+            nameField.onSelectRow = { [weak self] selectedRow in
+                self?.selectCollectionRow(selectedRow)
+            }
+            nameField.onEditRow = { [weak self] selectedRow in
+                self?.editCollectionName(at: selectedRow)
+            }
+        }
     } else {
         textField.stringValue = desktopSummary(for: configuration)
         textField.isEditable = false
@@ -47,6 +82,10 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
 @objc func editSelectedCollectionName(_ sender: Any?) {
     let clickedRow = collectionTableView.clickedRow
     let row = settings.configurations.indices.contains(clickedRow) ? clickedRow : collectionTableView.selectedRow
+    editCollectionName(at: row)
+}
+
+func editCollectionName(at row: Int) {
     guard settings.configurations.indices.contains(row) else {
         return
     }
@@ -75,12 +114,33 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
 }
 
 @objc func renameSelectedCollection(_ sender: Any?) {
-    guard settings.configurations.indices.contains(collectionTableView.selectedRow) else {
+    let row: Int
+    if settings.configurations.indices.contains(collectionTableView.selectedRow) {
+        row = collectionTableView.selectedRow
+    } else if let selectedConfigurationIndex {
+        row = selectedConfigurationIndex
+    } else {
+        row = 0
+    }
+
+    guard settings.configurations.indices.contains(row) else {
         setStatus("Select a collection to rename.", isError: true)
         return
     }
 
-    editSelectedCollectionName(sender)
+    editCollectionName(at: row)
+}
+
+func selectCollectionRow(_ row: Int) {
+    guard settings.configurations.indices.contains(row) else {
+        return
+    }
+
+    let wasSelected = collectionTableView.selectedRow == row
+    collectionTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    if wasSelected {
+        selectCollection(at: row)
+    }
 }
 
 func tableViewSelectionDidChange(_ notification: Notification) {
@@ -88,8 +148,11 @@ func tableViewSelectionDidChange(_ notification: Notification) {
         return
     }
 
+    selectCollection(at: collectionTableView.selectedRow)
+}
+
+func selectCollection(at row: Int) {
     saveFieldsIntoSelectedConfiguration()
-    let row = collectionTableView.selectedRow
     guard settings.configurations.indices.contains(row) else {
         return
     }
