@@ -9,6 +9,7 @@ struct RenderedSwitcherRow {
     var view: NSView
     var titlePlaceholder: NSTextField
     var titleText: String
+    var title: NSAttributedString
     var isCurrent: Bool
 }
 
@@ -36,6 +37,17 @@ struct SwitcherLayoutMetrics {
     var panelHeight: CGFloat
     var iconRowWidth: CGFloat
     var iconColumns: Int
+}
+
+struct SwitcherRowAppearance {
+    var itemSize: NSSize
+    var imageSize: CGFloat
+    var titleFont: NSFont
+    var placementFontSize: CGFloat
+    var placementLabelWidth: CGFloat
+    var horizontalSpacing: CGFloat
+    var verticalSpacing: CGFloat
+    var contentSpacing: CGFloat
 }
 
 extension AppDelegate {
@@ -1237,6 +1249,92 @@ func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
     }
 }
 
+func switcherRowAppearance(isCurrent: Bool) -> SwitcherRowAppearance {
+    if isCurrent {
+        return SwitcherRowAppearance(
+            itemSize: NSSize(width: 98, height: 108),
+            imageSize: 64,
+            titleFont: .systemFont(ofSize: 15, weight: .semibold),
+            placementFontSize: 9,
+            placementLabelWidth: 88,
+            horizontalSpacing: 14,
+            verticalSpacing: 8,
+            contentSpacing: 4
+        )
+    }
+
+    return SwitcherRowAppearance(
+        itemSize: NSSize(width: 56, height: 62),
+        imageSize: 37,
+        titleFont: .systemFont(ofSize: 12, weight: .medium),
+        placementFontSize: 7,
+        placementLabelWidth: 50,
+        horizontalSpacing: 8,
+        verticalSpacing: 5,
+        contentSpacing: 2
+    )
+}
+
+func switcherCollectionTitleText(for row: SwitcherCollectionRow) -> String {
+    let collectionNumber = row.configurationIndex + 1
+    let desktopText = switcherDesktopText(for: row.configuration)
+    guard !desktopText.isEmpty else {
+        return "\(row.configuration.name) – \(collectionNumber)"
+    }
+    return "\(row.configuration.name) – \(collectionNumber) – \(desktopText)"
+}
+
+func switcherCollectionTitle(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> NSAttributedString {
+    let collectionNumber = row.configurationIndex + 1
+    let primaryText = "\(row.configuration.name) – \(collectionNumber)"
+    let desktopText = switcherDesktopText(for: row.configuration)
+    let title = NSMutableAttributedString(
+        string: primaryText,
+        attributes: [
+            .font: appearance.titleFont,
+            .foregroundColor: NSColor.labelColor
+        ]
+    )
+
+    guard !desktopText.isEmpty else {
+        return title
+    }
+
+    title.append(NSAttributedString(
+        string: " – \(desktopText)",
+        attributes: [
+            .font: appearance.titleFont,
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+    ))
+    return title
+}
+
+func switcherDesktopText(for configuration: DesktopConfiguration) -> String {
+    let desktopNumbers = displays
+        .compactMap { configuration.assignments[$0.id] }
+
+    let orderedNumbers = desktopNumbers.isEmpty ?
+        configuration.assignments.values.sorted() :
+        desktopNumbers
+
+    return orderedNumbers
+        .map { "D\($0)" }
+        .joined(separator: " ")
+}
+
+func switcherIconColumnCount(for width: CGFloat, appearance: SwitcherRowAppearance) -> Int {
+    let effectiveWidth = max(width, appearance.itemSize.width)
+    return max(1, Int((effectiveWidth + appearance.horizontalSpacing) / (appearance.itemSize.width + appearance.horizontalSpacing)))
+}
+
+func switcherIconFlowHeight(itemCount: Int, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
+    let columns = switcherIconColumnCount(for: width, appearance: appearance)
+    let rows = Int(ceil(Double(max(itemCount, 1)) / Double(columns)))
+    return CGFloat(rows) * appearance.itemSize.height +
+        CGFloat(max(rows - 1, 0)) * appearance.verticalSpacing
+}
+
 func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitcherRow {
     return SpaceSetsProfiler.measure(
         "Switcher.makeRow",
@@ -1250,19 +1348,11 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
     rowStack.alignment = .centerX
     rowStack.spacing = 5
 
-    let labelPrefix: String
-    switch role {
-    case "previous":
-        labelPrefix = "Prev "
-    case "next":
-        labelPrefix = "Next "
-    default:
-        labelPrefix = ""
-    }
-
-    let titleText = "\(labelPrefix)\(row.configuration.name)"
+    let appearance = switcherRowAppearance(isCurrent: isCurrentRow)
+    let titleText = switcherCollectionTitleText(for: row)
+    let titleValue = switcherCollectionTitle(for: row, appearance: appearance)
     let title = SwitcherLabelField(labelWithString: titleText)
-    title.font = isCurrentRow ? .boldSystemFont(ofSize: 12) : .systemFont(ofSize: 11, weight: .medium)
+    title.font = appearance.titleFont
     title.textColor = .clear
     title.alignment = .center
     title.setContentHuggingPriority(.required, for: .horizontal)
@@ -1271,14 +1361,18 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
 
     let metrics = switcherLayoutMetrics()
     let iconFlow = SwitcherIconFlowView()
+    iconFlow.itemSize = appearance.itemSize
+    iconFlow.horizontalSpacing = appearance.horizontalSpacing
+    iconFlow.verticalSpacing = appearance.verticalSpacing
     iconFlow.preferredWidth = metrics.iconRowWidth
     iconFlow.alphaValue = isCurrentRow ? 1 : 0.36
     iconFlow.translatesAutoresizingMaskIntoConstraints = false
     iconFlow.widthAnchor.constraint(equalToConstant: metrics.iconRowWidth).isActive = true
-    let appCount = max(row.items.count, 1)
-    let iconRows = Int(ceil(Double(appCount) / Double(max(metrics.iconColumns, 1))))
-    let iconFlowHeight = CGFloat(iconRows) * iconFlow.itemSize.height +
-        CGFloat(max(iconRows - 1, 0)) * iconFlow.verticalSpacing
+    let iconFlowHeight = switcherIconFlowHeight(
+        itemCount: max(row.items.count, 1),
+        width: metrics.iconRowWidth,
+        appearance: appearance
+    )
     iconFlow.heightAnchor.constraint(equalToConstant: iconFlowHeight).isActive = true
     rowStack.addArrangedSubview(iconFlow)
 
@@ -1299,7 +1393,8 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
                 item: item,
                 index: index,
                 collectionIndex: row.configurationIndex,
-                placementStatus: placementStatus
+                placementStatus: placementStatus,
+                appearance: appearance
             ))
         }
     }
@@ -1308,6 +1403,7 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
         view: rowStack,
         titlePlaceholder: title,
         titleText: titleText,
+        title: titleValue,
         isCurrent: isCurrentRow
     )
     }
@@ -1320,8 +1416,7 @@ func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
 
     let title = SwitcherLabelField(labelWithString: renderedRow.titleText)
     title.translatesAutoresizingMaskIntoConstraints = false
-    title.font = renderedRow.isCurrent ? .boldSystemFont(ofSize: 12) : .systemFont(ofSize: 11, weight: .medium)
-    title.textColor = renderedRow.isCurrent ? .labelColor : .secondaryLabelColor
+    title.attributedStringValue = renderedRow.title
     title.alignment = .center
     title.wantsLayer = true
     title.layer?.zPosition = 10_001
@@ -1340,7 +1435,8 @@ func makeSwitcherIcon(
     item: SwitcherItem,
     index: Int,
     collectionIndex: Int,
-    placementStatus: SwitcherAppPlacementStatus
+    placementStatus: SwitcherAppPlacementStatus,
+    appearance: SwitcherRowAppearance
 ) -> NSView {
     let tile = SwitcherIconView()
     tile.isSelected = collectionIndex == selectedSwitcherCollectionIndex && index == selectedSwitcherIndex
@@ -1380,25 +1476,25 @@ func makeSwitcherIcon(
     let content = NSStackView()
     content.orientation = .vertical
     content.alignment = .centerX
-    content.spacing = 4
+    content.spacing = appearance.contentSpacing
     content.translatesAutoresizingMaskIntoConstraints = false
     tile.addSubview(content)
 
     let imageView = NSImageView()
     imageView.image = switcherIcon(for: item)
     imageView.imageScaling = .scaleProportionallyUpOrDown
-    imageView.widthAnchor.constraint(equalToConstant: 64).isActive = true
-    imageView.heightAnchor.constraint(equalToConstant: 64).isActive = true
+    imageView.widthAnchor.constraint(equalToConstant: appearance.imageSize).isActive = true
+    imageView.heightAnchor.constraint(equalToConstant: appearance.imageSize).isActive = true
 
     content.addArrangedSubview(imageView)
 
     let placementLabel = NSTextField(labelWithString: placementStatus.note)
-    placementLabel.font = .systemFont(ofSize: 9, weight: placementStatus.isMisplaced ? .semibold : .medium)
+    placementLabel.font = .systemFont(ofSize: appearance.placementFontSize, weight: placementStatus.isMisplaced ? .semibold : .medium)
     placementLabel.textColor = placementStatus.isMisplaced ? .systemRed : .secondaryLabelColor
     placementLabel.alignment = .center
     placementLabel.lineBreakMode = .byTruncatingTail
     placementLabel.maximumNumberOfLines = placementStatus.isMisplaced ? 2 : 1
-    placementLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 88).isActive = true
+    placementLabel.widthAnchor.constraint(lessThanOrEqualToConstant: appearance.placementLabelWidth).isActive = true
     placementLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     content.addArrangedSubview(placementLabel)
 
@@ -1452,17 +1548,28 @@ func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics
     let visibleFrame = (screen ?? switcherScreen()).visibleFrame
     let displayedRows = displayedSwitcherRows()
     let maxAvailableWidth = max(280, visibleFrame.width - 80)
-    let maxColumns = max(1, Int((maxAvailableWidth - 56 + 14) / 112))
+    let currentAppearance = switcherRowAppearance(isCurrent: true)
+    let maxColumns = max(
+        1,
+        Int((maxAvailableWidth - 56 + currentAppearance.horizontalSpacing) /
+            (currentAppearance.itemSize.width + currentAppearance.horizontalSpacing))
+    )
     let largestRowCount = max(displayedRows.map { max($0.row.items.count, 1) }.max() ?? 1, 1)
     let iconColumns = max(1, min(largestRowCount, maxColumns))
-    let iconRowWidth = CGFloat(iconColumns) * 98 + CGFloat(max(iconColumns - 1, 0)) * 14
+    let iconRowWidth = CGFloat(iconColumns) * currentAppearance.itemSize.width +
+        CGFloat(max(iconColumns - 1, 0)) * currentAppearance.horizontalSpacing
     let panelWidth = min(max(iconRowWidth + 56, 280), maxAvailableWidth)
 
     let rowHeights = displayedRows.map { rowInfo -> CGFloat in
-        let appCount = max(rowInfo.row.items.count, 1)
-        let iconRows = Int(ceil(Double(appCount) / Double(iconColumns)))
-        let iconHeight = CGFloat(iconRows) * 108 + CGFloat(max(iconRows - 1, 0)) * 8
-        return 18 + iconHeight + 5
+        let isCurrentRow = rowInfo.row.configurationIndex == selectedSwitcherCollectionIndex
+        let appearance = switcherRowAppearance(isCurrent: isCurrentRow)
+        let iconHeight = switcherIconFlowHeight(
+            itemCount: max(rowInfo.row.items.count, 1),
+            width: iconRowWidth,
+            appearance: appearance
+        )
+        let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
+        return titleHeight + iconHeight + 5
     }
     let rowsHeight = rowHeights.reduce(0, +)
     let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
