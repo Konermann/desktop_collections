@@ -31,6 +31,7 @@ final class SwitcherAppGridView: NSView {
     private var itemViews: [SwitcherAppGridItemView] = []
     private var heightConstraint: NSLayoutConstraint?
     private var lastHitTestLogTime: TimeInterval = 0
+    private weak var hoveredItemView: SwitcherAppGridItemView?
     private let emptyLabel = NSTextField(labelWithString: "")
 
     override var isFlipped: Bool {
@@ -147,6 +148,7 @@ final class SwitcherAppGridView: NSView {
             itemView.needsLayout = true
             itemView.layoutSubtreeIfNeeded()
         }
+        syncHoverWithMouseLocation()
     }
 
     func calculatedHeight(for width: CGFloat) -> CGFloat {
@@ -177,6 +179,7 @@ final class SwitcherAppGridView: NSView {
             itemView.removeFromSuperview()
         }
         itemViews.removeAll()
+        hoveredItemView = nil
 
         emptyLabel.isHidden = !items.isEmpty
         for item in items {
@@ -188,6 +191,47 @@ final class SwitcherAppGridView: NSView {
         invalidateIntrinsicContentSize()
         updateHeight(for: bounds.width > 0 ? bounds.width : 760)
         layoutItems(width: bounds.width > 0 ? bounds.width : 760)
+    }
+
+    func itemViewDidEnterHover(_ itemView: SwitcherAppGridItemView) {
+        setHoveredItemView(itemView)
+    }
+
+    func itemViewDidExitHover(_ itemView: SwitcherAppGridItemView) {
+        guard hoveredItemView === itemView else {
+            itemView.setHovered(false)
+            return
+        }
+
+        setHoveredItemView(nil)
+    }
+
+    private func setHoveredItemView(_ itemView: SwitcherAppGridItemView?) {
+        guard hoveredItemView !== itemView else {
+            itemView?.setHovered(true)
+            return
+        }
+
+        hoveredItemView?.setHovered(false)
+        hoveredItemView = itemView
+        itemView?.setHovered(true)
+    }
+
+    private func syncHoverWithMouseLocation() {
+        guard let window else {
+            setHoveredItemView(nil)
+            return
+        }
+
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(point),
+              let index = itemIndexWithoutLogging(at: point),
+              itemViews.indices.contains(index) else {
+            setHoveredItemView(nil)
+            return
+        }
+
+        setHoveredItemView(itemViews[index])
     }
 
     private func columnCount(for width: CGFloat) -> Int {
@@ -225,6 +269,28 @@ final class SwitcherAppGridView: NSView {
                 "itemIndex nil: frame miss point=\(NSStringFromPoint(point)) index=\(index) items=\(items.count) columns=\(columns) frame=\(items.indices.contains(index) ? NSStringFromRect(itemFrame(at: index, width: bounds.width, columns: columns)) : "<invalid>")",
                 category: "SwitcherGrid"
             )
+            return nil
+        }
+        return index
+    }
+
+    private func itemIndexWithoutLogging(at point: NSPoint) -> Int? {
+        guard !items.isEmpty else {
+            return nil
+        }
+
+        let columns = columnCount(for: bounds.width)
+        let column = Int(point.x / (itemSize.width + itemSpacing))
+        let row = Int(point.y / (itemSize.height + itemSpacing))
+        guard column >= 0,
+              column < columns,
+              row >= 0 else {
+            return nil
+        }
+
+        let index = row * columns + column
+        guard items.indices.contains(index),
+              itemFrame(at: index, width: bounds.width, columns: columns).contains(point) else {
             return nil
         }
         return index
@@ -339,11 +405,11 @@ final class SwitcherAppGridItemView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        setHovered(true)
+        (superview as? SwitcherAppGridView)?.itemViewDidEnterHover(self)
     }
 
     override func mouseExited(with event: NSEvent) {
-        setHovered(false)
+        (superview as? SwitcherAppGridView)?.itemViewDidExitHover(self)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -415,7 +481,10 @@ final class SwitcherAppGridItemView: NSView {
         updateAppearance()
     }
 
-    private func setHovered(_ hovered: Bool) {
+    func setHovered(_ hovered: Bool) {
+        guard isHovered != hovered else {
+            return
+        }
         isHovered = hovered
         updateAppearance()
     }
