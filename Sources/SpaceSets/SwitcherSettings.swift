@@ -460,7 +460,7 @@ func switcherAssignmentTargetName(for collectionKey: String) -> String {
 
 func switcherIcon(for entry: SwitcherKnownApp) -> NSImage {
     if let runningApplication = runningSwitcherApplications(includeBlocked: true).first(where: {
-        switcherAppIdentifier(for: $0) == entry.id
+        switcherAppIdentifiers(for: $0).contains(entry.id)
     }), let icon = runningApplication.icon {
         return icon
     }

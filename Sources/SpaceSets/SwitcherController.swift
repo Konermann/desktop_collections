@@ -21,16 +21,20 @@ func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningAp
 }
 
 func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherCollectionRow] {
-    var runningAppsByID: [String: NSRunningApplication] = [:]
-    for application in runningSwitcherApplications(includeBlocked: includeBlocked) {
+    let runningRecords = runningSwitcherApplications(includeBlocked: includeBlocked).compactMap { application -> (id: String, aliases: Set<String>, application: NSRunningApplication)? in
         guard let id = switcherAppIdentifier(for: application) else {
+            return nil
+        }
+
+        return (id: id, aliases: switcherAppIdentifiers(for: application), application: application)
+    }
+    var runningAppsByID: [String: NSRunningApplication] = [:]
+    for record in runningRecords {
+        if let existingApplication = runningAppsByID[record.id],
+           sortSwitcherApplications(existingApplication, record.application) {
             continue
         }
-        if let existingApplication = runningAppsByID[id],
-           sortSwitcherApplications(existingApplication, application) {
-            continue
-        }
-        runningAppsByID[id] = application
+        runningAppsByID[record.id] = record.application
     }
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
@@ -41,18 +45,28 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
             item.value.map(\.id) :
             []
     })
-    let unknownIDs = Set(runningAppsByID.keys).subtracting(globallyAssignedIDs)
+    let unknownRecords = runningRecords.filter { record in
+        !switcherRecord(record, isAssignedBy: globallyAssignedIDs, runningRecords: runningRecords)
+    }
 
     return settings.configurations.enumerated().map { configurationIndex, configuration in
         var assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
         assignedIDs.subtract(sharedIDs)
         assignedIDs.formUnion(sharedIDs)
-        if configurationIndex == 0 {
-            assignedIDs.formUnion(unknownIDs)
+        var applicationsByPID: [pid_t: NSRunningApplication] = [:]
+        for assignedID in assignedIDs {
+            if let application = switcherApplication(forStoredID: assignedID, runningRecords: runningRecords, runningAppsByID: runningAppsByID) {
+                applicationsByPID[application.processIdentifier] = application
+            }
         }
 
-        let applications = assignedIDs
-            .compactMap { runningAppsByID[$0] }
+        if configurationIndex == 0 {
+            for record in unknownRecords {
+                applicationsByPID[record.application.processIdentifier] = record.application
+            }
+        }
+
+        let applications = Array(applicationsByPID.values)
             .sorted(by: sortSwitcherApplications)
 
         return SwitcherCollectionRow(
@@ -79,8 +93,8 @@ func sortSwitcherApplications(_ lhs: NSRunningApplication, _ rhs: NSRunningAppli
         return lhsUsage > rhsUsage
     }
 
-    let lhsName = lhs.localizedName ?? lhs.bundleIdentifier ?? ""
-    let rhsName = rhs.localizedName ?? rhs.bundleIdentifier ?? ""
+    let lhsName = switcherAppName(for: lhs)
+    let rhsName = switcherAppName(for: rhs)
     return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
 }
 
@@ -103,10 +117,27 @@ func switcherBlocklistCandidateApplications() -> [NSRunningApplication] {
 }
 
 func isSwitcherBlocked(_ application: NSRunningApplication) -> Bool {
-    guard let id = switcherAppIdentifier(for: application) else {
+    guard let primaryIdentifier = switcherAppIdentifier(for: application) else {
         return false
     }
-    return Set(currentSwitcherBlocklist.map(\.id)).contains(id)
+
+    let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
+    if blockedIDs.contains(primaryIdentifier) {
+        return true
+    }
+
+    let runningRecords = runningSwitcherApplications(includeBlocked: true).compactMap { application -> (id: String, aliases: Set<String>, application: NSRunningApplication)? in
+        guard let id = switcherAppIdentifier(for: application) else {
+            return nil
+        }
+
+        return (id: id, aliases: switcherAppIdentifiers(for: application), application: application)
+    }
+    guard let currentRecord = runningRecords.first(where: { $0.application.processIdentifier == application.processIdentifier }) else {
+        return false
+    }
+
+    return switcherRecord(currentRecord, isAssignedBy: blockedIDs, runningRecords: runningRecords)
 }
 
 var currentSwitcherBlocklist: [SwitcherBlockedApp] {
@@ -114,9 +145,9 @@ var currentSwitcherBlocklist: [SwitcherBlockedApp] {
 }
 
 func switcherAppIdentifier(for application: NSRunningApplication) -> String? {
-    if let bundleIdentifier = application.bundleIdentifier,
-       !bundleIdentifier.isEmpty {
-        return bundleIdentifier
+    if let bundlePath = normalizedPath(application.bundleURL),
+       !bundlePath.isEmpty {
+        return bundlePath
     }
 
     if let executablePath = application.executableURL?.path,
@@ -124,11 +155,88 @@ func switcherAppIdentifier(for application: NSRunningApplication) -> String? {
         return executablePath
     }
 
+    if let bundleIdentifier = application.bundleIdentifier,
+       !bundleIdentifier.isEmpty {
+        return bundleIdentifier
+    }
+
     return application.localizedName
 }
 
+func switcherAppIdentifiers(for application: NSRunningApplication) -> Set<String> {
+    var identifiers = Set<String>()
+    if let primaryIdentifier = switcherAppIdentifier(for: application) {
+        identifiers.insert(primaryIdentifier)
+    }
+    if let bundlePath = normalizedPath(application.bundleURL) {
+        identifiers.insert(bundlePath)
+    }
+    if let executablePath = application.executableURL?.path,
+       !executablePath.isEmpty {
+        identifiers.insert(executablePath)
+    }
+    if let bundleIdentifier = application.bundleIdentifier,
+       !bundleIdentifier.isEmpty {
+        identifiers.insert(bundleIdentifier)
+    }
+    if let name = application.localizedName,
+       !name.isEmpty {
+        identifiers.insert(name)
+    }
+    return identifiers
+}
+
+func normalizedPath(_ url: URL?) -> String? {
+    guard let path = url?.standardizedFileURL.path,
+          !path.isEmpty else {
+        return nil
+    }
+    return path
+}
+
+func switcherApplication(
+    forStoredID storedID: String,
+    runningRecords: [(id: String, aliases: Set<String>, application: NSRunningApplication)],
+    runningAppsByID: [String: NSRunningApplication]
+) -> NSRunningApplication? {
+    if let application = runningAppsByID[storedID] {
+        return application
+    }
+
+    let aliasMatches = runningRecords.filter { record in
+        record.aliases.contains(storedID)
+    }
+    guard aliasMatches.count == 1 else {
+        return nil
+    }
+    return aliasMatches.first?.application
+}
+
+func switcherRecord(
+    _ record: (id: String, aliases: Set<String>, application: NSRunningApplication),
+    isAssignedBy storedIDs: Set<String>,
+    runningRecords: [(id: String, aliases: Set<String>, application: NSRunningApplication)]
+) -> Bool {
+    if storedIDs.contains(record.id) {
+        return true
+    }
+
+    for storedID in storedIDs {
+        let aliasMatches = runningRecords.filter { candidate in
+            candidate.aliases.contains(storedID)
+        }
+        if aliasMatches.count == 1,
+           aliasMatches.first?.application.processIdentifier == record.application.processIdentifier {
+            return true
+        }
+    }
+
+    return false
+}
+
 func switcherAppName(for application: NSRunningApplication) -> String {
-    application.localizedName ??
+    application.bundleURL?.deletingPathExtension().lastPathComponent ??
+        application.localizedName ??
         application.bundleIdentifier ??
         application.executableURL?.lastPathComponent ??
         "Unknown App"
@@ -324,7 +432,7 @@ func usageScore(for application: NSRunningApplication) -> TimeInterval {
 }
 
 func usageKey(for application: NSRunningApplication) -> String? {
-    application.bundleIdentifier ?? application.executableURL?.path ?? application.localizedName
+    switcherAppIdentifier(for: application)
 }
 
 func buildSwitcherPanelIfNeeded() {
