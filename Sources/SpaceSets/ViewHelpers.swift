@@ -255,6 +255,25 @@ func horizontalRow() -> NSStackView {
     return row
 }
 
+func settingsSwitch(target: AnyObject? = nil, action: Selector? = nil) -> NSSwitch {
+    let control = NSSwitch(frame: .zero)
+    control.target = target
+    control.action = action
+    control.setContentHuggingPriority(.required, for: .horizontal)
+    control.setContentCompressionResistancePriority(.required, for: .horizontal)
+    return control
+}
+
+func switchRow(_ title: String, switchControl: NSSwitch, toolTip: String? = nil) -> NSStackView {
+    let row = horizontalRow()
+    let label = copyableLabel(title)
+    label.toolTip = toolTip
+    switchControl.toolTip = toolTip
+    row.addArrangedSubview(switchControl)
+    row.addArrangedSubview(label)
+    return row
+}
+
 func shortcutField() -> ShortcutField {
     let field = ShortcutField(frame: .zero)
     field.widthAnchor.constraint(equalToConstant: 190).isActive = true

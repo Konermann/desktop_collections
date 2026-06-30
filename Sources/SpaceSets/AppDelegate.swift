@@ -111,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var startAtLoginMenuItem: NSMenuItem!
     var settingsTabView: NSTabView!
     var settingsTabViewHeightConstraint: NSLayoutConstraint!
-    var startAtLoginCheckbox: NSButton!
+    var startAtLoginCheckbox: NSSwitch!
     var collectionTableView: NSTableView!
     var monitorStack: NSStackView!
     var previousShortcutField: ShortcutField!
@@ -120,10 +120,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var restoreShortcutField: ShortcutField!
     var windowSwitcherShortcutField: ShortcutField!
     var nativeCommandTabShortcutField: ShortcutField!
-    var switcherAutoHighlightCheckbox: NSButton!
-    var switcherApplyCollectionWhileBrowsingCheckbox: NSButton!
+    var switcherAutoHighlightCheckbox: NSSwitch!
+    var switcherApplyCollectionWhileBrowsingCheckbox: NSSwitch!
     var switcherEverywhereAppsDisplayModePopup: NSPopUpButton!
-    var switcherReopenRunningAppsWithoutWindowsCheckbox: NSButton!
+    var switcherReopenRunningAppsWithoutWindowsCheckbox: NSSwitch!
     var switcherBlocklistPopup: NSPopUpButton!
     var switcherBlocklistAddButton: NSButton!
     var switcherBlocklistStack: NSStackView!
@@ -136,8 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var spacesScreenPopup: NSPopUpButton!
     var spacesSpaceIDField: NSTextField!
     var spacesWindowIDField: NSTextField!
-    var spacesForceMoveCheckbox: NSButton!
-    var spacesCloseMissionControlCheckbox: NSButton!
+    var spacesForceMoveCheckbox: NSSwitch!
+    var spacesCloseMissionControlCheckbox: NSSwitch!
     var spacesWaitTimeField: NSTextField!
     var spacesCopyOutputButton: NSButton!
     var spacesOutputView: NSTextView!

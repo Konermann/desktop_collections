@@ -718,31 +718,31 @@ func makeSettingsTab() -> NSView {
     let stack = makeTabStack()
     stack.addArrangedSubview(sectionTitle("Settings"))
 
-    startAtLoginCheckbox = NSButton(
-        checkboxWithTitle: "Start SpaceSets at Login",
-        target: self,
-        action: #selector(toggleStartAtLogin(_:))
-    )
-    startAtLoginCheckbox.toolTip = "Add or remove SpaceSets from macOS Login Items."
-    stack.addArrangedSubview(startAtLoginCheckbox)
+    startAtLoginCheckbox = settingsSwitch(target: self, action: #selector(toggleStartAtLogin(_:)))
+    stack.addArrangedSubview(switchRow(
+        "Start SpaceSets at Login",
+        switchControl: startAtLoginCheckbox,
+        toolTip: "Add or remove SpaceSets from macOS Login Items."
+    ))
 
-    switcherAutoHighlightCheckbox = NSButton(
-        checkboxWithTitle: "Auto Highlight Selected App",
-        target: self,
-        action: #selector(toggleSwitcherAutoHighlight(_:))
-    )
+    switcherAutoHighlightCheckbox = settingsSwitch(target: self, action: #selector(toggleSwitcherAutoHighlight(_:)))
     switcherAutoHighlightCheckbox.state = isSwitcherAutoHighlightEnabled ? .on : .off
-    switcherAutoHighlightCheckbox.toolTip = "When enabled, moving through the tab switcher previews the selected app in the background. Off by default."
-    stack.addArrangedSubview(switcherAutoHighlightCheckbox)
+    stack.addArrangedSubview(switchRow(
+        "Auto Highlight Selected App",
+        switchControl: switcherAutoHighlightCheckbox,
+        toolTip: "When enabled, moving through the tab switcher previews the selected app in the background. Off by default."
+    ))
 
-    switcherApplyCollectionWhileBrowsingCheckbox = NSButton(
-        checkboxWithTitle: "Apply Collections While Browsing Switcher",
+    switcherApplyCollectionWhileBrowsingCheckbox = settingsSwitch(
         target: self,
         action: #selector(toggleSwitcherApplyCollectionWhileBrowsing(_:))
     )
     switcherApplyCollectionWhileBrowsingCheckbox.state = shouldApplySwitcherCollectionWhileBrowsing ? .on : .off
-    switcherApplyCollectionWhileBrowsingCheckbox.toolTip = "When enabled, Up and Down in the tab switcher immediately switch desktops. Off by default; otherwise Up and Down only choose a collection until you activate an app."
-    stack.addArrangedSubview(switcherApplyCollectionWhileBrowsingCheckbox)
+    stack.addArrangedSubview(switchRow(
+        "Apply Collections While Browsing Switcher",
+        switchControl: switcherApplyCollectionWhileBrowsingCheckbox,
+        toolTip: "When enabled, Up and Down in the tab switcher immediately switch desktops. Off by default; otherwise Up and Down only choose a collection until you activate an app."
+    ))
 
     let everywhereRow = horizontalRow()
     let everywhereLabel = copyableLabel("Everywhere Apps")
@@ -761,14 +761,16 @@ func makeSettingsTab() -> NSView {
     everywhereRow.addArrangedSubview(switcherEverywhereAppsDisplayModePopup)
     stack.addArrangedSubview(everywhereRow)
 
-    switcherReopenRunningAppsWithoutWindowsCheckbox = NSButton(
-        checkboxWithTitle: "Reopen Running Apps Without Visible Windows",
+    switcherReopenRunningAppsWithoutWindowsCheckbox = settingsSwitch(
         target: self,
         action: #selector(toggleSwitcherReopenRunningAppsWithoutWindows(_:))
     )
     switcherReopenRunningAppsWithoutWindowsCheckbox.state = shouldReopenRunningAppsWithoutWindows ? .on : .off
-    switcherReopenRunningAppsWithoutWindowsCheckbox.toolTip = "When enabled, selecting a running app with no visible normal window sends an open/reopen request instead of only activating it. On by default."
-    stack.addArrangedSubview(switcherReopenRunningAppsWithoutWindowsCheckbox)
+    stack.addArrangedSubview(switchRow(
+        "Reopen Running Apps Without Visible Windows",
+        switchControl: switcherReopenRunningAppsWithoutWindowsCheckbox,
+        toolTip: "When enabled, selecting a running app with no visible normal window sends an open/reopen request instead of only activating it. On by default."
+    ))
 
     let restartButton = NSButton(title: "Restart SpaceSets", target: self, action: #selector(restartSpaceSets(_:)))
     restartButton.bezelStyle = .rounded

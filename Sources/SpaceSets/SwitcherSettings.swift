@@ -179,8 +179,8 @@ func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
 
 func clearSwitcherAssignmentSelectionState() {
     highlightedSwitcherAssignmentAppIDs.removeAll()
-    for checkbox in switcherAssignmentCollectionCheckboxes() {
-        checkbox.state = .off
+    for switchControl in switcherAssignmentCollectionSwitches() {
+        switchControl.state = .off
     }
 }
 
@@ -389,14 +389,14 @@ func refreshSwitcherAssignmentControls() {
 }
 
 @objc func toggleAllSwitcherAssignmentCollections(_ sender: Any?) {
-    let checkboxes = switcherAssignmentCollectionCheckboxes()
-    guard !checkboxes.isEmpty else {
+    let switches = switcherAssignmentCollectionSwitches()
+    guard !switches.isEmpty else {
         return
     }
 
-    let shouldEnableAll = checkboxes.contains { $0.state != .on }
-    for checkbox in checkboxes {
-        checkbox.state = shouldEnableAll ? .on : .off
+    let shouldEnableAll = switches.contains { $0.state != .on }
+    for switchControl in switches {
+        switchControl.state = shouldEnableAll ? .on : .off
     }
 }
 
@@ -406,30 +406,45 @@ func rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: Set<Str
         subview.removeFromSuperview()
     }
 
-    let sharedCheckbox = NSButton(checkboxWithTitle: "Every Collection", target: nil, action: nil)
-    sharedCheckbox.identifier = NSUserInterfaceItemIdentifier(Self.switcherEveryCollectionKey)
-    sharedCheckbox.toolTip = "Apps assigned here appear in every switcher collection and are hidden from the individual collection sections."
-    if checkedCollectionIDs.contains(Self.switcherEveryCollectionKey) {
-        sharedCheckbox.state = .on
-    }
-    switcherAssignmentCollectionStack.addArrangedSubview(sharedCheckbox)
+    switcherAssignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
+        title: "Every Collection",
+        identifier: Self.switcherEveryCollectionKey,
+        isOn: checkedCollectionIDs.contains(Self.switcherEveryCollectionKey),
+        toolTip: "Apps assigned here appear in every switcher collection and are hidden from the individual collection sections."
+    ))
 
     for configuration in settings.configurations {
-        let checkbox = NSButton(checkboxWithTitle: configuration.name, target: nil, action: nil)
-        checkbox.identifier = NSUserInterfaceItemIdentifier(configuration.id.uuidString)
-        checkbox.toolTip = "Assign the selected app to \(configuration.name)."
-        if checkedCollectionIDs.contains(configuration.id.uuidString) {
-            checkbox.state = .on
-        }
-        switcherAssignmentCollectionStack.addArrangedSubview(checkbox)
+        switcherAssignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
+            title: configuration.name,
+            identifier: configuration.id.uuidString,
+            isOn: checkedCollectionIDs.contains(configuration.id.uuidString),
+            toolTip: "Assign the selected app to \(configuration.name)."
+        ))
     }
 }
 
-func switcherAssignmentCollectionCheckboxes() -> [NSButton] {
+func switcherAssignmentCollectionSwitchRow(
+    title: String,
+    identifier: String,
+    isOn: Bool,
+    toolTip: String
+) -> NSView {
+    let switchControl = settingsSwitch()
+    switchControl.identifier = NSUserInterfaceItemIdentifier(identifier)
+    switchControl.state = isOn ? .on : .off
+    return switchRow(title, switchControl: switchControl, toolTip: toolTip)
+}
+
+func switcherAssignmentCollectionSwitches() -> [NSSwitch] {
     guard switcherAssignmentCollectionStack != nil else {
         return []
     }
-    return switcherAssignmentCollectionStack.arrangedSubviews.compactMap { $0 as? NSButton }
+    return switcherAssignmentCollectionStack.arrangedSubviews.compactMap { arrangedSubview in
+        if let switchControl = arrangedSubview as? NSSwitch {
+            return switchControl
+        }
+        return arrangedSubview.subviews.compactMap { $0 as? NSSwitch }.first
+    }
 }
 
 func selectedSwitcherAssignmentCollectionIDs() -> Set<String> {
@@ -437,8 +452,8 @@ func selectedSwitcherAssignmentCollectionIDs() -> Set<String> {
 }
 
 func selectedSwitcherAssignmentCollectionKeys() -> [String] {
-    switcherAssignmentCollectionCheckboxes().compactMap { checkbox in
-        checkbox.state == .on ? checkbox.identifier?.rawValue : nil
+    switcherAssignmentCollectionSwitches().compactMap { switchControl in
+        switchControl.state == .on ? switchControl.identifier?.rawValue : nil
     }
 }
 

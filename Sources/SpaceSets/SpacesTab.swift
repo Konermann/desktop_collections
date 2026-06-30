@@ -22,12 +22,10 @@ extension AppDelegate {
         spacesWindowIDField.widthAnchor.constraint(equalToConstant: 120).isActive = true
         spacesWindowIDField.toolTip = "Window ID for window-specific commands like Window Spaces or Move Window To Space."
 
-        spacesForceMoveCheckbox = NSButton(checkboxWithTitle: "Force", target: nil, action: nil)
-        spacesForceMoveCheckbox.toolTip = "Allow moving windows even when the source or target space is not a normal user space."
+        spacesForceMoveCheckbox = settingsSwitch()
 
-        spacesCloseMissionControlCheckbox = NSButton(checkboxWithTitle: "Close MC", target: nil, action: nil)
+        spacesCloseMissionControlCheckbox = settingsSwitch()
         spacesCloseMissionControlCheckbox.state = .on
-        spacesCloseMissionControlCheckbox.toolTip = "Close Mission Control after commands that need it."
 
         spacesWaitTimeField = NSTextField(string: String(format: "%.2f", spacesAPI.missionControlWaitTime))
         spacesWaitTimeField.widthAnchor.constraint(equalToConstant: 64).isActive = true
@@ -36,8 +34,16 @@ extension AppDelegate {
         optionsRow.addArrangedSubview(spacesScreenPopup)
         optionsRow.addArrangedSubview(spacesSpaceIDField)
         optionsRow.addArrangedSubview(spacesWindowIDField)
-        optionsRow.addArrangedSubview(spacesForceMoveCheckbox)
-        optionsRow.addArrangedSubview(spacesCloseMissionControlCheckbox)
+        optionsRow.addArrangedSubview(switchRow(
+            "Force",
+            switchControl: spacesForceMoveCheckbox,
+            toolTip: "Allow moving windows even when the source or target space is not a normal user space."
+        ))
+        optionsRow.addArrangedSubview(switchRow(
+            "Close MC",
+            switchControl: spacesCloseMissionControlCheckbox,
+            toolTip: "Close Mission Control after commands that need it."
+        ))
         optionsRow.addArrangedSubview(formLabel("MC Wait"))
         optionsRow.addArrangedSubview(spacesWaitTimeField)
         stack.addArrangedSubview(optionsRow)
