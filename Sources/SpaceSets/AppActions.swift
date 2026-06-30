@@ -33,6 +33,7 @@ func showSpaceSetsWindow() {
     }
     refreshSwitcherBlocklistControls()
     refreshSwitcherAssignmentControls()
+    scheduleSettingsWindowResize()
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
 }

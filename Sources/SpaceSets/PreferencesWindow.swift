@@ -38,7 +38,8 @@ func buildWindow() {
     let tabView = makeSettingsTabView()
     root.addArrangedSubview(tabView)
     tabView.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
-    tabView.heightAnchor.constraint(greaterThanOrEqualToConstant: 560).isActive = true
+    settingsTabViewHeightConstraint = tabView.heightAnchor.constraint(equalToConstant: 560)
+    settingsTabViewHeightConstraint.isActive = true
 
     statusLabel = copyableLabel("")
     statusLabel.font = .systemFont(ofSize: 12)
@@ -56,6 +57,7 @@ func makeSettingsTabView() -> NSTabView {
     let tabView = NSTabView()
     tabView.translatesAutoresizingMaskIntoConstraints = false
     tabView.tabViewType = .topTabsBezelBorder
+    tabView.delegate = self
 
     for tab in SettingsTab.allCases {
         let item = NSTabViewItem(identifier: tab.rawValue)
@@ -64,7 +66,78 @@ func makeSettingsTabView() -> NSTabView {
         tabView.addTabViewItem(item)
     }
 
+    settingsTabView = tabView
     return tabView
+}
+
+func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+    scheduleSettingsWindowResize(animated: true)
+}
+
+func scheduleSettingsWindowResize(animated: Bool = false) {
+    DispatchQueue.main.async { [weak self] in
+        self?.resizeSettingsWindowToSelectedTab(animated: animated)
+    }
+}
+
+func resizeSettingsWindowToSelectedTab(animated: Bool = false) {
+    guard let window,
+          let contentView = window.contentView,
+          let settingsTabView,
+          let settingsTabViewHeightConstraint,
+          let selectedView = settingsTabView.selectedTabViewItem?.view else {
+        return
+    }
+
+    contentView.layoutSubtreeIfNeeded()
+    selectedView.layoutSubtreeIfNeeded()
+
+    let contentWidth = max(contentView.bounds.width, window.minSize.width)
+    let currentTabHeight = max(settingsTabView.frame.height, settingsTabViewHeightConstraint.constant)
+    let currentContentHeight = max(contentView.bounds.height, window.minSize.height)
+    let tabChromeHeight = max(42, settingsTabView.frame.height - settingsTabView.contentRect.height)
+    let selectedContentHeight = selectedSettingsTabContentHeight(selectedView)
+    let desiredTabHeight = max(360, ceil(selectedContentHeight + tabChromeHeight))
+    var desiredContentHeight = currentContentHeight - currentTabHeight + desiredTabHeight
+
+    let screenVisibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+    let maxFrameHeight = max(window.minSize.height, (screenVisibleFrame?.height ?? 900) - 28)
+    let desiredFrameHeight = window.frameRect(forContentRect: NSRect(
+        x: 0,
+        y: 0,
+        width: contentWidth,
+        height: desiredContentHeight
+    )).height
+
+    if desiredFrameHeight > maxFrameHeight {
+        desiredContentHeight -= desiredFrameHeight - maxFrameHeight
+    }
+
+    desiredContentHeight = max(window.minSize.height, desiredContentHeight)
+    let adjustedTabHeight = max(360, desiredContentHeight - (currentContentHeight - currentTabHeight))
+    settingsTabViewHeightConstraint.constant = adjustedTabHeight
+    contentView.layoutSubtreeIfNeeded()
+
+    var frame = window.frame
+    let newFrameHeight = window.frameRect(forContentRect: NSRect(
+        x: 0,
+        y: 0,
+        width: contentWidth,
+        height: desiredContentHeight
+    )).height
+    frame.origin.y = frame.maxY - newFrameHeight
+    frame.size.height = newFrameHeight
+    window.setFrame(frame, display: true, animate: animated)
+}
+
+func selectedSettingsTabContentHeight(_ selectedView: NSView) -> CGFloat {
+    if let scrollView = selectedView as? NSScrollView,
+       let documentView = scrollView.documentView {
+        documentView.layoutSubtreeIfNeeded()
+        return documentView.fittingSize.height
+    }
+
+    return selectedView.fittingSize.height
 }
 
 func makeSettingsTabContent(for tab: SettingsTab) -> NSView {
@@ -372,11 +445,21 @@ func makeSwitcherAssignmentSection() -> NSView {
     switcherAssignmentToggleAllButton.bezelStyle = .rounded
     switcherAssignmentToggleAllButton.toolTip = "Toggle all collection targets for the next app you add. If Every Collection is checked, it takes precedence."
 
+    switcherAssignmentAddHighlightedButton = NSButton(title: "Add Highlighted", target: self, action: #selector(addHighlightedSwitcherAssignmentApps(_:)))
+    switcherAssignmentAddHighlightedButton.bezelStyle = .rounded
+    switcherAssignmentAddHighlightedButton.toolTip = "Add all highlighted apps to the checked collection targets."
+
+    switcherAssignmentClearHighlightsButton = NSButton(title: "Clear Highlights", target: self, action: #selector(clearHighlightedSwitcherAssignmentApps(_:)))
+    switcherAssignmentClearHighlightsButton.bezelStyle = .rounded
+    switcherAssignmentClearHighlightsButton.toolTip = "Remove all app highlights in this section."
+
     let refreshButton = NSButton(title: "Refresh Apps", target: self, action: #selector(refreshSwitcherAssignmentOptions(_:)))
     refreshButton.bezelStyle = .rounded
     refreshButton.toolTip = "Rescan currently running apps available for switcher collection assignment."
 
     controlsRow.addArrangedSubview(switcherAssignmentToggleAllButton)
+    controlsRow.addArrangedSubview(switcherAssignmentAddHighlightedButton)
+    controlsRow.addArrangedSubview(switcherAssignmentClearHighlightsButton)
     controlsRow.addArrangedSubview(refreshButton)
     stack.addArrangedSubview(controlsRow)
 

@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTabViewDelegate {
     static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
@@ -77,10 +77,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherSelectedIndexByCollectionID: [UUID: Int] = [:]
     var isSwitcherPreviewActivation = false
     var appUsageOrder: [String: TimeInterval] = [:]
+    var highlightedSwitcherAssignmentAppIDs: Set<String> = []
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
     var startAtLoginMenuItem: NSMenuItem!
+    var settingsTabView: NSTabView!
+    var settingsTabViewHeightConstraint: NSLayoutConstraint!
     var collectionTableView: NSTableView!
     var monitorStack: NSStackView!
     var previousShortcutField: ShortcutField!
@@ -94,6 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherAssignmentCandidateGrid: SwitcherAppGridView!
     var switcherAssignmentCollectionStack: NSStackView!
     var switcherAssignmentToggleAllButton: NSButton!
+    var switcherAssignmentAddHighlightedButton: NSButton!
+    var switcherAssignmentClearHighlightsButton: NSButton!
     var switcherAssignmentStack: NSStackView!
     var spacesScreenPopup: NSPopUpButton!
     var spacesSpaceIDField: NSTextField!

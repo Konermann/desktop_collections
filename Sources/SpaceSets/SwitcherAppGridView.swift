@@ -4,6 +4,7 @@ struct SwitcherAppGridItem {
     var id: String
     var title: String
     var icon: NSImage?
+    var isHighlighted = false
     var toolTip: String?
     var removeToolTip: String?
     var onActivate: (() -> Void)?
@@ -119,6 +120,7 @@ final class SwitcherAppGridItemView: NSView {
     private let imageView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let removeButton = NSButton(title: "", target: nil, action: nil)
+    private var isHovered = false
 
     override var isFlipped: Bool {
         true
@@ -150,7 +152,7 @@ final class SwitcherAppGridItemView: NSView {
         let removePoint = convert(point, to: removeButton)
         if !removeButton.isHidden,
            removeButton.bounds.contains(removePoint) {
-            return removeButton.hitTest(removePoint)
+            return removeButton
         }
 
         return self
@@ -217,13 +219,26 @@ final class SwitcherAppGridItemView: NSView {
             ]
         )
         addSubview(removeButton)
+        updateAppearance()
     }
 
     private func setHovered(_ hovered: Bool) {
-        layer?.backgroundColor = hovered ?
-            NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor :
-            NSColor.clear.cgColor
-        removeButton.isHidden = !hovered || item.onRemove == nil
+        isHovered = hovered
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        if item.isHighlighted {
+            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(isHovered ? 0.22 : 0.16).cgColor
+            layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.80).cgColor
+            layer?.borderWidth = 1.5
+        } else {
+            layer?.backgroundColor = isHovered ?
+                NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor :
+                NSColor.clear.cgColor
+            layer?.borderWidth = 0
+        }
+        removeButton.isHidden = !isHovered || item.onRemove == nil
     }
 
     @objc private func removeItem(_ sender: Any?) {

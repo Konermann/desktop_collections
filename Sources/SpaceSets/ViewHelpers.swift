@@ -90,18 +90,29 @@ func makeTabStack() -> NSStackView {
 }
 
 func makeTabContainer(_ stack: NSStackView) -> NSView {
+    let scrollView = NSScrollView()
+    scrollView.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.borderType = .noBorder
+    scrollView.drawsBackground = false
+    scrollView.hasVerticalScroller = true
+    scrollView.hasHorizontalScroller = false
+    scrollView.autohidesScrollers = true
+
     let container = NSView()
     container.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.documentView = container
+
     container.addSubview(stack)
 
     NSLayoutConstraint.activate([
+        container.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
         stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
         stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
         stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 16),
-        stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -16)
+        stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16)
     ])
 
-    return container
+    return scrollView
 }
 
 func formLabel(_ title: String) -> NSTextField {

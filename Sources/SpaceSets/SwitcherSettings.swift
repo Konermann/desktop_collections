@@ -16,7 +16,12 @@ extension AppDelegate {
     setStatus("Switcher assignment app list refreshed.")
 }
 
-func addSwitcherAssignedApp(_ entry: SwitcherKnownApp) {
+func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
+    guard !entries.isEmpty else {
+        setStatus("Highlight at least one app first.", isError: true)
+        return
+    }
+
     var collectionKeys = selectedSwitcherAssignmentCollectionKeys()
     guard !collectionKeys.isEmpty else {
         setStatus("Check at least one collection target first.", isError: true)
@@ -25,30 +30,68 @@ func addSwitcherAssignedApp(_ entry: SwitcherKnownApp) {
 
     if collectionKeys.contains(Self.switcherEveryCollectionKey) {
         collectionKeys = [Self.switcherEveryCollectionKey]
-    } else if isSwitcherApplicationAssignedToEveryCollection(entry.id) {
-        setStatus("\(entry.name) is assigned to Every Collection. Remove it there before assigning individual collections.", isError: true)
-        return
     }
 
-    var addedNames: [String] = []
-    var duplicateNames: [String] = []
-    for collectionKey in collectionKeys {
-        if addSwitcherApplication(entry, toCollectionKey: collectionKey) {
-            addedNames.append(switcherAssignmentTargetName(for: collectionKey))
-        } else {
-            duplicateNames.append(switcherAssignmentTargetName(for: collectionKey))
+    var addedCount = 0
+    var duplicateCount = 0
+    var skippedSharedNames: [String] = []
+    for entry in entries {
+        if collectionKeys != [Self.switcherEveryCollectionKey],
+           isSwitcherApplicationAssignedToEveryCollection(entry.id) {
+            skippedSharedNames.append(entry.name)
+            continue
+        }
+
+        for collectionKey in collectionKeys {
+            if addSwitcherApplication(entry, toCollectionKey: collectionKey) {
+                addedCount += 1
+            } else {
+                duplicateCount += 1
+            }
         }
     }
 
-    store.save(settings)
-    refreshSwitcherAssignmentControls()
-    refreshVisibleSwitcherAfterAssignmentChange()
-
-    if addedNames.isEmpty {
-        setStatus("\(entry.name) is already assigned to \(duplicateNames.joined(separator: ", ")).")
-    } else {
-        setStatus("Added \(entry.name) to \(addedNames.joined(separator: ", ")).")
+    if addedCount > 0 {
+        store.save(settings)
     }
+    refreshSwitcherAssignmentControls()
+    if addedCount > 0 {
+        refreshVisibleSwitcherAfterAssignmentChange()
+    }
+
+    if addedCount > 0 {
+        let targetNames = collectionKeys.map(switcherAssignmentTargetName).joined(separator: ", ")
+        setStatus("Added \(entries.count) highlighted app\(entries.count == 1 ? "" : "s") to \(targetNames).")
+    } else if !skippedSharedNames.isEmpty {
+        setStatus("\(skippedSharedNames.joined(separator: ", ")) already \(skippedSharedNames.count == 1 ? "is" : "are") assigned to Every Collection.", isError: true)
+    } else if duplicateCount > 0 {
+        setStatus("Highlighted app\(entries.count == 1 ? "" : "s") already assigned to the selected target\(collectionKeys.count == 1 ? "" : "s").")
+    } else {
+        setStatus("Nothing changed.")
+    }
+}
+
+@objc func addHighlightedSwitcherAssignmentApps(_ sender: Any?) {
+    addSwitcherAssignedApps(highlightedSwitcherAssignmentEntries())
+}
+
+@objc func clearHighlightedSwitcherAssignmentApps(_ sender: Any?) {
+    guard !highlightedSwitcherAssignmentAppIDs.isEmpty else {
+        return
+    }
+
+    highlightedSwitcherAssignmentAppIDs.removeAll()
+    refreshSwitcherAssignmentControls()
+    setStatus("Cleared app highlights.")
+}
+
+func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
+    if highlightedSwitcherAssignmentAppIDs.contains(entry.id) {
+        highlightedSwitcherAssignmentAppIDs.remove(entry.id)
+    } else {
+        highlightedSwitcherAssignmentAppIDs.insert(entry.id)
+    }
+    refreshSwitcherAssignmentControls()
 }
 
 @objc func addSelectedSwitcherBlockedApp(_ sender: Any?) {
@@ -165,21 +208,27 @@ func refreshSwitcherAssignmentControls() {
     guard switcherAssignmentCandidateGrid != nil,
           switcherAssignmentCollectionStack != nil,
           switcherAssignmentToggleAllButton != nil,
+          switcherAssignmentAddHighlightedButton != nil,
+          switcherAssignmentClearHighlightsButton != nil,
           switcherAssignmentStack != nil else {
         return
     }
 
     let checkedCollectionIDs = selectedSwitcherAssignmentCollectionIDs()
     let candidates = switcherAssignmentCandidateEntries()
+    let availableIDs = Set(candidates.map { $0.0.id })
+    highlightedSwitcherAssignmentAppIDs.formIntersection(availableIDs)
+
     switcherAssignmentCandidateGrid.items = candidates.map { entry, application in
         SwitcherAppGridItem(
             id: entry.id,
             title: entry.name,
             icon: application.icon,
-            toolTip: "Add \(entry.name) to the checked switcher collection targets.",
+            isHighlighted: highlightedSwitcherAssignmentAppIDs.contains(entry.id),
+            toolTip: "Click to highlight \(entry.name) for batch assignment.",
             removeToolTip: nil,
             onActivate: { [weak self] in
-                self?.addSwitcherAssignedApp(entry)
+                self?.toggleHighlightedSwitcherAssignmentApp(entry)
             },
             onRemove: nil
         )
@@ -187,8 +236,12 @@ func refreshSwitcherAssignmentControls() {
 
     rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
     switcherAssignmentToggleAllButton.isEnabled = !settings.configurations.isEmpty
+    switcherAssignmentAddHighlightedButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty &&
+        !settings.configurations.isEmpty
+    switcherAssignmentClearHighlightsButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty
 
     rebuildSwitcherAssignmentRows()
+    scheduleSettingsWindowResize()
 }
 
 @objc func toggleAllSwitcherAssignmentCollections(_ sender: Any?) {
@@ -262,6 +315,12 @@ func switcherAssignmentCandidateEntries() -> [(SwitcherKnownApp, NSRunningApplic
                 application
             )
         }
+}
+
+func highlightedSwitcherAssignmentEntries() -> [SwitcherKnownApp] {
+    switcherAssignmentCandidateEntries()
+        .map(\.0)
+        .filter { highlightedSwitcherAssignmentAppIDs.contains($0.id) }
 }
 
 func rebuildSwitcherAssignmentRows() {
