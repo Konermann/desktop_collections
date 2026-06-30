@@ -43,9 +43,12 @@ func showSpaceSetsWindow() {
     refreshSwitcherBlocklistControls()
     refreshSwitcherAssignmentControls()
     calculateInitialSettingsWindowSizeIfNeeded()
-    scheduleSettingsTabLayout()
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    scheduleSettingsTabLayout()
+    DispatchQueue.main.async { [weak self] in
+        self?.repairSettingsTabLayout(reason: "window shown")
+    }
     spacesetsDebugLog("show SpaceSets window selectedTab=\(settingsTabView?.selectedTabViewItem?.label ?? "<none>")", category: "Window")
 }
 

@@ -160,6 +160,7 @@ func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
             self?.refreshSwitcherAssignmentControls()
             self?.switcherAssignmentCandidateGrid?.layoutSubtreeIfNeeded()
             self?.switcherAssignmentCandidateGrid?.needsDisplay = true
+            self?.repairSettingsTabLayout(reason: "app switcher selected")
             self?.spacesetsLogAppSwitcherLayout(reason: "tab selected")
         }
     }
@@ -167,8 +168,29 @@ func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
 
 func scheduleSettingsTabLayout() {
     DispatchQueue.main.async { [weak self] in
-        self?.settingsTabView?.layoutSubtreeIfNeeded()
-        self?.scrollSelectedSettingsTabToTop()
+        self?.repairSettingsTabLayout(reason: "scheduled")
+        DispatchQueue.main.async { [weak self] in
+            self?.repairSettingsTabLayout(reason: "scheduled second pass")
+        }
+    }
+}
+
+func repairSettingsTabLayout(reason: String) {
+    window?.contentView?.layoutSubtreeIfNeeded()
+    settingsTabView?.layoutSubtreeIfNeeded()
+    relayoutSettingsTabScrollViews()
+    scrollSelectedSettingsTabToTop()
+    window?.displayIfNeeded()
+    spacesetsDebugLog("repaired settings tab layout reason=\(reason)", category: "Window")
+}
+
+func relayoutSettingsTabScrollViews() {
+    guard let settingsTabView else {
+        return
+    }
+
+    for item in settingsTabView.tabViewItems {
+        (item.view as? TabScrollView)?.relayoutDocument()
     }
 }
 
@@ -253,6 +275,7 @@ func simulatedSettingsTabContentHeight() -> CGFloat {
     for item in settingsTabView.tabViewItems {
         settingsTabView.selectTabViewItem(item)
         contentView.layoutSubtreeIfNeeded()
+        (item.view as? TabScrollView)?.relayoutDocument()
         item.view?.layoutSubtreeIfNeeded()
         let height = item.view.map(selectedSettingsTabContentHeight) ?? 0
         spacesetsDebugLog("simulated tab \(item.label) contentHeight=\(Int(height))", category: "Window")
@@ -262,10 +285,16 @@ func simulatedSettingsTabContentHeight() -> CGFloat {
 }
 
 func selectedSettingsTabContentHeight(_ selectedView: NSView) -> CGFloat {
+    if let scrollView = selectedView as? TabScrollView,
+       let documentView = scrollView.documentView as? TabDocumentView {
+        scrollView.relayoutDocument()
+        return documentView.preferredHeight(for: scrollView.contentView.bounds.width)
+    }
+
     if let scrollView = selectedView as? NSScrollView,
        let documentView = scrollView.documentView {
         documentView.layoutSubtreeIfNeeded()
-        return documentView.fittingSize.height
+        return max(documentView.frame.height, documentView.fittingSize.height)
     }
 
     return selectedView.fittingSize.height
@@ -276,6 +305,7 @@ func scrollSelectedSettingsTabToTop() {
         return
     }
 
+    (scrollView as? TabScrollView)?.relayoutDocument()
     scrollView.contentView.scroll(to: .zero)
     scrollView.reflectScrolledClipView(scrollView.contentView)
     spacesetsDebugLog("scrolled selected tab to top", category: "Window")

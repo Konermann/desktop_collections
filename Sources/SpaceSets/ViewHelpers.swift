@@ -17,9 +17,39 @@ final class SpaceSetsButton: NSButton {
 }
 
 extension AppDelegate {
-final class FlippedTabDocumentView: NSView {
+final class TabDocumentView: NSView {
+    weak var contentStack: NSStackView?
+
     override var isFlipped: Bool {
         true
+    }
+
+    func preferredHeight(for width: CGFloat) -> CGFloat {
+        let availableWidth = max(width - 32, 1)
+        contentStack?.frame.size.width = availableWidth
+        contentStack?.layoutSubtreeIfNeeded()
+        return ceil((contentStack?.fittingSize.height ?? 0) + 32)
+    }
+}
+
+final class TabScrollView: NSScrollView {
+    override func layout() {
+        super.layout()
+        relayoutDocument()
+    }
+
+    func relayoutDocument() {
+        guard let document = documentView as? TabDocumentView else {
+            return
+        }
+
+        let width = max(contentView.bounds.width, 1)
+        let height = max(contentView.bounds.height, document.preferredHeight(for: width))
+        document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        document.layoutSubtreeIfNeeded()
+        document.needsDisplay = true
+        contentView.needsDisplay = true
+        needsDisplay = true
     }
 }
 
@@ -115,7 +145,7 @@ func makeTabStack() -> NSStackView {
 }
 
 func makeTabContainer(_ stack: NSStackView) -> NSView {
-    let scrollView = NSScrollView()
+    let scrollView = TabScrollView()
     scrollView.translatesAutoresizingMaskIntoConstraints = false
     scrollView.borderType = .noBorder
     scrollView.drawsBackground = false
@@ -123,20 +153,19 @@ func makeTabContainer(_ stack: NSStackView) -> NSView {
     scrollView.hasHorizontalScroller = false
     scrollView.autohidesScrollers = true
 
-    let container = FlippedTabDocumentView()
-    container.translatesAutoresizingMaskIntoConstraints = false
+    let container = TabDocumentView()
+    container.contentStack = stack
     scrollView.documentView = container
 
     container.addSubview(stack)
 
     NSLayoutConstraint.activate([
-        container.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
         stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
         stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-        stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 16),
-        stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16)
+        stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 16)
     ])
 
+    scrollView.relayoutDocument()
     return scrollView
 }
 
