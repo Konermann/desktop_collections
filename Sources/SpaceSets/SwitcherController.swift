@@ -47,15 +47,30 @@ func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningAp
 }
 
 func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherCollectionRow] {
-    let runningRecords = switcherRunningAppRecords(includeBlocked: includeBlocked)
-    logSwitcherDuplicateAppRecords(runningRecords, context: "collection rows")
+    let profiler = SpaceSetsProfiler(
+        "Switcher.collectionRows",
+        metadata: "includeBlocked=\(includeBlocked)"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
+    let runningRecords = profiler.measure("running_records") {
+        switcherRunningAppRecords(includeBlocked: includeBlocked)
+    }
+    profiler.measure("log_duplicates") {
+        logSwitcherDuplicateAppRecords(runningRecords, context: "collection rows")
+    }
     var runningAppsByID: [String: NSRunningApplication] = [:]
-    for record in runningRecords {
-        if let existingApplication = runningAppsByID[record.id],
-           sortSwitcherApplications(existingApplication, record.application) {
-            continue
+    profiler.measure("index_running_apps", metadata: "records=\(runningRecords.count)") {
+        for record in runningRecords {
+            if let existingApplication = runningAppsByID[record.id],
+               sortSwitcherApplications(existingApplication, record.application) {
+                continue
+            }
+            runningAppsByID[record.id] = record.application
         }
-        runningAppsByID[record.id] = record.application
     }
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
@@ -70,32 +85,40 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
         !switcherRecord(record, isAssignedBy: globallyAssignedIDs, runningRecords: runningRecords)
     }
 
-    return settings.configurations.enumerated().map { configurationIndex, configuration in
-        var assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
-        assignedIDs.subtract(sharedIDs)
-        assignedIDs.formUnion(sharedIDs)
-        var applicationsByPID: [pid_t: NSRunningApplication] = [:]
-        for assignedID in assignedIDs {
-            if let application = switcherApplication(forStoredID: assignedID, runningRecords: runningRecords, runningAppsByID: runningAppsByID) {
-                applicationsByPID[application.processIdentifier] = application
+    let rows = profiler.measure(
+        "build_collection_rows",
+        metadata: "configs=\(settings.configurations.count) assignedIDs=\(globallyAssignedIDs.count) unknown=\(unknownRecords.count)"
+    ) {
+        settings.configurations.enumerated().map { configurationIndex, configuration in
+            var assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
+            assignedIDs.subtract(sharedIDs)
+            assignedIDs.formUnion(sharedIDs)
+            var applicationsByPID: [pid_t: NSRunningApplication] = [:]
+            for assignedID in assignedIDs {
+                if let application = switcherApplication(forStoredID: assignedID, runningRecords: runningRecords, runningAppsByID: runningAppsByID) {
+                    applicationsByPID[application.processIdentifier] = application
+                }
             }
-        }
 
-        if configurationIndex == 0 {
-            for record in unknownRecords {
-                applicationsByPID[record.application.processIdentifier] = record.application
+            if configurationIndex == 0 {
+                for record in unknownRecords {
+                    applicationsByPID[record.application.processIdentifier] = record.application
+                }
             }
+
+            let applications = Array(applicationsByPID.values)
+                .sorted(by: sortSwitcherApplications)
+
+            return SwitcherCollectionRow(
+                configurationIndex: configurationIndex,
+                configuration: configuration,
+                applications: applications
+            )
         }
-
-        let applications = Array(applicationsByPID.values)
-            .sorted(by: sortSwitcherApplications)
-
-        return SwitcherCollectionRow(
-            configurationIndex: configurationIndex,
-            configuration: configuration,
-            applications: applications
-        )
     }
+    let appCount = rows.reduce(0) { $0 + $1.applications.count }
+    profileResult = "result=ok records=\(runningRecords.count) rows=\(rows.count) apps=\(appCount) unknown=\(unknownRecords.count)"
+    return rows
 }
 
 func runningSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
@@ -111,74 +134,115 @@ func baseRunningSwitcherApplications() -> [NSRunningApplication] {
 }
 
 func switcherRunningAppRecords(includeBlocked: Bool = false) -> [SwitcherRunningAppRecord] {
-    let records = makeSwitcherRunningAppRecords(from: baseRunningSwitcherApplications())
+    let profiler = SpaceSetsProfiler(
+        "Switcher.runningRecords",
+        metadata: "includeBlocked=\(includeBlocked)"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
+    let baseApplications = profiler.measure("base_applications") {
+        baseRunningSwitcherApplications()
+    }
+    let records = profiler.measure("make_records", metadata: "baseApps=\(baseApplications.count)") {
+        makeSwitcherRunningAppRecords(from: baseApplications)
+    }
     guard !includeBlocked else {
+        profileResult = "result=ok records=\(records.count) filtered=false"
         return records
     }
 
     let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
-    return records.filter { record in
-        !switcherRecord(record, isAssignedBy: blockedIDs, runningRecords: records)
+    let filteredRecords = profiler.measure("filter_blocklist", metadata: "blockedIDs=\(blockedIDs.count)") {
+        records.filter { record in
+            !switcherRecord(record, isAssignedBy: blockedIDs, runningRecords: records)
+        }
     }
+    profileResult = "result=ok records=\(filteredRecords.count) beforeFilter=\(records.count) filtered=true"
+    return filteredRecords
 }
 
 func makeSwitcherRunningAppRecords(from applications: [NSRunningApplication]) -> [SwitcherRunningAppRecord] {
-    let parallShortcuts = parallShortcutApps()
-    let stableIDsByPID = applications.reduce(into: [pid_t: String]()) { result, application in
-        guard let stableID = switcherAppIdentifier(for: application) else {
-            return
-        }
-        result[application.processIdentifier] = stableID
+    let profiler = SpaceSetsProfiler(
+        "Switcher.makeRecords",
+        metadata: "applications=\(applications.count)"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
     }
 
-    let inspectablePIDs = applications.compactMap { application -> pid_t? in
-        guard let stableID = stableIDsByPID[application.processIdentifier],
-              !parallShortcutCandidates(
+    let parallShortcuts = profiler.measure("parall_shortcuts") {
+        parallShortcutApps()
+    }
+    let stableIDsByPID = profiler.measure("stable_ids") {
+        applications.reduce(into: [pid_t: String]()) { result, application in
+            guard let stableID = switcherAppIdentifier(for: application) else {
+                return
+            }
+            result[application.processIdentifier] = stableID
+        }
+    }
+
+    let inspectablePIDs = profiler.measure("find_parall_candidate_processes", metadata: "shortcuts=\(parallShortcuts.count)") {
+        applications.compactMap { application -> pid_t? in
+            guard let stableID = stableIDsByPID[application.processIdentifier],
+                  !parallShortcutCandidates(
+                    for: application,
+                    stableID: stableID,
+                    shortcuts: parallShortcuts
+                  ).isEmpty else {
+                return nil
+            }
+            return application.processIdentifier
+        }
+    }
+    let processEnvironmentLines = profiler.measure(
+        "inspect_process_environment",
+        metadata: "pids=\(inspectablePIDs.count)"
+    ) {
+        processInspectionLines(
+            forProcessIDs: inspectablePIDs,
+            includeEnvironment: true
+        )
+    }
+
+    let pendingRecords = profiler.measure("build_pending_records", metadata: "envLines=\(processEnvironmentLines.count)") {
+        applications.compactMap { application -> PendingSwitcherRunningAppRecord? in
+            guard let stableID = stableIDsByPID[application.processIdentifier] else {
+                return nil
+            }
+
+            var id = stableID
+            var aliases = switcherAppIdentifiers(for: application)
+            var displayNameOverride: String?
+            var iconPathOverride: String?
+
+            if let shortcut = parallShortcut(
                 for: application,
                 stableID: stableID,
-                shortcuts: parallShortcuts
-              ).isEmpty else {
-            return nil
+                shortcuts: parallShortcuts,
+                processLine: processEnvironmentLines[application.processIdentifier]
+            ) {
+                id = shortcut.bundleID
+                aliases.formUnion(shortcut.aliases)
+                displayNameOverride = shortcut.displayName
+                iconPathOverride = shortcut.bundlePath
+            }
+
+            aliases.insert(id)
+            aliases.insert(switcherRuntimeIdentifier(for: application, stableID: stableID))
+            return PendingSwitcherRunningAppRecord(
+                id: id,
+                stableID: stableID,
+                aliases: aliases,
+                application: application,
+                displayNameOverride: displayNameOverride,
+                iconPathOverride: iconPathOverride
+            )
         }
-        return application.processIdentifier
-    }
-    let processEnvironmentLines = processInspectionLines(
-        forProcessIDs: inspectablePIDs,
-        includeEnvironment: true
-    )
-
-    let pendingRecords = applications.compactMap { application -> PendingSwitcherRunningAppRecord? in
-        guard let stableID = stableIDsByPID[application.processIdentifier] else {
-            return nil
-        }
-
-        var id = stableID
-        var aliases = switcherAppIdentifiers(for: application)
-        var displayNameOverride: String?
-        var iconPathOverride: String?
-
-        if let shortcut = parallShortcut(
-            for: application,
-            stableID: stableID,
-            shortcuts: parallShortcuts,
-            processLine: processEnvironmentLines[application.processIdentifier]
-        ) {
-            id = shortcut.bundleID
-            aliases.formUnion(shortcut.aliases)
-            displayNameOverride = shortcut.displayName
-            iconPathOverride = shortcut.bundlePath
-        }
-
-        aliases.insert(id)
-        aliases.insert(switcherRuntimeIdentifier(for: application, stableID: stableID))
-        return PendingSwitcherRunningAppRecord(
-            id: id,
-            stableID: stableID,
-            aliases: aliases,
-            application: application,
-            displayNameOverride: displayNameOverride,
-            iconPathOverride: iconPathOverride
-        )
     }
 
     let idCounts = pendingRecords.reduce(into: [String: Int]()) { result, record in
@@ -190,33 +254,36 @@ func makeSwitcherRunningAppRecords(from applications: [NSRunningApplication]) ->
 
     var displayNamesByPID: [pid_t: String] = [:]
     var iconPathsByPID: [pid_t: String] = [:]
-    let records = pendingRecords.map { record -> SwitcherRunningAppRecord in
-        let usesRuntimeIdentifier = duplicatedIDs.contains(record.id)
-        let runtimeID = switcherRuntimeIdentifier(for: record.application, stableID: record.stableID)
-        var aliases = record.aliases
-        aliases.insert(runtimeID)
-        let id = usesRuntimeIdentifier ? runtimeID : record.id
+    let records = profiler.measure("finalize_records", metadata: "duplicates=\(duplicatedIDs.count)") {
+        pendingRecords.map { record -> SwitcherRunningAppRecord in
+            let usesRuntimeIdentifier = duplicatedIDs.contains(record.id)
+            let runtimeID = switcherRuntimeIdentifier(for: record.application, stableID: record.stableID)
+            var aliases = record.aliases
+            aliases.insert(runtimeID)
+            let id = usesRuntimeIdentifier ? runtimeID : record.id
 
-        if let displayNameOverride = record.displayNameOverride {
-            displayNamesByPID[record.application.processIdentifier] = displayNameOverride
-        }
-        if let iconPathOverride = record.iconPathOverride {
-            iconPathsByPID[record.application.processIdentifier] = iconPathOverride
-        }
+            if let displayNameOverride = record.displayNameOverride {
+                displayNamesByPID[record.application.processIdentifier] = displayNameOverride
+            }
+            if let iconPathOverride = record.iconPathOverride {
+                iconPathsByPID[record.application.processIdentifier] = iconPathOverride
+            }
 
-        return SwitcherRunningAppRecord(
-            id: id,
-            stableID: record.stableID,
-            aliases: aliases,
-            application: record.application,
-            usesRuntimeIdentifier: usesRuntimeIdentifier,
-            displayNameOverride: record.displayNameOverride,
-            iconPathOverride: record.iconPathOverride
-        )
+            return SwitcherRunningAppRecord(
+                id: id,
+                stableID: record.stableID,
+                aliases: aliases,
+                application: record.application,
+                usesRuntimeIdentifier: usesRuntimeIdentifier,
+                displayNameOverride: record.displayNameOverride,
+                iconPathOverride: record.iconPathOverride
+            )
+        }
     }
 
     switcherDisplayNameByPID = displayNamesByPID
     switcherIconPathByPID = iconPathsByPID
+    profileResult = "result=ok records=\(records.count) parallMatches=\(displayNamesByPID.count) runtimeFallbacks=\(records.filter(\.usesRuntimeIdentifier).count)"
     return records
 }
 
@@ -914,32 +981,55 @@ func buildSwitcherPanelIfNeeded() {
 }
 
 func renderSwitcherItems() {
+    let profiler = SpaceSetsProfiler(
+        "Switcher.renderItems",
+        metadata: "rows=\(switcherRows.count) selectedCollectionIndex=\(selectedSwitcherCollectionIndex) selectedItemIndex=\(selectedSwitcherIndex)"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     guard let switcherStack else {
+        profileResult = "result=no_stack"
         return
     }
 
-    for subview in switcherTitleOverlayView?.subviews ?? [] {
-        subview.removeFromSuperview()
+    profiler.measure("clear_title_overlay") {
+        for subview in switcherTitleOverlayView?.subviews ?? [] {
+            subview.removeFromSuperview()
+        }
     }
 
-    for subview in switcherStack.arrangedSubviews {
-        switcherStack.removeArrangedSubview(subview)
-        subview.removeFromSuperview()
+    profiler.measure("clear_rows", metadata: "oldRows=\(switcherStack.arrangedSubviews.count)") {
+        for subview in switcherStack.arrangedSubviews {
+            switcherStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
     }
 
     var renderedRows: [RenderedSwitcherRow] = []
-    for displayedRow in displayedSwitcherRows() {
-        let renderedRow = makeSwitcherRow(
-            row: displayedRow.row,
-            role: displayedRow.role
-        )
-        renderedRows.append(renderedRow)
-        switcherStack.addArrangedSubview(renderedRow.view)
+    let displayedRows = profiler.measure("displayed_rows") {
+        displayedSwitcherRows()
+    }
+    profiler.measure("make_rows", metadata: "displayedRows=\(displayedRows.count)") {
+        for displayedRow in displayedRows {
+            let renderedRow = makeSwitcherRow(
+                row: displayedRow.row,
+                role: displayedRow.role
+            )
+            renderedRows.append(renderedRow)
+            switcherStack.addArrangedSubview(renderedRow.view)
+        }
     }
 
-    for renderedRow in renderedRows {
-        addSwitcherTitleOverlay(for: renderedRow)
+    profiler.measure("title_overlays", metadata: "renderedRows=\(renderedRows.count)") {
+        for renderedRow in renderedRows {
+            addSwitcherTitleOverlay(for: renderedRow)
+        }
     }
+    let renderedAppCount = displayedRows.reduce(0) { $0 + $1.row.applications.count }
+    profileResult = "result=ok displayedRows=\(displayedRows.count) renderedApps=\(renderedAppCount)"
 }
 
 func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
@@ -968,6 +1058,11 @@ func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
 }
 
 func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitcherRow {
+    return SpaceSetsProfiler.measure(
+        "Switcher.makeRow",
+        thresholdMs: 6,
+        metadata: "role=\(role) collectionIndex=\(row.configurationIndex) apps=\(row.applications.count) collection=\"\(row.configuration.name)\""
+    ) {
     let isCurrentRow = row.configurationIndex == selectedSwitcherCollectionIndex
 
     let rowStack = NSStackView()
@@ -1035,6 +1130,7 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
         titleText: titleText,
         isCurrent: isCurrentRow
     )
+    }
 }
 
 func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
@@ -1135,23 +1231,44 @@ func makeSwitcherIcon(
 }
 
 func showSwitcherPanel() {
+    let profiler = SpaceSetsProfiler("Switcher.showPanel")
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     guard let panel = switcherPanel else {
+        profileResult = "result=no_panel"
         return
     }
 
-    let screen = switcherScreen()
+    let screen = profiler.measure("screen") {
+        switcherScreen()
+    }
     let screenFrame = screen.frame
-    let metrics = switcherLayoutMetrics(for: screen)
-    switcherContainerWidthConstraint?.constant = metrics.panelWidth
-    switcherContainerHeightConstraint?.constant = metrics.panelHeight
-    panel.setFrame(screenFrame, display: true)
-    panel.contentView?.layoutSubtreeIfNeeded()
-    NSApp.activate(ignoringOtherApps: true)
-    panel.makeKeyAndOrderFront(nil)
-    panel.makeFirstResponder(panel.contentView)
+    let metrics = profiler.measure("layout_metrics") {
+        switcherLayoutMetrics(for: screen)
+    }
+    profiler.measure("apply_frame", metadata: "panelWidth=\(Int(metrics.panelWidth)) panelHeight=\(Int(metrics.panelHeight))") {
+        switcherContainerWidthConstraint?.constant = metrics.panelWidth
+        switcherContainerHeightConstraint?.constant = metrics.panelHeight
+        panel.setFrame(screenFrame, display: true)
+    }
+    profiler.measure("layout_subtree") {
+        panel.contentView?.layoutSubtreeIfNeeded()
+    }
+    profiler.measure("activate_app") {
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    profiler.measure("order_panel") {
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(panel.contentView)
+    }
+    profileResult = "result=ok screenWidth=\(Int(screenFrame.width)) screenHeight=\(Int(screenFrame.height))"
 }
 
 func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics {
+    return SpaceSetsProfiler.measure("Switcher.layoutMetrics", thresholdMs: 2) {
     let visibleFrame = (screen ?? switcherScreen()).visibleFrame
     let displayedRows = displayedSwitcherRows()
     let maxAvailableWidth = max(280, visibleFrame.width - 80)
@@ -1177,6 +1294,7 @@ func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics
         iconRowWidth: iconRowWidth,
         iconColumns: iconColumns
     )
+    }
 }
 
 func switcherScreen() -> NSScreen {

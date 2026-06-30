@@ -54,32 +54,68 @@ func showSpaceSetsWindow() {
 }
 
 func showOrAdvanceWindowSwitcher() {
+    let profiler = SpaceSetsProfiler(
+        "WindowSwitcher.open",
+        metadata: "alreadyVisible=\(switcherPanel?.isVisible == true)"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     if switcherPanel?.isVisible == true {
-        selectSwitcherItem(offset: 1)
+        profiler.measure("advance_selection") {
+            selectSwitcherItem(offset: 1)
+        }
+        profileResult = "result=advanced"
         return
     }
 
-    captureSwitcherPreviousApplication()
-    captureSwitcherAppOrderSnapshot()
-    switcherSelectedIndexByCollectionID.removeAll()
-    invalidateSwitcherPlacementStatusCache()
-    switcherRows = availableSwitcherCollectionRows()
+    profiler.measure("capture_previous_application") {
+        captureSwitcherPreviousApplication()
+    }
+    profiler.measure("capture_app_order_snapshot") {
+        captureSwitcherAppOrderSnapshot()
+    }
+    profiler.measure("reset_switcher_state") {
+        switcherSelectedIndexByCollectionID.removeAll()
+        invalidateSwitcherPlacementStatusCache()
+    }
+    switcherRows = profiler.measure("load_collection_rows") {
+        availableSwitcherCollectionRows()
+    }
+    let rowCount = switcherRows.count
+    let appCount = switcherRows.reduce(0) { $0 + $1.applications.count }
     guard switcherRows.contains(where: { !$0.applications.isEmpty }) else {
         switcherPreviousApplication = nil
         switcherAppOrderSnapshot.removeAll()
         setStatus("No unblocked running apps are available for the switcher.", isError: true)
+        profileResult = "result=no_apps rows=\(rowCount) apps=\(appCount)"
         return
     }
 
-    selectedSwitcherCollectionIndex = selectedConfigurationIndex ?? 0
-    selectedSwitcherIndex = 0
-    refreshSelectedSwitcherItems()
-    lastSwitcherMouseMovementTime = 0
-    buildSwitcherPanelIfNeeded()
-    renderSwitcherItems()
-    showSwitcherPanel()
-    installSwitcherKeyMonitor()
-    previewSelectedSwitcherItem()
+    profiler.measure("select_initial_items", metadata: "rows=\(rowCount) apps=\(appCount)") {
+        selectedSwitcherCollectionIndex = selectedConfigurationIndex ?? 0
+        selectedSwitcherIndex = 0
+        refreshSelectedSwitcherItems()
+        lastSwitcherMouseMovementTime = 0
+    }
+    profiler.measure("build_panel_if_needed") {
+        buildSwitcherPanelIfNeeded()
+    }
+    profiler.measure("render_items") {
+        renderSwitcherItems()
+    }
+    profiler.measure("show_panel") {
+        showSwitcherPanel()
+    }
+    profiler.measure("install_input_monitors") {
+        installSwitcherKeyMonitor()
+    }
+    profiler.measure("preview_selected_item") {
+        previewSelectedSwitcherItem()
+    }
+    profileResult = "result=shown rows=\(rowCount) apps=\(appCount) selectedCollectionIndex=\(selectedSwitcherCollectionIndex) selectedItemIndex=\(selectedSwitcherIndex)"
 }
 
 }

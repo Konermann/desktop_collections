@@ -24,6 +24,11 @@ extension AppDelegate {
         for application: NSRunningApplication,
         configuration: DesktopConfiguration
     ) -> SwitcherAppPlacementStatus {
+        return SpaceSetsProfiler.measure(
+            "Switcher.placementStatus",
+            thresholdMs: 4,
+            metadata: "pid=\(application.processIdentifier) app=\"\(switcherAppName(for: application))\" collection=\"\(configuration.name)\""
+        ) {
         if desktopSpaceIDByDisplayID.isEmpty || managedDisplayIDByDisplayID.isEmpty {
             refreshDesktopSpaceCache()
         }
@@ -114,6 +119,7 @@ extension AppDelegate {
         )
         switcherPlacementStatusCache[cacheKey] = status
         return status
+        }
     }
 
     func switcherPlacementStatusCacheKey(
