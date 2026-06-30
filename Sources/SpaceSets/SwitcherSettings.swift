@@ -46,11 +46,13 @@ func refreshSwitcherCollectionBrowsingControl() {
 }
 
 @objc func refreshSwitcherBlocklistOptions(_ sender: Any?) {
+    clearSwitcherAppIdentityCaches()
     refreshSwitcherBlocklistControls()
     setStatus("Switcher app list refreshed.")
 }
 
 @objc func refreshSwitcherAssignmentOptions(_ sender: Any?) {
+    clearSwitcherAppIdentityCaches()
     refreshSwitcherAssignmentControls()
     setStatus("Switcher assignment app list refreshed.")
 }
@@ -255,7 +257,7 @@ func refreshSwitcherBlocklistControls() {
             switcherBlocklistPopup.addItem(withTitle: entry.name)
             let item = switcherBlocklistPopup.lastItem
             item?.representedObject = entry
-            item?.image = application.icon
+            item?.image = switcherIcon(for: application)
         }
         switcherBlocklistPopup.isEnabled = true
         switcherBlocklistAddButton.isEnabled = true
@@ -284,7 +286,7 @@ func refreshSwitcherAssignmentControls() {
         return SwitcherAppGridItem(
             id: appEntry.id,
             title: appEntry.name,
-            icon: application.icon,
+            icon: switcherIcon(for: application),
             isHighlighted: highlightedSwitcherAssignmentAppIDs.contains(appEntry.id),
             toolTip: "Click to highlight \(appEntry.name) for batch assignment.",
             removeToolTip: nil,
@@ -475,10 +477,21 @@ func switcherAssignmentTargetName(for collectionKey: String) -> String {
 }
 
 func switcherIcon(for entry: SwitcherKnownApp) -> NSImage {
-    if let runningApplication = switcherRunningAppRecords(includeBlocked: true).first(where: {
-        $0.aliases.contains(entry.id)
-    })?.application, let icon = runningApplication.icon {
-        return icon
+    let records = switcherRunningAppRecords(includeBlocked: true)
+    if let record = records.first(where: { $0.aliases.contains(entry.id) }) {
+        if let iconPath = record.iconPathOverride,
+           FileManager.default.fileExists(atPath: iconPath) {
+            return NSWorkspace.shared.icon(forFile: iconPath)
+        }
+        if let icon = record.application.icon {
+            return icon
+        }
+    }
+
+    if let shortcut = parallShortcutApps().first(where: {
+        $0.bundleID == entry.id || $0.bundlePath == entry.id
+    }) {
+        return NSWorkspace.shared.icon(forFile: shortcut.bundlePath)
     }
 
     if let bundleURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.id) {

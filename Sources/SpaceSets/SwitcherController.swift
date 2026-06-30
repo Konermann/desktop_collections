@@ -18,6 +18,17 @@ struct SwitcherRunningAppRecord {
     var aliases: Set<String>
     var application: NSRunningApplication
     var usesRuntimeIdentifier: Bool
+    var displayNameOverride: String?
+    var iconPathOverride: String?
+}
+
+private struct PendingSwitcherRunningAppRecord {
+    var id: String
+    var stableID: String
+    var aliases: Set<String>
+    var application: NSRunningApplication
+    var displayNameOverride: String?
+    var iconPathOverride: String?
 }
 
 struct SwitcherLayoutMetrics {
@@ -112,38 +123,101 @@ func switcherRunningAppRecords(includeBlocked: Bool = false) -> [SwitcherRunning
 }
 
 func makeSwitcherRunningAppRecords(from applications: [NSRunningApplication]) -> [SwitcherRunningAppRecord] {
+    let parallShortcuts = parallShortcutApps()
     let stableIDsByPID = applications.reduce(into: [pid_t: String]()) { result, application in
         guard let stableID = switcherAppIdentifier(for: application) else {
             return
         }
         result[application.processIdentifier] = stableID
     }
-    let stableIDCounts = stableIDsByPID.values.reduce(into: [String: Int]()) { result, stableID in
-        result[stableID, default: 0] += 1
-    }
-    let duplicatedStableIDs = Set(stableIDCounts.compactMap { stableID, count in
-        count > 1 ? stableID : nil
-    })
 
-    return applications.compactMap { application in
+    let inspectablePIDs = applications.compactMap { application -> pid_t? in
+        guard let stableID = stableIDsByPID[application.processIdentifier],
+              !parallShortcutCandidates(
+                for: application,
+                stableID: stableID,
+                shortcuts: parallShortcuts
+              ).isEmpty else {
+            return nil
+        }
+        return application.processIdentifier
+    }
+    let processEnvironmentLines = processInspectionLines(
+        forProcessIDs: inspectablePIDs,
+        includeEnvironment: true
+    )
+
+    let pendingRecords = applications.compactMap { application -> PendingSwitcherRunningAppRecord? in
         guard let stableID = stableIDsByPID[application.processIdentifier] else {
             return nil
         }
 
-        let usesRuntimeIdentifier = duplicatedStableIDs.contains(stableID)
-        let id = usesRuntimeIdentifier ?
-            switcherRuntimeIdentifier(for: application, stableID: stableID) :
-            stableID
+        var id = stableID
         var aliases = switcherAppIdentifiers(for: application)
+        var displayNameOverride: String?
+        var iconPathOverride: String?
+
+        if let shortcut = parallShortcut(
+            for: application,
+            stableID: stableID,
+            shortcuts: parallShortcuts,
+            processLine: processEnvironmentLines[application.processIdentifier]
+        ) {
+            id = shortcut.bundleID
+            aliases.formUnion(shortcut.aliases)
+            displayNameOverride = shortcut.displayName
+            iconPathOverride = shortcut.bundlePath
+        }
+
         aliases.insert(id)
-        return SwitcherRunningAppRecord(
+        aliases.insert(switcherRuntimeIdentifier(for: application, stableID: stableID))
+        return PendingSwitcherRunningAppRecord(
             id: id,
             stableID: stableID,
             aliases: aliases,
             application: application,
-            usesRuntimeIdentifier: usesRuntimeIdentifier
+            displayNameOverride: displayNameOverride,
+            iconPathOverride: iconPathOverride
         )
     }
+
+    let idCounts = pendingRecords.reduce(into: [String: Int]()) { result, record in
+        result[record.id, default: 0] += 1
+    }
+    let duplicatedIDs = Set(idCounts.compactMap { id, count in
+        count > 1 ? id : nil
+    })
+
+    var displayNamesByPID: [pid_t: String] = [:]
+    var iconPathsByPID: [pid_t: String] = [:]
+    let records = pendingRecords.map { record -> SwitcherRunningAppRecord in
+        let usesRuntimeIdentifier = duplicatedIDs.contains(record.id)
+        let runtimeID = switcherRuntimeIdentifier(for: record.application, stableID: record.stableID)
+        var aliases = record.aliases
+        aliases.insert(runtimeID)
+        let id = usesRuntimeIdentifier ? runtimeID : record.id
+
+        if let displayNameOverride = record.displayNameOverride {
+            displayNamesByPID[record.application.processIdentifier] = displayNameOverride
+        }
+        if let iconPathOverride = record.iconPathOverride {
+            iconPathsByPID[record.application.processIdentifier] = iconPathOverride
+        }
+
+        return SwitcherRunningAppRecord(
+            id: id,
+            stableID: record.stableID,
+            aliases: aliases,
+            application: record.application,
+            usesRuntimeIdentifier: usesRuntimeIdentifier,
+            displayNameOverride: record.displayNameOverride,
+            iconPathOverride: record.iconPathOverride
+        )
+    }
+
+    switcherDisplayNameByPID = displayNamesByPID
+    switcherIconPathByPID = iconPathsByPID
+    return records
 }
 
 func sortSwitcherApplications(_ lhs: NSRunningApplication, _ rhs: NSRunningApplication) -> Bool {
@@ -239,6 +313,82 @@ func switcherRuntimeIdentifier(for application: NSRunningApplication, stableID: 
     "__spacesets_runtime_pid__:\(application.processIdentifier):\(stableID)"
 }
 
+func parallShortcutCandidates(
+    for application: NSRunningApplication,
+    stableID: String,
+    shortcuts: [ParallShortcutApp]
+) -> [ParallShortcutApp] {
+    let executablePath = normalizedPath(application.executableURL)
+    let bundleIdentifier = application.bundleIdentifier
+    return shortcuts.filter { shortcut in
+        if shortcut.targetBundleID == bundleIdentifier {
+            return true
+        }
+        if let shortcutExecutablePath = shortcut.executablePath,
+           shortcutExecutablePath == executablePath {
+            return true
+        }
+        if let targetURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: shortcut.targetBundleID),
+           normalizedPath(targetURL) == stableID {
+            return true
+        }
+        return false
+    }
+}
+
+func parallShortcut(
+    for application: NSRunningApplication,
+    stableID: String,
+    shortcuts: [ParallShortcutApp],
+    processLine: String?
+) -> ParallShortcutApp? {
+    let candidates = parallShortcutCandidates(
+        for: application,
+        stableID: stableID,
+        shortcuts: shortcuts
+    )
+    guard !candidates.isEmpty,
+          let processLine,
+          processLine != "-" else {
+        return nil
+    }
+
+    let bundleMatches = candidates.filter { shortcut in
+        processLine.contains("__CFBundleIdentifier=\(shortcut.bundleID)") ||
+            processLine.contains("XPC_SERVICE_NAME=application.\(shortcut.bundleID).") ||
+            processLine.contains(shortcut.bundleID)
+    }
+    if bundleMatches.count == 1 {
+        return bundleMatches[0]
+    }
+
+    let pathMatches = candidates.filter { shortcut in
+        shortcutProcessMarkers(for: shortcut).contains { marker in
+            processLine.contains(marker)
+        }
+    }
+    if pathMatches.count == 1 {
+        return pathMatches[0]
+    }
+
+    return nil
+}
+
+func shortcutProcessMarkers(for shortcut: ParallShortcutApp) -> [String] {
+    var markers: [String] = []
+    if let homeDirectory = shortcut.homeDirectory {
+        markers.append(homeDirectory)
+    }
+    if let dataStoragePath = shortcut.dataStoragePath {
+        markers.append(dataStoragePath)
+    }
+    if let arguments = shortcut.arguments {
+        markers.append(arguments)
+        markers.append(arguments.replacingOccurrences(of: "\"", with: ""))
+    }
+    return markers.filter { !$0.isEmpty }
+}
+
 func normalizedPath(_ url: URL?) -> String? {
     guard let path = url?.standardizedFileURL.path,
           !path.isEmpty else {
@@ -288,7 +438,7 @@ func switcherRecord(
 }
 
 func switcherAppName(for record: SwitcherRunningAppRecord) -> String {
-    let name = switcherAppName(for: record.application)
+    let name = record.displayNameOverride ?? switcherAppName(for: record.application)
     guard record.usesRuntimeIdentifier else {
         return name
     }
@@ -296,11 +446,24 @@ func switcherAppName(for record: SwitcherRunningAppRecord) -> String {
 }
 
 func switcherAppName(for application: NSRunningApplication) -> String {
-    application.bundleURL?.deletingPathExtension().lastPathComponent ??
+    if let override = switcherDisplayNameByPID[application.processIdentifier] {
+        return override
+    }
+
+    return application.bundleURL?.deletingPathExtension().lastPathComponent ??
         application.localizedName ??
         application.bundleIdentifier ??
         application.executableURL?.lastPathComponent ??
         "Unknown App"
+}
+
+func switcherIcon(for application: NSRunningApplication) -> NSImage? {
+    if let iconPath = switcherIconPathByPID[application.processIdentifier],
+       FileManager.default.fileExists(atPath: iconPath) {
+        return NSWorkspace.shared.icon(forFile: iconPath)
+    }
+
+    return application.icon
 }
 
 func logSwitcherDuplicateAppRecords(_ records: [SwitcherRunningAppRecord], context: String) {
@@ -356,8 +519,10 @@ func switcherDiscoveryLogLine(for record: SwitcherRunningAppRecord) -> String {
         "bundleID=\(application.bundleIdentifier ?? "-")",
         "bundleURL=\(application.bundleURL?.path ?? "-")",
         "executableURL=\(application.executableURL?.path ?? "-")",
+        "iconPathOverride=\(record.iconPathOverride ?? "-")",
         "windowOwners=\(windowOwners.isEmpty ? "-" : windowOwners)",
         "command=\(processCommandLine(forProcessID: application.processIdentifier))",
+        "environment=\(processEnvironmentLine(forProcessID: application.processIdentifier))",
         "aliases=\(aliases)"
     ].joined(separator: " ")
 }
@@ -384,9 +549,55 @@ func visibleWindowOwnerNames(forProcessID processID: pid_t) -> [String] {
 }
 
 func processCommandLine(forProcessID processID: pid_t) -> String {
+    processInspectionLine(forProcessID: processID, includeEnvironment: false)
+}
+
+func processEnvironmentLine(forProcessID processID: pid_t) -> String {
+    processInspectionLine(forProcessID: processID, includeEnvironment: true)
+}
+
+func processInspectionLine(forProcessID processID: pid_t, includeEnvironment: Bool) -> String {
+    let lines = processInspectionLines(forProcessIDs: [processID], includeEnvironment: includeEnvironment)
+    return lines[processID] ?? "-"
+}
+
+func processInspectionLines(forProcessIDs processIDs: [pid_t], includeEnvironment: Bool) -> [pid_t: String] {
+    let uniqueProcessIDs = Array(Set(processIDs)).sorted()
+    guard !uniqueProcessIDs.isEmpty else {
+        return [:]
+    }
+
+    let cache = includeEnvironment ? switcherProcessEnvironmentLineCache : switcherProcessCommandLineCache
+    let missingProcessIDs = uniqueProcessIDs.filter { cache[$0] == nil }
+    if !missingProcessIDs.isEmpty {
+        let fetchedLines = fetchProcessInspectionLines(
+            forProcessIDs: missingProcessIDs,
+            includeEnvironment: includeEnvironment
+        )
+        if includeEnvironment {
+            switcherProcessEnvironmentLineCache.merge(fetchedLines) { _, new in new }
+        } else {
+            switcherProcessCommandLineCache.merge(fetchedLines) { _, new in new }
+        }
+    }
+
+    let updatedCache = includeEnvironment ? switcherProcessEnvironmentLineCache : switcherProcessCommandLineCache
+    return uniqueProcessIDs.reduce(into: [pid_t: String]()) { result, processID in
+        if let line = updatedCache[processID] {
+            result[processID] = line
+        }
+    }
+}
+
+func fetchProcessInspectionLines(forProcessIDs processIDs: [pid_t], includeEnvironment: Bool) -> [pid_t: String] {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/ps")
-    process.arguments = ["-p", String(processID), "-ww", "-o", "command="]
+    var arguments = ["-p", processIDs.map(String.init).joined(separator: ","), "-ww"]
+    if includeEnvironment {
+        arguments.append("-E")
+    }
+    arguments.append(contentsOf: ["-o", "pid=,command="])
+    process.arguments = arguments
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = Pipe()
@@ -395,15 +606,28 @@ func processCommandLine(forProcessID processID: pid_t) -> String {
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            return "-"
+            return [:]
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: " ")
-            ?? "-"
+        let output = String(data: data, encoding: .utf8) ?? ""
+        return output
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .reduce(into: [pid_t: String]()) { result, rawLine in
+                let line = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
+                let pieces = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+                guard pieces.count == 2,
+                      let processID = Int32(pieces[0]) else {
+                    return
+                }
+
+                result[processID] = String(pieces[1])
+            }
     } catch {
-        return "ps failed: \(error.localizedDescription)"
+        spacesetsDebugLog(
+            "ps failed includeEnvironment=\(includeEnvironment): \(error.localizedDescription)",
+            category: "SwitcherDiscovery"
+        )
+        return [:]
     }
 }
 
@@ -885,7 +1109,7 @@ func makeSwitcherIcon(
     tile.addSubview(content)
 
     let imageView = NSImageView()
-    imageView.image = application.icon
+    imageView.image = switcherIcon(for: application)
     imageView.imageScaling = .scaleProportionallyUpOrDown
     imageView.widthAnchor.constraint(equalToConstant: 64).isActive = true
     imageView.heightAnchor.constraint(equalToConstant: 64).isActive = true

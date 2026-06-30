@@ -92,6 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var pendingSettingsScrollRestorePasses = 0
     var lastSwitcherDuplicateLogSignature: String?
     var lastSwitcherDuplicateLogTime: TimeInterval = 0
+    var switcherDisplayNameByPID: [pid_t: String] = [:]
+    var switcherIconPathByPID: [pid_t: String] = [:]
+    var switcherProcessCommandLineCache: [pid_t: String] = [:]
+    var switcherProcessEnvironmentLineCache: [pid_t: String] = [:]
+    var switcherParallShortcutAppsCache: [ParallShortcutApp]?
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
