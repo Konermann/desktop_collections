@@ -79,7 +79,6 @@ func showOrAdvanceWindowSwitcher() {
     }
     profiler.measure("reset_switcher_state") {
         switcherSelectedIndexByCollectionID.removeAll()
-        invalidateSwitcherPlacementStatusCache()
     }
     switcherRows = profiler.measure("load_collection_rows") {
         availableSwitcherCollectionRows()
@@ -104,7 +103,9 @@ func showOrAdvanceWindowSwitcher() {
         buildSwitcherPanelIfNeeded()
     }
     profiler.measure("render_items") {
+        shouldDeferMissingSwitcherPlacementStatus = true
         renderSwitcherItems()
+        shouldDeferMissingSwitcherPlacementStatus = false
     }
     profiler.measure("show_panel") {
         showSwitcherPanel()
@@ -112,6 +113,7 @@ func showOrAdvanceWindowSwitcher() {
     profiler.measure("install_input_monitors") {
         installSwitcherKeyMonitor()
     }
+    scheduleSwitcherPlacementStatusRefresh()
     profiler.measure("preview_selected_item") {
         previewSelectedSwitcherItem()
     }

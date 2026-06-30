@@ -88,6 +88,15 @@ func activeShortcuts(excluding excludedShortcut: KeyboardShortcut) -> [KeyboardS
 }
 
 func refreshShortcutFields() {
+    guard previousShortcutField != nil,
+          nextShortcutField != nil,
+          showShortcutField != nil,
+          restoreShortcutField != nil,
+          windowSwitcherShortcutField != nil,
+          nativeCommandTabShortcutField != nil else {
+        return
+    }
+
     previousShortcutField.setShortcut(currentPreviousShortcut)
     nextShortcutField.setShortcut(currentNextShortcut)
     showShortcutField.setShortcut(currentShowShortcut)

@@ -54,6 +54,9 @@ final class TabScrollView: NSScrollView {
 }
 
 func reloadCollectionTable() {
+    guard collectionTableView != nil else {
+        return
+    }
     collectionTableView.reloadData()
 }
 

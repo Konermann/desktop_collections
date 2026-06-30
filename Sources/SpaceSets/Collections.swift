@@ -248,9 +248,14 @@ func controlTextDidEndEditing(_ notification: Notification) {
 }
 
 func refreshAll() {
+    refreshStartAtLoginMenuItem()
+    guard collectionTableView != nil,
+          monitorStack != nil else {
+        return
+    }
+
     reloadCollectionTable()
     refreshShortcutFields()
-    refreshStartAtLoginMenuItem()
     refreshSwitcherAutoHighlightControl()
     refreshSwitcherCollectionBrowsingControl()
     refreshSwitcherAssignmentControls()
@@ -269,6 +274,10 @@ func refreshAll() {
 }
 
 func rebuildMonitorRows() {
+    guard monitorStack != nil else {
+        return
+    }
+
     for subview in monitorStack.arrangedSubviews {
         monitorStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()

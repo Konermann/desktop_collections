@@ -122,6 +122,67 @@ extension AppDelegate {
         }
     }
 
+    func switcherPlacementStatusForRendering(
+        application: NSRunningApplication,
+        configuration: DesktopConfiguration
+    ) -> SwitcherAppPlacementStatus {
+        if shouldDeferMissingSwitcherPlacementStatus {
+            return cachedSwitcherPlacementStatus(for: application, configuration: configuration) ??
+                pendingSwitcherPlacementStatus(for: application, configuration: configuration)
+        }
+
+        return switcherPlacementStatus(for: application, configuration: configuration)
+    }
+
+    func cachedSwitcherPlacementStatus(
+        for application: NSRunningApplication,
+        configuration: DesktopConfiguration
+    ) -> SwitcherAppPlacementStatus? {
+        switcherPlacementStatusCache[switcherPlacementStatusCacheKey(
+            application: application,
+            configuration: configuration
+        )]
+    }
+
+    func pendingSwitcherPlacementStatus(
+        for application: NSRunningApplication,
+        configuration: DesktopConfiguration
+    ) -> SwitcherAppPlacementStatus {
+        SwitcherAppPlacementStatus(
+            isMisplaced: false,
+            note: "",
+            detail: "\(switcherAppName(for: application)): desktop placement is still being checked."
+        )
+    }
+
+    func scheduleSwitcherPlacementStatusRefresh() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  self.switcherPanel?.isVisible == true else {
+                return
+            }
+
+            let profiler = SpaceSetsProfiler(
+                "Switcher.refreshPlacementAfterShow",
+                metadata: "displayedRows=\(self.displayedSwitcherRows().count)"
+            )
+            let displayedRows = self.displayedSwitcherRows()
+            let appCount = displayedRows.reduce(0) { $0 + $1.row.applications.count }
+            self.invalidateSwitcherPlacementStatusCache()
+            for displayedRow in displayedRows {
+                for application in displayedRow.row.applications {
+                    _ = self.switcherPlacementStatus(
+                        for: application,
+                        configuration: displayedRow.row.configuration
+                    )
+                }
+            }
+            self.renderSwitcherItems()
+            self.showSwitcherPanel()
+            profiler.end("result=ok apps=\(appCount)")
+        }
+    }
+
     func switcherPlacementStatusCacheKey(
         application: NSRunningApplication,
         configuration: DesktopConfiguration

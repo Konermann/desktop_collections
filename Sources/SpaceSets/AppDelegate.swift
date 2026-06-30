@@ -79,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherSelectedIndexByCollectionID: [UUID: Int] = [:]
     var switcherPlacementStatusCache: [String: SwitcherAppPlacementStatus] = [:]
     var switcherPlacementStatusCacheGeneration = 0
+    var shouldDeferMissingSwitcherPlacementStatus = false
     var isSwitcherPreviewActivation = false
     var appUsageOrder: [String: TimeInterval] = [:]
     var highlightedSwitcherAssignmentAppIDs: Set<String> = []

@@ -1111,8 +1111,8 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
         iconFlow.addSubview(emptyLabel)
     } else {
         for (index, application) in row.applications.enumerated() {
-            let placementStatus = switcherPlacementStatus(
-                for: application,
+            let placementStatus = switcherPlacementStatusForRendering(
+                application: application,
                 configuration: row.configuration
             )
             iconFlow.addSubview(makeSwitcherIcon(

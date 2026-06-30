@@ -171,12 +171,24 @@ var currentNativeCommandTabShortcut: KeyboardShortcut {
 }
 
 var isEditingShortcut: Bool {
-        window?.firstResponder === previousShortcutField ||
-        window?.firstResponder === nextShortcutField ||
-        window?.firstResponder === showShortcutField ||
-        window?.firstResponder === restoreShortcutField ||
-        window?.firstResponder === windowSwitcherShortcutField ||
-        window?.firstResponder === nativeCommandTabShortcutField
+    guard let firstResponder = window?.firstResponder else {
+        return false
+    }
+
+    let shortcutFields: [ShortcutField?] = [
+        previousShortcutField,
+        nextShortcutField,
+        showShortcutField,
+        restoreShortcutField,
+        windowSwitcherShortcutField,
+        nativeCommandTabShortcutField
+    ]
+    return shortcutFields.contains { field in
+        guard let field else {
+            return false
+        }
+        return firstResponder === field || firstResponder === field.currentEditor()
+    }
 }
 
 }
