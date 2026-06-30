@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var isRefreshingSelection = false
     var switcherPanel: SwitcherPanel?
     var switcherStack: NSStackView?
+    var switcherTitleOverlayView: NSView?
     var switcherContainerWidthConstraint: NSLayoutConstraint?
     var switcherContainerHeightConstraint: NSLayoutConstraint?
     var switcherRows: [SwitcherCollectionRow] = []

@@ -5,6 +5,13 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
+struct RenderedSwitcherRow {
+    var view: NSView
+    var titlePlaceholder: NSTextField
+    var titleText: String
+    var isCurrent: Bool
+}
+
 extension AppDelegate {
 func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
     let selectedID = selectedConfiguration?.id
@@ -373,6 +380,12 @@ func buildSwitcherPanelIfNeeded() {
     stack.translatesAutoresizingMaskIntoConstraints = false
     effectView.addSubview(stack)
 
+    let titleOverlayView = SwitcherPassThroughOverlayView()
+    titleOverlayView.wantsLayer = true
+    titleOverlayView.layer?.zPosition = 10_000
+    titleOverlayView.translatesAutoresizingMaskIntoConstraints = false
+    effectView.addSubview(titleOverlayView)
+
     overlayView.addSubview(effectView)
     overlayView.switcherContentView = effectView
 
@@ -389,11 +402,16 @@ func buildSwitcherPanelIfNeeded() {
         stack.leadingAnchor.constraint(greaterThanOrEqualTo: effectView.leadingAnchor, constant: 14),
         stack.trailingAnchor.constraint(lessThanOrEqualTo: effectView.trailingAnchor, constant: -14),
         stack.topAnchor.constraint(greaterThanOrEqualTo: effectView.topAnchor, constant: 14),
-        stack.bottomAnchor.constraint(lessThanOrEqualTo: effectView.bottomAnchor, constant: -14)
+        stack.bottomAnchor.constraint(lessThanOrEqualTo: effectView.bottomAnchor, constant: -14),
+        titleOverlayView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
+        titleOverlayView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
+        titleOverlayView.topAnchor.constraint(equalTo: effectView.topAnchor),
+        titleOverlayView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
     ])
 
     switcherPanel = panel
     switcherStack = stack
+    switcherTitleOverlayView = titleOverlayView
     switcherContainerWidthConstraint = widthConstraint
     switcherContainerHeightConstraint = heightConstraint
 }
@@ -403,16 +421,27 @@ func renderSwitcherItems() {
         return
     }
 
+    for subview in switcherTitleOverlayView?.subviews ?? [] {
+        subview.removeFromSuperview()
+    }
+
     for subview in switcherStack.arrangedSubviews {
         switcherStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
     }
 
+    var renderedRows: [RenderedSwitcherRow] = []
     for displayedRow in displayedSwitcherRows() {
-        switcherStack.addArrangedSubview(makeSwitcherRow(
+        let renderedRow = makeSwitcherRow(
             row: displayedRow.row,
             role: displayedRow.role
-        ))
+        )
+        renderedRows.append(renderedRow)
+        switcherStack.addArrangedSubview(renderedRow.view)
+    }
+
+    for renderedRow in renderedRows {
+        addSwitcherTitleOverlay(for: renderedRow)
     }
 }
 
@@ -441,7 +470,7 @@ func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
     }
 }
 
-func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
+func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitcherRow {
     let isCurrentRow = row.configurationIndex == selectedSwitcherCollectionIndex
 
     let rowStack = NSStackView()
@@ -459,12 +488,11 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
         labelPrefix = ""
     }
 
-    let title = SwitcherLabelField(labelWithString: "\(labelPrefix)\(row.configuration.name)")
+    let titleText = "\(labelPrefix)\(row.configuration.name)"
+    let title = SwitcherLabelField(labelWithString: titleText)
     title.font = isCurrentRow ? .boldSystemFont(ofSize: 12) : .systemFont(ofSize: 11, weight: .medium)
-    title.textColor = isCurrentRow ? .labelColor : .secondaryLabelColor
+    title.textColor = .clear
     title.alignment = .center
-    title.wantsLayer = true
-    title.layer?.zPosition = 100
     title.setContentHuggingPriority(.required, for: .horizontal)
     title.setContentCompressionResistancePriority(.required, for: .horizontal)
     rowStack.addArrangedSubview(title)
@@ -500,7 +528,35 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
         }
     }
 
-    return rowStack
+    return RenderedSwitcherRow(
+        view: rowStack,
+        titlePlaceholder: title,
+        titleText: titleText,
+        isCurrent: isCurrentRow
+    )
+}
+
+func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
+    guard let switcherTitleOverlayView else {
+        return
+    }
+
+    let title = SwitcherLabelField(labelWithString: renderedRow.titleText)
+    title.translatesAutoresizingMaskIntoConstraints = false
+    title.font = renderedRow.isCurrent ? .boldSystemFont(ofSize: 12) : .systemFont(ofSize: 11, weight: .medium)
+    title.textColor = renderedRow.isCurrent ? .labelColor : .secondaryLabelColor
+    title.alignment = .center
+    title.wantsLayer = true
+    title.layer?.zPosition = 10_001
+    title.setContentHuggingPriority(.required, for: .horizontal)
+    title.setContentCompressionResistancePriority(.required, for: .horizontal)
+    switcherTitleOverlayView.addSubview(title)
+
+    NSLayoutConstraint.activate([
+        title.centerXAnchor.constraint(equalTo: renderedRow.titlePlaceholder.centerXAnchor),
+        title.centerYAnchor.constraint(equalTo: renderedRow.titlePlaceholder.centerYAnchor),
+        title.widthAnchor.constraint(lessThanOrEqualTo: switcherTitleOverlayView.widthAnchor, constant: -28)
+    ])
 }
 
 func makeSwitcherIcon(

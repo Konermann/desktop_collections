@@ -116,6 +116,12 @@ final class SwitcherLabelField: NSTextField {
     }
 }
 
+final class SwitcherPassThroughOverlayView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
 final class SwitcherIconView: NSView {
     var isSelected = false {
         didSet {
