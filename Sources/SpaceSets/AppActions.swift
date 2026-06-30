@@ -72,7 +72,7 @@ func showSpaceSetsWindow() {
     DispatchQueue.main.async { [weak self] in
         self?.repairSettingsTabLayout(reason: "window shown")
     }
-    spacesetsDebugLog("show SpaceSets window selectedTab=\(settingsTabView?.selectedTabViewItem?.label ?? "<none>")", category: "Window")
+    spacesetsDebugLog("show SpaceSets window selectedTab=\(selectedSettingsTab()?.title ?? "<none>")", category: "Window")
     profileResult = "result=shown selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
 }
 

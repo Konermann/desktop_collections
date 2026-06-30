@@ -21,6 +21,7 @@ swiftc \
   -framework ApplicationServices \
   -framework Carbon \
   -framework ServiceManagement \
+  -framework SwiftUI \
   -o "$MACOS_DIR/SpaceSets" \
   "$ROOT_DIR"/Sources/SpaceSets/*.swift
 

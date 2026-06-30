@@ -184,13 +184,12 @@ func monitorLabelView(for display: DisplayInfo, index: Int) -> NSView {
 }
 
 func setStatus(_ message: String, isError: Bool = false) {
-    guard statusLabel != nil else {
-        spacesetsDebugLog("\(isError ? "error" : "status"): \(message)", category: "Status")
-        return
+    settingsWindowModel.setStatus(message, isError: isError)
+    if statusLabel != nil {
+        statusLabel.stringValue = message
+        statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
     }
 
-    statusLabel.stringValue = message
-    statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
     spacesetsDebugLog("\(isError ? "error" : "status"): \(message)", category: "Status")
 }
 

@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSTabViewDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
@@ -167,7 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var isPreparingCollectionNameEdit = false
     var settingsWindowDidCalculateInitialSize = false
     var isCalculatingSettingsWindowSize = false
-    var builtSettingsTabs: Set<SettingsTab> = []
+    let settingsWindowModel = SettingsWindowModel()
+    var selectedSettingsTabValue: SettingsTab = .collections
+    var settingsTabContentViews: [SettingsTab: NSView] = [:]
     var isSettingsTabLayoutScheduled = false
     var settingsWindowMouseMonitor: Any?
     var pendingSettingsScrollTabIdentifier: String?
@@ -205,8 +207,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var window: NSWindow!
     var statusItem: NSStatusItem!
     var startAtLoginMenuItem: NSMenuItem!
-    var settingsTabView: NSTabView!
-    var settingsTabViewHeightConstraint: NSLayoutConstraint!
     var startAtLoginCheckbox: NSSwitch!
     var collectionTableView: NSTableView!
     var monitorStack: NSStackView!
