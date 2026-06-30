@@ -190,7 +190,7 @@ func makeCollectionsTab() -> NSView {
     removeButton.widthAnchor.constraint(equalToConstant: 32).isActive = true
     removeButton.toolTip = "Delete the selected desktop collection."
 
-    let renameButton = NSButton(title: "Rename", target: self, action: #selector(renameSelectedCollection(_:)))
+    let renameButton = SpaceSetsButton(title: "Rename", target: self, action: #selector(renameSelectedCollection(_:)))
     renameButton.bezelStyle = .rounded
     renameButton.toolTip = "Rename the selected desktop collection."
 

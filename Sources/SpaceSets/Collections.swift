@@ -13,13 +13,17 @@ private final class CollectionNameTextField: NSTextField {
         true
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(point) ? self : nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         if isEditable {
             super.mouseDown(with: event)
             return
         }
 
-        if event.clickCount >= 2 {
+        if event.clickCount >= 2 || window?.firstResponder !== self {
             onEditRow?(tag)
         } else {
             onSelectRow?(tag)

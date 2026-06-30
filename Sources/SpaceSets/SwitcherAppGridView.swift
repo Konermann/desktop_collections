@@ -29,6 +29,7 @@ final class SwitcherAppGridView: NSView {
     private let itemSize = NSSize(width: 82, height: 96)
     private let itemSpacing: CGFloat = 10
     private var itemViews: [SwitcherAppGridItemView] = []
+    private var heightConstraint: NSLayoutConstraint?
     private let emptyLabel = NSTextField(labelWithString: "")
 
     override var isFlipped: Bool {
@@ -53,11 +54,13 @@ final class SwitcherAppGridView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         invalidateIntrinsicContentSize()
+        updateHeight(for: newSize.width)
         layoutItems(width: newSize.width)
     }
 
     override func layout() {
         super.layout()
+        updateHeight(for: bounds.width)
         layoutItems(width: bounds.width)
     }
 
@@ -69,7 +72,7 @@ final class SwitcherAppGridView: NSView {
         layoutItems(width: bounds.width)
         for itemView in itemViews.reversed() {
             if itemView.frame.contains(point) {
-                return itemView
+                return self
             }
         }
 
@@ -85,19 +88,39 @@ final class SwitcherAppGridView: NSView {
         true
     }
 
-    private func layoutItems(width: CGFloat) {
-        if items.isEmpty {
-            emptyLabel.frame = NSRect(x: 0, y: 0, width: width, height: 22)
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let index = itemIndex(at: point),
+              items.indices.contains(index) else {
+            super.mouseDown(with: event)
             return
         }
 
+        let item = items[index]
+        let localPoint = NSPoint(
+            x: point.x - itemFrame(at: index, width: bounds.width).origin.x,
+            y: point.y - itemFrame(at: index, width: bounds.width).origin.y
+        )
+        if item.onRemove != nil,
+           removeButtonFrame.contains(localPoint) {
+            item.onRemove?()
+            return
+        }
+
+        item.onActivate?()
+    }
+
+    private func layoutItems(width: CGFloat) {
+        if items.isEmpty {
+            emptyLabel.frame = NSRect(x: 0, y: 0, width: width, height: 22)
+            updateHeight(for: width)
+            return
+        }
+
+        updateHeight(for: width)
         let columns = columnCount(for: width)
         for (index, itemView) in itemViews.enumerated() {
-            let column = index % columns
-            let row = index / columns
-            let x = CGFloat(column) * (itemSize.width + itemSpacing)
-            let y = CGFloat(row) * (itemSize.height + itemSpacing)
-            itemView.frame = NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+            itemView.frame = itemFrame(at: index, width: width, columns: columns)
             itemView.needsLayout = true
             itemView.layoutSubtreeIfNeeded()
         }
@@ -114,6 +137,10 @@ final class SwitcherAppGridView: NSView {
 
     private func configure() {
         translatesAutoresizingMaskIntoConstraints = false
+        let heightConstraint = heightAnchor.constraint(equalToConstant: calculatedHeight(for: 760))
+        heightConstraint.priority = .defaultHigh
+        heightConstraint.isActive = true
+        self.heightConstraint = heightConstraint
 
         emptyLabel.isSelectable = true
         emptyLabel.textColor = .secondaryLabelColor
@@ -136,12 +163,58 @@ final class SwitcherAppGridView: NSView {
         }
 
         invalidateIntrinsicContentSize()
+        updateHeight(for: bounds.width > 0 ? bounds.width : 760)
         layoutItems(width: bounds.width > 0 ? bounds.width : 760)
     }
 
     private func columnCount(for width: CGFloat) -> Int {
         let effectiveWidth = max(width, itemSize.width)
         return max(1, Int((effectiveWidth + itemSpacing) / (itemSize.width + itemSpacing)))
+    }
+
+    private var removeButtonFrame: NSRect {
+        NSRect(x: itemSize.width - 24, y: 2, width: 22, height: 22)
+    }
+
+    private func itemIndex(at point: NSPoint) -> Int? {
+        guard !items.isEmpty else {
+            return nil
+        }
+
+        let columns = columnCount(for: bounds.width)
+        let column = Int(point.x / (itemSize.width + itemSpacing))
+        let row = Int(point.y / (itemSize.height + itemSpacing))
+        guard column >= 0,
+              column < columns,
+              row >= 0 else {
+            return nil
+        }
+
+        let index = row * columns + column
+        guard items.indices.contains(index),
+              itemFrame(at: index, width: bounds.width, columns: columns).contains(point) else {
+            return nil
+        }
+        return index
+    }
+
+    private func itemFrame(at index: Int, width: CGFloat, columns existingColumns: Int? = nil) -> NSRect {
+        let columns = existingColumns ?? columnCount(for: width)
+        let column = index % columns
+        let row = index / columns
+        let x = CGFloat(column) * (itemSize.width + itemSpacing)
+        let y = CGFloat(row) * (itemSize.height + itemSpacing)
+        return NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+    }
+
+    private func updateHeight(for width: CGFloat) {
+        let effectiveWidth = width > 0 ? width : 760
+        let height = ceil(calculatedHeight(for: effectiveWidth))
+        guard abs((heightConstraint?.constant ?? 0) - height) > 0.5 else {
+            return
+        }
+
+        heightConstraint?.constant = height
     }
 }
 

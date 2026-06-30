@@ -5,6 +5,12 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
+final class SpaceSetsButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+}
+
 extension AppDelegate {
 final class FlippedTabDocumentView: NSView {
     override var isFlipped: Bool {
