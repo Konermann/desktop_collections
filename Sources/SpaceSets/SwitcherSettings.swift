@@ -220,15 +220,16 @@ func refreshSwitcherAssignmentControls() {
     highlightedSwitcherAssignmentAppIDs.formIntersection(availableIDs)
 
     switcherAssignmentCandidateGrid.items = candidates.map { entry, application in
-        SwitcherAppGridItem(
-            id: entry.id,
-            title: entry.name,
+        let appEntry = entry
+        return SwitcherAppGridItem(
+            id: appEntry.id,
+            title: appEntry.name,
             icon: application.icon,
-            isHighlighted: highlightedSwitcherAssignmentAppIDs.contains(entry.id),
-            toolTip: "Click to highlight \(entry.name) for batch assignment.",
+            isHighlighted: highlightedSwitcherAssignmentAppIDs.contains(appEntry.id),
+            toolTip: "Click to highlight \(appEntry.name) for batch assignment.",
             removeToolTip: nil,
             onActivate: { [weak self] in
-                self?.toggleHighlightedSwitcherAssignmentApp(entry)
+                self?.toggleHighlightedSwitcherAssignmentApp(appEntry)
             },
             onRemove: nil
         )
@@ -389,15 +390,18 @@ func addSwitcherAssignmentBucket(
     let grid = SwitcherAppGridView()
     grid.emptyMessage = emptyMessage
     grid.items = entries.map { entry in
-        SwitcherAppGridItem(
-            id: entry.id,
-            title: entry.name,
+        let appID = entry.id
+        let appName = entry.name
+        let targetKey = collectionKey
+        return SwitcherAppGridItem(
+            id: appID,
+            title: appName,
             icon: switcherIcon(for: entry),
-            toolTip: "\(entry.name)\n\(entry.id)",
-            removeToolTip: "Remove \(entry.name) from \(title).",
+            toolTip: "\(appName)\n\(appID)",
+            removeToolTip: "Remove \(appName) from \(title).",
             onActivate: nil,
             onRemove: { [weak self] in
-                self?.removeSwitcherAssignedApp(collectionKey: collectionKey, appID: entry.id)
+                self?.removeSwitcherAssignedApp(collectionKey: targetKey, appID: appID)
             }
         )
     }

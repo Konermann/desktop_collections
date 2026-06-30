@@ -53,23 +53,50 @@ final class SwitcherAppGridView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         invalidateIntrinsicContentSize()
+        layoutItems(width: newSize.width)
     }
 
     override func layout() {
         super.layout()
+        layoutItems(width: bounds.width)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard bounds.contains(point) else {
+            return nil
+        }
+
+        layoutItems(width: bounds.width)
+        for itemView in itemViews.reversed() {
+            let itemPoint = convert(point, to: itemView)
+            if let hitView = itemView.hitTest(itemPoint) {
+                return hitView
+            }
+        }
 
         if items.isEmpty {
-            emptyLabel.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 22)
+            let labelPoint = convert(point, to: emptyLabel)
+            return emptyLabel.hitTest(labelPoint)
+        }
+
+        return nil
+    }
+
+    private func layoutItems(width: CGFloat) {
+        if items.isEmpty {
+            emptyLabel.frame = NSRect(x: 0, y: 0, width: width, height: 22)
             return
         }
 
-        let columns = columnCount(for: bounds.width)
+        let columns = columnCount(for: width)
         for (index, itemView) in itemViews.enumerated() {
             let column = index % columns
             let row = index / columns
             let x = CGFloat(column) * (itemSize.width + itemSpacing)
             let y = CGFloat(row) * (itemSize.height + itemSpacing)
             itemView.frame = NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+            itemView.needsLayout = true
+            itemView.layoutSubtreeIfNeeded()
         }
     }
 
@@ -106,7 +133,7 @@ final class SwitcherAppGridView: NSView {
         }
 
         invalidateIntrinsicContentSize()
-        needsLayout = true
+        layoutItems(width: bounds.width > 0 ? bounds.width : 760)
     }
 
     private func columnCount(for width: CGFloat) -> Int {
