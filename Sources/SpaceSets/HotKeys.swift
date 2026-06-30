@@ -129,7 +129,7 @@ func dispatch(_ hotKey: RegisteredHotKey) {
     case .showWindow:
         toggleSpaceSetsWindow()
     case .windowSwitcher:
-        suppressSwitcherShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.2
+        suppressSwitcherShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.06
         showOrAdvanceWindowSwitcher()
     }
 }

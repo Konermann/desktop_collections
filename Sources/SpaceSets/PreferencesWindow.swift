@@ -188,6 +188,10 @@ func makeCollectionsTab() -> NSView {
     removeButton.widthAnchor.constraint(equalToConstant: 32).isActive = true
     removeButton.toolTip = "Delete the selected desktop collection."
 
+    let renameButton = NSButton(title: "Rename", target: self, action: #selector(renameSelectedCollection(_:)))
+    renameButton.bezelStyle = .rounded
+    renameButton.toolTip = "Rename the selected desktop collection."
+
     let refreshButton = NSButton(title: "Rescan Displays", target: self, action: #selector(refreshDisplays(_:)))
     refreshButton.bezelStyle = .rounded
     refreshButton.toolTip = "Rescan connected displays and add missing display rows to every collection."
@@ -198,6 +202,7 @@ func makeCollectionsTab() -> NSView {
 
     controls.addArrangedSubview(addButton)
     controls.addArrangedSubview(removeButton)
+    controls.addArrangedSubview(renameButton)
     controls.addArrangedSubview(refreshButton)
     controls.addArrangedSubview(resetButton)
     collectionStack.addArrangedSubview(controls)

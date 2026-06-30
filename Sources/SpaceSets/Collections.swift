@@ -61,6 +61,15 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
     field.selectText(nil)
 }
 
+@objc func renameSelectedCollection(_ sender: Any?) {
+    guard settings.configurations.indices.contains(collectionTableView.selectedRow) else {
+        setStatus("Select a collection to rename.", isError: true)
+        return
+    }
+
+    editSelectedCollectionName(sender)
+}
+
 func tableViewSelectionDidChange(_ notification: Notification) {
     guard !isRefreshingSelection else {
         return

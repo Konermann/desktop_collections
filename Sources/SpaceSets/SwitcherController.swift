@@ -799,29 +799,16 @@ func selectSwitcherCollection(offset: Int) {
         fallback: previousSelectedIndex
     )
     refreshSelectedSwitcherItems()
-    let didSwitchCollection = applySwitcherCollectionIfNeeded(at: selectedSwitcherCollectionIndex)
-    let reactivateSwitcher = { [weak self] in
-        guard let self,
-              self.switcherPanel?.isVisible == true else {
-            return
-        }
-        self.refreshSelectedSwitcherItems()
-        self.renderSwitcherItems()
-        self.showSwitcherPanel()
-        self.refocusSwitcherPanel()
-        self.previewSelectedSwitcherItem()
+    _ = applySwitcherCollectionIfNeeded(at: selectedSwitcherCollectionIndex)
+    guard switcherPanel?.isVisible == true else {
+        return
     }
 
-    if didSwitchCollection {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-            guard self != nil else {
-                return
-            }
-            reactivateSwitcher()
-        }
-    } else {
-        reactivateSwitcher()
-    }
+    refreshSelectedSwitcherItems()
+    renderSwitcherItems()
+    showSwitcherPanel()
+    refocusSwitcherPanel()
+    previewSelectedSwitcherItem()
 }
 
 func rememberSelectedSwitcherIndexForCurrentCollection() {
@@ -904,24 +891,8 @@ func previewSelectedSwitcherItem() {
         switcherPreviewedApplication = nil
         return
     }
-
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self, weak application] in
-        guard let self else {
-            return
-        }
-
-        defer {
-            self.isSwitcherPreviewActivation = false
-        }
-
-        guard self.switcherPanel?.isVisible == true,
-              let application,
-              self.switcherPreviewedApplication?.processIdentifier == application.processIdentifier else {
-            return
-        }
-
-        self.refocusSwitcherPanel()
-    }
+    refocusSwitcherPanel()
+    isSwitcherPreviewActivation = false
 }
 
 func refocusSwitcherPanel() {
@@ -955,19 +926,9 @@ func activateSwitcherItem(at index: Int) {
     let application = switcherItems[selectedSwitcherIndex]
     let collectionIndex = selectedSwitcherCollectionIndex
     hideWindowSwitcher(restoreFocus: false)
-    let didSwitchCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
-    let activateApplication = {
-        if self.activateApplicationForSwitcher(application, updateStatusOnFailure: true) {
-            self.markApplicationUsed(application)
-        }
-    }
-
-    if didSwitchCollection {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            activateApplication()
-        }
-    } else {
-        activateApplication()
+    _ = applySwitcherCollectionIfNeeded(at: collectionIndex)
+    if activateApplicationForSwitcher(application, updateStatusOnFailure: true) {
+        markApplicationUsed(application)
     }
 }
 
