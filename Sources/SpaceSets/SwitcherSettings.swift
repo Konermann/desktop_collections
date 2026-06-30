@@ -6,6 +6,27 @@ import Foundation
 import ServiceManagement
 
 extension AppDelegate {
+var isSwitcherAutoHighlightEnabled: Bool {
+    settings.switcherAutoHighlight ?? false
+}
+
+@objc func toggleSwitcherAutoHighlight(_ sender: Any?) {
+    let isEnabled = switcherAutoHighlightCheckbox?.state == .on
+    settings.switcherAutoHighlight = isEnabled
+    store.save(settings)
+    if !isEnabled {
+        switcherPreviewedApplication = nil
+    }
+    setStatus(isEnabled ? "Auto highlight enabled." : "Auto highlight disabled.")
+}
+
+func refreshSwitcherAutoHighlightControl() {
+    guard switcherAutoHighlightCheckbox != nil else {
+        return
+    }
+    switcherAutoHighlightCheckbox.state = isSwitcherAutoHighlightEnabled ? .on : .off
+}
+
 @objc func refreshSwitcherBlocklistOptions(_ sender: Any?) {
     refreshSwitcherBlocklistControls()
     setStatus("Switcher app list refreshed.")

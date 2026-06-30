@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var isSwitcherPreviewActivation = false
     var appUsageOrder: [String: TimeInterval] = [:]
     var highlightedSwitcherAssignmentAppIDs: Set<String> = []
+    var editingCollectionNameRow: Int?
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
@@ -91,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var showShortcutField: ShortcutField!
     var windowSwitcherShortcutField: ShortcutField!
     var nativeCommandTabShortcutField: ShortcutField!
+    var switcherAutoHighlightCheckbox: NSButton!
     var switcherBlocklistPopup: NSPopUpButton!
     var switcherBlocklistAddButton: NSButton!
     var switcherBlocklistStack: NSStackView!

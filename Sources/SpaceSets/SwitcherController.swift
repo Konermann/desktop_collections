@@ -860,6 +860,11 @@ var selectedSwitcherRowIsActiveCollection: Bool {
 }
 
 func previewSelectedSwitcherItem() {
+    guard isSwitcherAutoHighlightEnabled else {
+        switcherPreviewedApplication = nil
+        return
+    }
+
     guard selectedSwitcherRowIsActiveCollection else {
         return
     }

@@ -6,6 +6,12 @@ import Foundation
 import ServiceManagement
 
 extension AppDelegate {
+final class FlippedTabDocumentView: NSView {
+    override var isFlipped: Bool {
+        true
+    }
+}
+
 func reloadCollectionTable() {
     collectionTableView.reloadData()
 }
@@ -18,9 +24,14 @@ func renameCollection(from field: NSTextField) {
     }
 
     let trimmedName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    let currentName = settings.configurations[row].name
     guard !trimmedName.isEmpty else {
         reloadCollectionTable()
         setStatus("Collection names cannot be empty.", isError: true)
+        return
+    }
+    guard trimmedName != currentName else {
+        reloadCollectionTable()
         return
     }
 
@@ -98,7 +109,7 @@ func makeTabContainer(_ stack: NSStackView) -> NSView {
     scrollView.hasHorizontalScroller = false
     scrollView.autohidesScrollers = true
 
-    let container = NSView()
+    let container = FlippedTabDocumentView()
     container.translatesAutoresizingMaskIntoConstraints = false
     scrollView.documentView = container
 

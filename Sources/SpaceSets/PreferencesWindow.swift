@@ -265,6 +265,15 @@ func makeAppSwitcherTab() -> NSView {
     let stack = makeTabStack()
     stack.addArrangedSubview(sectionTitle("App Switcher"))
 
+    switcherAutoHighlightCheckbox = NSButton(
+        checkboxWithTitle: "Auto Highlight Selected App",
+        target: self,
+        action: #selector(toggleSwitcherAutoHighlight(_:))
+    )
+    switcherAutoHighlightCheckbox.state = isSwitcherAutoHighlightEnabled ? .on : .off
+    switcherAutoHighlightCheckbox.toolTip = "When enabled, moving through the tab switcher previews the selected app in the background. Off by default."
+    stack.addArrangedSubview(switcherAutoHighlightCheckbox)
+
     let assignmentSection = makeSwitcherAssignmentSection()
     stack.addArrangedSubview(assignmentSection)
     assignmentSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true

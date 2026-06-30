@@ -27,13 +27,16 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
 
     let configuration = settings.configurations[row]
     if identifier == Self.collectionNameColumnID {
+        let isEditingName = editingCollectionNameRow == row
         textField.stringValue = configuration.name
-        textField.isEditable = false
+        textField.isEditable = isEditingName
+        textField.isSelectable = isEditingName
         textField.delegate = self
         textField.toolTip = "Double-click to rename. Drag the row to reorder collections."
     } else {
         textField.stringValue = desktopSummary(for: configuration)
         textField.isEditable = false
+        textField.isSelectable = true
         textField.delegate = nil
         textField.toolTip = fullDesktopSummary(for: configuration)
     }
@@ -44,21 +47,31 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
 @objc func editSelectedCollectionName(_ sender: Any?) {
     let clickedRow = collectionTableView.clickedRow
     let row = settings.configurations.indices.contains(clickedRow) ? clickedRow : collectionTableView.selectedRow
-    guard settings.configurations.indices.contains(row),
-          let field = collectionTableView.view(
-            atColumn: 0,
-            row: row,
-            makeIfNecessary: true
-          ) as? NSTextField else {
+    guard settings.configurations.indices.contains(row) else {
         return
     }
 
     collectionTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-    field.isEditable = true
-    field.isSelectable = true
-    field.delegate = self
-    window?.makeFirstResponder(field)
-    field.selectText(nil)
+    editingCollectionNameRow = row
+    collectionTableView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+
+    DispatchQueue.main.async { [weak self] in
+        guard let self,
+              self.editingCollectionNameRow == row,
+              let field = self.collectionTableView.view(
+                atColumn: 0,
+                row: row,
+                makeIfNecessary: true
+              ) as? NSTextField else {
+            return
+        }
+
+        field.isEditable = true
+        field.isSelectable = true
+        field.delegate = self
+        self.window?.makeFirstResponder(field)
+        field.selectText(nil)
+    }
 }
 
 @objc func renameSelectedCollection(_ sender: Any?) {
@@ -128,6 +141,7 @@ func controlTextDidEndEditing(_ notification: Notification) {
     }
 
     if field.identifier == Self.collectionNameColumnID {
+        editingCollectionNameRow = nil
         field.isEditable = false
         renameCollection(from: field)
         return
@@ -143,6 +157,7 @@ func controlTextDidEndEditing(_ notification: Notification) {
 func refreshAll() {
     reloadCollectionTable()
     refreshShortcutFields()
+    refreshSwitcherAutoHighlightControl()
     refreshSwitcherAssignmentControls()
     refreshSwitcherBlocklistControls()
     isRefreshingSelection = true
