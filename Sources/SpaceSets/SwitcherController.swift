@@ -37,6 +37,8 @@ struct SwitcherLayoutMetrics {
     var panelHeight: CGFloat
     var iconRowWidth: CGFloat
     var iconColumns: Int
+    var currentAppearance: SwitcherRowAppearance
+    var neighborAppearance: SwitcherRowAppearance
 }
 
 struct SwitcherRowAppearance {
@@ -1249,17 +1251,17 @@ func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
     }
 }
 
-func switcherRowAppearance(isCurrent: Bool) -> SwitcherRowAppearance {
+func switcherRowAppearance(isCurrent: Bool, scale: CGFloat = 1) -> SwitcherRowAppearance {
     if isCurrent {
         return SwitcherRowAppearance(
-            itemSize: NSSize(width: 98, height: 108),
-            imageSize: 64,
-            titleFont: .systemFont(ofSize: 15, weight: .semibold),
-            placementFontSize: 9,
-            placementLabelWidth: 88,
-            horizontalSpacing: 14,
-            verticalSpacing: 8,
-            contentSpacing: 4
+            itemSize: NSSize(width: 98 * scale, height: 108 * scale),
+            imageSize: 64 * scale,
+            titleFont: .systemFont(ofSize: 15 * scale, weight: .semibold),
+            placementFontSize: 9 * scale,
+            placementLabelWidth: 88 * scale,
+            horizontalSpacing: 14 * scale,
+            verticalSpacing: 8 * scale,
+            contentSpacing: 4 * scale
         )
     }
 
@@ -1328,11 +1330,78 @@ func switcherIconColumnCount(for width: CGFloat, appearance: SwitcherRowAppearan
     return max(1, Int((effectiveWidth + appearance.horizontalSpacing) / (appearance.itemSize.width + appearance.horizontalSpacing)))
 }
 
+func switcherIconRowWidth(itemCount: Int, maxContentWidth: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
+    let usableWidth = max(appearance.itemSize.width, maxContentWidth)
+    let columns = min(max(itemCount, 1), switcherIconColumnCount(for: usableWidth, appearance: appearance))
+    return CGFloat(columns) * appearance.itemSize.width +
+        CGFloat(max(columns - 1, 0)) * appearance.horizontalSpacing
+}
+
 func switcherIconFlowHeight(itemCount: Int, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
     let columns = switcherIconColumnCount(for: width, appearance: appearance)
     let rows = Int(ceil(Double(max(itemCount, 1)) / Double(columns)))
     return CGFloat(rows) * appearance.itemSize.height +
         CGFloat(max(rows - 1, 0)) * appearance.verticalSpacing
+}
+
+func switcherTitleWidth(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> CGFloat {
+    ceil(switcherCollectionTitle(for: row, appearance: appearance).size().width)
+}
+
+func switcherCurrentRowScale(
+    displayedRows: [(row: SwitcherCollectionRow, role: String)],
+    maxContentWidth: CGFloat,
+    maxPanelHeight: CGFloat
+) -> CGFloat {
+    guard let currentRow = displayedRows.first(where: { $0.row.configurationIndex == selectedSwitcherCollectionIndex })?.row else {
+        return 1
+    }
+
+    let baseCurrentAppearance = switcherRowAppearance(isCurrent: true)
+    let neighborAppearance = switcherRowAppearance(isCurrent: false)
+    let baseCurrentWidth = switcherIconRowWidth(
+        itemCount: max(currentRow.items.count, 1),
+        maxContentWidth: maxContentWidth,
+        appearance: baseCurrentAppearance
+    )
+    let widthScale = baseCurrentWidth > 0 ? maxContentWidth / baseCurrentWidth : 1
+
+    let neighborRowsHeight = displayedRows
+        .filter { $0.row.configurationIndex != selectedSwitcherCollectionIndex }
+        .map { rowInfo -> CGFloat in
+            let iconWidth = switcherIconRowWidth(
+                itemCount: max(rowInfo.row.items.count, 1),
+                maxContentWidth: maxContentWidth,
+                appearance: neighborAppearance
+            )
+            return switcherRowHeight(
+                row: rowInfo.row,
+                width: iconWidth,
+                appearance: neighborAppearance
+            )
+        }
+        .reduce(0, +)
+
+    let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
+    let baseCurrentHeight = switcherRowHeight(
+        row: currentRow,
+        width: baseCurrentWidth,
+        appearance: baseCurrentAppearance
+    )
+    let availableCurrentHeight = maxPanelHeight - 36 - interRowSpacing - neighborRowsHeight
+    let heightScale = baseCurrentHeight > 0 ? availableCurrentHeight / baseCurrentHeight : 1
+
+    return max(1, min(1.22, widthScale, heightScale))
+}
+
+func switcherRowHeight(row: SwitcherCollectionRow, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
+    let iconHeight = switcherIconFlowHeight(
+        itemCount: max(row.items.count, 1),
+        width: width,
+        appearance: appearance
+    )
+    let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
+    return titleHeight + iconHeight + 5
 }
 
 func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitcherRow {
@@ -1348,7 +1417,8 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
     rowStack.alignment = .centerX
     rowStack.spacing = 5
 
-    let appearance = switcherRowAppearance(isCurrent: isCurrentRow)
+    let metrics = switcherLayoutMetrics()
+    let appearance = isCurrentRow ? metrics.currentAppearance : metrics.neighborAppearance
     let titleText = switcherCollectionTitleText(for: row)
     let titleValue = switcherCollectionTitle(for: row, appearance: appearance)
     let title = SwitcherLabelField(labelWithString: titleText)
@@ -1359,7 +1429,6 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> RenderedSwitch
     title.setContentCompressionResistancePriority(.required, for: .horizontal)
     rowStack.addArrangedSubview(title)
 
-    let metrics = switcherLayoutMetrics()
     let iconFlow = SwitcherIconFlowView()
     iconFlow.itemSize = appearance.itemSize
     iconFlow.horizontalSpacing = appearance.horizontalSpacing
@@ -1548,38 +1617,47 @@ func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics
     let visibleFrame = (screen ?? switcherScreen()).visibleFrame
     let displayedRows = displayedSwitcherRows()
     let maxAvailableWidth = max(280, visibleFrame.width - 80)
-    let currentAppearance = switcherRowAppearance(isCurrent: true)
-    let maxColumns = max(
-        1,
-        Int((maxAvailableWidth - 56 + currentAppearance.horizontalSpacing) /
-            (currentAppearance.itemSize.width + currentAppearance.horizontalSpacing))
+    let maxPanelHeight = max(170, visibleFrame.height - 80)
+    let maxContentWidth = max(224, maxAvailableWidth - 56)
+    let currentScale = switcherCurrentRowScale(
+        displayedRows: displayedRows,
+        maxContentWidth: maxContentWidth,
+        maxPanelHeight: maxPanelHeight
     )
-    let largestRowCount = max(displayedRows.map { max($0.row.items.count, 1) }.max() ?? 1, 1)
-    let iconColumns = max(1, min(largestRowCount, maxColumns))
-    let iconRowWidth = CGFloat(iconColumns) * currentAppearance.itemSize.width +
-        CGFloat(max(iconColumns - 1, 0)) * currentAppearance.horizontalSpacing
+    let currentAppearance = switcherRowAppearance(isCurrent: true, scale: currentScale)
+    let neighborAppearance = switcherRowAppearance(isCurrent: false)
+
+    let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
+        let isCurrentRow = rowInfo.row.configurationIndex == selectedSwitcherCollectionIndex
+        let appearance = isCurrentRow ? currentAppearance : neighborAppearance
+        let iconWidth = switcherIconRowWidth(
+            itemCount: max(rowInfo.row.items.count, 1),
+            maxContentWidth: maxContentWidth,
+            appearance: appearance
+        )
+        let titleWidth = min(maxContentWidth, switcherTitleWidth(for: rowInfo.row, appearance: appearance))
+        return min(maxContentWidth, max(iconWidth, titleWidth))
+    }
+    let iconRowWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
+    let iconColumns = switcherIconColumnCount(for: iconRowWidth, appearance: currentAppearance)
     let panelWidth = min(max(iconRowWidth + 56, 280), maxAvailableWidth)
 
     let rowHeights = displayedRows.map { rowInfo -> CGFloat in
         let isCurrentRow = rowInfo.row.configurationIndex == selectedSwitcherCollectionIndex
-        let appearance = switcherRowAppearance(isCurrent: isCurrentRow)
-        let iconHeight = switcherIconFlowHeight(
-            itemCount: max(rowInfo.row.items.count, 1),
-            width: iconRowWidth,
-            appearance: appearance
-        )
-        let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
-        return titleHeight + iconHeight + 5
+        let appearance = isCurrentRow ? currentAppearance : neighborAppearance
+        return switcherRowHeight(row: rowInfo.row, width: iconRowWidth, appearance: appearance)
     }
     let rowsHeight = rowHeights.reduce(0, +)
     let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
-    let panelHeight = min(max(rowsHeight + interRowSpacing + 36, 170), max(170, visibleFrame.height - 80))
+    let panelHeight = min(max(rowsHeight + interRowSpacing + 36, 170), maxPanelHeight)
 
     return SwitcherLayoutMetrics(
         panelWidth: panelWidth,
         panelHeight: panelHeight,
         iconRowWidth: iconRowWidth,
-        iconColumns: iconColumns
+        iconColumns: iconColumns,
+        currentAppearance: currentAppearance,
+        neighborAppearance: neighborAppearance
     )
     }
 }
