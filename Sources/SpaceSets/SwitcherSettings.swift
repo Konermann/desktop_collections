@@ -277,7 +277,7 @@ func rebuildSwitcherAssignmentRows() {
             continue
         }
 
-        let collectionLabel = NSTextField(labelWithString: configuration.name)
+        let collectionLabel = copyableLabel(configuration.name)
         collectionLabel.font = .systemFont(ofSize: 12, weight: .semibold)
         collectionLabel.textColor = .secondaryLabelColor
         switcherAssignmentStack.addArrangedSubview(collectionLabel)
@@ -286,7 +286,7 @@ func rebuildSwitcherAssignmentRows() {
         for entry in entries {
             let row = horizontalRow()
 
-            let label = NSTextField(labelWithString: entry.name)
+            let label = copyableLabel(entry.name)
             label.lineBreakMode = .byTruncatingTail
             label.toolTip = entry.id
             label.widthAnchor.constraint(equalToConstant: 250).isActive = true
@@ -303,7 +303,7 @@ func rebuildSwitcherAssignmentRows() {
     }
 
     if !didAddRow {
-        let emptyLabel = NSTextField(labelWithString: "No apps assigned. Unknown running apps appear in Collection 1.")
+        let emptyLabel = copyableLabel("No apps assigned. Unknown running apps appear in Collection 1.")
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 12)
         switcherAssignmentStack.addArrangedSubview(emptyLabel)
@@ -337,7 +337,7 @@ func rebuildSwitcherBlocklistRows() {
 
     let entries = currentSwitcherBlocklist
     guard !entries.isEmpty else {
-        let emptyLabel = NSTextField(labelWithString: "No hidden apps.")
+        let emptyLabel = copyableLabel("No hidden apps.")
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 12)
         switcherBlocklistStack.addArrangedSubview(emptyLabel)
@@ -347,7 +347,7 @@ func rebuildSwitcherBlocklistRows() {
     for entry in entries {
         let row = horizontalRow()
 
-        let label = NSTextField(labelWithString: entry.name)
+        let label = copyableLabel(entry.name)
         label.lineBreakMode = .byTruncatingTail
         label.toolTip = entry.id
         label.widthAnchor.constraint(equalToConstant: 250).isActive = true

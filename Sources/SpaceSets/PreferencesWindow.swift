@@ -40,7 +40,7 @@ func buildWindow() {
     tabView.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
     tabView.heightAnchor.constraint(greaterThanOrEqualToConstant: 560).isActive = true
 
-    statusLabel = NSTextField(labelWithString: "")
+    statusLabel = copyableLabel("")
     statusLabel.font = .systemFont(ofSize: 12)
     statusLabel.textColor = .secondaryLabelColor
     statusLabel.maximumNumberOfLines = 3
@@ -200,6 +200,8 @@ func makeCollectionTable() -> NSView {
     collectionTableView.rowHeight = 26
     collectionTableView.registerForDraggedTypes([Self.collectionPasteboardType])
     collectionTableView.setDraggingSourceOperationMask(.move, forLocal: true)
+    collectionTableView.target = self
+    collectionTableView.doubleAction = #selector(editSelectedCollectionName(_:))
 
     let nameColumn = NSTableColumn(identifier: Self.collectionNameColumnID)
     nameColumn.title = "Name"

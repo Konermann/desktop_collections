@@ -100,6 +100,22 @@ final class SwitcherOverlayView: NSView {
     }
 }
 
+final class SwitcherLabelField: NSTextField {
+    convenience init(labelWithString string: String) {
+        self.init(frame: .zero)
+        stringValue = string
+        isBordered = false
+        isEditable = false
+        isSelectable = false
+        drawsBackground = false
+        backgroundColor = .clear
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
 final class SwitcherIconView: NSView {
     var isSelected = false {
         didSet {

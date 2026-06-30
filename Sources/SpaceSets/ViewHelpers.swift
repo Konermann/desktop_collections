@@ -68,8 +68,14 @@ func setStatus(_ message: String, isError: Bool = false) {
     statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
 }
 
-func sectionTitle(_ title: String) -> NSTextField {
+func copyableLabel(_ title: String) -> NSTextField {
     let label = NSTextField(labelWithString: title)
+    label.isSelectable = true
+    return label
+}
+
+func sectionTitle(_ title: String) -> NSTextField {
+    let label = copyableLabel(title)
     label.font = .boldSystemFont(ofSize: 15)
     return label
 }
@@ -99,7 +105,7 @@ func makeTabContainer(_ stack: NSStackView) -> NSView {
 }
 
 func formLabel(_ title: String) -> NSTextField {
-    let label = NSTextField(labelWithString: title)
+    let label = copyableLabel(title)
     label.alignment = .right
     label.widthAnchor.constraint(equalToConstant: 96).isActive = true
     return label

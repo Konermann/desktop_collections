@@ -426,7 +426,6 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
     rowStack.orientation = .vertical
     rowStack.alignment = .centerX
     rowStack.spacing = 5
-    rowStack.alphaValue = isCurrentRow ? 1 : 0.36
 
     let labelPrefix: String
     switch role {
@@ -438,10 +437,12 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
         labelPrefix = ""
     }
 
-    let title = NSTextField(labelWithString: "\(labelPrefix)\(row.configuration.name)")
+    let title = SwitcherLabelField(labelWithString: "\(labelPrefix)\(row.configuration.name)")
     title.font = isCurrentRow ? .boldSystemFont(ofSize: 12) : .systemFont(ofSize: 11, weight: .medium)
     title.textColor = isCurrentRow ? .labelColor : .secondaryLabelColor
     title.alignment = .center
+    title.wantsLayer = true
+    title.layer?.zPosition = 100
     title.setContentHuggingPriority(.required, for: .horizontal)
     title.setContentCompressionResistancePriority(.required, for: .horizontal)
     rowStack.addArrangedSubview(title)
@@ -451,6 +452,7 @@ func makeSwitcherRow(row: SwitcherCollectionRow, role: String) -> NSView {
     iconRow.alignment = .centerY
     iconRow.distribution = .fill
     iconRow.spacing = 14
+    iconRow.alphaValue = isCurrentRow ? 1 : 0.36
     iconRow.setContentHuggingPriority(.required, for: .horizontal)
     iconRow.setContentCompressionResistancePriority(.required, for: .horizontal)
     rowStack.addArrangedSubview(iconRow)

@@ -22,14 +22,15 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
     textField.isBordered = false
     textField.drawsBackground = false
     textField.lineBreakMode = .byTruncatingTail
+    textField.isSelectable = true
     textField.tag = row
 
     let configuration = settings.configurations[row]
     if identifier == Self.collectionNameColumnID {
         textField.stringValue = configuration.name
-        textField.isEditable = true
+        textField.isEditable = false
         textField.delegate = self
-        textField.toolTip = "Edit this name directly. Drag the row to reorder collections."
+        textField.toolTip = "Double-click to rename. Drag the row to reorder collections."
     } else {
         textField.stringValue = desktopSummary(for: configuration)
         textField.isEditable = false
@@ -38,6 +39,26 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
     }
 
     return textField
+}
+
+@objc func editSelectedCollectionName(_ sender: Any?) {
+    let clickedRow = collectionTableView.clickedRow
+    let row = settings.configurations.indices.contains(clickedRow) ? clickedRow : collectionTableView.selectedRow
+    guard settings.configurations.indices.contains(row),
+          let field = collectionTableView.view(
+            atColumn: 0,
+            row: row,
+            makeIfNecessary: true
+          ) as? NSTextField else {
+        return
+    }
+
+    collectionTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    field.isEditable = true
+    field.isSelectable = true
+    field.delegate = self
+    window?.makeFirstResponder(field)
+    field.selectText(nil)
 }
 
 func tableViewSelectionDidChange(_ notification: Notification) {
@@ -98,6 +119,7 @@ func controlTextDidEndEditing(_ notification: Notification) {
     }
 
     if field.identifier == Self.collectionNameColumnID {
+        field.isEditable = false
         renameCollection(from: field)
         return
     }
@@ -141,7 +163,7 @@ func rebuildMonitorRows() {
     for (index, display) in displays.enumerated() {
         let row = horizontalRow()
 
-        let label = NSTextField(labelWithString: "\(index + 1). \(display.name)")
+        let label = copyableLabel("\(index + 1). \(display.name)")
         label.lineBreakMode = .byTruncatingMiddle
         label.widthAnchor.constraint(equalToConstant: 360).isActive = true
 
