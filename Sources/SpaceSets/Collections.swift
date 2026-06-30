@@ -183,7 +183,7 @@ func selectCollection(at row: Int) {
     }
 
     settings.selectedConfigurationID = settings.configurations[row].id
-    store.save(settings)
+    saveSettings()
     rebuildMonitorRows()
 }
 
@@ -217,7 +217,7 @@ func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: I
 
     settings.configurations.insert(movedConfiguration, at: destinationRow)
     settings.selectedConfigurationID = movedConfiguration.id
-    store.save(settings)
+    saveSettings()
     refreshAll()
     setStatus("Moved \(movedConfiguration.name).")
     return true
@@ -242,7 +242,7 @@ func controlTextDidEndEditing(_ notification: Notification) {
 
     if desktopFields.contains(where: { $0.value === field }) {
         saveFieldsIntoSelectedConfiguration()
-        store.save(settings)
+        saveSettings()
         reloadCollectionTable()
     }
 }

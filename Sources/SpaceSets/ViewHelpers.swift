@@ -83,7 +83,7 @@ func renameCollection(from field: NSTextField) {
 
     settings.configurations[row].name = trimmedName
     settings.selectedConfigurationID = settings.configurations[row].id
-    store.save(settings)
+    saveSettings()
     reloadCollectionTable()
     setStatus("Renamed collection.")
 }

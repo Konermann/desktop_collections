@@ -27,7 +27,7 @@ func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) -> Bool {
         setStatus("Next shortcut set to \(shortcut.displayName).")
     }
 
-    store.save(settings)
+    saveSettings()
     return true
 }
 
@@ -39,7 +39,7 @@ func setShowShortcut(_ shortcut: KeyboardShortcut) -> Bool {
     }
 
     settings.showShortcut = shortcut
-    store.save(settings)
+    saveSettings()
     setStatus("Show App shortcut set to \(shortcut.displayName).")
     return true
 }
@@ -52,7 +52,7 @@ func setRestoreShortcut(_ shortcut: KeyboardShortcut) -> Bool {
     }
 
     settings.restoreShortcut = shortcut
-    store.save(settings)
+    saveSettings()
     setStatus("Restore shortcut set to \(shortcut.displayName).")
     return true
 }
@@ -65,14 +65,14 @@ func setWindowSwitcherShortcut(_ shortcut: KeyboardShortcut) -> Bool {
     }
 
     settings.windowSwitcherShortcut = shortcut
-    store.save(settings)
+    saveSettings()
     setStatus("Window Switcher shortcut set to \(shortcut.displayName).")
     return true
 }
 
 func setNativeCommandTabShortcut(_ shortcut: KeyboardShortcut) -> Bool {
     settings.nativeCommandTabShortcut = shortcut
-    store.save(settings)
+    saveSettings()
     setStatus("Old Cmd+Tab shortcut saved as \(shortcut.displayName). It is not active yet.")
     return true
 }

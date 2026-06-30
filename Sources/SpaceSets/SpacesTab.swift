@@ -353,7 +353,7 @@ extension AppDelegate {
     func saveMissionControlWaitTime() {
         applyMissionControlWaitTime()
         settings.spacesMissionControlWaitTime = spacesAPI.missionControlWaitTime
-        store.save(settings)
+        saveSettings()
     }
 
     func startSpacesWatcher() {

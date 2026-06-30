@@ -1720,21 +1720,7 @@ func switcherScreen() -> NSScreen {
 }
 
 func installSwitcherKeyMonitor() {
-    if let switcherKeyMonitor {
-        NSEvent.removeMonitor(switcherKeyMonitor)
-    }
-    if let switcherFlagsMonitor {
-        NSEvent.removeMonitor(switcherFlagsMonitor)
-    }
-    if let switcherMouseMonitor {
-        NSEvent.removeMonitor(switcherMouseMonitor)
-    }
-    if let switcherGlobalMouseDownMonitor {
-        NSEvent.removeMonitor(switcherGlobalMouseDownMonitor)
-    }
-    if let switcherResignActiveObserver {
-        NotificationCenter.default.removeObserver(switcherResignActiveObserver)
-    }
+    switcherSession.inputController.removeMonitors()
 
     switcherKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
         self?.handleSwitcherKey(event) == true ? nil : event
@@ -2162,7 +2148,7 @@ func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
     }
 
     settings.selectedConfigurationID = configuration.id
-    store.save(settings)
+    saveSettings()
     refreshAll()
     apply(configuration: configuration)
     return true
@@ -2267,26 +2253,7 @@ func hideWindowSwitcher(restoreFocus: Bool = true) {
     switcherPanel?.orderOut(nil)
     isSwitcherPreviewActivation = false
     switcherPreviewedApplication = nil
-    if let switcherKeyMonitor {
-        NSEvent.removeMonitor(switcherKeyMonitor)
-        self.switcherKeyMonitor = nil
-    }
-    if let switcherFlagsMonitor {
-        NSEvent.removeMonitor(switcherFlagsMonitor)
-        self.switcherFlagsMonitor = nil
-    }
-    if let switcherMouseMonitor {
-        NSEvent.removeMonitor(switcherMouseMonitor)
-        self.switcherMouseMonitor = nil
-    }
-    if let switcherGlobalMouseDownMonitor {
-        NSEvent.removeMonitor(switcherGlobalMouseDownMonitor)
-        self.switcherGlobalMouseDownMonitor = nil
-    }
-    if let switcherResignActiveObserver {
-        NotificationCenter.default.removeObserver(switcherResignActiveObserver)
-        self.switcherResignActiveObserver = nil
-    }
+    switcherSession.inputController.removeMonitors()
 
     if restoreFocus {
         restoreSwitcherAppOrderSnapshot()

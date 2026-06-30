@@ -31,7 +31,7 @@ var shouldReopenRunningAppsWithoutWindows: Bool {
 @objc func toggleSwitcherAutoHighlight(_ sender: Any?) {
     let isEnabled = switcherAutoHighlightCheckbox?.state == .on
     settings.switcherAutoHighlight = isEnabled
-    store.save(settings)
+    saveSettings()
     if !isEnabled {
         switcherPreviewedApplication = nil
     }
@@ -41,7 +41,7 @@ var shouldReopenRunningAppsWithoutWindows: Bool {
 @objc func toggleSwitcherApplyCollectionWhileBrowsing(_ sender: Any?) {
     let isEnabled = switcherApplyCollectionWhileBrowsingCheckbox?.state == .on
     settings.switcherApplyCollectionWhileBrowsing = isEnabled
-    store.save(settings)
+    saveSettings()
     setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
 }
 
@@ -50,7 +50,7 @@ var shouldReopenRunningAppsWithoutWindows: Bool {
     let mode = rawValue.flatMap(SwitcherEverywhereAppsDisplayMode.init(rawValue:)) ?? .hidden
     settings.switcherEverywhereAppsDisplayMode = mode
     settings.switcherHideEveryCollectionAppsInViewer = mode == .hidden
-    store.save(settings)
+    saveSettings()
     refreshVisibleSwitcherAfterAssignmentChange()
     setStatus(mode.statusText)
 }
@@ -58,7 +58,7 @@ var shouldReopenRunningAppsWithoutWindows: Bool {
 @objc func toggleSwitcherReopenRunningAppsWithoutWindows(_ sender: Any?) {
     let isEnabled = switcherReopenRunningAppsWithoutWindowsCheckbox?.state == .on
     settings.switcherReopenRunningAppsWithoutWindows = isEnabled
-    store.save(settings)
+    saveSettings()
     setStatus(isEnabled ? "Running apps without visible windows will be reopened." : "Running apps without visible windows will only be activated.")
 }
 
@@ -144,7 +144,7 @@ func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
     }
 
     if addedCount > 0 {
-        store.save(settings)
+        saveSettings()
     }
     clearSwitcherAssignmentSelectionState()
     refreshSwitcherAssignmentControls()
@@ -214,7 +214,7 @@ func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
 
     blocklist.append(entry)
     settings.switcherBlocklist = sortedSwitcherBlocklist(blocklist)
-    store.save(settings)
+    saveSettings()
     refreshSwitcherBlocklistControls()
     refreshSwitcherAssignmentControls()
     refreshVisibleSwitcherAfterBlocklistChange()
@@ -234,7 +234,7 @@ func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
     }
 
     settings.switcherBlocklist = blocklist.filter { $0.id != id }
-    store.save(settings)
+    saveSettings()
     refreshSwitcherBlocklistControls()
     refreshSwitcherAssignmentControls()
     refreshVisibleSwitcherAfterBlocklistChange()
@@ -265,7 +265,7 @@ func removeSwitcherAssignedApp(collectionKey: String, appID: String) {
         return
     }
 
-    store.save(settings)
+    saveSettings()
     refreshSwitcherAssignmentControls()
     restorePendingSettingsTabScrollPositionIfNeeded()
     refreshVisibleSwitcherAfterAssignmentChange()

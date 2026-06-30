@@ -11,83 +11,158 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
     static let switcherEveryCollectionKey = "__spacesets_every_collection__"
     static let switcherEverywhereRowID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
-    static let hotKeySignature: OSType = 0x53505354
-    static let previousHotKeyID = RegisteredHotKey.previousCollection.rawValue
-    static let nextHotKeyID = RegisteredHotKey.nextCollection.rawValue
-    static let showHotKeyID = RegisteredHotKey.showWindow.rawValue
-    static let windowSwitcherHotKeyID = RegisteredHotKey.windowSwitcher.rawValue
-    static let restoreHotKeyID = RegisteredHotKey.restoreCollection.rawValue
-    static let hotKeyCallback: EventHandlerUPP = { _, event, userData in
-        guard let event,
-              let userData else {
-            return noErr
-        }
 
-        var hotKeyID = EventHotKeyID()
-        let status = GetEventParameter(
-            event,
-            EventParamName(kEventParamDirectObject),
-            EventParamType(typeEventHotKeyID),
-            nil,
-            MemoryLayout<EventHotKeyID>.size,
-            nil,
-            &hotKeyID
-        )
-        guard status == noErr else {
-            return status
-        }
-
-        let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-        DispatchQueue.main.async {
-            delegate.handleRegisteredHotKey(id: hotKeyID.id)
-        }
-        return noErr
+    let settingsService = SettingsService()
+    let spaceService = SpaceService()
+    lazy var appCoordinator = AppCoordinator(appDelegate: self)
+    lazy var hotKeyManager = HotKeyManager { [weak self] hotKey in
+        self?.handleRegisteredHotKey(hotKey)
     }
 
-    let store = SettingsStore()
-    let spacesAPI = HammerspoonSpaces()
-    var settings = AppSettings(selectedConfigurationID: nil, configurations: [])
-    var displays: [DisplayInfo] = []
-    var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] = [:]
-    var managedDisplayIDByDisplayID: [String: String] = [:]
+    var settings: AppSettings {
+        get { settingsService.current }
+        set { settingsService.current = newValue }
+    }
+
+    var spacesAPI: HammerspoonSpaces {
+        spaceService.spacesAPI
+    }
+
+    var displays: [DisplayInfo] {
+        get { spaceService.displays }
+        set { spaceService.displays = newValue }
+    }
+
+    var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] {
+        get { spaceService.desktopSpaceIDByDisplayID }
+        set { spaceService.desktopSpaceIDByDisplayID = newValue }
+    }
+
+    var managedDisplayIDByDisplayID: [String: String] {
+        get { spaceService.managedDisplayIDByDisplayID }
+        set { spaceService.managedDisplayIDByDisplayID = newValue }
+    }
+
+    let switcherSession = SwitcherSessionState()
     var screenParametersObserver: NSObjectProtocol?
-    var hotKeyEventHandler: EventHandlerRef?
-    var previousHotKey: EventHotKeyRef?
-    var nextHotKey: EventHotKeyRef?
-    var showHotKey: EventHotKeyRef?
-    var restoreHotKey: EventHotKeyRef?
-    var windowSwitcherHotKey: EventHotKeyRef?
     var isCyclingCollection = false
     var isRefreshingSelection = false
-    var switcherPanel: SwitcherPanel?
-    var switcherStack: NSStackView?
-    var switcherTitleOverlayView: NSView?
-    var switcherContainerWidthConstraint: NSLayoutConstraint?
-    var switcherContainerHeightConstraint: NSLayoutConstraint?
-    var switcherRows: [SwitcherCollectionRow] = []
-    var switcherItems: [SwitcherItem] = []
-    var selectedSwitcherCollectionIndex = 0
-    var selectedSwitcherIndex = 0
-    var switcherKeyMonitor: Any?
-    var switcherFlagsMonitor: Any?
-    var switcherMouseMonitor: Any?
-    var switcherGlobalMouseDownMonitor: Any?
-    var switcherResignActiveObserver: NSObjectProtocol?
-    var returnSwitcherCollectionIndexBeforeEverywhere: Int?
-    var wasSwitcherCommandModifierDown = false
-    var wasSwitcherOptionModifierDown = false
-    var lastSwitcherMouseMovementTime: TimeInterval = 0
-    var suppressSwitcherShortcutKeyUntil: TimeInterval = 0
-    var switcherPreviousApplication: NSRunningApplication?
-    var switcherPreviewedApplication: NSRunningApplication?
-    var switcherAppOrderSnapshot: [NSRunningApplication] = []
-    var switcherSelectedIndexByCollectionID: [UUID: Int] = [:]
-    var switcherPlacementStatusCache: [String: SwitcherAppPlacementStatus] = [:]
-    var switcherPlacementStatusCacheGeneration = 0
-    var shouldDeferMissingSwitcherPlacementStatus = false
-    var isSwitcherPreviewActivation = false
-    var appUsageOrder: [String: TimeInterval] = [:]
-    var highlightedSwitcherAssignmentAppIDs: Set<String> = []
+    var switcherPanel: SwitcherPanel? {
+        get { switcherSession.renderer.panel }
+        set { switcherSession.renderer.panel = newValue }
+    }
+    var switcherStack: NSStackView? {
+        get { switcherSession.renderer.stack }
+        set { switcherSession.renderer.stack = newValue }
+    }
+    var switcherTitleOverlayView: NSView? {
+        get { switcherSession.renderer.titleOverlayView }
+        set { switcherSession.renderer.titleOverlayView = newValue }
+    }
+    var switcherContainerWidthConstraint: NSLayoutConstraint? {
+        get { switcherSession.renderer.containerWidthConstraint }
+        set { switcherSession.renderer.containerWidthConstraint = newValue }
+    }
+    var switcherContainerHeightConstraint: NSLayoutConstraint? {
+        get { switcherSession.renderer.containerHeightConstraint }
+        set { switcherSession.renderer.containerHeightConstraint = newValue }
+    }
+    var switcherRows: [SwitcherCollectionRow] {
+        get { switcherSession.rows }
+        set { switcherSession.rows = newValue }
+    }
+    var switcherItems: [SwitcherItem] {
+        get { switcherSession.items }
+        set { switcherSession.items = newValue }
+    }
+    var selectedSwitcherCollectionIndex: Int {
+        get { switcherSession.selectedCollectionIndex }
+        set { switcherSession.selectedCollectionIndex = newValue }
+    }
+    var selectedSwitcherIndex: Int {
+        get { switcherSession.selectedIndex }
+        set { switcherSession.selectedIndex = newValue }
+    }
+    var switcherKeyMonitor: Any? {
+        get { switcherSession.inputController.keyMonitor }
+        set { switcherSession.inputController.keyMonitor = newValue }
+    }
+    var switcherFlagsMonitor: Any? {
+        get { switcherSession.inputController.flagsMonitor }
+        set { switcherSession.inputController.flagsMonitor = newValue }
+    }
+    var switcherMouseMonitor: Any? {
+        get { switcherSession.inputController.mouseMonitor }
+        set { switcherSession.inputController.mouseMonitor = newValue }
+    }
+    var switcherGlobalMouseDownMonitor: Any? {
+        get { switcherSession.inputController.globalMouseDownMonitor }
+        set { switcherSession.inputController.globalMouseDownMonitor = newValue }
+    }
+    var switcherResignActiveObserver: NSObjectProtocol? {
+        get { switcherSession.inputController.resignActiveObserver }
+        set { switcherSession.inputController.resignActiveObserver = newValue }
+    }
+    var returnSwitcherCollectionIndexBeforeEverywhere: Int? {
+        get { switcherSession.returnCollectionIndexBeforeEverywhere }
+        set { switcherSession.returnCollectionIndexBeforeEverywhere = newValue }
+    }
+    var wasSwitcherCommandModifierDown: Bool {
+        get { switcherSession.wasCommandModifierDown }
+        set { switcherSession.wasCommandModifierDown = newValue }
+    }
+    var wasSwitcherOptionModifierDown: Bool {
+        get { switcherSession.wasOptionModifierDown }
+        set { switcherSession.wasOptionModifierDown = newValue }
+    }
+    var lastSwitcherMouseMovementTime: TimeInterval {
+        get { switcherSession.lastMouseMovementTime }
+        set { switcherSession.lastMouseMovementTime = newValue }
+    }
+    var suppressSwitcherShortcutKeyUntil: TimeInterval {
+        get { switcherSession.suppressShortcutKeyUntil }
+        set { switcherSession.suppressShortcutKeyUntil = newValue }
+    }
+    var switcherPreviousApplication: NSRunningApplication? {
+        get { switcherSession.previousApplication }
+        set { switcherSession.previousApplication = newValue }
+    }
+    var switcherPreviewedApplication: NSRunningApplication? {
+        get { switcherSession.previewedApplication }
+        set { switcherSession.previewedApplication = newValue }
+    }
+    var switcherAppOrderSnapshot: [NSRunningApplication] {
+        get { switcherSession.appOrderSnapshot }
+        set { switcherSession.appOrderSnapshot = newValue }
+    }
+    var switcherSelectedIndexByCollectionID: [UUID: Int] {
+        get { switcherSession.selectedIndexByCollectionID }
+        set { switcherSession.selectedIndexByCollectionID = newValue }
+    }
+    var switcherPlacementStatusCache: [String: SwitcherAppPlacementStatus] {
+        get { switcherSession.placementStatusCache }
+        set { switcherSession.placementStatusCache = newValue }
+    }
+    var switcherPlacementStatusCacheGeneration: Int {
+        get { switcherSession.placementStatusCacheGeneration }
+        set { switcherSession.placementStatusCacheGeneration = newValue }
+    }
+    var shouldDeferMissingSwitcherPlacementStatus: Bool {
+        get { switcherSession.shouldDeferMissingPlacementStatus }
+        set { switcherSession.shouldDeferMissingPlacementStatus = newValue }
+    }
+    var isSwitcherPreviewActivation: Bool {
+        get { switcherSession.isPreviewActivation }
+        set { switcherSession.isPreviewActivation = newValue }
+    }
+    var appUsageOrder: [String: TimeInterval] {
+        get { switcherSession.appUsageOrder }
+        set { switcherSession.appUsageOrder = newValue }
+    }
+    var highlightedSwitcherAssignmentAppIDs: Set<String> {
+        get { switcherSession.highlightedAssignmentAppIDs }
+        set { switcherSession.highlightedAssignmentAppIDs = newValue }
+    }
     var editingCollectionNameRow: Int?
     var isPreparingCollectionNameEdit = false
     var settingsWindowDidCalculateInitialSize = false
@@ -98,13 +173,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var pendingSettingsScrollTabIdentifier: String?
     var pendingSettingsScrollOrigin: NSPoint?
     var pendingSettingsScrollRestorePasses = 0
-    var lastSwitcherDuplicateLogSignature: String?
-    var lastSwitcherDuplicateLogTime: TimeInterval = 0
-    var switcherDisplayNameByPID: [pid_t: String] = [:]
-    var switcherIconPathByPID: [pid_t: String] = [:]
-    var switcherProcessCommandLineCache: [pid_t: String] = [:]
-    var switcherProcessEnvironmentLineCache: [pid_t: String] = [:]
-    var switcherParallShortcutAppsCache: [ParallShortcutApp]?
+    var lastSwitcherDuplicateLogSignature: String? {
+        get { switcherSession.lastDuplicateLogSignature }
+        set { switcherSession.lastDuplicateLogSignature = newValue }
+    }
+    var lastSwitcherDuplicateLogTime: TimeInterval {
+        get { switcherSession.lastDuplicateLogTime }
+        set { switcherSession.lastDuplicateLogTime = newValue }
+    }
+    var switcherDisplayNameByPID: [pid_t: String] {
+        get { switcherSession.displayNameByPID }
+        set { switcherSession.displayNameByPID = newValue }
+    }
+    var switcherIconPathByPID: [pid_t: String] {
+        get { switcherSession.iconPathByPID }
+        set { switcherSession.iconPathByPID = newValue }
+    }
+    var switcherProcessCommandLineCache: [pid_t: String] {
+        get { switcherSession.processCommandLineCache }
+        set { switcherSession.processCommandLineCache = newValue }
+    }
+    var switcherProcessEnvironmentLineCache: [pid_t: String] {
+        get { switcherSession.processEnvironmentLineCache }
+        set { switcherSession.processEnvironmentLineCache = newValue }
+    }
+    var switcherParallShortcutAppsCache: [ParallShortcutApp]? {
+        get { switcherSession.parallShortcutAppsCache }
+        set { switcherSession.parallShortcutAppsCache = newValue }
+    }
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
@@ -147,22 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var desktopFields: [String: NSTextField] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
-        buildMenu()
-        buildStatusItem()
-        reloadDisplays(refreshSpaceCache: false)
-        settings = store.load(displays: displays)
-        spacesAPI.missionControlWaitTime = settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
-        store.save(settings)
-        installHotKeyMonitors()
-        installApplicationActivationObserver()
-        installScreenParametersObserver()
-        ensureStartAtLoginEnabled()
-        SpaceSwitcher.requestAccessibilityPrompt()
-        DispatchQueue.main.async { [weak self] in
-            self?.refreshDesktopSpaceCache()
-        }
-        spacesetsDebugLog("application did finish launching", category: "Lifecycle")
+        appCoordinator.applicationDidFinishLaunching()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -170,17 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        stopSpacesWatcher()
-        if let screenParametersObserver {
-            NotificationCenter.default.removeObserver(screenParametersObserver)
-            self.screenParametersObserver = nil
-        }
-        if let settingsWindowMouseMonitor {
-            NSEvent.removeMonitor(settingsWindowMouseMonitor)
-            self.settingsWindowMouseMonitor = nil
-        }
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
-        removeHotKeyMonitors()
+        appCoordinator.applicationWillTerminate()
     }
 
     func buildMenu() {

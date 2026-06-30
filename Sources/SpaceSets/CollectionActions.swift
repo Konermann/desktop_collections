@@ -29,7 +29,7 @@ extension AppDelegate {
     )
     settings.configurations.append(configuration)
     settings.selectedConfigurationID = configuration.id
-    store.save(settings)
+    saveSettings()
     refreshDesktopSpaceCache()
     refreshAll()
 }
@@ -43,7 +43,7 @@ extension AppDelegate {
     }
     settings.configurations.remove(at: index)
     settings.selectedConfigurationID = settings.configurations.first?.id
-    store.save(settings)
+    saveSettings()
     refreshDesktopSpaceCache()
     refreshAll()
 }
@@ -64,7 +64,7 @@ extension AppDelegate {
             }
         }
     }
-    store.save(settings)
+    saveSettings()
     refreshDesktopSpaceCache()
     refreshAll()
     setStatus("Displays refreshed.")
@@ -83,7 +83,7 @@ extension AppDelegate {
         )
     }
 
-    store.save(settings)
+    saveSettings()
     refreshDesktopSpaceCache()
     refreshAll()
     setStatus("Reset desktop numbers for \(collectionCount) collections.")
@@ -92,7 +92,7 @@ extension AppDelegate {
 @objc func saveConfiguration(_ sender: Any?) {
     commitEditing()
     saveFieldsIntoSelectedConfiguration()
-    store.save(settings)
+    saveSettings()
     reloadCollectionTable()
     setStatus("Saved.")
 }
@@ -100,7 +100,7 @@ extension AppDelegate {
 @objc func applyConfiguration(_ sender: Any?) {
     commitEditing()
     saveFieldsIntoSelectedConfiguration()
-    store.save(settings)
+    saveSettings()
     reloadCollectionTable()
 
     guard let configuration = selectedConfiguration else {
@@ -118,7 +118,7 @@ func restoreCurrentCollection() {
 
     commitEditing()
     saveFieldsIntoSelectedConfiguration()
-    store.save(settings)
+    saveSettings()
 
     guard let configuration = selectedConfiguration else {
         setStatus("Select a collection first.", isError: true)
@@ -153,7 +153,7 @@ func cycleCollection(delta: Int) {
     let currentIndex = selectedConfigurationIndex ?? 0
     let nextIndex = (currentIndex + delta + count) % count
     settings.selectedConfigurationID = settings.configurations[nextIndex].id
-    store.save(settings)
+    saveSettings()
     refreshAll()
 
     isCyclingCollection = true
