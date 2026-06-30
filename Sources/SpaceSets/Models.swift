@@ -196,6 +196,7 @@ struct AppSettings: Codable {
     var switcherCollectionAppsAreManual: Bool? = nil
     var switcherAutoHighlight: Bool? = nil
     var switcherApplyCollectionWhileBrowsing: Bool? = nil
+    var switcherHideEveryCollectionAppsInViewer: Bool? = nil
     var spacesMissionControlWaitTime: Double? = nil
 }
 

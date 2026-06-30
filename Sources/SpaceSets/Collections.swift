@@ -268,6 +268,7 @@ func refreshAll() {
         refreshShortcutFields()
         refreshSwitcherAutoHighlightControl()
         refreshSwitcherCollectionBrowsingControl()
+        refreshSwitcherViewerSharedAppsControl()
     }
     profiler.measure("refresh_collections_tab") {
         refreshCollectionsTabControls()

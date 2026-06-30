@@ -117,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var nativeCommandTabShortcutField: ShortcutField!
     var switcherAutoHighlightCheckbox: NSButton!
     var switcherApplyCollectionWhileBrowsingCheckbox: NSButton!
+    var switcherHideEveryCollectionAppsInViewerCheckbox: NSButton!
     var switcherBlocklistPopup: NSPopUpButton!
     var switcherBlocklistAddButton: NSButton!
     var switcherBlocklistStack: NSStackView!

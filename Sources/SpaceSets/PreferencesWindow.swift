@@ -259,6 +259,7 @@ func refreshSelectedSettingsTabControls() {
     case .settings:
         profiler.measure("refresh_settings") {
             refreshStartAtLoginMenuItem()
+            refreshSwitcherViewerSharedAppsControl()
         }
     case .spaces:
         break
@@ -739,6 +740,15 @@ func makeSettingsTab() -> NSView {
     switcherApplyCollectionWhileBrowsingCheckbox.state = shouldApplySwitcherCollectionWhileBrowsing ? .on : .off
     switcherApplyCollectionWhileBrowsingCheckbox.toolTip = "When enabled, Up and Down in the tab switcher immediately switch desktops. Off by default; otherwise Up and Down only choose a collection until you activate an app."
     stack.addArrangedSubview(switcherApplyCollectionWhileBrowsingCheckbox)
+
+    switcherHideEveryCollectionAppsInViewerCheckbox = NSButton(
+        checkboxWithTitle: "Hide Every Collection Apps in App Viewer",
+        target: self,
+        action: #selector(toggleSwitcherHideEveryCollectionAppsInViewer(_:))
+    )
+    switcherHideEveryCollectionAppsInViewerCheckbox.state = shouldHideEveryCollectionAppsInViewer ? .on : .off
+    switcherHideEveryCollectionAppsInViewerCheckbox.toolTip = "When enabled, apps assigned to Every Collection stay launchable from their assignment list but are not repeated in the tab switcher app viewer. On by default."
+    stack.addArrangedSubview(switcherHideEveryCollectionAppsInViewerCheckbox)
 
     let restartButton = NSButton(title: "Restart SpaceSets", target: self, action: #selector(restartSpaceSets(_:)))
     restartButton.bezelStyle = .rounded

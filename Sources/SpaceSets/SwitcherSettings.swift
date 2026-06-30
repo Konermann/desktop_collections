@@ -14,6 +14,10 @@ var shouldApplySwitcherCollectionWhileBrowsing: Bool {
     settings.switcherApplyCollectionWhileBrowsing ?? false
 }
 
+var shouldHideEveryCollectionAppsInViewer: Bool {
+    settings.switcherHideEveryCollectionAppsInViewer ?? true
+}
+
 @objc func toggleSwitcherAutoHighlight(_ sender: Any?) {
     let isEnabled = switcherAutoHighlightCheckbox?.state == .on
     settings.switcherAutoHighlight = isEnabled
@@ -31,6 +35,14 @@ var shouldApplySwitcherCollectionWhileBrowsing: Bool {
     setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
 }
 
+@objc func toggleSwitcherHideEveryCollectionAppsInViewer(_ sender: Any?) {
+    let isEnabled = switcherHideEveryCollectionAppsInViewerCheckbox?.state == .on
+    settings.switcherHideEveryCollectionAppsInViewer = isEnabled
+    store.save(settings)
+    refreshVisibleSwitcherAfterAssignmentChange()
+    setStatus(isEnabled ? "Every Collection apps hidden in the app viewer." : "Every Collection apps shown in the app viewer.")
+}
+
 func refreshSwitcherAutoHighlightControl() {
     guard switcherAutoHighlightCheckbox != nil else {
         return
@@ -43,6 +55,13 @@ func refreshSwitcherCollectionBrowsingControl() {
         return
     }
     switcherApplyCollectionWhileBrowsingCheckbox.state = shouldApplySwitcherCollectionWhileBrowsing ? .on : .off
+}
+
+func refreshSwitcherViewerSharedAppsControl() {
+    guard switcherHideEveryCollectionAppsInViewerCheckbox != nil else {
+        return
+    }
+    switcherHideEveryCollectionAppsInViewerCheckbox.state = shouldHideEveryCollectionAppsInViewer ? .on : .off
 }
 
 @objc func refreshSwitcherBlocklistOptions(_ sender: Any?) {

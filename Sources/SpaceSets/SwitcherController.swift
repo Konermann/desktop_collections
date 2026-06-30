@@ -99,8 +99,9 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
             let collectionEntries = (collectionApps[configuration.id.uuidString] ?? [])
                 .filter { !sharedIDs.contains($0.id) }
                 .filter(shouldIncludeConfiguredApp)
-            let sharedEntries = (collectionApps[Self.switcherEveryCollectionKey] ?? [])
-                .filter(shouldIncludeConfiguredApp)
+            let sharedEntries = shouldHideEveryCollectionAppsInViewer ? [] :
+                (collectionApps[Self.switcherEveryCollectionKey] ?? [])
+                    .filter(shouldIncludeConfiguredApp)
             let assignedEntries = collectionEntries + sharedEntries
             var itemsByKey: [String: SwitcherItem] = [:]
             for entry in assignedEntries {
