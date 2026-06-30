@@ -44,6 +44,19 @@ func setShowShortcut(_ shortcut: KeyboardShortcut) -> Bool {
     return true
 }
 
+func setRestoreShortcut(_ shortcut: KeyboardShortcut) -> Bool {
+    guard !activeShortcuts(excluding: currentRestoreShortcut).contains(shortcut) else {
+        refreshShortcutFields()
+        setStatus("Each active shortcut must use a different key combination.", isError: true)
+        return false
+    }
+
+    settings.restoreShortcut = shortcut
+    store.save(settings)
+    setStatus("Restore shortcut set to \(shortcut.displayName).")
+    return true
+}
+
 func setWindowSwitcherShortcut(_ shortcut: KeyboardShortcut) -> Bool {
     guard !activeShortcuts(excluding: currentWindowSwitcherShortcut).contains(shortcut) else {
         refreshShortcutFields()
@@ -69,6 +82,7 @@ func activeShortcuts(excluding excludedShortcut: KeyboardShortcut) -> [KeyboardS
         currentPreviousShortcut,
         currentNextShortcut,
         currentShowShortcut,
+        currentRestoreShortcut,
         currentWindowSwitcherShortcut
     ].filter { $0 != excludedShortcut }
 }
@@ -77,6 +91,7 @@ func refreshShortcutFields() {
     previousShortcutField.setShortcut(currentPreviousShortcut)
     nextShortcutField.setShortcut(currentNextShortcut)
     showShortcutField.setShortcut(currentShowShortcut)
+    restoreShortcutField.setShortcut(currentRestoreShortcut)
     windowSwitcherShortcutField.setShortcut(currentWindowSwitcherShortcut)
     nativeCommandTabShortcutField.setShortcut(currentNativeCommandTabShortcut)
 }

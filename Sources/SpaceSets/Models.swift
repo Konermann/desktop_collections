@@ -31,6 +31,11 @@ struct KeyboardShortcut: Codable, Equatable {
         modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
         keyName: "Up"
     )
+    static let defaultRestore = KeyboardShortcut(
+        keyCode: 125,
+        modifierRawValue: shortcutModifiers([.control, .option]).rawValue,
+        keyName: "Down"
+    )
     static let defaultWindowSwitcher = KeyboardShortcut(
         keyCode: 48,
         modifierRawValue: shortcutModifiers([.option]).rawValue,
@@ -183,6 +188,7 @@ struct AppSettings: Codable {
     var previousShortcut: KeyboardShortcut? = nil
     var nextShortcut: KeyboardShortcut? = nil
     var showShortcut: KeyboardShortcut? = nil
+    var restoreShortcut: KeyboardShortcut? = nil
     var windowSwitcherShortcut: KeyboardShortcut? = nil
     var nativeCommandTabShortcut: KeyboardShortcut? = nil
     var switcherBlocklist: [SwitcherBlockedApp]? = nil

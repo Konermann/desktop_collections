@@ -626,6 +626,23 @@ func makeShortcutSection() -> NSView {
     showRow.addArrangedSubview(showShortcutField)
     stack.addArrangedSubview(showRow)
 
+    let restoreRow = horizontalRow()
+    restoreShortcutField = shortcutField()
+    restoreShortcutField.toolTip = "Click, then press the shortcut that should restore the selected collection's assigned desktops."
+    restoreShortcutField.onBeginRecording = { [weak self] in
+        self?.unregisterHotKeys()
+    }
+    restoreShortcutField.onEndRecording = { [weak self] in
+        self?.registerHotKeys()
+        self?.refreshShortcutFields()
+    }
+    restoreShortcutField.onShortcutChanged = { [weak self] shortcut in
+        self?.setRestoreShortcut(shortcut) ?? false
+    }
+    restoreRow.addArrangedSubview(formLabel("Restore"))
+    restoreRow.addArrangedSubview(restoreShortcutField)
+    stack.addArrangedSubview(restoreRow)
+
     let switcherRow = horizontalRow()
     windowSwitcherShortcutField = shortcutField()
     windowSwitcherShortcutField.toolTip = "Click, then press the shortcut that should open the SpaceSets window switcher."

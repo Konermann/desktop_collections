@@ -111,6 +111,24 @@ extension AppDelegate {
     apply(configuration: configuration)
 }
 
+func restoreCurrentCollection() {
+    guard !isCyclingCollection else {
+        return
+    }
+
+    commitEditing()
+    saveFieldsIntoSelectedConfiguration()
+    store.save(settings)
+
+    guard let configuration = selectedConfiguration else {
+        setStatus("Select a collection first.", isError: true)
+        return
+    }
+
+    spacesetsDebugLog("restore current collection \(configuration.name) assignments=\(desktopSummary(for: configuration))", category: "Collections")
+    apply(configuration: configuration)
+}
+
 @objc func cyclePreviousCollection(_ sender: Any?) {
     cycleCollection(delta: -1)
 }

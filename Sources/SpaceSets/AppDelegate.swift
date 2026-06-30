@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     static let nextHotKeyID = RegisteredHotKey.nextCollection.rawValue
     static let showHotKeyID = RegisteredHotKey.showWindow.rawValue
     static let windowSwitcherHotKeyID = RegisteredHotKey.windowSwitcher.rawValue
+    static let restoreHotKeyID = RegisteredHotKey.restoreCollection.rawValue
     static let hotKeyCallback: EventHandlerUPP = { _, event, userData in
         guard let event,
               let userData else {
@@ -53,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var previousHotKey: EventHotKeyRef?
     var nextHotKey: EventHotKeyRef?
     var showHotKey: EventHotKeyRef?
+    var restoreHotKey: EventHotKeyRef?
     var windowSwitcherHotKey: EventHotKeyRef?
     var isCyclingCollection = false
     var isRefreshingSelection = false
@@ -95,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var previousShortcutField: ShortcutField!
     var nextShortcutField: ShortcutField!
     var showShortcutField: ShortcutField!
+    var restoreShortcutField: ShortcutField!
     var windowSwitcherShortcutField: ShortcutField!
     var nativeCommandTabShortcutField: ShortcutField!
     var switcherAutoHighlightCheckbox: NSButton!

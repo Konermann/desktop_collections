@@ -63,13 +63,18 @@ func registerHotKeys() {
         id: Self.showHotKeyID,
         storage: &showHotKey
     )
+    let restoreStatus = registerHotKey(
+        currentRestoreShortcut,
+        id: Self.restoreHotKeyID,
+        storage: &restoreHotKey
+    )
     let switcherStatus = registerHotKey(
         currentWindowSwitcherShortcut,
         id: Self.windowSwitcherHotKeyID,
         storage: &windowSwitcherHotKey
     )
 
-    if previousStatus != noErr || nextStatus != noErr || showStatus != noErr || switcherStatus != noErr {
+    if previousStatus != noErr || nextStatus != noErr || showStatus != noErr || restoreStatus != noErr || switcherStatus != noErr {
         setStatus("Could not register one or more shortcuts. Try a different key combination.", isError: true)
     }
 }
@@ -88,6 +93,11 @@ func unregisterHotKeys() {
     if let showHotKey {
         UnregisterEventHotKey(showHotKey)
         self.showHotKey = nil
+    }
+
+    if let restoreHotKey {
+        UnregisterEventHotKey(restoreHotKey)
+        self.restoreHotKey = nil
     }
 
     if let windowSwitcherHotKey {
@@ -128,6 +138,8 @@ func dispatch(_ hotKey: RegisteredHotKey) {
         cycleCollection(delta: 1)
     case .showWindow:
         toggleSpaceSetsWindow()
+    case .restoreCollection:
+        restoreCurrentCollection()
     case .windowSwitcher:
         suppressSwitcherShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.06
         showOrAdvanceWindowSwitcher()
@@ -146,6 +158,10 @@ var currentShowShortcut: KeyboardShortcut {
     settings.showShortcut ?? .defaultShow
 }
 
+var currentRestoreShortcut: KeyboardShortcut {
+    settings.restoreShortcut ?? .defaultRestore
+}
+
 var currentWindowSwitcherShortcut: KeyboardShortcut {
     settings.windowSwitcherShortcut ?? .defaultWindowSwitcher
 }
@@ -155,9 +171,10 @@ var currentNativeCommandTabShortcut: KeyboardShortcut {
 }
 
 var isEditingShortcut: Bool {
-    window?.firstResponder === previousShortcutField ||
+        window?.firstResponder === previousShortcutField ||
         window?.firstResponder === nextShortcutField ||
         window?.firstResponder === showShortcutField ||
+        window?.firstResponder === restoreShortcutField ||
         window?.firstResponder === windowSwitcherShortcutField ||
         window?.firstResponder === nativeCommandTabShortcutField
 }

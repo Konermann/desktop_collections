@@ -113,6 +113,9 @@ final class SettingsStore {
         if settings.showShortcut == nil {
             settings.showShortcut = .defaultShow
         }
+        if settings.restoreShortcut == nil {
+            settings.restoreShortcut = .defaultRestore
+        }
         if settings.windowSwitcherShortcut == nil || settings.windowSwitcherShortcut == .legacyWindowSwitcher {
             settings.windowSwitcherShortcut = .defaultWindowSwitcher
         }

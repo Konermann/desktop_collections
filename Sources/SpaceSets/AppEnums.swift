@@ -5,6 +5,7 @@ enum RegisteredHotKey: UInt32 {
     case nextCollection = 2
     case showWindow = 3
     case windowSwitcher = 4
+    case restoreCollection = 5
 }
 
 enum SettingsTab: String, CaseIterable {
