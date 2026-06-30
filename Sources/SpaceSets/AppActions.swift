@@ -33,24 +33,47 @@ func toggleSpaceSetsWindow() {
 }
 
 func showSpaceSetsWindow() {
+    let profiler = SpaceSetsProfiler(
+        "SettingsWindow.open",
+        metadata: "windowExists=\(window != nil) visible=\(window?.isVisible == true) selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     if window == nil {
-        buildWindow()
-        refreshAll()
+        profiler.measure("build_window") {
+            buildWindow()
+        }
+        profiler.measure("refresh_all_after_build") {
+            refreshAll()
+        }
     }
 
     if !window.isVisible {
-        window.center()
+        profiler.measure("center_window") {
+            window.center()
+        }
     }
-    refreshSwitcherBlocklistControls()
-    refreshSwitcherAssignmentControls()
-    calculateInitialSettingsWindowSizeIfNeeded()
-    window.makeKeyAndOrderFront(nil)
-    NSApp.activate(ignoringOtherApps: true)
-    scheduleSettingsTabLayout()
+    profiler.measure("refresh_selected_tab_controls", metadata: "selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")") {
+        refreshSelectedSettingsTabControls()
+    }
+    profiler.measure("calculate_initial_size") {
+        calculateInitialSettingsWindowSizeIfNeeded()
+    }
+    profiler.measure("show_window") {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    profiler.measure("schedule_layout") {
+        scheduleSettingsTabLayout()
+    }
     DispatchQueue.main.async { [weak self] in
         self?.repairSettingsTabLayout(reason: "window shown")
     }
     spacesetsDebugLog("show SpaceSets window selectedTab=\(settingsTabView?.selectedTabViewItem?.label ?? "<none>")", category: "Window")
+    profileResult = "result=shown selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
 }
 
 func showOrAdvanceWindowSwitcher() {

@@ -7,6 +7,12 @@ import ServiceManagement
 
 extension AppDelegate {
 func buildWindow() {
+    let profiler = SpaceSetsProfiler("SettingsWindow.buildWindow")
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
         styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -35,7 +41,9 @@ func buildWindow() {
         root.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -18)
     ])
 
-    let tabView = makeSettingsTabView()
+    let tabView = profiler.measure("make_tab_view") {
+        makeSettingsTabView()
+    }
     root.addArrangedSubview(tabView)
     tabView.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
     settingsTabViewHeightConstraint = tabView.heightAnchor.constraint(equalToConstant: 560)
@@ -50,8 +58,13 @@ func buildWindow() {
     root.addArrangedSubview(statusLabel)
     statusLabel.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
-    installSettingsWindowMouseMonitor()
-    window.orderOut(nil)
+    profiler.measure("install_mouse_monitor") {
+        installSettingsWindowMouseMonitor()
+    }
+    profiler.measure("order_out") {
+        window.orderOut(nil)
+    }
+    profileResult = "result=ok tabs=\(SettingsTab.allCases.count)"
 }
 
 func installSettingsWindowMouseMonitor() {
@@ -132,20 +145,84 @@ func routeCollectionNameClick(_ event: NSEvent) -> Bool {
 }
 
 func makeSettingsTabView() -> NSTabView {
+    let profiler = SpaceSetsProfiler("SettingsWindow.makeTabs")
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     let tabView = NSTabView()
     tabView.translatesAutoresizingMaskIntoConstraints = false
     tabView.tabViewType = .topTabsBezelBorder
     tabView.delegate = self
 
     for tab in SettingsTab.allCases {
-        let item = NSTabViewItem(identifier: tab.rawValue)
-        item.label = tab.title
-        item.view = makeSettingsTabContent(for: tab)
-        tabView.addTabViewItem(item)
+        profiler.measure("make_tab", metadata: "tab=\(tab.rawValue)") {
+            let item = NSTabViewItem(identifier: tab.rawValue)
+            item.label = tab.title
+            item.view = makeSettingsTabContent(for: tab)
+            tabView.addTabViewItem(item)
+        }
     }
 
     settingsTabView = tabView
+    profileResult = "result=ok tabs=\(tabView.numberOfTabViewItems)"
     return tabView
+}
+
+func selectedSettingsTab() -> SettingsTab? {
+    guard let rawValue = settingsTabView?.selectedTabViewItem?.identifier as? String else {
+        return nil
+    }
+    return SettingsTab(rawValue: rawValue)
+}
+
+func isSelectedSettingsTab(_ tab: SettingsTab) -> Bool {
+    selectedSettingsTab() == tab
+}
+
+func refreshSelectedSettingsTabControls() {
+    guard let selectedTab = selectedSettingsTab() else {
+        return
+    }
+
+    let profiler = SpaceSetsProfiler(
+        "SettingsWindow.refreshSelectedTabControls",
+        metadata: "tab=\(selectedTab.rawValue)"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
+    switch selectedTab {
+    case .collections:
+        profiler.measure("refresh_collections") {
+            refreshCollectionsTabControls()
+        }
+    case .shortcuts:
+        profiler.measure("refresh_shortcuts") {
+            refreshShortcutFields()
+        }
+    case .appSwitcher:
+        profiler.measure("refresh_switcher_toggles") {
+            refreshSwitcherAutoHighlightControl()
+            refreshSwitcherCollectionBrowsingControl()
+        }
+        profiler.measure("refresh_blocklist") {
+            refreshSwitcherBlocklistControls()
+        }
+        profiler.measure("refresh_assignment") {
+            refreshSwitcherAssignmentControls()
+        }
+    case .settings:
+        profiler.measure("refresh_settings") {
+            refreshStartAtLoginMenuItem()
+        }
+    case .spaces:
+        break
+    }
+    profileResult = "result=ok tab=\(selectedTab.rawValue)"
 }
 
 func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
@@ -157,7 +234,7 @@ func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
     scheduleSettingsTabLayout()
     if tabViewItem?.identifier as? String == SettingsTab.appSwitcher.rawValue {
         DispatchQueue.main.async { [weak self] in
-            self?.refreshSwitcherAssignmentControls()
+            self?.refreshSelectedSettingsTabControls()
             self?.switcherAssignmentCandidateGrid?.layoutSubtreeIfNeeded()
             self?.switcherAssignmentCandidateGrid?.needsDisplay = true
             self?.repairSettingsTabLayout(reason: "app switcher selected")
@@ -176,6 +253,11 @@ func scheduleSettingsTabLayout() {
 }
 
 func repairSettingsTabLayout(reason: String) {
+    SpaceSetsProfiler.measure(
+        "SettingsWindow.repairLayout",
+        thresholdMs: 8,
+        metadata: "reason=\"\(reason)\" selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
+    ) {
     window?.contentView?.layoutSubtreeIfNeeded()
     settingsTabView?.layoutSubtreeIfNeeded()
     resizeSettingsTabItemViewsToContentRect()
@@ -185,6 +267,7 @@ func repairSettingsTabLayout(reason: String) {
     }
     window?.displayIfNeeded()
     spacesetsDebugLog("repaired settings tab layout reason=\(reason)", category: "Window")
+    }
 }
 
 func relayoutSettingsTabScrollViews() {
@@ -229,10 +312,17 @@ func calculateInitialSettingsWindowSizeIfNeeded() {
 }
 
 func resizeSettingsWindowToFitAllTabs() {
+    let profiler = SpaceSetsProfiler("SettingsWindow.resizeToFitAllTabs")
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     guard let window,
           let contentView = window.contentView,
           let settingsTabView,
           let settingsTabViewHeightConstraint else {
+        profileResult = "result=missing_controls"
         return
     }
 
@@ -246,13 +336,17 @@ func resizeSettingsWindowToFitAllTabs() {
         scrollSelectedSettingsTabToTop()
     }
 
-    contentView.layoutSubtreeIfNeeded()
+    profiler.measure("initial_layout") {
+        contentView.layoutSubtreeIfNeeded()
+    }
 
     let contentWidth = max(contentView.bounds.width, window.minSize.width)
     let currentTabHeight = max(settingsTabView.frame.height, settingsTabViewHeightConstraint.constant)
     let currentContentHeight = max(contentView.bounds.height, window.minSize.height)
     let tabChromeHeight = max(42, settingsTabView.frame.height - settingsTabView.contentRect.height)
-    let tabContentHeight = simulatedSettingsTabContentHeight()
+    let tabContentHeight = profiler.measure("simulate_tab_heights") {
+        simulatedSettingsTabContentHeight()
+    }
     let desiredTabHeight = max(560, ceil(tabContentHeight + tabChromeHeight))
     var desiredContentHeight = currentContentHeight - currentTabHeight + desiredTabHeight
 
@@ -272,7 +366,9 @@ func resizeSettingsWindowToFitAllTabs() {
     desiredContentHeight = max(window.minSize.height, desiredContentHeight)
     let adjustedTabHeight = max(360, desiredContentHeight - (currentContentHeight - currentTabHeight))
     settingsTabViewHeightConstraint.constant = adjustedTabHeight
-    contentView.layoutSubtreeIfNeeded()
+    profiler.measure("final_layout") {
+        contentView.layoutSubtreeIfNeeded()
+    }
 
     var frame = window.frame
     let newFrameHeight = window.frameRect(forContentRect: NSRect(
@@ -283,11 +379,14 @@ func resizeSettingsWindowToFitAllTabs() {
     )).height
     frame.origin.y = frame.maxY - newFrameHeight
     frame.size.height = newFrameHeight
-    window.setFrame(frame, display: true, animate: false)
+    profiler.measure("set_frame") {
+        window.setFrame(frame, display: true, animate: false)
+    }
     spacesetsDebugLog(
         "calculated initial settings window tabHeight=\(Int(adjustedTabHeight)) contentHeight=\(Int(desiredContentHeight)) maxTabContent=\(Int(tabContentHeight))",
         category: "Window"
     )
+    profileResult = "result=ok tabHeight=\(Int(adjustedTabHeight)) contentHeight=\(Int(desiredContentHeight)) maxTabContent=\(Int(tabContentHeight))"
 }
 
 func simulatedSettingsTabContentHeight() -> CGFloat {
@@ -298,12 +397,19 @@ func simulatedSettingsTabContentHeight() -> CGFloat {
 
     var maxHeight: CGFloat = 0
     for item in settingsTabView.tabViewItems {
-        settingsTabView.selectTabViewItem(item)
-        contentView.layoutSubtreeIfNeeded()
-        resizeSettingsTabItemViewsToContentRect()
-        (item.view as? TabScrollView)?.relayoutDocument()
-        item.view?.layoutSubtreeIfNeeded()
-        let height = item.view.map(selectedSettingsTabContentHeight) ?? 0
+        let profiler = SpaceSetsProfiler(
+            "SettingsWindow.simulateTabHeight",
+            metadata: "tab=\"\(item.label)\""
+        )
+        let height = profiler.measure("measure_tab") {
+            settingsTabView.selectTabViewItem(item)
+            contentView.layoutSubtreeIfNeeded()
+            resizeSettingsTabItemViewsToContentRect()
+            (item.view as? TabScrollView)?.relayoutDocument()
+            item.view?.layoutSubtreeIfNeeded()
+            return item.view.map(selectedSettingsTabContentHeight) ?? 0
+        }
+        profiler.end("result=ok height=\(Int(height))")
         spacesetsDebugLog("simulated tab \(item.label) contentHeight=\(Int(height))", category: "Window")
         maxHeight = max(maxHeight, height)
     }

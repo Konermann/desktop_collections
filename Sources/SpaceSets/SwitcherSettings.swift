@@ -240,71 +240,103 @@ func removeSwitcherAssignedApp(collectionKey: String, appID: String) {
 }
 
 func refreshSwitcherBlocklistControls() {
+    let profiler = SpaceSetsProfiler("SettingsWindow.refreshSwitcherBlocklist")
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     guard switcherBlocklistPopup != nil,
           switcherBlocklistAddButton != nil,
           switcherBlocklistStack != nil else {
+        profileResult = "result=no_controls"
         return
     }
 
     switcherBlocklistPopup.removeAllItems()
-    let candidates = switcherBlocklistCandidateEntries()
+    let candidates = profiler.measure("candidate_entries") {
+        switcherBlocklistCandidateEntries()
+    }
     if candidates.isEmpty {
         switcherBlocklistPopup.addItem(withTitle: "No visible apps to hide")
         switcherBlocklistPopup.isEnabled = false
         switcherBlocklistAddButton.isEnabled = false
     } else {
-        for (entry, application) in candidates {
-            switcherBlocklistPopup.addItem(withTitle: entry.name)
-            let item = switcherBlocklistPopup.lastItem
-            item?.representedObject = entry
-            item?.image = switcherIcon(for: application)
+        profiler.measure("populate_popup", metadata: "candidates=\(candidates.count)") {
+            for (entry, application) in candidates {
+                switcherBlocklistPopup.addItem(withTitle: entry.name)
+                let item = switcherBlocklistPopup.lastItem
+                item?.representedObject = entry
+                item?.image = switcherIcon(for: application)
+            }
         }
         switcherBlocklistPopup.isEnabled = true
         switcherBlocklistAddButton.isEnabled = true
     }
 
-    rebuildSwitcherBlocklistRows()
+    profiler.measure("rebuild_rows") {
+        rebuildSwitcherBlocklistRows()
+    }
+    profileResult = "result=ok candidates=\(candidates.count)"
 }
 
 func refreshSwitcherAssignmentControls() {
+    let profiler = SpaceSetsProfiler("SettingsWindow.refreshSwitcherAssignment")
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     guard switcherAssignmentCandidateGrid != nil,
           switcherAssignmentCollectionStack != nil,
           switcherAssignmentToggleAllButton != nil,
           switcherAssignmentAddHighlightedButton != nil,
           switcherAssignmentClearHighlightsButton != nil,
           switcherAssignmentStack != nil else {
+        profileResult = "result=no_controls"
         return
     }
 
     let checkedCollectionIDs = selectedSwitcherAssignmentCollectionIDs()
-    let candidates = switcherAssignmentCandidateEntries()
+    let candidates = profiler.measure("candidate_entries") {
+        switcherAssignmentCandidateEntries()
+    }
     let availableIDs = Set(candidates.map { $0.0.id })
     highlightedSwitcherAssignmentAppIDs.formIntersection(availableIDs)
 
-    switcherAssignmentCandidateGrid.items = candidates.map { entry, application in
-        let appEntry = entry
-        return SwitcherAppGridItem(
-            id: appEntry.id,
-            title: appEntry.name,
-            icon: switcherIcon(for: application),
-            isHighlighted: highlightedSwitcherAssignmentAppIDs.contains(appEntry.id),
-            toolTip: "Click to highlight \(appEntry.name) for batch assignment.",
-            removeToolTip: nil,
-            onActivate: { [weak self] in
-                self?.toggleHighlightedSwitcherAssignmentApp(appEntry)
-            },
-            onRemove: nil
-        )
+    profiler.measure("populate_candidate_grid", metadata: "candidates=\(candidates.count)") {
+        switcherAssignmentCandidateGrid.items = candidates.map { entry, application in
+            let appEntry = entry
+            return SwitcherAppGridItem(
+                id: appEntry.id,
+                title: appEntry.name,
+                icon: switcherIcon(for: application),
+                isHighlighted: highlightedSwitcherAssignmentAppIDs.contains(appEntry.id),
+                toolTip: "Click to highlight \(appEntry.name) for batch assignment.",
+                removeToolTip: nil,
+                onActivate: { [weak self] in
+                    self?.toggleHighlightedSwitcherAssignmentApp(appEntry)
+                },
+                onRemove: nil
+            )
+        }
     }
 
-    rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
+    profiler.measure("rebuild_collection_checkboxes", metadata: "checked=\(checkedCollectionIDs.count)") {
+        rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
+    }
     switcherAssignmentToggleAllButton.isEnabled = !settings.configurations.isEmpty
     switcherAssignmentAddHighlightedButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty &&
         !settings.configurations.isEmpty
     switcherAssignmentClearHighlightsButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty
 
-    rebuildSwitcherAssignmentRows()
-    scheduleSettingsTabLayout()
+    profiler.measure("rebuild_assignment_rows") {
+        rebuildSwitcherAssignmentRows()
+    }
+    profiler.measure("schedule_layout") {
+        scheduleSettingsTabLayout()
+    }
+    profileResult = "result=ok candidates=\(candidates.count) highlighted=\(highlightedSwitcherAssignmentAppIDs.count)"
 }
 
 @objc func toggleAllSwitcherAssignmentCollections(_ sender: Any?) {

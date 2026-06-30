@@ -248,18 +248,46 @@ func controlTextDidEndEditing(_ notification: Notification) {
 }
 
 func refreshAll() {
+    let profiler = SpaceSetsProfiler(
+        "SettingsWindow.refreshAll",
+        metadata: "uiReady=\(collectionTableView != nil && monitorStack != nil) selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
+    )
+    var profileResult = "result=unknown"
+    defer {
+        profiler.end(profileResult)
+    }
+
     refreshStartAtLoginMenuItem()
+    guard collectionTableView != nil,
+          monitorStack != nil else {
+        profileResult = "result=no_ui"
+        return
+    }
+
+    profiler.measure("refresh_common_controls") {
+        refreshShortcutFields()
+        refreshSwitcherAutoHighlightControl()
+        refreshSwitcherCollectionBrowsingControl()
+    }
+    profiler.measure("refresh_collections_tab") {
+        refreshCollectionsTabControls()
+    }
+    if isSelectedSettingsTab(.appSwitcher) {
+        profiler.measure("refresh_app_switcher_tab") {
+            refreshSwitcherBlocklistControls()
+            refreshSwitcherAssignmentControls()
+        }
+    }
+    profileResult = "result=ok selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
+}
+
+func refreshCollectionsTabControls() {
     guard collectionTableView != nil,
           monitorStack != nil else {
         return
     }
 
     reloadCollectionTable()
-    refreshShortcutFields()
-    refreshSwitcherAutoHighlightControl()
-    refreshSwitcherCollectionBrowsingControl()
-    refreshSwitcherAssignmentControls()
-    refreshSwitcherBlocklistControls()
     isRefreshingSelection = true
     if let selectedID = settings.selectedConfigurationID,
        let index = settings.configurations.firstIndex(where: { $0.id == selectedID }) {
