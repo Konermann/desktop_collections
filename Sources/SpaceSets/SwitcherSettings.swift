@@ -109,8 +109,10 @@ func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
 func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
     if highlightedSwitcherAssignmentAppIDs.contains(entry.id) {
         highlightedSwitcherAssignmentAppIDs.remove(entry.id)
+        setStatus("Unhighlighted \(entry.name).")
     } else {
         highlightedSwitcherAssignmentAppIDs.insert(entry.id)
+        setStatus("Highlighted \(entry.name).")
     }
     refreshSwitcherAssignmentControls()
 }

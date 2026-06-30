@@ -68,9 +68,8 @@ final class SwitcherAppGridView: NSView {
 
         layoutItems(width: bounds.width)
         for itemView in itemViews.reversed() {
-            let itemPoint = convert(point, to: itemView)
-            if let hitView = itemView.hitTest(itemPoint) {
-                return hitView
+            if itemView.frame.contains(point) {
+                return itemView
             }
         }
 
@@ -80,6 +79,10 @@ final class SwitcherAppGridView: NSView {
         }
 
         return nil
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
     }
 
     private func layoutItems(width: CGFloat) {
@@ -147,6 +150,7 @@ final class SwitcherAppGridItemView: NSView {
     private let imageView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let removeButton = NSButton(title: "", target: nil, action: nil)
+    private let selectedBadge = NSImageView()
     private var isHovered = false
 
     override var isFlipped: Bool {
@@ -169,6 +173,7 @@ final class SwitcherAppGridItemView: NSView {
         imageView.frame = NSRect(x: (bounds.width - 48) / 2, y: 8, width: 48, height: 48)
         titleField.frame = NSRect(x: 4, y: 60, width: bounds.width - 8, height: 30)
         removeButton.frame = NSRect(x: bounds.width - 24, y: 2, width: 22, height: 22)
+        selectedBadge.frame = NSRect(x: 3, y: 3, width: 20, height: 20)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -177,6 +182,10 @@ final class SwitcherAppGridItemView: NSView {
         }
 
         return self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
     }
 
     override func updateTrackingAreas() {
@@ -231,6 +240,12 @@ final class SwitcherAppGridItemView: NSView {
         titleField.lineBreakMode = .byTruncatingTail
         addSubview(titleField)
 
+        selectedBadge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Selected")
+        selectedBadge.contentTintColor = .controlAccentColor
+        selectedBadge.imageScaling = .scaleProportionallyUpOrDown
+        selectedBadge.wantsLayer = true
+        addSubview(selectedBadge)
+
         removeButton.bezelStyle = .circular
         removeButton.isBordered = false
         removeButton.toolTip = item.removeToolTip
@@ -258,15 +273,16 @@ final class SwitcherAppGridItemView: NSView {
 
     private func updateAppearance() {
         if item.isHighlighted {
-            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(isHovered ? 0.22 : 0.16).cgColor
-            layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.80).cgColor
-            layer?.borderWidth = 1.5
+            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(isHovered ? 0.30 : 0.22).cgColor
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.borderWidth = 2
         } else {
             layer?.backgroundColor = isHovered ?
                 NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor :
                 NSColor.clear.cgColor
             layer?.borderWidth = 0
         }
+        selectedBadge.isHidden = !item.isHighlighted
         removeButton.isHidden = !isHovered || item.onRemove == nil
     }
 }
