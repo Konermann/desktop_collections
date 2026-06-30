@@ -14,10 +14,17 @@ private final class CollectionNameTextField: NSTextField {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        bounds.contains(point) ? self : nil
+        if NSEvent.pressedMouseButtons != 0 {
+            spacesetsDebugLog("collection name hitTest tag=\(tag) point=\(NSStringFromPoint(point)) bounds=\(NSStringFromRect(bounds))", category: "Collections")
+        }
+        return bounds.contains(point) ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
+        spacesetsDebugLog(
+            "collection name mouseDown tag=\(tag) editable=\(isEditable) clickCount=\(event.clickCount) firstResponder=\(window?.firstResponder === self)",
+            category: "Collections"
+        )
         if isEditable {
             super.mouseDown(with: event)
             return
@@ -86,16 +93,20 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
 @objc func editSelectedCollectionName(_ sender: Any?) {
     let clickedRow = collectionTableView.clickedRow
     let row = settings.configurations.indices.contains(clickedRow) ? clickedRow : collectionTableView.selectedRow
+    spacesetsDebugLog("editSelectedCollectionName clickedRow=\(clickedRow) selectedRow=\(collectionTableView.selectedRow) resolvedRow=\(row)", category: "Collections")
     editCollectionName(at: row)
 }
 
 func editCollectionName(at row: Int) {
     guard settings.configurations.indices.contains(row) else {
+        spacesetsDebugLog("editCollectionName ignored invalid row=\(row)", category: "Collections")
         return
     }
 
+    spacesetsDebugLog("editCollectionName starting row=\(row) name=\(settings.configurations[row].name)", category: "Collections")
     collectionTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     editingCollectionNameRow = row
+    isPreparingCollectionNameEdit = true
     collectionTableView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
 
     DispatchQueue.main.async { [weak self] in
@@ -106,6 +117,8 @@ func editCollectionName(at row: Int) {
                 row: row,
                 makeIfNecessary: true
               ) as? NSTextField else {
+            self?.isPreparingCollectionNameEdit = false
+            spacesetsDebugLog("editCollectionName failed to obtain field row=\(row)", category: "Collections")
             return
         }
 
@@ -114,10 +127,16 @@ func editCollectionName(at row: Int) {
         field.delegate = self
         self.window?.makeFirstResponder(field)
         field.selectText(nil)
+        self.isPreparingCollectionNameEdit = false
+        spacesetsDebugLog("editCollectionName installed editor row=\(row) firstResponder=\(self.window?.firstResponder === field)", category: "Collections")
     }
 }
 
 @objc func renameSelectedCollection(_ sender: Any?) {
+    spacesetsDebugLog(
+        "rename button action selectedRow=\(collectionTableView.selectedRow) selectedConfigIndex=\(selectedConfigurationIndex.map(String.init) ?? "<nil>")",
+        category: "Collections"
+    )
     let row: Int
     if settings.configurations.indices.contains(collectionTableView.selectedRow) {
         row = collectionTableView.selectedRow
@@ -137,9 +156,11 @@ func editCollectionName(at row: Int) {
 
 func selectCollectionRow(_ row: Int) {
     guard settings.configurations.indices.contains(row) else {
+        spacesetsDebugLog("selectCollectionRow ignored invalid row=\(row)", category: "Collections")
         return
     }
 
+    spacesetsDebugLog("selectCollectionRow row=\(row) wasSelected=\(collectionTableView.selectedRow == row)", category: "Collections")
     let wasSelected = collectionTableView.selectedRow == row
     collectionTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     if wasSelected {
@@ -208,6 +229,11 @@ func controlTextDidEndEditing(_ notification: Notification) {
     }
 
     if field.identifier == Self.collectionNameColumnID {
+        if isPreparingCollectionNameEdit {
+            spacesetsDebugLog("ignored collection name end-edit while preparing editor row=\(field.tag)", category: "Collections")
+            return
+        }
+
         editingCollectionNameRow = nil
         field.isEditable = false
         renameCollection(from: field)

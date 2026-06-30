@@ -50,7 +50,85 @@ func buildWindow() {
     root.addArrangedSubview(statusLabel)
     statusLabel.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
+    installSettingsWindowMouseMonitor()
     window.orderOut(nil)
+}
+
+func installSettingsWindowMouseMonitor() {
+    if let settingsWindowMouseMonitor {
+        NSEvent.removeMonitor(settingsWindowMouseMonitor)
+        self.settingsWindowMouseMonitor = nil
+    }
+
+    settingsWindowMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+        guard let self,
+              self.window != nil,
+              event.window === self.window else {
+            return event
+        }
+
+        return self.routeSettingsWindowMouseDown(event) ? nil : event
+    }
+}
+
+func routeSettingsWindowMouseDown(_ event: NSEvent) -> Bool {
+    if routeSwitcherAssignmentClick(event) {
+        return true
+    }
+
+    if routeCollectionNameClick(event) {
+        return true
+    }
+
+    return false
+}
+
+func routeSwitcherAssignmentClick(_ event: NSEvent) -> Bool {
+    guard settingsTabView?.selectedTabViewItem?.identifier as? String == SettingsTab.appSwitcher.rawValue,
+          switcherAssignmentCandidateGrid != nil,
+          switcherAssignmentCandidateGrid.window === event.window else {
+        return false
+    }
+
+    let point = switcherAssignmentCandidateGrid.convert(event.locationInWindow, from: nil)
+    guard switcherAssignmentCandidateGrid.bounds.contains(point) else {
+        return false
+    }
+
+    spacesetsDebugLog(
+        "window router forwarding app-grid click point=\(NSStringFromPoint(point)) windowPoint=\(NSStringFromPoint(event.locationInWindow))",
+        category: "MouseRouter"
+    )
+    return switcherAssignmentCandidateGrid.handleMouseDown(at: point, source: "window-router")
+}
+
+func routeCollectionNameClick(_ event: NSEvent) -> Bool {
+    guard settingsTabView?.selectedTabViewItem?.identifier as? String == SettingsTab.collections.rawValue,
+          collectionTableView != nil,
+          collectionTableView.window === event.window else {
+        return false
+    }
+
+    let point = collectionTableView.convert(event.locationInWindow, from: nil)
+    guard collectionTableView.bounds.contains(point) else {
+        return false
+    }
+
+    let row = collectionTableView.row(at: point)
+    let column = collectionTableView.column(at: point)
+    guard row >= 0,
+          column >= 0,
+          collectionTableView.tableColumns.indices.contains(column),
+          collectionTableView.tableColumns[column].identifier == Self.collectionNameColumnID else {
+        return false
+    }
+
+    spacesetsDebugLog(
+        "window router collection-name click row=\(row) column=\(column) point=\(NSStringFromPoint(point)) clickCount=\(event.clickCount)",
+        category: "MouseRouter"
+    )
+    editCollectionName(at: row)
+    return true
 }
 
 func makeSettingsTabView() -> NSTabView {
@@ -71,33 +149,64 @@ func makeSettingsTabView() -> NSTabView {
 }
 
 func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-    scheduleSettingsWindowResize(animated: true)
-}
-
-func scheduleSettingsWindowResize(animated: Bool = false) {
-    DispatchQueue.main.async { [weak self] in
-        self?.resizeSettingsWindowToSelectedTab(animated: animated)
-    }
-}
-
-func resizeSettingsWindowToSelectedTab(animated: Bool = false) {
-    guard let window,
-          let contentView = window.contentView,
-          let settingsTabView,
-          let settingsTabViewHeightConstraint,
-          let selectedView = settingsTabView.selectedTabViewItem?.view else {
+    guard !isCalculatingSettingsWindowSize else {
         return
     }
 
+    spacesetsDebugLog("selected settings tab \(tabViewItem?.label ?? "<none>")", category: "Window")
+    scheduleSettingsTabLayout()
+    if tabViewItem?.identifier as? String == SettingsTab.appSwitcher.rawValue {
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshSwitcherAssignmentControls()
+            self?.switcherAssignmentCandidateGrid?.layoutSubtreeIfNeeded()
+            self?.switcherAssignmentCandidateGrid?.needsDisplay = true
+            self?.spacesetsLogAppSwitcherLayout(reason: "tab selected")
+        }
+    }
+}
+
+func scheduleSettingsTabLayout() {
+    DispatchQueue.main.async { [weak self] in
+        self?.settingsTabView?.layoutSubtreeIfNeeded()
+        self?.scrollSelectedSettingsTabToTop()
+    }
+}
+
+func calculateInitialSettingsWindowSizeIfNeeded() {
+    guard !settingsWindowDidCalculateInitialSize else {
+        return
+    }
+
+    settingsWindowDidCalculateInitialSize = true
+    resizeSettingsWindowToFitAllTabs()
+}
+
+func resizeSettingsWindowToFitAllTabs() {
+    guard let window,
+          let contentView = window.contentView,
+          let settingsTabView,
+          let settingsTabViewHeightConstraint else {
+        return
+    }
+
+    let selectedItem = settingsTabView.selectedTabViewItem
+    isCalculatingSettingsWindowSize = true
+    defer {
+        isCalculatingSettingsWindowSize = false
+        if let selectedItem {
+            settingsTabView.selectTabViewItem(selectedItem)
+        }
+        scrollSelectedSettingsTabToTop()
+    }
+
     contentView.layoutSubtreeIfNeeded()
-    selectedView.layoutSubtreeIfNeeded()
 
     let contentWidth = max(contentView.bounds.width, window.minSize.width)
     let currentTabHeight = max(settingsTabView.frame.height, settingsTabViewHeightConstraint.constant)
     let currentContentHeight = max(contentView.bounds.height, window.minSize.height)
     let tabChromeHeight = max(42, settingsTabView.frame.height - settingsTabView.contentRect.height)
-    let selectedContentHeight = selectedSettingsTabContentHeight(selectedView)
-    let desiredTabHeight = max(360, ceil(selectedContentHeight + tabChromeHeight))
+    let tabContentHeight = simulatedSettingsTabContentHeight()
+    let desiredTabHeight = max(560, ceil(tabContentHeight + tabChromeHeight))
     var desiredContentHeight = currentContentHeight - currentTabHeight + desiredTabHeight
 
     let screenVisibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
@@ -127,7 +236,29 @@ func resizeSettingsWindowToSelectedTab(animated: Bool = false) {
     )).height
     frame.origin.y = frame.maxY - newFrameHeight
     frame.size.height = newFrameHeight
-    window.setFrame(frame, display: true, animate: animated)
+    window.setFrame(frame, display: true, animate: false)
+    spacesetsDebugLog(
+        "calculated initial settings window tabHeight=\(Int(adjustedTabHeight)) contentHeight=\(Int(desiredContentHeight)) maxTabContent=\(Int(tabContentHeight))",
+        category: "Window"
+    )
+}
+
+func simulatedSettingsTabContentHeight() -> CGFloat {
+    guard let settingsTabView,
+          let contentView = window?.contentView else {
+        return 560
+    }
+
+    var maxHeight: CGFloat = 0
+    for item in settingsTabView.tabViewItems {
+        settingsTabView.selectTabViewItem(item)
+        contentView.layoutSubtreeIfNeeded()
+        item.view?.layoutSubtreeIfNeeded()
+        let height = item.view.map(selectedSettingsTabContentHeight) ?? 0
+        spacesetsDebugLog("simulated tab \(item.label) contentHeight=\(Int(height))", category: "Window")
+        maxHeight = max(maxHeight, height)
+    }
+    return maxHeight
 }
 
 func selectedSettingsTabContentHeight(_ selectedView: NSView) -> CGFloat {
@@ -138,6 +269,29 @@ func selectedSettingsTabContentHeight(_ selectedView: NSView) -> CGFloat {
     }
 
     return selectedView.fittingSize.height
+}
+
+func scrollSelectedSettingsTabToTop() {
+    guard let scrollView = settingsTabView?.selectedTabViewItem?.view as? NSScrollView else {
+        return
+    }
+
+    scrollView.contentView.scroll(to: .zero)
+    scrollView.reflectScrolledClipView(scrollView.contentView)
+    spacesetsDebugLog("scrolled selected tab to top", category: "Window")
+}
+
+func spacesetsLogAppSwitcherLayout(reason: String) {
+    guard switcherAssignmentCandidateGrid != nil,
+          switcherAssignmentStack != nil else {
+        spacesetsDebugLog("app switcher layout \(reason): controls not ready", category: "Window")
+        return
+    }
+
+    spacesetsDebugLog(
+        "app switcher layout \(reason): gridFrame=\(NSStringFromRect(switcherAssignmentCandidateGrid.frame)) gridBounds=\(NSStringFromRect(switcherAssignmentCandidateGrid.bounds)) assignedFrame=\(NSStringFromRect(switcherAssignmentStack.frame))",
+        category: "Window"
+    )
 }
 
 func makeSettingsTabContent(for tab: SettingsTab) -> NSView {
@@ -301,6 +455,29 @@ func makeSettingsTab() -> NSView {
     restartButton.bezelStyle = .rounded
     restartButton.toolTip = "Quit and reopen SpaceSets. Useful after local development builds."
     stack.addArrangedSubview(restartButton)
+
+    stack.addArrangedSubview(sectionTitle("Diagnostics"))
+    let logPath = copyableLabel(SpaceSetsDebugLog.shared.url.path)
+    logPath.font = .systemFont(ofSize: 11)
+    logPath.textColor = .secondaryLabelColor
+    logPath.lineBreakMode = .byTruncatingMiddle
+    logPath.maximumNumberOfLines = 2
+    stack.addArrangedSubview(logPath)
+
+    let diagnosticsRow = horizontalRow()
+    let copyLogButton = SpaceSetsButton(title: "Copy Debug Log", target: self, action: #selector(copyDebugLog(_:)))
+    copyLogButton.bezelStyle = .rounded
+    copyLogButton.toolTip = "Copy SpaceSets debug.log to the clipboard."
+    let revealLogButton = SpaceSetsButton(title: "Reveal Debug Log", target: self, action: #selector(revealDebugLog(_:)))
+    revealLogButton.bezelStyle = .rounded
+    revealLogButton.toolTip = "Open Finder at the SpaceSets debug.log file."
+    let clearLogButton = SpaceSetsButton(title: "Clear Debug Log", target: self, action: #selector(clearDebugLog(_:)))
+    clearLogButton.bezelStyle = .rounded
+    clearLogButton.toolTip = "Clear the SpaceSets debug.log file."
+    diagnosticsRow.addArrangedSubview(copyLogButton)
+    diagnosticsRow.addArrangedSubview(revealLogButton)
+    diagnosticsRow.addArrangedSubview(clearLogButton)
+    stack.addArrangedSubview(diagnosticsRow)
 
     return makeTabContainer(stack)
 }

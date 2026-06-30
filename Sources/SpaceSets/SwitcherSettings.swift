@@ -38,6 +38,10 @@ func refreshSwitcherAutoHighlightControl() {
 }
 
 func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
+    spacesetsDebugLog(
+        "add highlighted requested count=\(entries.count) selectedTargets=\(selectedSwitcherAssignmentCollectionKeys().joined(separator: ","))",
+        category: "SwitcherAssign"
+    )
     guard !entries.isEmpty else {
         setStatus("Highlight at least one app first.", isError: true)
         return
@@ -107,6 +111,10 @@ func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
 }
 
 func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
+    spacesetsDebugLog(
+        "toggle highlight requested id=\(entry.id) name=\(entry.name) wasHighlighted=\(highlightedSwitcherAssignmentAppIDs.contains(entry.id))",
+        category: "SwitcherAssign"
+    )
     if highlightedSwitcherAssignmentAppIDs.contains(entry.id) {
         highlightedSwitcherAssignmentAppIDs.remove(entry.id)
         setStatus("Unhighlighted \(entry.name).")
@@ -265,7 +273,7 @@ func refreshSwitcherAssignmentControls() {
     switcherAssignmentClearHighlightsButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty
 
     rebuildSwitcherAssignmentRows()
-    scheduleSettingsWindowResize()
+    scheduleSettingsTabLayout()
 }
 
 @objc func toggleAllSwitcherAssignmentCollections(_ sender: Any?) {

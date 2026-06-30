@@ -79,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var appUsageOrder: [String: TimeInterval] = [:]
     var highlightedSwitcherAssignmentAppIDs: Set<String> = []
     var editingCollectionNameRow: Int?
+    var isPreparingCollectionNameEdit = false
+    var settingsWindowDidCalculateInitialSize = false
+    var isCalculatingSettingsWindowSize = false
+    var settingsWindowMouseMonitor: Any?
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
@@ -127,11 +131,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         store.save(settings)
         buildWindow()
         refreshAll()
+        calculateInitialSettingsWindowSizeIfNeeded()
         installHotKeyMonitors()
         installApplicationActivationObserver()
         installScreenParametersObserver()
         ensureStartAtLoginEnabled()
         SpaceSwitcher.requestAccessibilityPrompt()
+        spacesetsDebugLog("application did finish launching", category: "Lifecycle")
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -143,6 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let screenParametersObserver {
             NotificationCenter.default.removeObserver(screenParametersObserver)
             self.screenParametersObserver = nil
+        }
+        if let settingsWindowMouseMonitor {
+            NSEvent.removeMonitor(settingsWindowMouseMonitor)
+            self.settingsWindowMouseMonitor = nil
         }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         removeHotKeyMonitors()

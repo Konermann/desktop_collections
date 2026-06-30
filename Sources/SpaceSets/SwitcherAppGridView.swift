@@ -30,6 +30,7 @@ final class SwitcherAppGridView: NSView {
     private let itemSpacing: CGFloat = 10
     private var itemViews: [SwitcherAppGridItemView] = []
     private var heightConstraint: NSLayoutConstraint?
+    private var lastHitTestLogTime: TimeInterval = 0
     private let emptyLabel = NSTextField(labelWithString: "")
 
     override var isFlipped: Bool {
@@ -72,15 +73,18 @@ final class SwitcherAppGridView: NSView {
         layoutItems(width: bounds.width)
         for itemView in itemViews.reversed() {
             if itemView.frame.contains(point) {
+                logHitTest(point: point, result: "item frame=\(NSStringFromRect(itemView.frame))")
                 return self
             }
         }
 
         if items.isEmpty {
             let labelPoint = convert(point, to: emptyLabel)
+            logHitTest(point: point, result: "empty label")
             return emptyLabel.hitTest(labelPoint)
         }
 
+        logHitTest(point: point, result: "nil")
         return nil
     }
 
@@ -90,10 +94,22 @@ final class SwitcherAppGridView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if handleMouseDown(at: point, source: "grid-mouseDown") {
+            return
+        }
+
+        super.mouseDown(with: event)
+    }
+
+    @discardableResult
+    func handleMouseDown(at point: NSPoint, source: String) -> Bool {
         guard let index = itemIndex(at: point),
               items.indices.contains(index) else {
-            super.mouseDown(with: event)
-            return
+            spacesetsDebugLog(
+                "\(source) no item point=\(NSStringFromPoint(point)) bounds=\(NSStringFromRect(bounds)) items=\(items.count)",
+                category: "SwitcherGrid"
+            )
+            return false
         }
 
         let item = items[index]
@@ -101,13 +117,20 @@ final class SwitcherAppGridView: NSView {
             x: point.x - itemFrame(at: index, width: bounds.width).origin.x,
             y: point.y - itemFrame(at: index, width: bounds.width).origin.y
         )
+        spacesetsDebugLog(
+            "\(source) index=\(index) title=\(item.title) id=\(item.id) point=\(NSStringFromPoint(point)) local=\(NSStringFromPoint(localPoint)) activate=\(item.onActivate != nil) remove=\(item.onRemove != nil) bounds=\(NSStringFromRect(bounds))",
+            category: "SwitcherGrid"
+        )
         if item.onRemove != nil,
            removeButtonFrame.contains(localPoint) {
+            spacesetsDebugLog("\(source) invoking remove title=\(item.title) id=\(item.id)", category: "SwitcherGrid")
             item.onRemove?()
-            return
+            return true
         }
 
+        spacesetsDebugLog("\(source) invoking activate title=\(item.title) id=\(item.id)", category: "SwitcherGrid")
         item.onActivate?()
+        return true
     }
 
     private func layoutItems(width: CGFloat) {
@@ -178,6 +201,7 @@ final class SwitcherAppGridView: NSView {
 
     private func itemIndex(at point: NSPoint) -> Int? {
         guard !items.isEmpty else {
+            spacesetsDebugLog("itemIndex nil: no items point=\(NSStringFromPoint(point))", category: "SwitcherGrid")
             return nil
         }
 
@@ -187,12 +211,20 @@ final class SwitcherAppGridView: NSView {
         guard column >= 0,
               column < columns,
               row >= 0 else {
+            spacesetsDebugLog(
+                "itemIndex nil: row/column out of bounds point=\(NSStringFromPoint(point)) row=\(row) column=\(column) columns=\(columns) bounds=\(NSStringFromRect(bounds))",
+                category: "SwitcherGrid"
+            )
             return nil
         }
 
         let index = row * columns + column
         guard items.indices.contains(index),
               itemFrame(at: index, width: bounds.width, columns: columns).contains(point) else {
+            spacesetsDebugLog(
+                "itemIndex nil: frame miss point=\(NSStringFromPoint(point)) index=\(index) items=\(items.count) columns=\(columns) frame=\(items.indices.contains(index) ? NSStringFromRect(itemFrame(at: index, width: bounds.width, columns: columns)) : "<invalid>")",
+                category: "SwitcherGrid"
+            )
             return nil
         }
         return index
@@ -215,6 +247,23 @@ final class SwitcherAppGridView: NSView {
         }
 
         heightConstraint?.constant = height
+    }
+
+    private func logHitTest(point: NSPoint, result: String) {
+        guard NSEvent.pressedMouseButtons != 0 else {
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastHitTestLogTime > 0.15 else {
+            return
+        }
+
+        lastHitTestLogTime = now
+        spacesetsDebugLog(
+            "hitTest point=\(NSStringFromPoint(point)) result=\(result) bounds=\(NSStringFromRect(bounds)) items=\(items.count)",
+            category: "SwitcherGrid"
+        )
     }
 }
 
@@ -299,9 +348,14 @@ final class SwitcherAppGridItemView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        spacesetsDebugLog(
+            "itemView mouseDown title=\(item.title) id=\(item.id) point=\(NSStringFromPoint(point)) removeVisible=\(!removeButton.isHidden)",
+            category: "SwitcherGrid"
+        )
         if !removeButton.isHidden,
            removeButton.frame.contains(point),
            item.onRemove != nil {
+            spacesetsDebugLog("itemView invoking remove title=\(item.title) id=\(item.id)", category: "SwitcherGrid")
             item.onRemove?()
             return
         }

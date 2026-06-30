@@ -6,6 +6,24 @@ import Foundation
 import ServiceManagement
 
 extension AppDelegate {
+@objc func copyDebugLog(_ sender: Any?) {
+    let log = SpaceSetsDebugLog.shared.read()
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(log, forType: .string)
+    setStatus(log.isEmpty ? "Debug log is empty." : "Copied debug log.")
+}
+
+@objc func revealDebugLog(_ sender: Any?) {
+    let url = SpaceSetsDebugLog.shared.url
+    SpaceSetsDebugLog.shared.append("revealing debug log at \(url.path)", category: "Diagnostics")
+    NSWorkspace.shared.activateFileViewerSelecting([url])
+}
+
+@objc func clearDebugLog(_ sender: Any?) {
+    SpaceSetsDebugLog.shared.clear()
+    setStatus("Cleared debug log.")
+}
+
 func ensureStartAtLoginEnabled() {
     guard #available(macOS 13.0, *) else {
         return

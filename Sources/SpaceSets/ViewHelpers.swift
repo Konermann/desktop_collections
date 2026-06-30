@@ -9,6 +9,11 @@ final class SpaceSetsButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
     }
+
+    override func mouseDown(with event: NSEvent) {
+        spacesetsDebugLog("button mouseDown title=\(title) frame=\(NSStringFromRect(frame))", category: "UI")
+        super.mouseDown(with: event)
+    }
 }
 
 extension AppDelegate {
@@ -25,12 +30,14 @@ func reloadCollectionTable() {
 func renameCollection(from field: NSTextField) {
     let row = field.tag
     guard settings.configurations.indices.contains(row) else {
+        spacesetsDebugLog("renameCollection invalid row=\(row)", category: "Collections")
         reloadCollectionTable()
         return
     }
 
     let trimmedName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     let currentName = settings.configurations[row].name
+    spacesetsDebugLog("renameCollection row=\(row) current=\(currentName) new=\(trimmedName)", category: "Collections")
     guard !trimmedName.isEmpty else {
         reloadCollectionTable()
         setStatus("Collection names cannot be empty.", isError: true)
@@ -83,6 +90,7 @@ func fullDesktopSummary(for configuration: DesktopConfiguration) -> String {
 func setStatus(_ message: String, isError: Bool = false) {
     statusLabel.stringValue = message
     statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
+    spacesetsDebugLog("\(isError ? "error" : "status"): \(message)", category: "Status")
 }
 
 func copyableLabel(_ title: String) -> NSTextField {
