@@ -876,8 +876,8 @@ func makeSwitcherIcon(
     placementLabel.font = .systemFont(ofSize: 9, weight: placementStatus.isMisplaced ? .semibold : .medium)
     placementLabel.textColor = placementStatus.isMisplaced ? .systemRed : .secondaryLabelColor
     placementLabel.alignment = .center
-    placementLabel.lineBreakMode = .byTruncatingMiddle
-    placementLabel.maximumNumberOfLines = 1
+    placementLabel.lineBreakMode = .byTruncatingTail
+    placementLabel.maximumNumberOfLines = placementStatus.isMisplaced ? 2 : 1
     placementLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 88).isActive = true
     placementLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     content.addArrangedSubview(placementLabel)

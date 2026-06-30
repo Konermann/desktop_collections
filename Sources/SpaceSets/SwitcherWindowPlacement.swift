@@ -8,6 +8,17 @@ struct SwitcherAppPlacementStatus {
     var detail: String
 }
 
+private struct SwitcherWindowSpacePlacement {
+    var windowID: WindowID
+    var spaceIDs: [SpaceID]
+    var expectedSpaceIDs: [SpaceID]
+    var suggestedTargetSpaceID: SpaceID?
+
+    var isInExpectedCollection: Bool {
+        !expectedSpaceIDs.isEmpty
+    }
+}
+
 extension AppDelegate {
     func switcherPlacementStatus(
         for application: NSRunningApplication,
@@ -26,41 +37,62 @@ extension AppDelegate {
             )
         }
 
-        var knownSpaceIDs = Set<SpaceID>()
-        var hasWindowInExpectedCollection = false
-        var managedWindowCount = 0
-
-        for windowID in windowIDs(for: application) {
+        let placements = windowIDs(for: application).compactMap { windowID -> SwitcherWindowSpacePlacement? in
             guard let spaceIDs = try? spacesAPI.windowSpaces(windowID),
                   !spaceIDs.isEmpty else {
-                continue
+                return nil
             }
 
-            managedWindowCount += 1
             let windowSpaceSet = Set(spaceIDs)
-            knownSpaceIDs.formUnion(windowSpaceSet)
-            if !windowSpaceSet.isDisjoint(with: expectedSpaceIDs) {
-                hasWindowInExpectedCollection = true
-            }
+            return SwitcherWindowSpacePlacement(
+                windowID: windowID,
+                spaceIDs: spaceIDs,
+                expectedSpaceIDs: spaceIDs.filter { expectedSpaceIDs.contains($0) },
+                suggestedTargetSpaceID: windowSpaceSet.isDisjoint(with: expectedSpaceIDs) ?
+                    targetSpaceID(forWindowCurrentSpaceIDs: spaceIDs, configuration: configuration) :
+                    nil
+            )
         }
 
+        let managedWindowCount = placements.count
+        let correctPlacements = placements.filter(\.isInExpectedCollection)
+        let knownSpaceIDs = Set(placements.flatMap(\.spaceIDs))
+        let correctSpaceIDs = Set(correctPlacements.flatMap(\.expectedSpaceIDs))
+        let displayedSpaceIDs = correctSpaceIDs.isEmpty ? knownSpaceIDs : correctSpaceIDs
         let locations = formattedSpaceLocations(Array(knownSpaceIDs))
+        let displayedLocations = formattedSpaceLocations(Array(displayedSpaceIDs))
         let expectedLocations = formattedSpaceLocations(Array(expectedSpaceIDs))
+        let suggestedTargetSpaceID = placements
+            .filter { !$0.isInExpectedCollection }
+            .compactMap(\.suggestedTargetSpaceID)
+            .first
+        let suggestedTargetLocation = suggestedTargetSpaceID
+            .flatMap { formattedSpaceLocations([$0]).first }
         let note: String
-        if locations.isEmpty {
+        if displayedLocations.isEmpty {
             note = "Desktop unknown"
-        } else if locations.count <= 2 {
-            note = locations.joined(separator: ", ")
+        } else if managedWindowCount > 0 && correctPlacements.isEmpty {
+            let currentNote = summarizedSpaceLocations(displayedLocations)
+            if let suggestedTargetLocation {
+                note = "\(currentNote)\n→ \(suggestedTargetLocation)"
+            } else {
+                note = currentNote
+            }
         } else {
-            note = "\(locations.prefix(2).joined(separator: ", ")) +\(locations.count - 2)"
+            note = summarizedSpaceLocations(displayedLocations)
         }
 
-        let isMisplaced = managedWindowCount > 0 && !hasWindowInExpectedCollection
+        let isMisplaced = managedWindowCount > 0 && correctPlacements.isEmpty
         let detail: String
         if locations.isEmpty {
             detail = "\(switcherAppName(for: application)): no Space-managed windows reported. Expected \(expectedLocations.joined(separator: ", "))."
         } else if isMisplaced {
-            detail = "\(switcherAppName(for: application)) is on \(locations.joined(separator: ", ")); expected \(expectedLocations.joined(separator: ", "))."
+            let suggestion = suggestedTargetLocation.map { " Move a window to \($0) on the same monitor for this collection." } ?? ""
+            detail = "\(switcherAppName(for: application)) is on \(locations.joined(separator: ", ")); expected \(expectedLocations.joined(separator: ", ")).\(suggestion)"
+        } else if !correctSpaceIDs.isEmpty && correctSpaceIDs != knownSpaceIDs {
+            let correctLocations = formattedSpaceLocations(Array(correctSpaceIDs))
+            let otherLocations = formattedSpaceLocations(Array(knownSpaceIDs.subtracting(correctSpaceIDs)))
+            detail = "\(switcherAppName(for: application)) has a window in the selected collection on \(correctLocations.joined(separator: ", ")). Other windows are on \(otherLocations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
         } else {
             detail = "\(switcherAppName(for: application)) is on \(locations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
         }
@@ -223,6 +255,13 @@ extension AppDelegate {
                     result.append(label)
                 }
             }
+    }
+
+    fileprivate func summarizedSpaceLocations(_ locations: [String]) -> String {
+        if locations.count <= 2 {
+            return locations.joined(separator: ", ")
+        }
+        return "\(locations.prefix(2).joined(separator: ", ")) +\(locations.count - 2)"
     }
 
     fileprivate func spaceLocation(_ spaceID: SpaceID) -> (
