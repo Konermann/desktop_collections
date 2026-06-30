@@ -56,6 +56,7 @@ func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
     if collectionKeys.contains(Self.switcherEveryCollectionKey) {
         collectionKeys = [Self.switcherEveryCollectionKey]
     }
+    let targetNames = collectionKeys.map(switcherAssignmentTargetName).joined(separator: ", ")
 
     var addedCount = 0
     var duplicateCount = 0
@@ -79,13 +80,13 @@ func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
     if addedCount > 0 {
         store.save(settings)
     }
+    clearSwitcherAssignmentSelectionState()
     refreshSwitcherAssignmentControls()
     if addedCount > 0 {
         refreshVisibleSwitcherAfterAssignmentChange()
     }
 
     if addedCount > 0 {
-        let targetNames = collectionKeys.map(switcherAssignmentTargetName).joined(separator: ", ")
         setStatus("Added \(entries.count) highlighted app\(entries.count == 1 ? "" : "s") to \(targetNames).")
     } else if !skippedSharedNames.isEmpty {
         setStatus("\(skippedSharedNames.joined(separator: ", ")) already \(skippedSharedNames.count == 1 ? "is" : "are") assigned to Every Collection.", isError: true)
@@ -108,6 +109,13 @@ func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
     highlightedSwitcherAssignmentAppIDs.removeAll()
     refreshSwitcherAssignmentControls()
     setStatus("Cleared app highlights.")
+}
+
+func clearSwitcherAssignmentSelectionState() {
+    highlightedSwitcherAssignmentAppIDs.removeAll()
+    for checkbox in switcherAssignmentCollectionCheckboxes() {
+        checkbox.state = .off
+    }
 }
 
 func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
@@ -302,13 +310,11 @@ func rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: Set<Str
     }
     switcherAssignmentCollectionStack.addArrangedSubview(sharedCheckbox)
 
-    let fallbackSelectedID = settings.selectedConfigurationID ?? settings.configurations.first?.id
     for configuration in settings.configurations {
         let checkbox = NSButton(checkboxWithTitle: configuration.name, target: nil, action: nil)
         checkbox.identifier = NSUserInterfaceItemIdentifier(configuration.id.uuidString)
         checkbox.toolTip = "Assign the selected app to \(configuration.name)."
-        if checkedCollectionIDs.contains(configuration.id.uuidString) ||
-            (checkedCollectionIDs.isEmpty && configuration.id == fallbackSelectedID) {
+        if checkedCollectionIDs.contains(configuration.id.uuidString) {
             checkbox.state = .on
         }
         switcherAssignmentCollectionStack.addArrangedSubview(checkbox)
