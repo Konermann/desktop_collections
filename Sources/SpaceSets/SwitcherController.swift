@@ -1624,6 +1624,7 @@ func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
     title.translatesAutoresizingMaskIntoConstraints = false
     title.attributedStringValue = renderedRow.title
     title.alignment = .center
+    title.alphaValue = renderedRow.isCurrent ? 1 : 0.36
     title.wantsLayer = true
     title.layer?.zPosition = 10_001
     title.setContentHuggingPriority(.required, for: .horizontal)
