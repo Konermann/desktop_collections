@@ -77,106 +77,53 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
     profiler.measure("log_duplicates") {
         logSwitcherDuplicateAppRecords(runningRecords, context: "collection rows")
     }
-    var runningItemsByID: [String: SwitcherItem] = [:]
-    profiler.measure("index_running_apps", metadata: "records=\(runningRecords.count)") {
-        for record in runningRecords {
-            let item = switcherItem(for: record)
-            if let existingItem = runningItemsByID[record.id],
-               sortSwitcherItems(existingItem, item) {
-                continue
-            }
-            runningItemsByID[record.id] = item
+    let runningItems = profiler.measure("make_model_running_items", metadata: "records=\(runningRecords.count)") {
+        runningRecords.map { record in
+            SwitcherModelRunningItem(
+                id: record.id,
+                aliases: record.aliases,
+                item: switcherItem(for: record)
+            )
         }
     }
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
-    let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
     let blockedIDs = includeBlocked ? Set<String>() : Set(currentSwitcherBlocklist.map(\.id))
-    let shouldIncludeConfiguredApp: (SwitcherKnownApp) -> Bool = { entry in
-        includeBlocked || !blockedIDs.contains(entry.id)
-    }
-    let sharedEntries = (collectionApps[Self.switcherEveryCollectionKey] ?? [])
-        .filter(shouldIncludeConfiguredApp)
-    let sharedIDs = Set(sharedEntries.map(\.id))
-    let everywhereMode = currentSwitcherEverywhereAppsDisplayMode
-    let globallyAssignedIDs = Set(collectionApps.flatMap { item in
-        item.key == Self.switcherEveryCollectionKey || validCollectionIDs.contains(item.key) ?
-            item.value.map(\.id) :
-            []
-    })
-    let unknownRecords = runningRecords.filter { record in
-        !switcherRecord(record, isAssignedBy: globallyAssignedIDs, runningRecords: runningRecords)
-    }
 
     let rows = profiler.measure(
         "build_collection_rows",
-        metadata: "configs=\(settings.configurations.count) assignedIDs=\(globallyAssignedIDs.count) unknown=\(unknownRecords.count)"
+        metadata: "configs=\(settings.configurations.count) assignedBuckets=\(collectionApps.count)"
     ) {
-        var builtRows: [SwitcherCollectionRow] = []
-
-        if everywhereMode == .separateTopRow {
-            var sharedItemsByKey: [String: SwitcherItem] = [:]
-            for entry in sharedEntries {
-                insertSwitcherItem(
-                    switcherItem(
-                        for: entry,
-                        runningRecords: runningRecords,
-                        runningItemsByID: runningItemsByID
-                    ),
-                    into: &sharedItemsByKey
-                )
-            }
-
-            let sharedItems = Array(sharedItemsByKey.values)
-                .sorted(by: sortSwitcherItems)
-            if !sharedItems.isEmpty {
-                builtRows.append(SwitcherCollectionRow(
-                    configurationIndex: -1,
-                    configuration: everywhereSwitcherConfiguration(),
-                    items: sharedItems,
-                    isEverywhereRow: true
-                ))
-            }
-        }
-
-        for (configurationIndex, configuration) in settings.configurations.enumerated() {
-            let collectionEntries = (collectionApps[configuration.id.uuidString] ?? [])
-                .filter { !sharedIDs.contains($0.id) }
-                .filter(shouldIncludeConfiguredApp)
-            let mergedSharedEntries = everywhereMode == .mergedIntoCollections ? sharedEntries : []
-            let assignedEntries = collectionEntries + mergedSharedEntries
-            var itemsByKey: [String: SwitcherItem] = [:]
-            for entry in assignedEntries {
-                insertSwitcherItem(
-                    switcherItem(
-                        for: entry,
-                        runningRecords: runningRecords,
-                        runningItemsByID: runningItemsByID
-                    ),
-                    into: &itemsByKey
-                )
-            }
-
-            if configurationIndex == 0 {
-                for record in unknownRecords {
-                    insertSwitcherItem(switcherItem(for: record), into: &itemsByKey)
+        SwitcherModelBuilder(
+            configurations: settings.configurations,
+            collectionApps: collectionApps,
+            blockedIDs: blockedIDs,
+            includeBlocked: includeBlocked,
+            runningItems: runningItems,
+            everywhereMode: currentSwitcherEverywhereAppsDisplayMode,
+            everyCollectionKey: Self.switcherEveryCollectionKey,
+            everywhereConfiguration: everywhereSwitcherConfiguration(),
+            itemForStoredApp: { entry, runningItem in
+                if let runningItem {
+                    return runningItem.item
                 }
+
+                let launchURL = self.switcherLaunchURL(for: entry)
+                return SwitcherItem(
+                    id: entry.id,
+                    name: entry.name,
+                    application: nil,
+                    launchURL: launchURL,
+                    iconPath: launchURL?.path
+                )
+            },
+            sortItems: { lhs, rhs in
+                self.sortSwitcherItems(lhs, rhs)
             }
-
-            let items = Array(itemsByKey.values)
-                .sorted(by: sortSwitcherItems)
-
-            builtRows.append(SwitcherCollectionRow(
-                configurationIndex: configurationIndex,
-                configuration: configuration,
-                items: items
-            ))
-        }
-
-        return builtRows
+        ).buildRows()
     }
     let appCount = rows.reduce(0) { $0 + $1.items.count }
-    profileResult = "result=ok records=\(runningRecords.count) rows=\(rows.count) apps=\(appCount) unknown=\(unknownRecords.count)"
+    profileResult = "result=ok records=\(runningRecords.count) rows=\(rows.count) apps=\(appCount)"
     return rows
 }
 
@@ -575,59 +522,6 @@ func switcherItem(for record: SwitcherRunningAppRecord) -> SwitcherItem {
         launchURL: launchURL,
         iconPath: iconPath
     )
-}
-
-func switcherItem(
-    for entry: SwitcherKnownApp,
-    runningRecords: [SwitcherRunningAppRecord],
-    runningItemsByID: [String: SwitcherItem]
-) -> SwitcherItem {
-    if let record = switcherRunningRecord(
-        forStoredID: entry.id,
-        runningRecords: runningRecords,
-        runningItemsByID: runningItemsByID
-    ) {
-        return switcherItem(for: record)
-    }
-
-    let launchURL = switcherLaunchURL(for: entry)
-    return SwitcherItem(
-        id: entry.id,
-        name: entry.name,
-        application: nil,
-        launchURL: launchURL,
-        iconPath: launchURL?.path
-    )
-}
-
-func insertSwitcherItem(_ item: SwitcherItem, into itemsByKey: inout [String: SwitcherItem]) {
-    let key = item.dedupeKey
-    guard let existingItem = itemsByKey[key] else {
-        itemsByKey[key] = item
-        return
-    }
-
-    if sortSwitcherItems(item, existingItem) {
-        itemsByKey[key] = item
-    }
-}
-
-func switcherRunningRecord(
-    forStoredID storedID: String,
-    runningRecords: [SwitcherRunningAppRecord],
-    runningItemsByID: [String: SwitcherItem]
-) -> SwitcherRunningAppRecord? {
-    if runningItemsByID[storedID] != nil {
-        return runningRecords.first { $0.id == storedID }
-    }
-
-    let aliasMatches = runningRecords.filter { record in
-        record.aliases.contains(storedID)
-    }
-    guard aliasMatches.count == 1 else {
-        return nil
-    }
-    return aliasMatches.first
 }
 
 func switcherLaunchURL(for entry: SwitcherKnownApp) -> URL? {

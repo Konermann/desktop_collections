@@ -183,6 +183,9 @@ struct KeyboardShortcut: Codable, Equatable {
 }
 
 struct AppSettings: Codable {
+    static let currentSchemaVersion = 1
+
+    var schemaVersion: Int
     var selectedConfigurationID: UUID?
     var configurations: [DesktopConfiguration]
     var previousShortcut: KeyboardShortcut? = nil
@@ -200,6 +203,111 @@ struct AppSettings: Codable {
     var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
     var spacesMissionControlWaitTime: Double? = nil
+
+    init(
+        schemaVersion: Int = Self.currentSchemaVersion,
+        selectedConfigurationID: UUID?,
+        configurations: [DesktopConfiguration],
+        previousShortcut: KeyboardShortcut? = nil,
+        nextShortcut: KeyboardShortcut? = nil,
+        showShortcut: KeyboardShortcut? = nil,
+        restoreShortcut: KeyboardShortcut? = nil,
+        windowSwitcherShortcut: KeyboardShortcut? = nil,
+        nativeCommandTabShortcut: KeyboardShortcut? = nil,
+        switcherBlocklist: [SwitcherBlockedApp]? = nil,
+        switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil,
+        switcherCollectionAppsAreManual: Bool? = nil,
+        switcherAutoHighlight: Bool? = nil,
+        switcherApplyCollectionWhileBrowsing: Bool? = nil,
+        switcherHideEveryCollectionAppsInViewer: Bool? = nil,
+        switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil,
+        switcherReopenRunningAppsWithoutWindows: Bool? = nil,
+        spacesMissionControlWaitTime: Double? = nil
+    ) {
+        self.schemaVersion = schemaVersion
+        self.selectedConfigurationID = selectedConfigurationID
+        self.configurations = configurations
+        self.previousShortcut = previousShortcut
+        self.nextShortcut = nextShortcut
+        self.showShortcut = showShortcut
+        self.restoreShortcut = restoreShortcut
+        self.windowSwitcherShortcut = windowSwitcherShortcut
+        self.nativeCommandTabShortcut = nativeCommandTabShortcut
+        self.switcherBlocklist = switcherBlocklist
+        self.switcherCollectionApps = switcherCollectionApps
+        self.switcherCollectionAppsAreManual = switcherCollectionAppsAreManual
+        self.switcherAutoHighlight = switcherAutoHighlight
+        self.switcherApplyCollectionWhileBrowsing = switcherApplyCollectionWhileBrowsing
+        self.switcherHideEveryCollectionAppsInViewer = switcherHideEveryCollectionAppsInViewer
+        self.switcherEverywhereAppsDisplayMode = switcherEverywhereAppsDisplayMode
+        self.switcherReopenRunningAppsWithoutWindows = switcherReopenRunningAppsWithoutWindows
+        self.spacesMissionControlWaitTime = spacesMissionControlWaitTime
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case selectedConfigurationID
+        case configurations
+        case previousShortcut
+        case nextShortcut
+        case showShortcut
+        case restoreShortcut
+        case windowSwitcherShortcut
+        case nativeCommandTabShortcut
+        case switcherBlocklist
+        case switcherCollectionApps
+        case switcherCollectionAppsAreManual
+        case switcherAutoHighlight
+        case switcherApplyCollectionWhileBrowsing
+        case switcherHideEveryCollectionAppsInViewer
+        case switcherEverywhereAppsDisplayMode
+        case switcherReopenRunningAppsWithoutWindows
+        case spacesMissionControlWaitTime
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
+        selectedConfigurationID = try container.decodeIfPresent(UUID.self, forKey: .selectedConfigurationID)
+        configurations = try container.decode([DesktopConfiguration].self, forKey: .configurations)
+        previousShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .previousShortcut)
+        nextShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .nextShortcut)
+        showShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .showShortcut)
+        restoreShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .restoreShortcut)
+        windowSwitcherShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .windowSwitcherShortcut)
+        nativeCommandTabShortcut = try container.decodeIfPresent(KeyboardShortcut.self, forKey: .nativeCommandTabShortcut)
+        switcherBlocklist = try container.decodeIfPresent([SwitcherBlockedApp].self, forKey: .switcherBlocklist)
+        switcherCollectionApps = try container.decodeIfPresent([String: [SwitcherKnownApp]].self, forKey: .switcherCollectionApps)
+        switcherCollectionAppsAreManual = try container.decodeIfPresent(Bool.self, forKey: .switcherCollectionAppsAreManual)
+        switcherAutoHighlight = try container.decodeIfPresent(Bool.self, forKey: .switcherAutoHighlight)
+        switcherApplyCollectionWhileBrowsing = try container.decodeIfPresent(Bool.self, forKey: .switcherApplyCollectionWhileBrowsing)
+        switcherHideEveryCollectionAppsInViewer = try container.decodeIfPresent(Bool.self, forKey: .switcherHideEveryCollectionAppsInViewer)
+        switcherEverywhereAppsDisplayMode = try container.decodeIfPresent(SwitcherEverywhereAppsDisplayMode.self, forKey: .switcherEverywhereAppsDisplayMode)
+        switcherReopenRunningAppsWithoutWindows = try container.decodeIfPresent(Bool.self, forKey: .switcherReopenRunningAppsWithoutWindows)
+        spacesMissionControlWaitTime = try container.decodeIfPresent(Double.self, forKey: .spacesMissionControlWaitTime)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encodeIfPresent(selectedConfigurationID, forKey: .selectedConfigurationID)
+        try container.encode(configurations, forKey: .configurations)
+        try container.encodeIfPresent(previousShortcut, forKey: .previousShortcut)
+        try container.encodeIfPresent(nextShortcut, forKey: .nextShortcut)
+        try container.encodeIfPresent(showShortcut, forKey: .showShortcut)
+        try container.encodeIfPresent(restoreShortcut, forKey: .restoreShortcut)
+        try container.encodeIfPresent(windowSwitcherShortcut, forKey: .windowSwitcherShortcut)
+        try container.encodeIfPresent(nativeCommandTabShortcut, forKey: .nativeCommandTabShortcut)
+        try container.encodeIfPresent(switcherBlocklist, forKey: .switcherBlocklist)
+        try container.encodeIfPresent(switcherCollectionApps, forKey: .switcherCollectionApps)
+        try container.encodeIfPresent(switcherCollectionAppsAreManual, forKey: .switcherCollectionAppsAreManual)
+        try container.encodeIfPresent(switcherAutoHighlight, forKey: .switcherAutoHighlight)
+        try container.encodeIfPresent(switcherApplyCollectionWhileBrowsing, forKey: .switcherApplyCollectionWhileBrowsing)
+        try container.encodeIfPresent(switcherHideEveryCollectionAppsInViewer, forKey: .switcherHideEveryCollectionAppsInViewer)
+        try container.encodeIfPresent(switcherEverywhereAppsDisplayMode, forKey: .switcherEverywhereAppsDisplayMode)
+        try container.encodeIfPresent(switcherReopenRunningAppsWithoutWindows, forKey: .switcherReopenRunningAppsWithoutWindows)
+        try container.encodeIfPresent(spacesMissionControlWaitTime, forKey: .spacesMissionControlWaitTime)
+    }
 }
 
 enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {

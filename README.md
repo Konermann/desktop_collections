@@ -11,6 +11,12 @@ open build/SpaceSets.app
 
 The build only needs the Apple command line tools. It creates `build/SpaceSets.app`.
 
+Run the lightweight logic checks with:
+
+```sh
+sh scripts/run_logic_tests.sh
+```
+
 ### Stable Accessibility Permission During Development
 
 macOS Accessibility permission is tied to the app's code-signing identity. If SpaceSets is rebuilt with an ad-hoc signature, macOS can treat it as a different app and ask for Accessibility permission again.
@@ -35,9 +41,29 @@ Collection 2: 2+5+8
 Collection 3: 3+6+9
 ```
 
-SpaceSets hides in the menu bar by default and automatically registers itself as a Login Item on launch. Use Control+Option+Up to show or hide the SpaceSets window while it is running. Use Control+Option+Right and Control+Option+Left to cycle through collections, even when another app is active. The Previous and Next buttons use the same path. To change a shortcut, click its shortcut field and press the replacement key combination.
+SpaceSets hides in the menu bar by default and automatically registers itself as a Login Item on launch. The default desktop collection shortcuts are:
 
-Use Command+Option+Tab to open the SpaceSets window switcher. It shows apps grouped by desktop collection: the active collection is centered, the previous collection is dimmed above it, and the next collection is dimmed below it. SpaceSets learns app-level collection assignments from currently visible windows and from apps selected in the switcher, then keeps running apps available even if they are later hidden or minimized. Use Up/Down to change the selected collection row, Tab/Left/Right or the mouse wheel to move within that row, click an icon or press Return to activate it, and press Esc to close. Highlighting an app previews it behind the selector while keeping the selector order stable; aborting restores focus to the previously focused app. Hide unwanted apps from the switcher with the Hidden Switcher Apps blocklist in the SpaceSets window. The configured Old Cmd+Tab shortcut is stored for the future native Cmd+Tab replacement, but it is not active yet.
+- Control+Option+Left: previous collection.
+- Control+Option+Right: next collection.
+- Control+Option+Up: show or hide the SpaceSets window.
+- Control+Option+Down: restore the currently selected collection's desktop assignments.
+
+The Previous, Next, and Apply buttons use the same collection paths. To change a shortcut, click its shortcut field and press the replacement key combination.
+
+Use Option+Tab to open the SpaceSets app switcher. It shows apps grouped by desktop collection: the active collection is centered, the previous collection is dimmed above it, and the next collection is dimmed below it. Unknown apps appear in Collection 1 by default, manually assigned apps may appear in multiple collections, and Every Collection apps can be hidden, merged into all rows, or shown as a separate top row.
+
+App switcher controls:
+
+- Tab, Left, Right, or the mouse wheel: move within the selected row.
+- Up and Down: select another collection row.
+- Command: jump into the Everywhere Apps row when that row is enabled.
+- Option: return from the Everywhere Apps row to the previous collection row.
+- Number keys 1 through 9 and 0: quick-select app positions 1 through 10, without activating yet.
+- Command+number: jump to the Everywhere Apps row and quick-select that app.
+- Return or icon click: activate the selected app.
+- Esc or a click outside the switcher: abort and restore focus.
+
+Optional auto-highlight previews the selected app behind the selector while keeping the selector order stable. Mouse hover selects apps only after recent mouse movement, so a resting pointer does not unexpectedly steer keyboard selection. Hide unwanted apps from the switcher with the Hidden Switcher Apps blocklist in the SpaceSets window. The configured Old Cmd+Tab shortcut is stored for the future native Cmd+Tab replacement, but it is not active yet.
 
 Use Restart SpaceSets from the menu bar item while developing or testing a fresh build.
 
@@ -46,13 +72,13 @@ The collection table shows each collection's desktop numbers at a glance. Edit a
 Before using SpaceSets:
 
 1. Turn on "Displays have separate Spaces" in macOS Desktop & Dock settings.
-2. Enable the "Switch to Desktop 1" through "Switch to Desktop 9" keyboard shortcuts in Keyboard Shortcuts > Mission Control.
+2. Enable the "Switch to Desktop 1" through "Switch to Desktop 10" shortcuts, plus the Control+Option desktop shortcuts for desktops 11 through 20, in Keyboard Shortcuts > Mission Control.
 3. Grant SpaceSets Accessibility permission when macOS prompts.
 4. If macOS asks, approve SpaceSets in System Settings > General > Login Items.
 
 SpaceSets tracks the currently selected collection internally. If you switch Spaces outside SpaceSets, select or apply the matching collection to sync that state again.
 
-The built-in switch method supports Desktops 1 through 9. macOS does not provide a public API for directly assigning Spaces to displays.
+The built-in switch method supports Desktops 1 through 20. Desktops 1 through 10 use Control+number, with Desktop 10 on Control+0. Desktops 11 through 20 use Control+Option+number, with Desktop 20 on Control+Option+0. macOS does not provide a public API for directly assigning Spaces to displays.
 
 ## Notes
 

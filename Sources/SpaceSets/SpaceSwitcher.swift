@@ -29,6 +29,13 @@ enum SpaceSwitcher {
         _ = isAccessibilityTrusted(prompt: true)
     }
 
+    static func desktopShortcutDescriptor(forDesktopNumber desktopNumber: Int) -> (keyCode: CGKeyCode, usesOption: Bool)? {
+        guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
+            return nil
+        }
+        return (shortcut.keyCode, shortcut.usesOption)
+    }
+
     static func apply(configuration: DesktopConfiguration, displays: [DisplayInfo]) throws {
         guard !displays.isEmpty else {
             throw SpaceSetsError.message("No displays were detected.")

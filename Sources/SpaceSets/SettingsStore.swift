@@ -20,10 +20,7 @@ final class SettingsStore {
         if let data = try? Data(contentsOf: url),
            var settings = try? JSONDecoder().decode(AppSettings.self, from: data),
            !settings.configurations.isEmpty {
-            migrateLegacyDefaultsIfNeeded(&settings, displays: displays)
-            migrateManualSwitcherAssignmentsIfNeeded(&settings)
-            normalize(&settings, displays: displays)
-            ensureShortcuts(&settings)
+            Self.prepareLoadedSettings(&settings, displays: displays)
             return settings
         }
 
@@ -33,7 +30,7 @@ final class SettingsStore {
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
         settings.switcherCollectionAppsAreManual = true
-        ensureShortcuts(&settings)
+        Self.prepareLoadedSettings(&settings, displays: displays)
         return settings
     }
 
@@ -46,7 +43,25 @@ final class SettingsStore {
         }
     }
 
-    private func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+    static func prepareLoadedSettings(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+        migrateToCurrentSchema(&settings, displays: displays)
+        normalize(&settings, displays: displays)
+        ensureShortcuts(&settings)
+        settings.schemaVersion = AppSettings.currentSchemaVersion
+    }
+
+    private static func migrateToCurrentSchema(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+        guard settings.schemaVersion < AppSettings.currentSchemaVersion else {
+            return
+        }
+
+        if settings.schemaVersion < 1 {
+            migrateLegacyDefaultsIfNeeded(&settings, displays: displays)
+            migrateManualSwitcherAssignmentsIfNeeded(&settings)
+        }
+    }
+
+    private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
         let collectionCount = max(settings.configurations.count, Self.defaultCollectionCount(displays: displays))
         for index in settings.configurations.indices {
             for (displayIndex, display) in displays.enumerated() {
@@ -66,7 +81,7 @@ final class SettingsStore {
         }
     }
 
-    private func migrateLegacyDefaultsIfNeeded(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+    private static func migrateLegacyDefaultsIfNeeded(_ settings: inout AppSettings, displays: [DisplayInfo]) {
         guard settings.configurations.indices.allSatisfy({ legacyConfigurationName(for: $0) == settings.configurations[$0].name }),
               isLegacyDefaultConfiguration(settings, displays: displays) else {
             return
@@ -76,7 +91,7 @@ final class SettingsStore {
         settings.selectedConfigurationID = settings.configurations.first?.id
     }
 
-    private func migrateManualSwitcherAssignmentsIfNeeded(_ settings: inout AppSettings) {
+    private static func migrateManualSwitcherAssignmentsIfNeeded(_ settings: inout AppSettings) {
         guard settings.switcherCollectionAppsAreManual != true else {
             return
         }
@@ -85,7 +100,7 @@ final class SettingsStore {
         settings.switcherCollectionAppsAreManual = true
     }
 
-    private func isLegacyDefaultConfiguration(_ settings: AppSettings, displays: [DisplayInfo]) -> Bool {
+    private static func isLegacyDefaultConfiguration(_ settings: AppSettings, displays: [DisplayInfo]) -> Bool {
         let displayCount = max(displays.count, 1)
         for (configurationIndex, configuration) in settings.configurations.enumerated() {
             for (displayIndex, display) in displays.enumerated() {
@@ -98,12 +113,12 @@ final class SettingsStore {
         return true
     }
 
-    private func legacyConfigurationName(for index: Int) -> String {
+    private static func legacyConfigurationName(for index: Int) -> String {
         let letter = Character(UnicodeScalar(65 + min(index, 25))!)
         return "Configuration \(letter)"
     }
 
-    private func ensureShortcuts(_ settings: inout AppSettings) {
+    private static func ensureShortcuts(_ settings: inout AppSettings) {
         if settings.previousShortcut == nil {
             settings.previousShortcut = .defaultPrevious
         }
