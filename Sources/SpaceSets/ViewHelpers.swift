@@ -146,7 +146,7 @@ func makeTabStack() -> NSStackView {
 
 func makeTabContainer(_ stack: NSStackView) -> NSView {
     let scrollView = TabScrollView()
-    scrollView.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.autoresizingMask = [.width, .height]
     scrollView.borderType = .noBorder
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = true

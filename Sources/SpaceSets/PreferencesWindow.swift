@@ -178,6 +178,7 @@ func scheduleSettingsTabLayout() {
 func repairSettingsTabLayout(reason: String) {
     window?.contentView?.layoutSubtreeIfNeeded()
     settingsTabView?.layoutSubtreeIfNeeded()
+    resizeSettingsTabItemViewsToContentRect()
     relayoutSettingsTabScrollViews()
     scrollSelectedSettingsTabToTop()
     window?.displayIfNeeded()
@@ -191,6 +192,28 @@ func relayoutSettingsTabScrollViews() {
 
     for item in settingsTabView.tabViewItems {
         (item.view as? TabScrollView)?.relayoutDocument()
+    }
+}
+
+func resizeSettingsTabItemViewsToContentRect() {
+    guard let settingsTabView else {
+        return
+    }
+
+    let contentRect = settingsTabView.contentRect
+    for item in settingsTabView.tabViewItems {
+        guard let view = item.view else {
+            continue
+        }
+
+        if view.frame != contentRect {
+            spacesetsDebugLog(
+                "resizing tab view \(item.label) from=\(NSStringFromRect(view.frame)) to=\(NSStringFromRect(contentRect))",
+                category: "Window"
+            )
+            view.frame = contentRect
+            view.autoresizingMask = [.width, .height]
+        }
     }
 }
 
@@ -275,6 +298,7 @@ func simulatedSettingsTabContentHeight() -> CGFloat {
     for item in settingsTabView.tabViewItems {
         settingsTabView.selectTabViewItem(item)
         contentView.layoutSubtreeIfNeeded()
+        resizeSettingsTabItemViewsToContentRect()
         (item.view as? TabScrollView)?.relayoutDocument()
         item.view?.layoutSubtreeIfNeeded()
         let height = item.view.map(selectedSettingsTabContentHeight) ?? 0
