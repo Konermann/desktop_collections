@@ -342,20 +342,15 @@ func selectedSwitcherAssignmentCollectionKeys() -> [String] {
 }
 
 func switcherAssignmentCandidateEntries() -> [(SwitcherKnownApp, NSRunningApplication)] {
-    var seenIDs = Set<String>()
-    return runningSwitcherApplications()
-        .sorted(by: sortSwitcherApplications)
-        .compactMap { application in
-            guard let id = switcherAppIdentifier(for: application),
-                  seenIDs.insert(id).inserted else {
-                return nil
-            }
-
-            return (
-                SwitcherKnownApp(id: id, name: switcherAppName(for: application)),
-                application
-            )
-        }
+    let records = switcherRunningAppRecords()
+        .sorted { sortSwitcherApplications($0.application, $1.application) }
+    logSwitcherDuplicateAppRecords(records, context: "assignment candidates")
+    return records.map { record in
+        (
+            SwitcherKnownApp(id: record.id, name: switcherAppName(for: record)),
+            record.application
+        )
+    }
 }
 
 func highlightedSwitcherAssignmentEntries() -> [SwitcherKnownApp] {
@@ -462,9 +457,9 @@ func switcherAssignmentTargetName(for collectionKey: String) -> String {
 }
 
 func switcherIcon(for entry: SwitcherKnownApp) -> NSImage {
-    if let runningApplication = runningSwitcherApplications(includeBlocked: true).first(where: {
-        switcherAppIdentifiers(for: $0).contains(entry.id)
-    }), let icon = runningApplication.icon {
+    if let runningApplication = switcherRunningAppRecords(includeBlocked: true).first(where: {
+        $0.aliases.contains(entry.id)
+    })?.application, let icon = runningApplication.icon {
         return icon
     }
 
@@ -480,16 +475,16 @@ func switcherIcon(for entry: SwitcherKnownApp) -> NSImage {
 }
 
 func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningApplication)] {
-    var seenIDs = Set<String>()
-    return switcherBlocklistCandidateApplications().compactMap { application in
-        guard let id = switcherAppIdentifier(for: application),
-              seenIDs.insert(id).inserted else {
-            return nil
-        }
-
+    let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
+    let allRecords = switcherRunningAppRecords(includeBlocked: true)
+    let records = allRecords
+        .filter { !switcherRecord($0, isAssignedBy: blockedIDs, runningRecords: allRecords) }
+        .sorted { sortSwitcherApplications($0.application, $1.application) }
+    logSwitcherDuplicateAppRecords(records, context: "blocklist candidates")
+    return records.map { record in
         return (
-            SwitcherBlockedApp(id: id, name: switcherAppName(for: application)),
-            application
+            SwitcherBlockedApp(id: record.id, name: switcherAppName(for: record)),
+            record.application
         )
     }
 }

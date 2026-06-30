@@ -12,6 +12,14 @@ struct RenderedSwitcherRow {
     var isCurrent: Bool
 }
 
+struct SwitcherRunningAppRecord {
+    var id: String
+    var stableID: String
+    var aliases: Set<String>
+    var application: NSRunningApplication
+    var usesRuntimeIdentifier: Bool
+}
+
 extension AppDelegate {
 func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
     let selectedID = selectedConfiguration?.id
@@ -21,13 +29,8 @@ func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningAp
 }
 
 func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherCollectionRow] {
-    let runningRecords = runningSwitcherApplications(includeBlocked: includeBlocked).compactMap { application -> (id: String, aliases: Set<String>, application: NSRunningApplication)? in
-        guard let id = switcherAppIdentifier(for: application) else {
-            return nil
-        }
-
-        return (id: id, aliases: switcherAppIdentifiers(for: application), application: application)
-    }
+    let runningRecords = switcherRunningAppRecords(includeBlocked: includeBlocked)
+    logSwitcherDuplicateAppRecords(runningRecords, context: "collection rows")
     var runningAppsByID: [String: NSRunningApplication] = [:]
     for record in runningRecords {
         if let existingApplication = runningAppsByID[record.id],
@@ -78,11 +81,61 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
 }
 
 func runningSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
+    switcherRunningAppRecords(includeBlocked: includeBlocked).map(\.application)
+}
+
+func baseRunningSwitcherApplications() -> [NSRunningApplication] {
     NSWorkspace.shared.runningApplications.filter { application in
         application.activationPolicy == .regular &&
             !application.isTerminated &&
-            application.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
-            (includeBlocked || !isSwitcherBlocked(application))
+            application.processIdentifier != ProcessInfo.processInfo.processIdentifier
+    }
+}
+
+func switcherRunningAppRecords(includeBlocked: Bool = false) -> [SwitcherRunningAppRecord] {
+    let records = makeSwitcherRunningAppRecords(from: baseRunningSwitcherApplications())
+    guard !includeBlocked else {
+        return records
+    }
+
+    let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
+    return records.filter { record in
+        !switcherRecord(record, isAssignedBy: blockedIDs, runningRecords: records)
+    }
+}
+
+func makeSwitcherRunningAppRecords(from applications: [NSRunningApplication]) -> [SwitcherRunningAppRecord] {
+    let stableIDsByPID = applications.reduce(into: [pid_t: String]()) { result, application in
+        guard let stableID = switcherAppIdentifier(for: application) else {
+            return
+        }
+        result[application.processIdentifier] = stableID
+    }
+    let stableIDCounts = stableIDsByPID.values.reduce(into: [String: Int]()) { result, stableID in
+        result[stableID, default: 0] += 1
+    }
+    let duplicatedStableIDs = Set(stableIDCounts.compactMap { stableID, count in
+        count > 1 ? stableID : nil
+    })
+
+    return applications.compactMap { application in
+        guard let stableID = stableIDsByPID[application.processIdentifier] else {
+            return nil
+        }
+
+        let usesRuntimeIdentifier = duplicatedStableIDs.contains(stableID)
+        let id = usesRuntimeIdentifier ?
+            switcherRuntimeIdentifier(for: application, stableID: stableID) :
+            stableID
+        var aliases = switcherAppIdentifiers(for: application)
+        aliases.insert(id)
+        return SwitcherRunningAppRecord(
+            id: id,
+            stableID: stableID,
+            aliases: aliases,
+            application: application,
+            usesRuntimeIdentifier: usesRuntimeIdentifier
+        )
     }
 }
 
@@ -111,28 +164,17 @@ func visibleSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningAppl
 }
 
 func switcherBlocklistCandidateApplications() -> [NSRunningApplication] {
-    runningSwitcherApplications(includeBlocked: true)
-        .filter { !isSwitcherBlocked($0) }
+    let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
+    let records = switcherRunningAppRecords(includeBlocked: true)
+    return records
+        .filter { !switcherRecord($0, isAssignedBy: blockedIDs, runningRecords: records) }
+        .map(\.application)
         .sorted(by: sortSwitcherApplications)
 }
 
 func isSwitcherBlocked(_ application: NSRunningApplication) -> Bool {
-    guard let primaryIdentifier = switcherAppIdentifier(for: application) else {
-        return false
-    }
-
     let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
-    if blockedIDs.contains(primaryIdentifier) {
-        return true
-    }
-
-    let runningRecords = runningSwitcherApplications(includeBlocked: true).compactMap { application -> (id: String, aliases: Set<String>, application: NSRunningApplication)? in
-        guard let id = switcherAppIdentifier(for: application) else {
-            return nil
-        }
-
-        return (id: id, aliases: switcherAppIdentifiers(for: application), application: application)
-    }
+    let runningRecords = switcherRunningAppRecords(includeBlocked: true)
     guard let currentRecord = runningRecords.first(where: { $0.application.processIdentifier == application.processIdentifier }) else {
         return false
     }
@@ -186,6 +228,10 @@ func switcherAppIdentifiers(for application: NSRunningApplication) -> Set<String
     return identifiers
 }
 
+func switcherRuntimeIdentifier(for application: NSRunningApplication, stableID: String) -> String {
+    "__spacesets_runtime_pid__:\(application.processIdentifier):\(stableID)"
+}
+
 func normalizedPath(_ url: URL?) -> String? {
     guard let path = url?.standardizedFileURL.path,
           !path.isEmpty else {
@@ -196,7 +242,7 @@ func normalizedPath(_ url: URL?) -> String? {
 
 func switcherApplication(
     forStoredID storedID: String,
-    runningRecords: [(id: String, aliases: Set<String>, application: NSRunningApplication)],
+    runningRecords: [SwitcherRunningAppRecord],
     runningAppsByID: [String: NSRunningApplication]
 ) -> NSRunningApplication? {
     if let application = runningAppsByID[storedID] {
@@ -213,9 +259,9 @@ func switcherApplication(
 }
 
 func switcherRecord(
-    _ record: (id: String, aliases: Set<String>, application: NSRunningApplication),
+    _ record: SwitcherRunningAppRecord,
     isAssignedBy storedIDs: Set<String>,
-    runningRecords: [(id: String, aliases: Set<String>, application: NSRunningApplication)]
+    runningRecords: [SwitcherRunningAppRecord]
 ) -> Bool {
     if storedIDs.contains(record.id) {
         return true
@@ -234,12 +280,121 @@ func switcherRecord(
     return false
 }
 
+func switcherAppName(for record: SwitcherRunningAppRecord) -> String {
+    let name = switcherAppName(for: record.application)
+    guard record.usesRuntimeIdentifier else {
+        return name
+    }
+    return "\(name) (PID \(record.application.processIdentifier))"
+}
+
 func switcherAppName(for application: NSRunningApplication) -> String {
     application.bundleURL?.deletingPathExtension().lastPathComponent ??
         application.localizedName ??
         application.bundleIdentifier ??
         application.executableURL?.lastPathComponent ??
         "Unknown App"
+}
+
+func logSwitcherDuplicateAppRecords(_ records: [SwitcherRunningAppRecord], context: String) {
+    let duplicateGroups = Dictionary(grouping: records, by: \.stableID)
+        .filter { $0.value.count > 1 }
+    guard !duplicateGroups.isEmpty else {
+        return
+    }
+
+    let signature = duplicateGroups
+        .sorted { $0.key < $1.key }
+        .map { stableID, records in
+            let pids = records.map { String($0.application.processIdentifier) }.sorted().joined(separator: ",")
+            return "\(stableID)=\(pids)"
+        }
+        .joined(separator: ";")
+    let now = Date().timeIntervalSinceReferenceDate
+    guard signature != lastSwitcherDuplicateLogSignature ||
+        now - lastSwitcherDuplicateLogTime > 10 else {
+        return
+    }
+
+    lastSwitcherDuplicateLogSignature = signature
+    lastSwitcherDuplicateLogTime = now
+    spacesetsDebugLog(
+        "duplicate switcher app ids context=\(context) groups=\(duplicateGroups.count) signature=\(signature)",
+        category: "SwitcherDiscovery"
+    )
+
+    for stableID in duplicateGroups.keys.sorted() {
+        let group = duplicateGroups[stableID] ?? []
+        spacesetsDebugLog("duplicate stableID=\(stableID) count=\(group.count)", category: "SwitcherDiscovery")
+        for record in group.sorted(by: { $0.application.processIdentifier < $1.application.processIdentifier }) {
+            spacesetsDebugLog(switcherDiscoveryLogLine(for: record), category: "SwitcherDiscovery")
+        }
+    }
+}
+
+func switcherDiscoveryLogLine(for record: SwitcherRunningAppRecord) -> String {
+    let application = record.application
+    let aliases = record.aliases.sorted().joined(separator: " | ")
+    let windowOwners = visibleWindowOwnerNames(forProcessID: application.processIdentifier).joined(separator: " | ")
+    return [
+        "pid=\(application.processIdentifier)",
+        "recordID=\(record.id)",
+        "stableID=\(record.stableID)",
+        "runtimeID=\(record.usesRuntimeIdentifier)",
+        "displayName=\(switcherAppName(for: record))",
+        "localizedName=\(application.localizedName ?? "-")",
+        "bundleID=\(application.bundleIdentifier ?? "-")",
+        "bundleURL=\(application.bundleURL?.path ?? "-")",
+        "executableURL=\(application.executableURL?.path ?? "-")",
+        "windowOwners=\(windowOwners.isEmpty ? "-" : windowOwners)",
+        "command=\(processCommandLine(forProcessID: application.processIdentifier))",
+        "aliases=\(aliases)"
+    ].joined(separator: " ")
+}
+
+func visibleWindowOwnerNames(forProcessID processID: pid_t) -> [String] {
+    guard let windowInfo = CGWindowListCopyWindowInfo(
+        [.optionAll, .excludeDesktopElements],
+        kCGNullWindowID
+    ) as? [[String: Any]] else {
+        return []
+    }
+
+    var seenNames = Set<String>()
+    return windowInfo.compactMap { window in
+        guard let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
+              ownerPID == processID,
+              let ownerName = window[kCGWindowOwnerName as String] as? String,
+              !ownerName.isEmpty,
+              seenNames.insert(ownerName).inserted else {
+            return nil
+        }
+        return ownerName
+    }
+}
+
+func processCommandLine(forProcessID processID: pid_t) -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/ps")
+    process.arguments = ["-p", String(processID), "-ww", "-o", "command="]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = Pipe()
+
+    do {
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            return "-"
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " ")
+            ?? "-"
+    } catch {
+        return "ps failed: \(error.localizedDescription)"
+    }
 }
 
 func captureSwitcherPreviousApplication() {

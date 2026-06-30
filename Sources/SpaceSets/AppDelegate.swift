@@ -88,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var pendingSettingsScrollTabIdentifier: String?
     var pendingSettingsScrollOrigin: NSPoint?
     var pendingSettingsScrollRestorePasses = 0
+    var lastSwitcherDuplicateLogSignature: String?
+    var lastSwitcherDuplicateLogTime: TimeInterval = 0
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
