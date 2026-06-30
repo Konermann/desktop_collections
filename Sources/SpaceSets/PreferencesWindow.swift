@@ -186,8 +186,13 @@ func makeShortcutsTab() -> NSView {
 func makeAppSwitcherTab() -> NSView {
     let stack = makeTabStack()
     stack.addArrangedSubview(sectionTitle("App Switcher"))
-    stack.addArrangedSubview(makeSwitcherAssignmentSection())
-    stack.addArrangedSubview(makeSwitcherBlocklistSection())
+
+    let assignmentSection = makeSwitcherAssignmentSection()
+    stack.addArrangedSubview(assignmentSection)
+    assignmentSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+    let blocklistSection = makeSwitcherBlocklistSection()
+    stack.addArrangedSubview(blocklistSection)
     return makeTabContainer(stack)
 }
 
@@ -358,31 +363,22 @@ func makeSwitcherAssignmentSection() -> NSView {
     stack.orientation = .vertical
     stack.alignment = .leading
     stack.spacing = 7
+    stack.translatesAutoresizingMaskIntoConstraints = false
 
     stack.addArrangedSubview(sectionTitle("Switcher App Collections"))
 
-    let pickerRow = horizontalRow()
-    switcherAssignmentAppPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    switcherAssignmentAppPopup.widthAnchor.constraint(equalToConstant: 220).isActive = true
-    switcherAssignmentAppPopup.toolTip = "Choose a currently running app to add to a switcher collection. The same app can be assigned to multiple collections."
-
-    switcherAssignmentAddButton = NSButton(title: "Add", target: self, action: #selector(addSelectedSwitcherAssignedApp(_:)))
-    switcherAssignmentAddButton.bezelStyle = .rounded
-    switcherAssignmentAddButton.toolTip = "Add the selected app to every checked switcher collection."
-
+    let controlsRow = horizontalRow()
     switcherAssignmentToggleAllButton = NSButton(title: "Toggle All", target: self, action: #selector(toggleAllSwitcherAssignmentCollections(_:)))
     switcherAssignmentToggleAllButton.bezelStyle = .rounded
-    switcherAssignmentToggleAllButton.toolTip = "Toggle all collection checkboxes for the currently selected app assignment."
+    switcherAssignmentToggleAllButton.toolTip = "Toggle all collection targets for the next app you add. If Every Collection is checked, it takes precedence."
 
     let refreshButton = NSButton(title: "Refresh Apps", target: self, action: #selector(refreshSwitcherAssignmentOptions(_:)))
     refreshButton.bezelStyle = .rounded
     refreshButton.toolTip = "Rescan currently running apps available for switcher collection assignment."
 
-    pickerRow.addArrangedSubview(switcherAssignmentAppPopup)
-    pickerRow.addArrangedSubview(switcherAssignmentAddButton)
-    pickerRow.addArrangedSubview(switcherAssignmentToggleAllButton)
-    pickerRow.addArrangedSubview(refreshButton)
-    stack.addArrangedSubview(pickerRow)
+    controlsRow.addArrangedSubview(switcherAssignmentToggleAllButton)
+    controlsRow.addArrangedSubview(refreshButton)
+    stack.addArrangedSubview(controlsRow)
 
     switcherAssignmentCollectionStack = NSStackView()
     switcherAssignmentCollectionStack.orientation = .horizontal
@@ -390,11 +386,17 @@ func makeSwitcherAssignmentSection() -> NSView {
     switcherAssignmentCollectionStack.spacing = 10
     stack.addArrangedSubview(switcherAssignmentCollectionStack)
 
+    switcherAssignmentCandidateGrid = SwitcherAppGridView()
+    switcherAssignmentCandidateGrid.emptyMessage = "No running apps available."
+    stack.addArrangedSubview(switcherAssignmentCandidateGrid)
+    switcherAssignmentCandidateGrid.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
     switcherAssignmentStack = NSStackView()
     switcherAssignmentStack.orientation = .vertical
     switcherAssignmentStack.alignment = .leading
-    switcherAssignmentStack.spacing = 4
+    switcherAssignmentStack.spacing = 12
     stack.addArrangedSubview(switcherAssignmentStack)
+    switcherAssignmentStack.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
     return stack
 }

@@ -28,13 +28,18 @@ func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherC
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
     let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
+    let sharedIDs = Set((collectionApps[Self.switcherEveryCollectionKey] ?? []).map(\.id))
     let globallyAssignedIDs = Set(collectionApps.flatMap { item in
-        validCollectionIDs.contains(item.key) ? item.value.map(\.id) : []
+        item.key == Self.switcherEveryCollectionKey || validCollectionIDs.contains(item.key) ?
+            item.value.map(\.id) :
+            []
     })
     let unknownIDs = Set(runningAppsByID.keys).subtracting(globallyAssignedIDs)
 
     return settings.configurations.enumerated().map { configurationIndex, configuration in
         var assignedIDs = Set((collectionApps[configuration.id.uuidString] ?? []).map(\.id))
+        assignedIDs.subtract(sharedIDs)
+        assignedIDs.formUnion(sharedIDs)
         if configurationIndex == 0 {
             assignedIDs.formUnion(unknownIDs)
         }
@@ -182,16 +187,20 @@ func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
     }
 }
 
+func isSwitcherApplicationAssignedToEveryCollection(_ id: String) -> Bool {
+    (settings.switcherCollectionApps?[Self.switcherEveryCollectionKey] ?? []).contains { $0.id == id }
+}
+
 @discardableResult
-func addSwitcherApplication(_ entry: SwitcherKnownApp, toCollectionAt collectionIndex: Int) -> Bool {
-    guard settings.configurations.indices.contains(collectionIndex) else {
+func addSwitcherApplication(_ entry: SwitcherKnownApp, toCollectionKey collectionKey: String) -> Bool {
+    let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
+    guard collectionKey == Self.switcherEveryCollectionKey || validCollectionIDs.contains(collectionKey) else {
         return false
     }
 
-    let collectionID = settings.configurations[collectionIndex].id.uuidString
     var collectionApps = settings.switcherCollectionApps ?? [:]
     var knownByID: [String: SwitcherKnownApp] = [:]
-    for knownApp in collectionApps[collectionID] ?? [] {
+    for knownApp in collectionApps[collectionKey] ?? [] {
         knownByID[knownApp.id] = knownApp
     }
 
@@ -200,29 +209,42 @@ func addSwitcherApplication(_ entry: SwitcherKnownApp, toCollectionAt collection
     }
 
     knownByID[entry.id] = entry
-    collectionApps[collectionID] = knownByID.values.sorted(by: sortSwitcherKnownApps)
+    collectionApps[collectionKey] = knownByID.values.sorted(by: sortSwitcherKnownApps)
+    if collectionKey == Self.switcherEveryCollectionKey {
+        for key in validCollectionIDs {
+            guard var entries = collectionApps[key] else {
+                continue
+            }
+            entries.removeAll { $0.id == entry.id }
+            if entries.isEmpty {
+                collectionApps.removeValue(forKey: key)
+            } else {
+                collectionApps[key] = entries.sorted(by: sortSwitcherKnownApps)
+            }
+        }
+    }
     settings.switcherCollectionApps = collectionApps
     settings.switcherCollectionAppsAreManual = true
     return true
 }
 
-func removeSwitcherApplication(id: String, fromCollectionAt collectionIndex: Int) -> SwitcherKnownApp? {
-    guard settings.configurations.indices.contains(collectionIndex) else {
+func removeSwitcherApplication(id: String, fromCollectionKey collectionKey: String) -> SwitcherKnownApp? {
+    let validCollectionIDs = Set(settings.configurations.map { $0.id.uuidString })
+    guard collectionKey == Self.switcherEveryCollectionKey || validCollectionIDs.contains(collectionKey) else {
         return nil
     }
 
-    let collectionID = settings.configurations[collectionIndex].id.uuidString
     var collectionApps = settings.switcherCollectionApps ?? [:]
-    guard var entries = collectionApps[collectionID],
+    guard var entries = collectionApps[collectionKey],
           let removedEntry = entries.first(where: { $0.id == id }) else {
         return nil
     }
 
     entries.removeAll { $0.id == id }
     if entries.isEmpty {
-        collectionApps.removeValue(forKey: collectionID)
+        collectionApps.removeValue(forKey: collectionKey)
     } else {
-        collectionApps[collectionID] = entries.sorted(by: sortSwitcherKnownApps)
+        collectionApps[collectionKey] = entries.sorted(by: sortSwitcherKnownApps)
     }
     settings.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
     settings.switcherCollectionAppsAreManual = true

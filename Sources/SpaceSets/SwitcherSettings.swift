@@ -16,25 +16,27 @@ extension AppDelegate {
     setStatus("Switcher assignment app list refreshed.")
 }
 
-@objc func addSelectedSwitcherAssignedApp(_ sender: Any?) {
-    guard let entry = switcherAssignmentAppPopup.selectedItem?.representedObject as? SwitcherKnownApp else {
-        setStatus("No running app is available to add.", isError: true)
+func addSwitcherAssignedApp(_ entry: SwitcherKnownApp) {
+    var collectionKeys = selectedSwitcherAssignmentCollectionKeys()
+    guard !collectionKeys.isEmpty else {
+        setStatus("Check at least one collection target first.", isError: true)
         return
     }
 
-    let collectionIndexes = selectedSwitcherAssignmentCollectionIndexes()
-    guard !collectionIndexes.isEmpty else {
-        setStatus("Check at least one collection first.", isError: true)
+    if collectionKeys.contains(Self.switcherEveryCollectionKey) {
+        collectionKeys = [Self.switcherEveryCollectionKey]
+    } else if isSwitcherApplicationAssignedToEveryCollection(entry.id) {
+        setStatus("\(entry.name) is assigned to Every Collection. Remove it there before assigning individual collections.", isError: true)
         return
     }
 
     var addedNames: [String] = []
     var duplicateNames: [String] = []
-    for collectionIndex in collectionIndexes {
-        if addSwitcherApplication(entry, toCollectionAt: collectionIndex) {
-            addedNames.append(settings.configurations[collectionIndex].name)
+    for collectionKey in collectionKeys {
+        if addSwitcherApplication(entry, toCollectionKey: collectionKey) {
+            addedNames.append(switcherAssignmentTargetName(for: collectionKey))
         } else {
-            duplicateNames.append(settings.configurations[collectionIndex].name)
+            duplicateNames.append(switcherAssignmentTargetName(for: collectionKey))
         }
     }
 
@@ -99,14 +101,16 @@ extension AppDelegate {
 
     let parts = rawValue.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
     guard parts.count == 2,
-          let collectionIndex = Int(parts[0]),
-          settings.configurations.indices.contains(collectionIndex) else {
+          !parts[0].isEmpty else {
         refreshSwitcherAssignmentControls()
         return
     }
 
-    let appID = String(parts[1])
-    guard let removedEntry = removeSwitcherApplication(id: appID, fromCollectionAt: collectionIndex) else {
+    removeSwitcherAssignedApp(collectionKey: String(parts[0]), appID: String(parts[1]))
+}
+
+func removeSwitcherAssignedApp(collectionKey: String, appID: String) {
+    guard let removedEntry = removeSwitcherApplication(id: appID, fromCollectionKey: collectionKey) else {
         refreshSwitcherAssignmentControls()
         return
     }
@@ -114,7 +118,7 @@ extension AppDelegate {
     store.save(settings)
     refreshSwitcherAssignmentControls()
     refreshVisibleSwitcherAfterAssignmentChange()
-    setStatus("Removed \(removedEntry.name) from \(settings.configurations[collectionIndex].name).")
+    setStatus("Removed \(removedEntry.name) from \(switcherAssignmentTargetName(for: collectionKey)).")
 }
 
 @objc func restartSpaceSets(_ sender: Any?) {
@@ -158,33 +162,30 @@ func refreshSwitcherBlocklistControls() {
 }
 
 func refreshSwitcherAssignmentControls() {
-    guard switcherAssignmentAppPopup != nil,
+    guard switcherAssignmentCandidateGrid != nil,
           switcherAssignmentCollectionStack != nil,
           switcherAssignmentToggleAllButton != nil,
-          switcherAssignmentAddButton != nil,
           switcherAssignmentStack != nil else {
         return
     }
 
     let checkedCollectionIDs = selectedSwitcherAssignmentCollectionIDs()
-    switcherAssignmentAppPopup.removeAllItems()
     let candidates = switcherAssignmentCandidateEntries()
-    if candidates.isEmpty {
-        switcherAssignmentAppPopup.addItem(withTitle: "No running apps")
-        switcherAssignmentAppPopup.isEnabled = false
-    } else {
-        for (entry, application) in candidates {
-            switcherAssignmentAppPopup.addItem(withTitle: entry.name)
-            let item = switcherAssignmentAppPopup.lastItem
-            item?.representedObject = entry
-            item?.image = application.icon
-        }
-        switcherAssignmentAppPopup.isEnabled = true
+    switcherAssignmentCandidateGrid.items = candidates.map { entry, application in
+        SwitcherAppGridItem(
+            id: entry.id,
+            title: entry.name,
+            icon: application.icon,
+            toolTip: "Add \(entry.name) to the checked switcher collection targets.",
+            removeToolTip: nil,
+            onActivate: { [weak self] in
+                self?.addSwitcherAssignedApp(entry)
+            },
+            onRemove: nil
+        )
     }
 
     rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
-    switcherAssignmentAddButton.isEnabled = switcherAssignmentAppPopup.isEnabled &&
-        !settings.configurations.isEmpty
     switcherAssignmentToggleAllButton.isEnabled = !settings.configurations.isEmpty
 
     rebuildSwitcherAssignmentRows()
@@ -208,6 +209,14 @@ func rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: Set<Str
         subview.removeFromSuperview()
     }
 
+    let sharedCheckbox = NSButton(checkboxWithTitle: "Every Collection", target: nil, action: nil)
+    sharedCheckbox.identifier = NSUserInterfaceItemIdentifier(Self.switcherEveryCollectionKey)
+    sharedCheckbox.toolTip = "Apps assigned here appear in every switcher collection and are hidden from the individual collection sections."
+    if checkedCollectionIDs.contains(Self.switcherEveryCollectionKey) {
+        sharedCheckbox.state = .on
+    }
+    switcherAssignmentCollectionStack.addArrangedSubview(sharedCheckbox)
+
     let fallbackSelectedID = settings.selectedConfigurationID ?? settings.configurations.first?.id
     for configuration in settings.configurations {
         let checkbox = NSButton(checkboxWithTitle: configuration.name, target: nil, action: nil)
@@ -229,15 +238,12 @@ func switcherAssignmentCollectionCheckboxes() -> [NSButton] {
 }
 
 func selectedSwitcherAssignmentCollectionIDs() -> Set<String> {
-    Set(switcherAssignmentCollectionCheckboxes().compactMap { checkbox in
-        checkbox.state == .on ? checkbox.identifier?.rawValue : nil
-    })
+    Set(selectedSwitcherAssignmentCollectionKeys())
 }
 
-func selectedSwitcherAssignmentCollectionIndexes() -> [Int] {
-    let selectedIDs = selectedSwitcherAssignmentCollectionIDs()
-    return settings.configurations.indices.filter { index in
-        selectedIDs.contains(settings.configurations[index].id.uuidString)
+func selectedSwitcherAssignmentCollectionKeys() -> [String] {
+    switcherAssignmentCollectionCheckboxes().compactMap { checkbox in
+        checkbox.state == .on ? checkbox.identifier?.rawValue : nil
     }
 }
 
@@ -269,45 +275,105 @@ func rebuildSwitcherAssignmentRows() {
     }
 
     let collectionApps = settings.switcherCollectionApps ?? [:]
-    var didAddRow = false
+    let sharedEntries = (collectionApps[Self.switcherEveryCollectionKey] ?? []).sorted(by: sortSwitcherKnownApps)
+    let sharedIDs = Set(sharedEntries.map(\.id))
+    var didAddAssignedApp = !sharedEntries.isEmpty
 
-    for (collectionIndex, configuration) in settings.configurations.enumerated() {
-        let entries = (collectionApps[configuration.id.uuidString] ?? []).sorted(by: sortSwitcherKnownApps)
+    addSwitcherAssignmentBucket(
+        title: "Every Collection",
+        entries: sharedEntries,
+        collectionKey: Self.switcherEveryCollectionKey,
+        emptyMessage: "No shared apps."
+    )
+
+    for configuration in settings.configurations {
+        let entries = (collectionApps[configuration.id.uuidString] ?? [])
+            .filter { !sharedIDs.contains($0.id) }
+            .sorted(by: sortSwitcherKnownApps)
         guard !entries.isEmpty else {
             continue
         }
 
-        let collectionLabel = copyableLabel(configuration.name)
-        collectionLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-        collectionLabel.textColor = .secondaryLabelColor
-        switcherAssignmentStack.addArrangedSubview(collectionLabel)
-        didAddRow = true
-
-        for entry in entries {
-            let row = horizontalRow()
-
-            let label = copyableLabel(entry.name)
-            label.lineBreakMode = .byTruncatingTail
-            label.toolTip = entry.id
-            label.widthAnchor.constraint(equalToConstant: 250).isActive = true
-
-            let removeButton = NSButton(title: "Remove", target: self, action: #selector(removeSwitcherAssignedApp(_:)))
-            removeButton.bezelStyle = .rounded
-            removeButton.identifier = NSUserInterfaceItemIdentifier("\(collectionIndex)\t\(entry.id)")
-            removeButton.toolTip = "Remove \(entry.name) from this switcher collection."
-
-            row.addArrangedSubview(label)
-            row.addArrangedSubview(removeButton)
-            switcherAssignmentStack.addArrangedSubview(row)
-        }
+        addSwitcherAssignmentBucket(
+            title: configuration.name,
+            entries: entries,
+            collectionKey: configuration.id.uuidString
+        )
+        didAddAssignedApp = true
     }
 
-    if !didAddRow {
+    if !didAddAssignedApp {
         let emptyLabel = copyableLabel("No apps assigned. Unknown running apps appear in Collection 1.")
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 12)
         switcherAssignmentStack.addArrangedSubview(emptyLabel)
     }
+}
+
+func addSwitcherAssignmentBucket(
+    title: String,
+    entries: [SwitcherKnownApp],
+    collectionKey: String,
+    emptyMessage: String = "No apps assigned."
+) {
+    let bucket = NSStackView()
+    bucket.orientation = .vertical
+    bucket.alignment = .leading
+    bucket.spacing = 5
+    bucket.translatesAutoresizingMaskIntoConstraints = false
+
+    let collectionLabel = copyableLabel(title)
+    collectionLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+    collectionLabel.textColor = .secondaryLabelColor
+    bucket.addArrangedSubview(collectionLabel)
+
+    let grid = SwitcherAppGridView()
+    grid.emptyMessage = emptyMessage
+    grid.items = entries.map { entry in
+        SwitcherAppGridItem(
+            id: entry.id,
+            title: entry.name,
+            icon: switcherIcon(for: entry),
+            toolTip: "\(entry.name)\n\(entry.id)",
+            removeToolTip: "Remove \(entry.name) from \(title).",
+            onActivate: nil,
+            onRemove: { [weak self] in
+                self?.removeSwitcherAssignedApp(collectionKey: collectionKey, appID: entry.id)
+            }
+        )
+    }
+
+    bucket.addArrangedSubview(grid)
+    grid.widthAnchor.constraint(equalTo: bucket.widthAnchor).isActive = true
+
+    switcherAssignmentStack.addArrangedSubview(bucket)
+    bucket.widthAnchor.constraint(equalTo: switcherAssignmentStack.widthAnchor).isActive = true
+}
+
+func switcherAssignmentTargetName(for collectionKey: String) -> String {
+    if collectionKey == Self.switcherEveryCollectionKey {
+        return "Every Collection"
+    }
+
+    return settings.configurations.first { $0.id.uuidString == collectionKey }?.name ?? "this collection"
+}
+
+func switcherIcon(for entry: SwitcherKnownApp) -> NSImage {
+    if let runningApplication = runningSwitcherApplications(includeBlocked: true).first(where: {
+        switcherAppIdentifier(for: $0) == entry.id
+    }), let icon = runningApplication.icon {
+        return icon
+    }
+
+    if let bundleURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.id) {
+        return NSWorkspace.shared.icon(forFile: bundleURL.path)
+    }
+
+    if FileManager.default.fileExists(atPath: entry.id) {
+        return NSWorkspace.shared.icon(forFile: entry.id)
+    }
+
+    return NSImage(named: NSImage.applicationIconName) ?? NSImage(size: NSSize(width: 48, height: 48))
 }
 
 func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningApplication)] {

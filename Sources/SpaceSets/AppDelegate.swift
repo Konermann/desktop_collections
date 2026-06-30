@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
+    static let switcherEveryCollectionKey = "__spacesets_every_collection__"
     static let hotKeySignature: OSType = 0x53505354
     static let previousHotKeyID = RegisteredHotKey.previousCollection.rawValue
     static let nextHotKeyID = RegisteredHotKey.nextCollection.rawValue
@@ -89,10 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var switcherBlocklistPopup: NSPopUpButton!
     var switcherBlocklistAddButton: NSButton!
     var switcherBlocklistStack: NSStackView!
-    var switcherAssignmentAppPopup: NSPopUpButton!
+    var switcherAssignmentCandidateGrid: SwitcherAppGridView!
     var switcherAssignmentCollectionStack: NSStackView!
     var switcherAssignmentToggleAllButton: NSButton!
-    var switcherAssignmentAddButton: NSButton!
     var switcherAssignmentStack: NSStackView!
     var spacesScreenPopup: NSPopUpButton!
     var spacesSpaceIDField: NSTextField!

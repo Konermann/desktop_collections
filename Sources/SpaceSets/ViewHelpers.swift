@@ -96,7 +96,7 @@ func makeTabContainer(_ stack: NSStackView) -> NSView {
 
     NSLayoutConstraint.activate([
         stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-        stack.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -16),
+        stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
         stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 16),
         stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -16)
     ])
