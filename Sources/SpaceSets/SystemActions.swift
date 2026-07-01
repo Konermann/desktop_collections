@@ -67,33 +67,33 @@ func ensureStartAtLoginEnabled() {
 }
 
 func refreshStartAtLoginMenuItem() {
-    guard startAtLoginMenuItem != nil || startAtLoginCheckbox != nil else {
+    guard settingsUI.startAtLoginMenuItem != nil || settingsUI.startAtLoginCheckbox != nil else {
         return
     }
 
     guard #available(macOS 13.0, *) else {
-        startAtLoginMenuItem?.title = "Start at Login Unavailable"
-        startAtLoginMenuItem?.isEnabled = false
-        startAtLoginCheckbox?.isEnabled = false
-        startAtLoginCheckbox?.state = .off
+        settingsUI.startAtLoginMenuItem?.title = "Start at Login Unavailable"
+        settingsUI.startAtLoginMenuItem?.isEnabled = false
+        settingsUI.startAtLoginCheckbox?.isEnabled = false
+        settingsUI.startAtLoginCheckbox?.state = .off
         return
     }
 
-    startAtLoginMenuItem?.isEnabled = true
-    startAtLoginCheckbox?.isEnabled = true
+    settingsUI.startAtLoginMenuItem?.isEnabled = true
+    settingsUI.startAtLoginCheckbox?.isEnabled = true
     switch SMAppService.mainApp.status {
     case .enabled:
-        startAtLoginMenuItem?.title = "Disable Start at Login"
-        startAtLoginCheckbox?.state = .on
-        startAtLoginCheckbox?.toolTip = "Remove SpaceSets from macOS Login Items."
+        settingsUI.startAtLoginMenuItem?.title = "Disable Start at Login"
+        settingsUI.startAtLoginCheckbox?.state = .on
+        settingsUI.startAtLoginCheckbox?.toolTip = "Remove SpaceSets from macOS Login Items."
     case .requiresApproval:
-        startAtLoginMenuItem?.title = "Start at Login Requires Approval"
-        startAtLoginCheckbox?.state = .off
-        startAtLoginCheckbox?.toolTip = "Approve SpaceSets in System Settings > General > Login Items."
+        settingsUI.startAtLoginMenuItem?.title = "Start at Login Requires Approval"
+        settingsUI.startAtLoginCheckbox?.state = .off
+        settingsUI.startAtLoginCheckbox?.toolTip = "Approve SpaceSets in System Settings > General > Login Items."
     default:
-        startAtLoginMenuItem?.title = "Enable Start at Login"
-        startAtLoginCheckbox?.state = .off
-        startAtLoginCheckbox?.toolTip = "Add SpaceSets to macOS Login Items."
+        settingsUI.startAtLoginMenuItem?.title = "Enable Start at Login"
+        settingsUI.startAtLoginCheckbox?.state = .off
+        settingsUI.startAtLoginCheckbox?.toolTip = "Add SpaceSets to macOS Login Items."
     }
 }
 

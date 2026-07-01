@@ -30,14 +30,26 @@ do {
     try suite.run("settings schema migration", testSettingsSchemaMigration)
     try suite.run("settings reset desktop assignments", testSettingsResetDesktopAssignments)
     try suite.run("settings add missing display assignments", testSettingsAddMissingDisplayAssignments)
+    try suite.run("settings service collection mutations", testSettingsServiceCollectionMutations)
+    try suite.run("settings service shortcut conflicts", testSettingsServiceShortcutConflicts)
+    try suite.run("settings service every collection assignment wins", testSettingsServiceEveryCollectionAssignmentWins)
     try suite.run("switcher row hidden mode", testSwitcherRowsHiddenMode)
     try suite.run("switcher row merged mode", testSwitcherRowsMergedMode)
     try suite.run("switcher row top mode", testSwitcherRowsTopMode)
     try suite.run("switcher row blocklist filtering", testSwitcherRowsBlocklistFiltering)
     try suite.run("switcher row alias assignment", testSwitcherRowsAliasAssignment)
     try suite.run("switcher row multi collection assignment", testSwitcherRowsMultiCollectionAssignment)
+    try suite.run("switcher displayed rows include everywhere", testSwitcherDisplayedRowsIncludeEverywhere)
+    try suite.run("switcher displayed rows use everywhere return row", testSwitcherDisplayedRowsUseEverywhereReturnRow)
     try suite.run("switcher layout scales up without wrapping", testSwitcherLayoutScalesUpWithoutWrapping)
     try suite.run("switcher layout shrinks before adding rows", testSwitcherLayoutShrinksBeforeAddingRows)
+    try suite.run("switcher modifiers return from everywhere row", testSwitcherModifiersReturnFromEverywhereRow)
+    try suite.run("switcher modifiers option returns from everywhere row", testSwitcherModifiersOptionReturnsFromEverywhereRow)
+    try suite.run("switcher window visibility unknown is usable", testSwitcherWindowVisibilityUnknownIsUsable)
+    try suite.run("switcher window visibility detects normal windows", testSwitcherWindowVisibilityDetectsNormalWindows)
+    try suite.run("switcher placement formatter unknown windows", testSwitcherPlacementFormatterUnknownWindows)
+    try suite.run("switcher placement formatter misplaced suggestion", testSwitcherPlacementFormatterMisplacedSuggestion)
+    try suite.run("switcher placement formatter accepts one correct window", testSwitcherPlacementFormatterAcceptsOneCorrectWindow)
     suite.finish()
 } catch {
     fputs("\(error)\n", stderr)
@@ -64,6 +76,29 @@ func known(_ id: String, _ name: String) -> SwitcherKnownApp {
 
 func itemNames(_ row: SwitcherCollectionRow) -> Set<String> {
     Set(row.items.map(\.name))
+}
+
+func makePlacementFormatter() -> SwitcherPlacementStatusFormatter {
+    let locations: [SpaceID: SwitcherSpaceLocation] = [
+        10: SwitcherSpaceLocation(displayIndex: 0, desktopNumber: 1, spaceID: 10, label: "M1 D1"),
+        20: SwitcherSpaceLocation(displayIndex: 0, desktopNumber: 2, spaceID: 20, label: "M1 D2"),
+        30: SwitcherSpaceLocation(displayIndex: 1, desktopNumber: 5, spaceID: 30, label: "M2 D5")
+    ]
+    return SwitcherPlacementStatusFormatter { locations[$0] }
+}
+
+func placement(
+    windowID: WindowID,
+    spaceIDs: [SpaceID],
+    expectedSpaceIDs: [SpaceID] = [],
+    suggestedTargetSpaceID: SpaceID? = nil
+) -> SwitcherWindowPlacementSummary {
+    SwitcherWindowPlacementSummary(
+        windowID: windowID,
+        spaceIDs: spaceIDs,
+        expectedSpaceIDs: expectedSpaceIDs,
+        suggestedTargetSpaceID: suggestedTargetSpaceID
+    )
 }
 
 func testDefaultDesktopAssignments() throws {
@@ -165,6 +200,129 @@ func testSettingsAddMissingDisplayAssignments() throws {
     try expect(settings.configurations[1].assignments["m2"] == 6, "second collection should get display 2 desktop 6 when two displays reserve four collections")
 }
 
+func testSettingsServiceCollectionMutations() throws {
+    let displays = [display("m1"), display("m2")]
+    let service = SettingsService()
+    service.current = AppSettings(
+        selectedConfigurationID: nil,
+        configurations: [
+            DesktopConfiguration(id: UUID(), name: "One", assignments: ["m1": 1, "m2": 3])
+        ]
+    )
+
+    let added = service.addConfiguration(displays: displays, selectedConfiguration: service.current.configurations[0])
+    try expect(service.current.configurations.count == 2, "add should append a collection")
+    try expect(service.current.selectedConfigurationID == added.id, "added collection should become selected")
+
+    let didRename = try service.renameConfiguration(at: 1, to: " Work ")
+    try expect(didRename == true, "rename should trim and report changes")
+    try expect(service.current.configurations[1].name == "Work", "rename should store trimmed names")
+
+    let moved = try service.moveConfiguration(from: 1, to: 0)
+    try expect(moved.name == "Work", "move should return the moved collection")
+    try expect(service.current.configurations[0].name == "Work", "move should reorder collections")
+
+    try service.updateDesktopAssignment(configurationIndex: 0, displayID: "m1", desktopNumber: 9)
+    try expect(service.current.configurations[0].assignments["m1"] == 9, "desktop assignment should update through the service")
+
+    try service.removeConfiguration(at: 1)
+    try expect(service.current.configurations.count == 1, "remove should delete a collection when more than one exists")
+    do {
+        try service.removeConfiguration(at: 0)
+        throw TestFailure(description: "removing the last collection should fail")
+    } catch SettingsMutationError.cannotRemoveLastCollection {
+    }
+}
+
+func testSettingsServiceShortcutConflicts() throws {
+    let service = SettingsService()
+    service.current = AppSettings(selectedConfigurationID: nil, configurations: [])
+
+    do {
+        try service.setShortcut(.defaultNext, for: .previous)
+        throw TestFailure(description: "active shortcut duplicates should be rejected")
+    } catch SettingsMutationError.duplicateShortcut {
+    }
+
+    try service.setShortcut(.defaultNext, for: .nativeCommandTab)
+    try expect(service.current.nativeCommandTabShortcut == .defaultNext, "inactive stored shortcut may duplicate active shortcuts")
+}
+
+func testSettingsServiceEveryCollectionAssignmentWins() throws {
+    let firstID = UUID(uuidString: "77777777-7777-7777-7777-777777777777")!
+    let secondID = UUID(uuidString: "88888888-8888-8888-8888-888888888888")!
+    let service = SettingsService()
+    service.current = AppSettings(
+        selectedConfigurationID: firstID,
+        configurations: [
+            DesktopConfiguration(id: firstID, name: "One", assignments: [:]),
+            DesktopConfiguration(id: secondID, name: "Two", assignments: [:])
+        ]
+    )
+
+    let app = known("code", "Code")
+    let didAddNormal = try service.addSwitcherApplication(
+        app,
+        toCollectionKey: firstID.uuidString,
+        everyCollectionKey: "__every__"
+    )
+    let didAddEverywhere = try service.addSwitcherApplication(
+        app,
+        toCollectionKey: "__every__",
+        everyCollectionKey: "__every__"
+    )
+    try expect(didAddNormal, "app should be added to a normal collection")
+    try expect(didAddEverywhere, "app should then be movable to every collection")
+
+    try expect(service.current.switcherCollectionApps?[firstID.uuidString]?.isEmpty != false, "every collection assignment should remove normal assignment")
+    try expect(service.current.switcherCollectionApps?["__every__"] == [app], "every collection assignment should store the app once")
+    try expect(service.isSwitcherApplicationAssignedToEveryCollection("code", everyCollectionKey: "__every__"), "service should detect every collection assignments")
+}
+
+func testSwitcherPlacementFormatterUnknownWindows() throws {
+    let formatter = makePlacementFormatter()
+    let status = formatter.status(appName: "Code", placements: [], expectedSpaceIDs: [10, 30])
+
+    try expect(status.isMisplaced == false, "apps without reported windows should not be marked misplaced")
+    try expect(status.note == "Desktop unknown", "missing window spaces should use the unknown desktop note")
+    try expect(status.detail.contains("Code: no Space-managed windows reported"), "detail should explain missing windows")
+    try expect(status.detail.contains("M1 D1") && status.detail.contains("M2 D5"), "detail should still include expected spaces")
+}
+
+func testSwitcherPlacementFormatterMisplacedSuggestion() throws {
+    let formatter = makePlacementFormatter()
+    let status = formatter.status(
+        appName: "Code",
+        placements: [
+            placement(windowID: 1, spaceIDs: [20], suggestedTargetSpaceID: 10)
+        ],
+        expectedSpaceIDs: [10]
+    )
+
+    try expect(status.isMisplaced, "a managed window with no expected spaces should be misplaced")
+    try expect(status.note == "M1 D2\n-> M1 D1", "note should show current and suggested desktop")
+    try expect(status.detail.contains("Code is on M1 D2"), "detail should include current desktop")
+    try expect(status.detail.contains("expected M1 D1"), "detail should include expected desktop")
+    try expect(status.detail.contains("Move a window to M1 D1"), "detail should include same-monitor suggestion")
+}
+
+func testSwitcherPlacementFormatterAcceptsOneCorrectWindow() throws {
+    let formatter = makePlacementFormatter()
+    let status = formatter.status(
+        appName: "Finder",
+        placements: [
+            placement(windowID: 1, spaceIDs: [20], suggestedTargetSpaceID: 10),
+            placement(windowID: 2, spaceIDs: [10], expectedSpaceIDs: [10])
+        ],
+        expectedSpaceIDs: [10]
+    )
+
+    try expect(status.isMisplaced == false, "one window in the expected collection should be enough")
+    try expect(status.note == "M1 D1", "note should prefer the correct collection space")
+    try expect(status.detail.contains("selected collection on M1 D1"), "detail should identify the matching window")
+    try expect(status.detail.contains("Other windows are on M1 D2"), "detail should report other windows separately")
+}
+
 func testSwitcherRowsHiddenMode() throws {
     let rows = makeRows(mode: .hidden)
     try expect(rows.count == 2, "hidden mode should only render collection rows")
@@ -244,6 +402,45 @@ func testSwitcherRowsMultiCollectionAssignment() throws {
     try expect(itemNames(rows[1]) == ["Gamma"], "second collection should include the same assigned app")
 }
 
+func testSwitcherDisplayedRowsIncludeEverywhere() throws {
+    let rows = makeRows(mode: .separateTopRow)
+
+    let displayedRows = SwitcherRowDisplayPlanner.displayedRows(
+        rows: rows,
+        selectedIndex: 1,
+        returnIndexFromEverywhere: nil,
+        selectedConfigurationID: rows[1].configuration.id
+    )
+
+    try expect(
+        displayedRows == [
+            SwitcherDisplayedRowPlan(rowIndex: 0, role: "everywhere"),
+            SwitcherDisplayedRowPlan(rowIndex: 2, role: "previous"),
+            SwitcherDisplayedRowPlan(rowIndex: 1, role: "current")
+        ],
+        "selected collection should render everywhere, previous, and current rows without duplicate neighbors"
+    )
+}
+
+func testSwitcherDisplayedRowsUseEverywhereReturnRow() throws {
+    let rows = makeRows(mode: .separateTopRow)
+
+    let displayedRows = SwitcherRowDisplayPlanner.displayedRows(
+        rows: rows,
+        selectedIndex: 0,
+        returnIndexFromEverywhere: 2,
+        selectedConfigurationID: rows[1].configuration.id
+    )
+
+    try expect(
+        displayedRows == [
+            SwitcherDisplayedRowPlan(rowIndex: 0, role: "current"),
+            SwitcherDisplayedRowPlan(rowIndex: 2, role: "next")
+        ],
+        "everywhere selection should show the return collection row beneath it"
+    )
+}
+
 func testSwitcherLayoutScalesUpWithoutWrapping() throws {
     let row = layoutRow(itemCount: 3, name: "Current")
     let engine = SwitcherLayoutEngine(
@@ -276,6 +473,69 @@ func testSwitcherLayoutShrinksBeforeAddingRows() throws {
     try expect(metrics.iconColumns >= 1, "narrow layouts should still expose at least one column")
     try expect(metrics.panelWidth <= 340.01, "panel should fit within the narrow visible width margin")
     try expect(metrics.panelHeight <= 180.01, "panel should fit within the constrained visible height margin")
+}
+
+func testSwitcherModifiersReturnFromEverywhereRow() throws {
+    var stateMachine = SwitcherModifierStateMachine()
+    stateMachine.reset(commandDown: false, optionDown: true)
+
+    try expect(
+        stateMachine.actions(commandDown: true, optionDown: true, selectedRowIsEverywhere: false) == [.selectEverywhereRow],
+        "pressing Command while holding Option should select the Everywhere row"
+    )
+    try expect(
+        stateMachine.actions(commandDown: false, optionDown: true, selectedRowIsEverywhere: true) == [.returnFromEverywhereRow],
+        "releasing Command while still holding Option should return to the previous collection row"
+    )
+}
+
+func testSwitcherModifiersOptionReturnsFromEverywhereRow() throws {
+    var stateMachine = SwitcherModifierStateMachine()
+    stateMachine.reset(commandDown: false, optionDown: false)
+
+    try expect(
+        stateMachine.actions(commandDown: false, optionDown: true, selectedRowIsEverywhere: true) == [.returnFromEverywhereRow],
+        "pressing Option on the Everywhere row should return to the previous collection row"
+    )
+}
+
+func testSwitcherWindowVisibilityUnknownIsUsable() throws {
+    let status = SwitcherActivationService.visibleNormalWindowStatus(processID: 42, windowInfo: nil)
+
+    try expect(status == .unknown, "missing CGWindow data should be represented as unknown")
+    try expect(status.isVisibleOrUnknown, "unknown visibility should still allow app activation/opening")
+}
+
+func testSwitcherWindowVisibilityDetectsNormalWindows() throws {
+    let normalWindow: [String: Any] = [
+        kCGWindowLayer as String: NSNumber(value: 0),
+        kCGWindowOwnerPID as String: NSNumber(value: 42),
+        kCGWindowBounds as String: [
+            "Width": NSNumber(value: 640),
+            "Height": NSNumber(value: 480)
+        ]
+    ]
+    let tinyWindow: [String: Any] = [
+        kCGWindowLayer as String: NSNumber(value: 0),
+        kCGWindowOwnerPID as String: NSNumber(value: 43),
+        kCGWindowBounds as String: [
+            "Width": NSNumber(value: 8),
+            "Height": NSNumber(value: 8)
+        ]
+    ]
+
+    try expect(
+        SwitcherActivationService.visibleNormalWindowStatus(processID: 42, windowInfo: [normalWindow, tinyWindow]) == .visible,
+        "a matching normal window should be visible"
+    )
+    try expect(
+        SwitcherActivationService.visibleNormalWindowStatus(processID: 43, windowInfo: [tinyWindow]) == .noVisibleWindow,
+        "tiny utility windows should not count as visible normal windows"
+    )
+    try expect(
+        SwitcherActivationService.visibleNormalWindowStatus(processID: 44, windowInfo: [normalWindow]) == .noVisibleWindow,
+        "missing app windows should report no visible window"
+    )
 }
 
 func makeRows(

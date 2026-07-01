@@ -13,32 +13,32 @@ func refreshSwitcherBlocklistControls() {
         profiler.end(profileResult)
     }
 
-    guard switcherBlocklistPopup != nil,
-          switcherBlocklistAddButton != nil,
-          switcherBlocklistStack != nil else {
+    guard settingsUI.appSwitcher.blocklistPopup != nil,
+          settingsUI.appSwitcher.blocklistAddButton != nil,
+          settingsUI.appSwitcher.blocklistStack != nil else {
         profileResult = "result=no_controls"
         return
     }
 
-    switcherBlocklistPopup.removeAllItems()
+    settingsUI.appSwitcher.blocklistPopup.removeAllItems()
     let candidates = profiler.measure("candidate_entries") {
         switcherBlocklistCandidateEntries()
     }
     if candidates.isEmpty {
-        switcherBlocklistPopup.addItem(withTitle: "No visible apps to hide")
-        switcherBlocklistPopup.isEnabled = false
-        switcherBlocklistAddButton.isEnabled = false
+        settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: "No visible apps to hide")
+        settingsUI.appSwitcher.blocklistPopup.isEnabled = false
+        settingsUI.appSwitcher.blocklistAddButton.isEnabled = false
     } else {
         profiler.measure("populate_popup", metadata: "candidates=\(candidates.count)") {
             for (entry, application) in candidates {
-                switcherBlocklistPopup.addItem(withTitle: entry.name)
-                let item = switcherBlocklistPopup.lastItem
+                settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: entry.name)
+                let item = settingsUI.appSwitcher.blocklistPopup.lastItem
                 item?.representedObject = entry
                 item?.image = switcherIcon(for: application)
             }
         }
-        switcherBlocklistPopup.isEnabled = true
-        switcherBlocklistAddButton.isEnabled = true
+        settingsUI.appSwitcher.blocklistPopup.isEnabled = true
+        settingsUI.appSwitcher.blocklistAddButton.isEnabled = true
     }
 
     profiler.measure("rebuild_rows") {
@@ -54,12 +54,12 @@ func refreshSwitcherAssignmentControls() {
         profiler.end(profileResult)
     }
 
-    guard switcherAssignmentCandidateGrid != nil,
-          switcherAssignmentCollectionStack != nil,
-          switcherAssignmentToggleAllButton != nil,
-          switcherAssignmentAddHighlightedButton != nil,
-          switcherAssignmentClearHighlightsButton != nil,
-          switcherAssignmentStack != nil else {
+    guard settingsUI.appSwitcher.assignmentCandidateGrid != nil,
+          settingsUI.appSwitcher.assignmentCollectionStack != nil,
+          settingsUI.appSwitcher.assignmentToggleAllButton != nil,
+          settingsUI.appSwitcher.assignmentAddHighlightedButton != nil,
+          settingsUI.appSwitcher.assignmentClearHighlightsButton != nil,
+          settingsUI.appSwitcher.assignmentStack != nil else {
         profileResult = "result=no_controls"
         return
     }
@@ -75,7 +75,7 @@ func refreshSwitcherAssignmentControls() {
     highlightedSwitcherAssignmentAppIDs.formIntersection(availableIDs)
 
     profiler.measure("populate_candidate_grid", metadata: "candidates=\(candidates.count)") {
-        switcherAssignmentCandidateGrid.items = candidates.map { entry, application in
+        settingsUI.appSwitcher.assignmentCandidateGrid.items = candidates.map { entry, application in
             let appEntry = entry
             return SwitcherAppGridItem(
                 id: appEntry.id,
@@ -95,10 +95,10 @@ func refreshSwitcherAssignmentControls() {
     profiler.measure("rebuild_collection_checkboxes", metadata: "checked=\(checkedCollectionIDs.count)") {
         rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
     }
-    switcherAssignmentToggleAllButton.isEnabled = !settings.configurations.isEmpty
-    switcherAssignmentAddHighlightedButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty &&
+    settingsUI.appSwitcher.assignmentToggleAllButton.isEnabled = !settings.configurations.isEmpty
+    settingsUI.appSwitcher.assignmentAddHighlightedButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty &&
         !settings.configurations.isEmpty
-    switcherAssignmentClearHighlightsButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty
+    settingsUI.appSwitcher.assignmentClearHighlightsButton.isEnabled = !highlightedSwitcherAssignmentAppIDs.isEmpty
 
     profiler.measure("rebuild_assignment_rows") {
         rebuildSwitcherAssignmentRows(runningRecords: runningRecords)
@@ -122,12 +122,12 @@ func refreshSwitcherAssignmentControls() {
 }
 
 func rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: Set<String>) {
-    for subview in switcherAssignmentCollectionStack.arrangedSubviews {
-        switcherAssignmentCollectionStack.removeArrangedSubview(subview)
+    for subview in settingsUI.appSwitcher.assignmentCollectionStack.arrangedSubviews {
+        settingsUI.appSwitcher.assignmentCollectionStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
     }
 
-    switcherAssignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
+    settingsUI.appSwitcher.assignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
         title: "Every Collection",
         identifier: Self.switcherEveryCollectionKey,
         isOn: checkedCollectionIDs.contains(Self.switcherEveryCollectionKey),
@@ -135,7 +135,7 @@ func rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: Set<Str
     ))
 
     for configuration in settings.configurations {
-        switcherAssignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
+        settingsUI.appSwitcher.assignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
             title: configuration.name,
             identifier: configuration.id.uuidString,
             isOn: checkedCollectionIDs.contains(configuration.id.uuidString),
@@ -157,10 +157,10 @@ func switcherAssignmentCollectionSwitchRow(
 }
 
 func switcherAssignmentCollectionSwitches() -> [NSSwitch] {
-    guard switcherAssignmentCollectionStack != nil else {
+    guard settingsUI.appSwitcher.assignmentCollectionStack != nil else {
         return []
     }
-    return switcherAssignmentCollectionStack.arrangedSubviews.compactMap { arrangedSubview in
+    return settingsUI.appSwitcher.assignmentCollectionStack.arrangedSubviews.compactMap { arrangedSubview in
         if let switchControl = arrangedSubview as? NSSwitch {
             return switchControl
         }

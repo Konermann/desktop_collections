@@ -1,9 +1,5 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
@@ -15,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     let settingsService = SettingsService()
     let spaceService = SpaceService()
     let switcherActivationService = SwitcherActivationService()
+    let switcherPlacementService = SwitcherPlacementService()
     lazy var appCoordinator = AppCoordinator(appDelegate: self)
     lazy var hotKeyManager = HotKeyManager { [weak self] hotKey in
         self?.handleRegisteredHotKey(hotKey)
@@ -88,14 +85,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         get { switcherSession.returnCollectionIndexBeforeEverywhere }
         set { switcherSession.returnCollectionIndexBeforeEverywhere = newValue }
     }
-    var wasSwitcherCommandModifierDown: Bool {
-        get { switcherSession.wasCommandModifierDown }
-        set { switcherSession.wasCommandModifierDown = newValue }
-    }
-    var wasSwitcherOptionModifierDown: Bool {
-        get { switcherSession.wasOptionModifierDown }
-        set { switcherSession.wasOptionModifierDown = newValue }
-    }
     var lastSwitcherMouseMovementTime: TimeInterval {
         get { switcherSession.lastMouseMovementTime }
         set { switcherSession.lastMouseMovementTime = newValue }
@@ -120,14 +109,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         get { switcherSession.selectedIndexByCollectionID }
         set { switcherSession.selectedIndexByCollectionID = newValue }
     }
-    var switcherPlacementStatusCache: [String: SwitcherAppPlacementStatus] {
-        get { switcherSession.placementStatusCache }
-        set { switcherSession.placementStatusCache = newValue }
-    }
-    var switcherPlacementStatusCacheGeneration: Int {
-        get { switcherSession.placementStatusCacheGeneration }
-        set { switcherSession.placementStatusCacheGeneration = newValue }
-    }
     var shouldDeferMissingSwitcherPlacementStatus: Bool {
         get { switcherSession.shouldDeferMissingPlacementStatus }
         set { switcherSession.shouldDeferMissingPlacementStatus = newValue }
@@ -146,14 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
     var editingCollectionNameRow: Int?
     var isPreparingCollectionNameEdit = false
-    var settingsWindowDidCalculateInitialSize = false
-    var isCalculatingSettingsWindowSize = false
-    let settingsWindowController = SpaceSetsSettingsWindowController()
-    var isSettingsTabLayoutScheduled = false
-    var settingsWindowMouseMonitor: Any?
-    var pendingSettingsScrollTabIdentifier: String?
-    var pendingSettingsScrollOrigin: NSPoint?
-    var pendingSettingsScrollRestorePasses = 0
+    let settingsUI = AppUIState()
     var lastSwitcherDuplicateLogSignature: String? {
         get { switcherSession.lastDuplicateLogSignature }
         set { switcherSession.lastDuplicateLogSignature = newValue }
@@ -185,41 +159,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
-    var startAtLoginMenuItem: NSMenuItem!
-    var startAtLoginCheckbox: NSSwitch!
-    var collectionTableView: NSTableView!
-    var monitorStack: NSStackView!
-    var previousShortcutField: ShortcutField!
-    var nextShortcutField: ShortcutField!
-    var showShortcutField: ShortcutField!
-    var restoreShortcutField: ShortcutField!
-    var windowSwitcherShortcutField: ShortcutField!
-    var nativeCommandTabShortcutField: ShortcutField!
-    var switcherAutoHighlightCheckbox: NSSwitch!
-    var switcherApplyCollectionWhileBrowsingCheckbox: NSSwitch!
-    var switcherEverywhereAppsDisplayModePopup: NSPopUpButton!
-    var switcherReopenRunningAppsWithoutWindowsCheckbox: NSSwitch!
-    var switcherBlocklistPopup: NSPopUpButton!
-    var switcherBlocklistAddButton: NSButton!
-    var switcherBlocklistStack: NSStackView!
-    var switcherAssignmentCandidateGrid: SwitcherAppGridView!
-    var switcherAssignmentCollectionStack: NSStackView!
-    var switcherAssignmentToggleAllButton: NSButton!
-    var switcherAssignmentAddHighlightedButton: NSButton!
-    var switcherAssignmentClearHighlightsButton: NSButton!
-    var switcherAssignmentStack: NSStackView!
-    var spacesScreenPopup: NSPopUpButton!
-    var spacesSpaceIDField: NSTextField!
-    var spacesWindowIDField: NSTextField!
-    var spacesForceMoveCheckbox: NSSwitch!
-    var spacesCloseMissionControlCheckbox: NSSwitch!
-    var spacesWaitTimeField: NSTextField!
-    var spacesCopyOutputButton: NSButton!
-    var spacesOutputView: NSTextView!
-    var spacesWatcherObserver: NSObjectProtocol?
-    var spacesWatcherEvents: [String] = []
-    var statusLabel: NSTextField!
-    var desktopFields: [String: NSTextField] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         appCoordinator.applicationDidFinishLaunching()
@@ -281,8 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         menu.addItem(menuItem("Next Collection", action: #selector(cycleNextCollection(_:))))
         menu.addItem(NSMenuItem.separator())
 
-        startAtLoginMenuItem = menuItem("Start at Login", action: #selector(toggleStartAtLogin(_:)))
-        menu.addItem(startAtLoginMenuItem)
+        settingsUI.startAtLoginMenuItem = menuItem("Start at Login", action: #selector(toggleStartAtLogin(_:)))
+        menu.addItem(settingsUI.startAtLoginMenuItem)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(menuItem("Restart SpaceSets", action: #selector(restartSpaceSets(_:))))
         let quitItem = NSMenuItem(title: "Quit SpaceSets", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")

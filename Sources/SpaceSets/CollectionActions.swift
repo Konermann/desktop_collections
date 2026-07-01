@@ -1,34 +1,15 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 extension AppDelegate {
 @objc func addConfiguration(_ sender: Any?) {
     commitEditing()
     saveFieldsIntoSelectedConfiguration()
-    let defaultCollectionCount = SettingsStore.defaultCollectionCount(displays: displays)
-    let collectionIndex = settings.configurations.count
-    let assignments: [String: Int]
-    if collectionIndex < defaultCollectionCount {
-        assignments = SettingsStore.defaultAssignments(
-            displays: displays,
-            collectionIndex: collectionIndex,
-            collectionCount: defaultCollectionCount
-        )
-    } else {
-        assignments = selectedConfiguration?.assignments ?? [:]
-    }
 
-    let configuration = DesktopConfiguration(
-        id: UUID(),
-        name: "Collection \(settings.configurations.count + 1)",
-        assignments: assignments
+    _ = settingsService.addConfiguration(
+        displays: displays,
+        selectedConfiguration: selectedConfiguration
     )
-    settings.configurations.append(configuration)
-    settings.selectedConfigurationID = configuration.id
     saveSettings()
     refreshDesktopSpaceCache()
     refreshAll()
@@ -36,13 +17,21 @@ extension AppDelegate {
 
 @objc func removeConfiguration(_ sender: Any?) {
     commitEditing()
-    guard settings.configurations.count > 1,
-          let index = selectedConfigurationIndex else {
-        setStatus("Keep at least one collection.")
+    guard let index = selectedConfigurationIndex else {
+        setStatus("Select a collection first.", isError: true)
         return
     }
-    settings.configurations.remove(at: index)
-    settings.selectedConfigurationID = settings.configurations.first?.id
+
+    do {
+        try settingsService.removeConfiguration(at: index)
+    } catch SettingsMutationError.cannotRemoveLastCollection {
+        setStatus("Keep at least one collection.")
+        return
+    } catch {
+        setStatus("Select a collection first.", isError: true)
+        return
+    }
+
     saveSettings()
     refreshDesktopSpaceCache()
     refreshAll()
@@ -131,10 +120,14 @@ func cycleCollection(delta: Int) {
         return
     }
 
-    let count = settings.configurations.count
     let currentIndex = selectedConfigurationIndex ?? 0
-    let nextIndex = (currentIndex + delta + count) % count
-    settings.selectedConfigurationID = settings.configurations[nextIndex].id
+    let configuration: DesktopConfiguration
+    do {
+        configuration = try settingsService.cycleConfiguration(from: currentIndex, delta: delta)
+    } catch {
+        setStatus("Create a collection first.", isError: true)
+        return
+    }
     saveSettings()
     refreshAll()
 
@@ -143,7 +136,7 @@ func cycleCollection(delta: Int) {
         isCyclingCollection = false
     }
 
-    apply(configuration: settings.configurations[nextIndex])
+    apply(configuration: configuration)
 }
 
 func apply(configuration: DesktopConfiguration) {

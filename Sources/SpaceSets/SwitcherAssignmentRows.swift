@@ -41,12 +41,12 @@ func highlightedSwitcherAssignmentEntries() -> [SwitcherKnownApp] {
 }
 
 func rebuildSwitcherAssignmentRows(runningRecords: [SwitcherRunningAppRecord]? = nil) {
-    guard switcherAssignmentStack != nil else {
+    guard settingsUI.appSwitcher.assignmentStack != nil else {
         return
     }
 
-    for subview in switcherAssignmentStack.arrangedSubviews {
-        switcherAssignmentStack.removeArrangedSubview(subview)
+    for subview in settingsUI.appSwitcher.assignmentStack.arrangedSubviews {
+        settingsUI.appSwitcher.assignmentStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
     }
 
@@ -85,7 +85,7 @@ func rebuildSwitcherAssignmentRows(runningRecords: [SwitcherRunningAppRecord]? =
         let emptyLabel = copyableLabel("No apps assigned. Unknown running apps appear in Collection 1.")
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 12)
-        switcherAssignmentStack.addArrangedSubview(emptyLabel)
+        settingsUI.appSwitcher.assignmentStack.addArrangedSubview(emptyLabel)
     }
 }
 
@@ -129,8 +129,8 @@ func addSwitcherAssignmentBucket(
     bucket.addArrangedSubview(grid)
     grid.widthAnchor.constraint(equalTo: bucket.widthAnchor).isActive = true
 
-    switcherAssignmentStack.addArrangedSubview(bucket)
-    bucket.widthAnchor.constraint(equalTo: switcherAssignmentStack.widthAnchor).isActive = true
+    settingsUI.appSwitcher.assignmentStack.addArrangedSubview(bucket)
+    bucket.widthAnchor.constraint(equalTo: settingsUI.appSwitcher.assignmentStack.widthAnchor).isActive = true
 }
 
 func switcherAssignmentTargetName(for collectionKey: String) -> String {

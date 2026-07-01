@@ -1,9 +1,5 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 extension AppDelegate {
 var isSwitcherAutoHighlightEnabled: Bool {
@@ -29,8 +25,8 @@ var shouldReopenRunningAppsWithoutWindows: Bool {
 }
 
 @objc func toggleSwitcherAutoHighlight(_ sender: Any?) {
-    let isEnabled = switcherAutoHighlightCheckbox?.state == .on
-    settings.switcherAutoHighlight = isEnabled
+    let isEnabled = settingsUI.appSwitcher.autoHighlightSwitch?.state == .on
+    settingsService.setSwitcherAutoHighlight(isEnabled)
     saveSettings()
     if !isEnabled {
         switcherPreviewedApplication = nil
@@ -39,56 +35,55 @@ var shouldReopenRunningAppsWithoutWindows: Bool {
 }
 
 @objc func toggleSwitcherApplyCollectionWhileBrowsing(_ sender: Any?) {
-    let isEnabled = switcherApplyCollectionWhileBrowsingCheckbox?.state == .on
-    settings.switcherApplyCollectionWhileBrowsing = isEnabled
+    let isEnabled = settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch?.state == .on
+    settingsService.setSwitcherApplyCollectionWhileBrowsing(isEnabled)
     saveSettings()
     setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
 }
 
 @objc func changeSwitcherEverywhereAppsDisplayMode(_ sender: Any?) {
-    let rawValue = switcherEverywhereAppsDisplayModePopup?.selectedItem?.representedObject as? String
+    let rawValue = settingsUI.appSwitcher.everywhereAppsDisplayModePopup?.selectedItem?.representedObject as? String
     let mode = rawValue.flatMap(SwitcherEverywhereAppsDisplayMode.init(rawValue:)) ?? .hidden
-    settings.switcherEverywhereAppsDisplayMode = mode
-    settings.switcherHideEveryCollectionAppsInViewer = mode == .hidden
+    settingsService.setSwitcherEverywhereAppsDisplayMode(mode)
     saveSettings()
     refreshVisibleSwitcherAfterAssignmentChange()
     setStatus(mode.statusText)
 }
 
 @objc func toggleSwitcherReopenRunningAppsWithoutWindows(_ sender: Any?) {
-    let isEnabled = switcherReopenRunningAppsWithoutWindowsCheckbox?.state == .on
-    settings.switcherReopenRunningAppsWithoutWindows = isEnabled
+    let isEnabled = settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch?.state == .on
+    settingsService.setSwitcherReopenRunningAppsWithoutWindows(isEnabled)
     saveSettings()
     setStatus(isEnabled ? "Running apps without visible windows will be reopened." : "Running apps without visible windows will only be activated.")
 }
 
 func refreshSwitcherAutoHighlightControl() {
-    guard switcherAutoHighlightCheckbox != nil else {
+    guard settingsUI.appSwitcher.autoHighlightSwitch != nil else {
         return
     }
-    switcherAutoHighlightCheckbox.state = isSwitcherAutoHighlightEnabled ? .on : .off
+    settingsUI.appSwitcher.autoHighlightSwitch.state = isSwitcherAutoHighlightEnabled ? .on : .off
 }
 
 func refreshSwitcherCollectionBrowsingControl() {
-    guard switcherApplyCollectionWhileBrowsingCheckbox != nil else {
+    guard settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch != nil else {
         return
     }
-    switcherApplyCollectionWhileBrowsingCheckbox.state = shouldApplySwitcherCollectionWhileBrowsing ? .on : .off
+    settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch.state = shouldApplySwitcherCollectionWhileBrowsing ? .on : .off
 }
 
 func refreshSwitcherViewerSharedAppsControl() {
-    guard switcherEverywhereAppsDisplayModePopup != nil else {
+    guard settingsUI.appSwitcher.everywhereAppsDisplayModePopup != nil else {
         return
     }
     let mode = currentSwitcherEverywhereAppsDisplayMode
-    switcherEverywhereAppsDisplayModePopup.selectItem(withTitle: mode.title)
+    settingsUI.appSwitcher.everywhereAppsDisplayModePopup.selectItem(withTitle: mode.title)
 }
 
 func refreshSwitcherReopenWithoutWindowsControl() {
-    guard switcherReopenRunningAppsWithoutWindowsCheckbox != nil else {
+    guard settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch != nil else {
         return
     }
-    switcherReopenRunningAppsWithoutWindowsCheckbox.state = shouldReopenRunningAppsWithoutWindows ? .on : .off
+    settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch.state = shouldReopenRunningAppsWithoutWindows ? .on : .off
 }
 
 @objc func refreshSwitcherBlocklistOptions(_ sender: Any?) {

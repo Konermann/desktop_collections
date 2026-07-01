@@ -54,10 +54,10 @@ final class TabScrollView: NSScrollView {
 }
 
 func reloadCollectionTable() {
-    guard collectionTableView != nil else {
+    guard settingsUI.collections.tableView != nil else {
         return
     }
-    collectionTableView.reloadData()
+    settingsUI.collections.tableView.reloadData()
 }
 
 func renameCollection(from field: NSTextField) {
@@ -68,7 +68,8 @@ func renameCollection(from field: NSTextField) {
         return
     }
 
-    let trimmedName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    let requestedName = field.stringValue
+    let trimmedName = requestedName.trimmingCharacters(in: .whitespacesAndNewlines)
     let currentName = settings.configurations[row].name
     spacesetsDebugLog("renameCollection row=\(row) current=\(currentName) new=\(trimmedName)", category: "Collections")
     guard !trimmedName.isEmpty else {
@@ -81,8 +82,13 @@ func renameCollection(from field: NSTextField) {
         return
     }
 
-    settings.configurations[row].name = trimmedName
-    settings.selectedConfigurationID = settings.configurations[row].id
+    do {
+        _ = try settingsService.renameConfiguration(at: row, to: requestedName)
+    } catch {
+        reloadCollectionTable()
+        setStatus("Could not rename collection.", isError: true)
+        return
+    }
     saveSettings()
     reloadCollectionTable()
     setStatus("Renamed collection.")
@@ -97,9 +103,13 @@ func saveFieldsIntoSelectedConfiguration() {
         return
     }
 
-    for (displayID, field) in desktopFields {
+    for (displayID, field) in settingsUI.collections.desktopFields {
         if let value = Int(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            settings.configurations[index].assignments[displayID] = value
+            try? settingsService.updateDesktopAssignment(
+                configurationIndex: index,
+                displayID: displayID,
+                desktopNumber: value
+            )
         }
     }
 }
@@ -184,10 +194,10 @@ func monitorLabelView(for display: DisplayInfo, index: Int) -> NSView {
 }
 
 func setStatus(_ message: String, isError: Bool = false) {
-    settingsWindowController.model.setStatus(message, isError: isError)
-    if statusLabel != nil {
-        statusLabel.stringValue = message
-        statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
+    settingsUI.settingsWindowController.model.setStatus(message, isError: isError)
+    if settingsUI.statusLabel != nil {
+        settingsUI.statusLabel.stringValue = message
+        settingsUI.statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
     }
 
     spacesetsDebugLog("\(isError ? "error" : "status"): \(message)", category: "Status")

@@ -4,9 +4,6 @@ import CoreGraphics
 import Darwin
 import Foundation
 
-typealias SpaceID = UInt64
-typealias WindowID = UInt32
-
 enum HammerspoonSpacesError: LocalizedError {
     case missingSymbol(String)
     case skylightUnavailable

@@ -3,6 +3,16 @@ import CoreGraphics
 import Foundation
 
 final class SwitcherActivationService {
+    enum WindowVisibilityStatus: Equatable {
+        case visible
+        case noVisibleWindow
+        case unknown
+
+        var isVisibleOrUnknown: Bool {
+            self != .noVisibleWindow
+        }
+    }
+
     private let currentProcessID: pid_t
 
     init(currentProcessID: pid_t = ProcessInfo.processInfo.processIdentifier) {
@@ -43,8 +53,8 @@ final class SwitcherActivationService {
     }
 
     func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
-        visibleWindowInfo().compactMap { window in
-            guard normalWindowDetails(from: window) != nil else {
+        (visibleWindowInfo() ?? []).compactMap { window in
+            guard Self.normalWindowDetails(from: window) != nil else {
                 return nil
             }
             return Self.processIDValue(window[kCGWindowOwnerPID as String])
@@ -53,8 +63,8 @@ final class SwitcherActivationService {
     }
 
     func visibleApplicationProcessIDs() -> Set<pid_t> {
-        visibleWindowInfo().reduce(into: Set<pid_t>()) { result, window in
-            guard let details = normalWindowDetails(from: window) else {
+        (visibleWindowInfo() ?? []).reduce(into: Set<pid_t>()) { result, window in
+            guard let details = Self.normalWindowDetails(from: window) else {
                 return
             }
             result.insert(details.processID)
@@ -62,22 +72,36 @@ final class SwitcherActivationService {
     }
 
     func applicationHasVisibleNormalWindow(_ application: NSRunningApplication) -> Bool {
-        visibleWindowInfo().contains { window in
-            guard let details = normalWindowDetails(from: window) else {
-                return false
-            }
-            return details.processID == application.processIdentifier
-        }
+        Self.visibleNormalWindowStatus(
+            processID: application.processIdentifier,
+            windowInfo: visibleWindowInfo()
+        ).isVisibleOrUnknown
     }
 
-    private func visibleWindowInfo() -> [[String: Any]] {
+    private func visibleWindowInfo() -> [[String: Any]]? {
         CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]] ?? []
+        ) as? [[String: Any]]
     }
 
-    private func normalWindowDetails(from window: [String: Any]) -> (processID: pid_t, width: CGFloat, height: CGFloat)? {
+    static func visibleNormalWindowStatus(
+        processID: pid_t,
+        windowInfo: [[String: Any]]?
+    ) -> WindowVisibilityStatus {
+        guard let windowInfo else {
+            return .unknown
+        }
+
+        return windowInfo.contains { window in
+            guard let details = normalWindowDetails(from: window) else {
+                return false
+            }
+            return details.processID == processID
+        } ? .visible : .noVisibleWindow
+    }
+
+    private static func normalWindowDetails(from window: [String: Any]) -> (processID: pid_t, width: CGFloat, height: CGFloat)? {
         guard let layer = Self.intValue(window[kCGWindowLayer as String]),
               layer == 0,
               let ownerPID = Self.processIDValue(window[kCGWindowOwnerPID as String]),

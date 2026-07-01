@@ -1,9 +1,5 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 extension AppDelegate {
 func installSwitcherKeyMonitor() {
@@ -45,8 +41,10 @@ var shouldHonorSwitcherHover: Bool {
 
 func resetSwitcherModifierStateFromCurrentFlags() {
     let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-    wasSwitcherCommandModifierDown = flags.contains(.command)
-    wasSwitcherOptionModifierDown = flags.contains(.option)
+    switcherSession.modifierStateMachine.reset(
+        commandDown: flags.contains(.command),
+        optionDown: flags.contains(.option)
+    )
 }
 
 func handleSwitcherModifierFlags(_ event: NSEvent) {
@@ -58,15 +56,17 @@ func handleSwitcherModifierFlags(_ event: NSEvent) {
     let commandDown = flags.contains(.command)
     let optionDown = flags.contains(.option)
 
-    if commandDown && !wasSwitcherCommandModifierDown {
+    let actions = switcherSession.modifierStateMachine.actions(
+        commandDown: commandDown,
+        optionDown: optionDown,
+        selectedRowIsEverywhere: selectedSwitcherRow()?.isEverywhereRow == true
+    )
+    if actions.contains(.selectEverywhereRow) {
         _ = selectEverywhereSwitcherRow()
     }
-    if optionDown && !wasSwitcherOptionModifierDown {
+    if actions.contains(.returnFromEverywhereRow) {
         _ = returnToSwitcherCollectionRowFromEverywhere()
     }
-
-    wasSwitcherCommandModifierDown = commandDown
-    wasSwitcherOptionModifierDown = optionDown
 }
 
 func handleSwitcherKey(_ event: NSEvent) -> Bool {

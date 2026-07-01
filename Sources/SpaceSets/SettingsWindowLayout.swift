@@ -25,7 +25,7 @@ func repairSettingsTabLayout(reason: String) {
 }
 
 func relayoutSettingsTabScrollViews() {
-    for view in settingsWindowController.contentViews.values {
+    for view in settingsUI.settingsWindowController.contentViews.values {
         (view as? TabScrollView)?.relayoutDocument()
     }
 }
@@ -34,7 +34,7 @@ func resizeSettingsTabItemViewsToContentRect() {
     let fallbackWidth = max((window?.contentView?.bounds.width ?? 980) - 44, 856)
     let fallbackHeight = max((window?.contentView?.bounds.height ?? 720) - 120, 560)
     let contentRect = NSRect(x: 0, y: 0, width: fallbackWidth, height: fallbackHeight)
-    for (tab, view) in settingsWindowController.contentViews where view.superview == nil && view.frame.size != contentRect.size {
+    for (tab, view) in settingsUI.settingsWindowController.contentViews where view.superview == nil && view.frame.size != contentRect.size {
         spacesetsDebugLog(
             "resizing cached SwiftUI tab \(tab.title) from=\(NSStringFromRect(view.frame)) to=\(NSStringFromRect(contentRect))",
             category: "Window"
@@ -45,11 +45,11 @@ func resizeSettingsTabItemViewsToContentRect() {
 }
 
 func calculateInitialSettingsWindowSizeIfNeeded() {
-    guard !settingsWindowDidCalculateInitialSize else {
+    guard !settingsUI.settingsWindowDidCalculateInitialSize else {
         return
     }
 
-    settingsWindowDidCalculateInitialSize = true
+    settingsUI.settingsWindowDidCalculateInitialSize = true
     resizeSettingsWindowToFitAllTabs()
 }
 
@@ -67,9 +67,9 @@ func resizeSettingsWindowToFitAllTabs() {
     }
 
     let selectedTab = selectedSettingsTab()
-    isCalculatingSettingsWindowSize = true
+    settingsUI.isCalculatingSettingsWindowSize = true
     defer {
-        isCalculatingSettingsWindowSize = false
+        settingsUI.isCalculatingSettingsWindowSize = false
         scrollSelectedSettingsTabToTop()
     }
 
@@ -174,9 +174,9 @@ func preserveSelectedSettingsTabScrollPosition(restorePasses: Int = 3) {
         return
     }
 
-    pendingSettingsScrollTabIdentifier = tabIdentifier
-    pendingSettingsScrollOrigin = scrollView.contentView.bounds.origin
-    pendingSettingsScrollRestorePasses = restorePasses
+    settingsUI.pendingSettingsScrollTabIdentifier = tabIdentifier
+    settingsUI.pendingSettingsScrollOrigin = scrollView.contentView.bounds.origin
+    settingsUI.pendingSettingsScrollRestorePasses = restorePasses
     spacesetsDebugLog(
         "preserving settings tab scroll tab=\(tabIdentifier) origin=\(NSStringFromPoint(scrollView.contentView.bounds.origin)) passes=\(restorePasses)",
         category: "Window"
@@ -185,21 +185,21 @@ func preserveSelectedSettingsTabScrollPosition(restorePasses: Int = 3) {
 
 @discardableResult
 func restorePendingSettingsTabScrollPositionIfNeeded() -> Bool {
-    guard pendingSettingsScrollRestorePasses > 0,
-          let origin = pendingSettingsScrollOrigin else {
+    guard settingsUI.pendingSettingsScrollRestorePasses > 0,
+          let origin = settingsUI.pendingSettingsScrollOrigin else {
         return false
     }
 
     guard let tabIdentifier = selectedSettingsTab()?.rawValue,
-          tabIdentifier == pendingSettingsScrollTabIdentifier,
+          tabIdentifier == settingsUI.pendingSettingsScrollTabIdentifier,
           let scrollView = selectedSettingsTabScrollView() else {
         clearPendingSettingsTabScrollPosition()
         return false
     }
 
     restoreSettingsTabScrollPosition(scrollView: scrollView, origin: origin)
-    pendingSettingsScrollRestorePasses -= 1
-    if pendingSettingsScrollRestorePasses <= 0 {
+    settingsUI.pendingSettingsScrollRestorePasses -= 1
+    if settingsUI.pendingSettingsScrollRestorePasses <= 0 {
         clearPendingSettingsTabScrollPosition()
     }
     return true
@@ -233,20 +233,20 @@ func selectedSettingsTabScrollView() -> NSScrollView? {
 }
 
 func clearPendingSettingsTabScrollPosition() {
-    pendingSettingsScrollTabIdentifier = nil
-    pendingSettingsScrollOrigin = nil
-    pendingSettingsScrollRestorePasses = 0
+    settingsUI.pendingSettingsScrollTabIdentifier = nil
+    settingsUI.pendingSettingsScrollOrigin = nil
+    settingsUI.pendingSettingsScrollRestorePasses = 0
 }
 
 func spacesetsLogAppSwitcherLayout(reason: String) {
-    guard switcherAssignmentCandidateGrid != nil,
-          switcherAssignmentStack != nil else {
+    guard settingsUI.appSwitcher.assignmentCandidateGrid != nil,
+          settingsUI.appSwitcher.assignmentStack != nil else {
         spacesetsDebugLog("app switcher layout \(reason): controls not ready", category: "Window")
         return
     }
 
     spacesetsDebugLog(
-        "app switcher layout \(reason): gridFrame=\(NSStringFromRect(switcherAssignmentCandidateGrid.frame)) gridBounds=\(NSStringFromRect(switcherAssignmentCandidateGrid.bounds)) assignedFrame=\(NSStringFromRect(switcherAssignmentStack.frame))",
+        "app switcher layout \(reason): gridFrame=\(NSStringFromRect(settingsUI.appSwitcher.assignmentCandidateGrid.frame)) gridBounds=\(NSStringFromRect(settingsUI.appSwitcher.assignmentCandidateGrid.bounds)) assignedFrame=\(NSStringFromRect(settingsUI.appSwitcher.assignmentStack.frame))",
         category: "Window"
     )
 }

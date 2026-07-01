@@ -103,7 +103,7 @@ func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
 }
 
 @objc func addSelectedSwitcherBlockedApp(_ sender: Any?) {
-    guard let entry = switcherBlocklistPopup.selectedItem?.representedObject as? SwitcherBlockedApp else {
+    guard let entry = settingsUI.appSwitcher.blocklistPopup.selectedItem?.representedObject as? SwitcherBlockedApp else {
         setStatus("No switcher app is available to hide.", isError: true)
         return
     }
@@ -116,7 +116,7 @@ func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
     }
 
     blocklist.append(entry)
-    settings.switcherBlocklist = sortedSwitcherBlocklist(blocklist)
+    settingsService.setSwitcherBlocklist(blocklist)
     saveSettings()
     refreshSwitcherBlocklistControls()
     refreshSwitcherAssignmentControls()
@@ -136,7 +136,7 @@ func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
         return
     }
 
-    settings.switcherBlocklist = blocklist.filter { $0.id != id }
+    settingsService.setSwitcherBlocklist(blocklist.filter { $0.id != id })
     saveSettings()
     refreshSwitcherBlocklistControls()
     refreshSwitcherAssignmentControls()

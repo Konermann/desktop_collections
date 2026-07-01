@@ -39,7 +39,7 @@ extension AppDelegate {
 
     func formattedSelectedScreenSpaces() throws -> String {
         let spaces = try spacesAPI.spacesForScreen(selectedSpaceScreenSpecifier())
-        let displayTitle = spacesScreenPopup.selectedItem?.title ?? "Selected Screen"
+        let displayTitle = settingsUI.spacesScreenPopup.selectedItem?.title ?? "Selected Screen"
         var lines = ["\(displayTitle)"]
         for (index, spaceID) in spaces.enumerated() {
             let kind = (try? spacesAPI.spaceType(spaceID).displayName) ?? "unknown"

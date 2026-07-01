@@ -22,12 +22,12 @@ func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningAppli
 }
 
 func rebuildSwitcherBlocklistRows() {
-    guard switcherBlocklistStack != nil else {
+    guard settingsUI.appSwitcher.blocklistStack != nil else {
         return
     }
 
-    for subview in switcherBlocklistStack.arrangedSubviews {
-        switcherBlocklistStack.removeArrangedSubview(subview)
+    for subview in settingsUI.appSwitcher.blocklistStack.arrangedSubviews {
+        settingsUI.appSwitcher.blocklistStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
     }
 
@@ -36,7 +36,7 @@ func rebuildSwitcherBlocklistRows() {
         let emptyLabel = copyableLabel("No hidden apps.")
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 12)
-        switcherBlocklistStack.addArrangedSubview(emptyLabel)
+        settingsUI.appSwitcher.blocklistStack.addArrangedSubview(emptyLabel)
         return
     }
 
@@ -55,7 +55,7 @@ func rebuildSwitcherBlocklistRows() {
 
         row.addArrangedSubview(label)
         row.addArrangedSubview(removeButton)
-        switcherBlocklistStack.addArrangedSubview(row)
+        settingsUI.appSwitcher.blocklistStack.addArrangedSubview(row)
     }
 }
 

@@ -91,9 +91,9 @@ func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, ro
 }
 
 @objc func editSelectedCollectionName(_ sender: Any?) {
-    let clickedRow = collectionTableView.clickedRow
-    let row = settings.configurations.indices.contains(clickedRow) ? clickedRow : collectionTableView.selectedRow
-    spacesetsDebugLog("editSelectedCollectionName clickedRow=\(clickedRow) selectedRow=\(collectionTableView.selectedRow) resolvedRow=\(row)", category: "Collections")
+    let clickedRow = settingsUI.collections.tableView.clickedRow
+    let row = settings.configurations.indices.contains(clickedRow) ? clickedRow : settingsUI.collections.tableView.selectedRow
+    spacesetsDebugLog("editSelectedCollectionName clickedRow=\(clickedRow) selectedRow=\(settingsUI.collections.tableView.selectedRow) resolvedRow=\(row)", category: "Collections")
     editCollectionName(at: row)
 }
 
@@ -104,15 +104,15 @@ func editCollectionName(at row: Int) {
     }
 
     spacesetsDebugLog("editCollectionName starting row=\(row) name=\(settings.configurations[row].name)", category: "Collections")
-    collectionTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    settingsUI.collections.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     editingCollectionNameRow = row
     isPreparingCollectionNameEdit = true
-    collectionTableView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+    settingsUI.collections.tableView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
 
     DispatchQueue.main.async { [weak self] in
         guard let self,
               self.editingCollectionNameRow == row,
-              let field = self.collectionTableView.view(
+              let field = self.settingsUI.collections.tableView.view(
                 atColumn: 0,
                 row: row,
                 makeIfNecessary: true
@@ -134,12 +134,12 @@ func editCollectionName(at row: Int) {
 
 @objc func renameSelectedCollection(_ sender: Any?) {
     spacesetsDebugLog(
-        "rename button action selectedRow=\(collectionTableView.selectedRow) selectedConfigIndex=\(selectedConfigurationIndex.map(String.init) ?? "<nil>")",
+        "rename button action selectedRow=\(settingsUI.collections.tableView.selectedRow) selectedConfigIndex=\(selectedConfigurationIndex.map(String.init) ?? "<nil>")",
         category: "Collections"
     )
     let row: Int
-    if settings.configurations.indices.contains(collectionTableView.selectedRow) {
-        row = collectionTableView.selectedRow
+    if settings.configurations.indices.contains(settingsUI.collections.tableView.selectedRow) {
+        row = settingsUI.collections.tableView.selectedRow
     } else if let selectedConfigurationIndex {
         row = selectedConfigurationIndex
     } else {
@@ -160,9 +160,9 @@ func selectCollectionRow(_ row: Int) {
         return
     }
 
-    spacesetsDebugLog("selectCollectionRow row=\(row) wasSelected=\(collectionTableView.selectedRow == row)", category: "Collections")
-    let wasSelected = collectionTableView.selectedRow == row
-    collectionTableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    spacesetsDebugLog("selectCollectionRow row=\(row) wasSelected=\(settingsUI.collections.tableView.selectedRow == row)", category: "Collections")
+    let wasSelected = settingsUI.collections.tableView.selectedRow == row
+    settingsUI.collections.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     if wasSelected {
         selectCollection(at: row)
     }
@@ -173,16 +173,17 @@ func tableViewSelectionDidChange(_ notification: Notification) {
         return
     }
 
-    selectCollection(at: collectionTableView.selectedRow)
+    selectCollection(at: settingsUI.collections.tableView.selectedRow)
 }
 
 func selectCollection(at row: Int) {
     saveFieldsIntoSelectedConfiguration()
-    guard settings.configurations.indices.contains(row) else {
+    do {
+        _ = try settingsService.selectConfiguration(at: row)
+    } catch {
         return
     }
 
-    settings.selectedConfigurationID = settings.configurations[row].id
     saveSettings()
     rebuildMonitorRows()
 }
@@ -208,15 +209,13 @@ func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: I
     commitEditing()
     saveFieldsIntoSelectedConfiguration()
 
-    let movedConfiguration = settings.configurations.remove(at: sourceRow)
-    var destinationRow = row
-    if sourceRow < destinationRow {
-        destinationRow -= 1
+    let movedConfiguration: DesktopConfiguration
+    do {
+        movedConfiguration = try settingsService.moveConfiguration(from: sourceRow, to: row)
+    } catch {
+        return false
     }
-    destinationRow = max(0, min(destinationRow, settings.configurations.count))
 
-    settings.configurations.insert(movedConfiguration, at: destinationRow)
-    settings.selectedConfigurationID = movedConfiguration.id
     saveSettings()
     refreshAll()
     setStatus("Moved \(movedConfiguration.name).")
@@ -240,7 +239,7 @@ func controlTextDidEndEditing(_ notification: Notification) {
         return
     }
 
-    if desktopFields.contains(where: { $0.value === field }) {
+    if settingsUI.collections.desktopFields.contains(where: { $0.value === field }) {
         saveFieldsIntoSelectedConfiguration()
         saveSettings()
         reloadCollectionTable()
@@ -250,7 +249,7 @@ func controlTextDidEndEditing(_ notification: Notification) {
 func refreshAll() {
     let profiler = SpaceSetsProfiler(
         "SettingsWindow.refreshAll",
-        metadata: "uiReady=\(collectionTableView != nil && monitorStack != nil) selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
+        metadata: "uiReady=\(settingsUI.collections.tableView != nil && settingsUI.collections.monitorStack != nil) selectedTab=\(selectedSettingsTab()?.rawValue ?? "<none>")"
     )
     var profileResult = "result=unknown"
     defer {
@@ -258,8 +257,8 @@ func refreshAll() {
     }
 
     refreshStartAtLoginMenuItem()
-    guard collectionTableView != nil,
-          monitorStack != nil else {
+    guard settingsUI.collections.tableView != nil,
+          settingsUI.collections.monitorStack != nil else {
         profileResult = "result=no_ui"
         return
     }
@@ -284,19 +283,17 @@ func refreshAll() {
 }
 
 func refreshCollectionsTabControls() {
-    guard collectionTableView != nil,
-          monitorStack != nil else {
+    guard settingsUI.collections.tableView != nil,
+          settingsUI.collections.monitorStack != nil else {
         return
     }
 
     reloadCollectionTable()
     isRefreshingSelection = true
-    if let selectedID = settings.selectedConfigurationID,
-       let index = settings.configurations.firstIndex(where: { $0.id == selectedID }) {
-        collectionTableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+    if let index = settingsService.ensureSelectedConfiguration() {
+        settingsUI.collections.tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
     } else {
-        settings.selectedConfigurationID = settings.configurations.first?.id
-        collectionTableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        settingsUI.collections.tableView.selectRowIndexes(IndexSet(), byExtendingSelection: false)
     }
     isRefreshingSelection = false
 
@@ -304,15 +301,15 @@ func refreshCollectionsTabControls() {
 }
 
 func rebuildMonitorRows() {
-    guard monitorStack != nil else {
+    guard settingsUI.collections.monitorStack != nil else {
         return
     }
 
-    for subview in monitorStack.arrangedSubviews {
-        monitorStack.removeArrangedSubview(subview)
+    for subview in settingsUI.collections.monitorStack.arrangedSubviews {
+        settingsUI.collections.monitorStack.removeArrangedSubview(subview)
         subview.removeFromSuperview()
     }
-    desktopFields.removeAll()
+    settingsUI.collections.desktopFields.removeAll()
 
     guard let configuration = selectedConfiguration else {
         return
@@ -335,8 +332,8 @@ func rebuildMonitorRows() {
         row.addArrangedSubview(formLabel("Desktop"))
         row.addArrangedSubview(desktopField)
 
-        monitorStack.addArrangedSubview(row)
-        desktopFields[display.id] = desktopField
+        settingsUI.collections.monitorStack.addArrangedSubview(row)
+        settingsUI.collections.desktopFields[display.id] = desktopField
     }
 }
 

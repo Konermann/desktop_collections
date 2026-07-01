@@ -34,9 +34,9 @@ final class AppCoordinator {
             NotificationCenter.default.removeObserver(screenParametersObserver)
             appDelegate.screenParametersObserver = nil
         }
-        if let settingsWindowMouseMonitor = appDelegate.settingsWindowMouseMonitor {
+        if let settingsWindowMouseMonitor = appDelegate.settingsUI.settingsWindowMouseMonitor {
             NSEvent.removeMonitor(settingsWindowMouseMonitor)
-            appDelegate.settingsWindowMouseMonitor = nil
+            appDelegate.settingsUI.settingsWindowMouseMonitor = nil
         }
         NSWorkspace.shared.notificationCenter.removeObserver(appDelegate)
         appDelegate.removeHotKeyMonitors()

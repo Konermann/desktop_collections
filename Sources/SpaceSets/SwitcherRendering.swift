@@ -1,9 +1,5 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 extension AppDelegate {
 struct RenderedSwitcherRow {
@@ -85,59 +81,25 @@ func renderSwitcherItems() {
 }
 
 func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
-    guard !switcherRows.isEmpty else {
-        return []
-    }
-
-    let currentIndex = max(0, min(selectedSwitcherCollectionIndex, switcherRows.count - 1))
-    let selectedRow = switcherRows[currentIndex]
-    let everywhereIndex = switcherRows.firstIndex { $0.isEverywhereRow }
-    let normalIndices = switcherRows.indices.filter { !switcherRows[$0].isEverywhereRow }
-    var rows: [(Int, String)] = []
-
-    if let everywhereIndex {
-        rows.append((everywhereIndex, selectedRow.isEverywhereRow ? "current" : "everywhere"))
-    }
-
-    if selectedRow.isEverywhereRow {
-        let fallbackIndex = validSwitcherReturnIndexFromEverywhere() ?? selectedConfigurationSwitcherRowIndex()
-        if switcherRows.indices.contains(fallbackIndex),
-           !switcherRows[fallbackIndex].isEverywhereRow {
-            rows.append((fallbackIndex, "next"))
-        }
-    } else if let currentNormalPosition = normalIndices.firstIndex(of: currentIndex) {
-        let normalCount = normalIndices.count
-        if normalCount > 1 {
-            rows.append((normalIndices[(currentNormalPosition - 1 + normalCount) % normalCount], "previous"))
-        }
-        rows.append((currentIndex, "current"))
-        if normalCount > 1 {
-            rows.append((normalIndices[(currentNormalPosition + 1) % normalCount], "next"))
-        }
-    } else {
-        rows.append((currentIndex, "current"))
-    }
-
-    var seen = Set<UUID>()
-    return rows.compactMap { rowIndex, role in
+    SwitcherRowDisplayPlanner.displayedRows(
+        rows: switcherRows,
+        selectedIndex: selectedSwitcherCollectionIndex,
+        returnIndexFromEverywhere: returnSwitcherCollectionIndexBeforeEverywhere,
+        selectedConfigurationID: settings.selectedConfigurationID
+    ).compactMap { plan in
+        let rowIndex = plan.rowIndex
         guard switcherRows.indices.contains(rowIndex) else {
             return nil
         }
-        let row = switcherRows[rowIndex]
-        guard !seen.contains(row.configuration.id) else {
-            return nil
-        }
-        seen.insert(row.configuration.id)
-        return (row, role)
+        return (switcherRows[rowIndex], plan.role)
     }
 }
 
 func selectedConfigurationSwitcherRowIndex() -> Int {
-    if let selectedID = settings.selectedConfigurationID,
-       let rowIndex = switcherRows.firstIndex(where: { !$0.isEverywhereRow && $0.configuration.id == selectedID }) {
-        return rowIndex
-    }
-    return switcherRows.firstIndex { !$0.isEverywhereRow } ?? 0
+    SwitcherRowDisplayPlanner.selectedConfigurationRowIndex(
+        rows: switcherRows,
+        selectedConfigurationID: settings.selectedConfigurationID
+    )
 }
 
 func selectedSwitcherRow() -> SwitcherCollectionRow? {
@@ -155,12 +117,10 @@ func isSelectedSwitcherRow(_ row: SwitcherCollectionRow) -> Bool {
 }
 
 func validSwitcherReturnIndexFromEverywhere() -> Int? {
-    guard let rowIndex = returnSwitcherCollectionIndexBeforeEverywhere,
-          switcherRows.indices.contains(rowIndex),
-          !switcherRows[rowIndex].isEverywhereRow else {
-        return nil
-    }
-    return rowIndex
+    SwitcherRowDisplayPlanner.validReturnIndexFromEverywhere(
+        rows: switcherRows,
+        returnIndex: returnSwitcherCollectionIndexBeforeEverywhere
+    )
 }
 
 func switcherRowAppearance(isCurrent: Bool, scale: CGFloat = 1) -> SwitcherRowAppearance {

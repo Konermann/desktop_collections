@@ -1,0 +1,58 @@
+import AppKit
+import Foundation
+
+final class CollectionsTabUIState {
+    var tableView: NSTableView!
+    var monitorStack: NSStackView!
+    var desktopFields: [String: NSTextField] = [:]
+}
+
+final class AppSwitcherSettingsUIState {
+    var autoHighlightSwitch: NSSwitch!
+    var applyCollectionWhileBrowsingSwitch: NSSwitch!
+    var everywhereAppsDisplayModePopup: NSPopUpButton!
+    var reopenRunningAppsWithoutWindowsSwitch: NSSwitch!
+    var blocklistPopup: NSPopUpButton!
+    var blocklistAddButton: NSButton!
+    var blocklistStack: NSStackView!
+    var assignmentCandidateGrid: SwitcherAppGridView!
+    var assignmentCollectionStack: NSStackView!
+    var assignmentToggleAllButton: NSButton!
+    var assignmentAddHighlightedButton: NSButton!
+    var assignmentClearHighlightsButton: NSButton!
+    var assignmentStack: NSStackView!
+}
+
+final class AppUIState {
+    let collections = CollectionsTabUIState()
+    let appSwitcher = AppSwitcherSettingsUIState()
+
+    var startAtLoginMenuItem: NSMenuItem!
+    var startAtLoginCheckbox: NSSwitch!
+    var previousShortcutField: ShortcutField!
+    var nextShortcutField: ShortcutField!
+    var showShortcutField: ShortcutField!
+    var restoreShortcutField: ShortcutField!
+    var windowSwitcherShortcutField: ShortcutField!
+    var nativeCommandTabShortcutField: ShortcutField!
+    var spacesScreenPopup: NSPopUpButton!
+    var spacesSpaceIDField: NSTextField!
+    var spacesWindowIDField: NSTextField!
+    var spacesForceMoveCheckbox: NSSwitch!
+    var spacesCloseMissionControlCheckbox: NSSwitch!
+    var spacesWaitTimeField: NSTextField!
+    var spacesCopyOutputButton: NSButton!
+    var spacesOutputView: NSTextView!
+    var spacesWatcherObserver: NSObjectProtocol?
+    var spacesWatcherEvents: [String] = []
+    var statusLabel: NSTextField!
+
+    var settingsWindowDidCalculateInitialSize = false
+    var isCalculatingSettingsWindowSize = false
+    let settingsWindowController = SpaceSetsSettingsWindowController()
+    var isSettingsTabLayoutScheduled = false
+    var settingsWindowMouseMonitor: Any?
+    var pendingSettingsScrollTabIdentifier: String?
+    var pendingSettingsScrollOrigin: NSPoint?
+    var pendingSettingsScrollRestorePasses = 0
+}

@@ -25,8 +25,8 @@ func buildWindow() {
     window.isReleasedWhenClosed = false
     window.center()
 
-    settingsWindowController.reset(to: .collections)
-    settingsWindowController.onSelectionChanged = { [weak self] tab in
+    settingsUI.settingsWindowController.reset(to: .collections)
+    settingsUI.settingsWindowController.onSelectionChanged = { [weak self] tab in
         self?.handleSettingsTabSelection(tab)
     }
     profiler.measure("build_tab_cache") {
@@ -36,7 +36,7 @@ func buildWindow() {
     }
 
     let rootView = SpaceSetsSettingsRootView(
-        model: settingsWindowController.model,
+        model: settingsUI.settingsWindowController.model,
         contentProvider: self
     )
     let hostingView = NSHostingView(rootView: rootView)
@@ -53,12 +53,12 @@ func buildWindow() {
 }
 
 func installSettingsWindowMouseMonitor() {
-    if let settingsWindowMouseMonitor {
+    if let settingsWindowMouseMonitor = settingsUI.settingsWindowMouseMonitor {
         NSEvent.removeMonitor(settingsWindowMouseMonitor)
-        self.settingsWindowMouseMonitor = nil
+        self.settingsUI.settingsWindowMouseMonitor = nil
     }
 
-    settingsWindowMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+    settingsUI.settingsWindowMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
         guard let self,
               self.window != nil,
               event.window === self.window else {
@@ -83,13 +83,13 @@ func routeSettingsWindowMouseDown(_ event: NSEvent) -> Bool {
 
 func routeSwitcherAssignmentClick(_ event: NSEvent) -> Bool {
     guard selectedSettingsTab() == .appSwitcher,
-          switcherAssignmentCandidateGrid != nil,
-          switcherAssignmentCandidateGrid.window === event.window else {
+          settingsUI.appSwitcher.assignmentCandidateGrid != nil,
+          settingsUI.appSwitcher.assignmentCandidateGrid.window === event.window else {
         return false
     }
 
-    let point = switcherAssignmentCandidateGrid.convert(event.locationInWindow, from: nil)
-    guard switcherAssignmentCandidateGrid.bounds.contains(point) else {
+    let point = settingsUI.appSwitcher.assignmentCandidateGrid.convert(event.locationInWindow, from: nil)
+    guard settingsUI.appSwitcher.assignmentCandidateGrid.bounds.contains(point) else {
         return false
     }
 
@@ -97,27 +97,27 @@ func routeSwitcherAssignmentClick(_ event: NSEvent) -> Bool {
         "window router forwarding app-grid click point=\(NSStringFromPoint(point)) windowPoint=\(NSStringFromPoint(event.locationInWindow))",
         category: "MouseRouter"
     )
-    return switcherAssignmentCandidateGrid.handleMouseDown(at: point, source: "window-router")
+    return settingsUI.appSwitcher.assignmentCandidateGrid.handleMouseDown(at: point, source: "window-router")
 }
 
 func routeCollectionNameClick(_ event: NSEvent) -> Bool {
     guard selectedSettingsTab() == .collections,
-          collectionTableView != nil,
-          collectionTableView.window === event.window else {
+          settingsUI.collections.tableView != nil,
+          settingsUI.collections.tableView.window === event.window else {
         return false
     }
 
-    let point = collectionTableView.convert(event.locationInWindow, from: nil)
-    guard collectionTableView.bounds.contains(point) else {
+    let point = settingsUI.collections.tableView.convert(event.locationInWindow, from: nil)
+    guard settingsUI.collections.tableView.bounds.contains(point) else {
         return false
     }
 
-    let row = collectionTableView.row(at: point)
-    let column = collectionTableView.column(at: point)
+    let row = settingsUI.collections.tableView.row(at: point)
+    let column = settingsUI.collections.tableView.column(at: point)
     guard row >= 0,
           column >= 0,
-          collectionTableView.tableColumns.indices.contains(column),
-          collectionTableView.tableColumns[column].identifier == Self.collectionNameColumnID else {
+          settingsUI.collections.tableView.tableColumns.indices.contains(column),
+          settingsUI.collections.tableView.tableColumns[column].identifier == Self.collectionNameColumnID else {
         return false
     }
 
@@ -134,7 +134,7 @@ func settingsContentView(for tab: SettingsTab) -> NSView {
 }
 
 func ensureSettingsTabContent(for tab: SettingsTab) -> NSView {
-    settingsWindowController.contentView(for: tab) {
+    settingsUI.settingsWindowController.contentView(for: tab) {
         SpaceSetsProfiler.measure(
             "SettingsWindow.buildTab",
             thresholdMs: 5,
@@ -146,7 +146,7 @@ func ensureSettingsTabContent(for tab: SettingsTab) -> NSView {
 }
 
 func selectedSettingsTab() -> SettingsTab? {
-    settingsWindowController.selectedTab
+    settingsUI.settingsWindowController.selectedTab
 }
 
 func isSelectedSettingsTab(_ tab: SettingsTab) -> Bool {
@@ -203,7 +203,7 @@ func refreshSelectedSettingsTabControls() {
 }
 
 func handleSettingsTabSelection(_ selectedTab: SettingsTab) {
-    guard !isCalculatingSettingsWindowSize else {
+    guard !settingsUI.isCalculatingSettingsWindowSize else {
         return
     }
 
@@ -213,8 +213,8 @@ func handleSettingsTabSelection(_ selectedTab: SettingsTab) {
     if selectedTab == .appSwitcher {
         DispatchQueue.main.async { [weak self] in
             self?.refreshSelectedSettingsTabControls()
-            self?.switcherAssignmentCandidateGrid?.layoutSubtreeIfNeeded()
-            self?.switcherAssignmentCandidateGrid?.needsDisplay = true
+            self?.settingsUI.appSwitcher.assignmentCandidateGrid?.layoutSubtreeIfNeeded()
+            self?.settingsUI.appSwitcher.assignmentCandidateGrid?.needsDisplay = true
             self?.repairSettingsTabLayout(reason: "app switcher selected")
             self?.spacesetsLogAppSwitcherLayout(reason: "tab selected")
         }
@@ -222,11 +222,11 @@ func handleSettingsTabSelection(_ selectedTab: SettingsTab) {
 }
 
 func scheduleSettingsTabLayout() {
-    guard !isSettingsTabLayoutScheduled else {
+    guard !settingsUI.isSettingsTabLayoutScheduled else {
         return
     }
 
-    isSettingsTabLayoutScheduled = true
+    settingsUI.isSettingsTabLayoutScheduled = true
     DispatchQueue.main.async { [weak self] in
         guard let self else {
             return
@@ -237,7 +237,7 @@ func scheduleSettingsTabLayout() {
                 return
             }
             self.repairSettingsTabLayout(reason: "scheduled second pass")
-            self.isSettingsTabLayoutScheduled = false
+            self.settingsUI.isSettingsTabLayoutScheduled = false
         }
     }
 }

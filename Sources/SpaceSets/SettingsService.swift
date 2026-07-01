@@ -1,5 +1,12 @@
 import Foundation
 
+enum SettingsMutationError: Error, Equatable {
+    case cannotRemoveLastCollection
+    case invalidCollectionIndex
+    case invalidCollectionKey
+    case duplicateShortcut
+}
+
 final class SettingsService {
     private let store: SettingsStore
     var current: AppSettings
@@ -31,33 +38,5 @@ final class SettingsService {
     @discardableResult
     func resetDesktopAssignments(displays: [DisplayInfo]) -> Int {
         Self.resetDesktopAssignments(&current, displays: displays)
-    }
-
-    static func addMissingDisplayAssignments(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        let collectionCount = max(settings.configurations.count, SettingsStore.defaultCollectionCount(displays: displays))
-        for index in settings.configurations.indices {
-            for (displayIndex, display) in displays.enumerated() {
-                if settings.configurations[index].assignments[display.id] == nil {
-                    settings.configurations[index].assignments[display.id] = SettingsStore.defaultDesktopNumber(
-                        displayIndex: displayIndex,
-                        collectionIndex: index,
-                        collectionCount: collectionCount
-                    )
-                }
-            }
-        }
-    }
-
-    @discardableResult
-    static func resetDesktopAssignments(_ settings: inout AppSettings, displays: [DisplayInfo]) -> Int {
-        let collectionCount = max(settings.configurations.count, 1)
-        for collectionIndex in settings.configurations.indices {
-            settings.configurations[collectionIndex].assignments = SettingsStore.defaultAssignments(
-                displays: displays,
-                collectionIndex: collectionIndex,
-                collectionCount: collectionCount
-            )
-        }
-        return collectionCount
     }
 }

@@ -1,9 +1,5 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 extension AppDelegate {
 func refocusSwitcherPanel() {
@@ -71,7 +67,7 @@ func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
         return false
     }
 
-    settings.selectedConfigurationID = configuration.id
+    try? settingsService.selectConfiguration(id: configuration.id)
     saveSettings()
     refreshAll()
     apply(configuration: configuration)
@@ -170,7 +166,6 @@ func hideWindowSwitcher(restoreFocus: Bool = true) {
     switcherPreviousApplication = nil
     switcherAppOrderSnapshot.removeAll()
     returnSwitcherCollectionIndexBeforeEverywhere = nil
-    wasSwitcherCommandModifierDown = false
-    wasSwitcherOptionModifierDown = false
+    switcherSession.modifierStateMachine.reset()
 }
 }

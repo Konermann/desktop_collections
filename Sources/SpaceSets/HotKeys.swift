@@ -87,12 +87,12 @@ extension AppDelegate {
         }
 
         let shortcutFields: [ShortcutField?] = [
-            previousShortcutField,
-            nextShortcutField,
-            showShortcutField,
-            restoreShortcutField,
-            windowSwitcherShortcutField,
-            nativeCommandTabShortcutField
+            settingsUI.previousShortcutField,
+            settingsUI.nextShortcutField,
+            settingsUI.showShortcutField,
+            settingsUI.restoreShortcutField,
+            settingsUI.windowSwitcherShortcutField,
+            settingsUI.nativeCommandTabShortcutField
         ]
         return shortcutFields.contains { field in
             guard let field else {
