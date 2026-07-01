@@ -55,6 +55,7 @@ final class SwitcherDiscoveryController {
         let blockedIDs = includeBlocked ?
             Set<String>() :
             Set(app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist.map(\.id))
+        var equivalentStoredIDCache: [String: Set<String>] = [:]
 
         let rows = profiler.measure(
             "build_collection_rows",
@@ -85,6 +86,15 @@ final class SwitcherDiscoveryController {
                 },
                 sortItems: { lhs, rhs in
                     self.app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems(lhs, rhs)
+                },
+                equivalentStoredIDs: { storedID in
+                    if let cachedIDs = equivalentStoredIDCache[storedID] {
+                        return cachedIDs
+                    }
+
+                    let ids = self.app.switcherCoordinator.appIdentityLookupController.switcherEquivalentIdentifiers(forStoredID: storedID)
+                    equivalentStoredIDCache[storedID] = ids
+                    return ids
                 }
             ).buildRows()
         }

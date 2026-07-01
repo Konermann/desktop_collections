@@ -62,6 +62,48 @@ func testSwitcherRowsAliasAssignment() throws {
     try expect(rows[1].items.isEmpty, "alias-resolved app should not be re-added as unknown elsewhere")
 }
 
+func testSwitcherRowsStaleRuntimeAssignmentResolvesByStableAlias() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[1].id.uuidString: [known("old-runtime-alpha", "Stored Alpha")]
+        ],
+        runningItems: [
+            runningItem(id: "current-alpha", name: "Alpha", aliases: ["stable-alpha"])
+        ],
+        equivalentStoredIDs: { id in
+            id == "old-runtime-alpha" ? [id, "stable-alpha"] : [id]
+        }
+    )
+
+    try expect(rows.count == 2, "stale runtime assignment should keep collection rows")
+    try expect(rows[0].items.isEmpty, "stable-resolved app should not appear as unknown in collection 1")
+    try expect(itemNames(rows[1]) == ["Alpha"], "stale runtime ID should resolve to the uniquely matching running app")
+    try expect(rows[1].items.first?.id == "current-alpha", "resolved stale runtime should use the current running identity")
+}
+
+func testSwitcherRowsAmbiguousStaleRuntimeAssignmentDoesNotBecomeUnknown() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[1].id.uuidString: [known("old-runtime-code", "Stored Code")]
+        ],
+        runningItems: [
+            runningItem(id: "current-code-1", name: "Code 1", aliases: ["stable-code"]),
+            runningItem(id: "current-code-2", name: "Code 2", aliases: ["stable-code"])
+        ],
+        equivalentStoredIDs: { id in
+            id == "old-runtime-code" ? [id, "stable-code"] : [id]
+        }
+    )
+
+    try expect(rows.count == 2, "ambiguous stale runtime assignment should keep collection rows")
+    try expect(rows[0].items.isEmpty, "ambiguous stable matches should not be inserted as unknown apps in collection 1")
+    try expect(itemNames(rows[1]) == ["Stored Code"], "ambiguous stable match should keep the stored launch item")
+}
+
 func testSwitcherRowsMultiCollectionAssignment() throws {
     let context = switcherBuilderContext()
     let rows = makeRows(

@@ -72,7 +72,8 @@ func makeRows(
     mode: SwitcherEverywhereAppsDisplayMode,
     collectionApps: [String: [SwitcherKnownApp]]? = nil,
     blockedIDs: Set<String> = [],
-    runningItems: [SwitcherModelRunningItem]? = nil
+    runningItems: [SwitcherModelRunningItem]? = nil,
+    equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] }
 ) -> [SwitcherCollectionRow] {
     let context = switcherBuilderContext()
     return SwitcherModelBuilder(
@@ -89,7 +90,8 @@ func makeRows(
         },
         sortItems: { lhs, rhs in
             lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-        }
+        },
+        equivalentStoredIDs: equivalentStoredIDs
     ).buildRows()
 }
 

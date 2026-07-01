@@ -32,6 +32,10 @@ struct ParallShortcutApp {
         }
         return result
     }
+
+    func matches(anyOf identifiers: Set<String>) -> Bool {
+        !aliases.isDisjoint(with: identifiers) || identifiers.contains(targetBundleID)
+    }
 }
 
 enum ParallShortcutScanner {

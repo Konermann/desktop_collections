@@ -158,23 +158,50 @@ final class SwitcherActivationController {
 
     @discardableResult
     func activateSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false) -> Bool {
-        if let application = item.application {
-            if app.switcherCoordinator.optionsController.shouldReopenRunningAppsWithoutWindows,
-               !switcherApplicationHasVisibleNormalWindow(application),
-               item.launchURL != nil {
-                spacesetsDebugLog(
-                    "reopening running app without visible windows name=\(item.name) pid=\(application.processIdentifier)",
-                    category: "Switcher"
-                )
-                if openSwitcherItem(item, updateStatusOnFailure: false) {
-                    return true
-                }
-            }
+        if let application = item.application,
+           !application.isTerminated {
+            return activateRunningSwitcherApplication(
+                application,
+                item: item,
+                updateStatusOnFailure: updateStatusOnFailure
+            )
+        }
 
-            return activateApplicationForSwitcher(application, updateStatusOnFailure: updateStatusOnFailure)
+        let runningRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
+        if let application = app.switcherCoordinator.appIdentityLookupController.switcherRunningApplication(
+            for: item,
+            runningRecords: runningRecords
+        ) {
+            spacesetsDebugLog(
+                "resolved not-running switcher item to running app name=\(item.name) id=\(item.id) pid=\(application.processIdentifier)",
+                category: "Switcher"
+            )
+            return activateRunningSwitcherApplication(
+                application,
+                item: item,
+                updateStatusOnFailure: updateStatusOnFailure
+            )
         }
 
         return openSwitcherItem(item, updateStatusOnFailure: updateStatusOnFailure)
+    }
+
+    @discardableResult
+    func activateRunningSwitcherApplication(
+        _ application: NSRunningApplication,
+        item: SwitcherItem,
+        updateStatusOnFailure: Bool = false
+    ) -> Bool {
+        if app.switcherCoordinator.optionsController.shouldReopenRunningAppsWithoutWindows,
+           !switcherApplicationHasVisibleNormalWindow(application) {
+            spacesetsDebugLog(
+                "reopening running app without visible windows name=\(item.name) pid=\(application.processIdentifier)",
+                category: "Switcher"
+            )
+            _ = app.switcherCoordinator.activationService.reopenApplication(application)
+        }
+
+        return activateApplicationForSwitcher(application, updateStatusOnFailure: updateStatusOnFailure)
     }
 
     @discardableResult
@@ -189,6 +216,7 @@ final class SwitcherActivationController {
         if launchURL.pathExtension == "app" {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
+            configuration.createsNewApplicationInstance = false
             NSWorkspace.shared.openApplication(at: launchURL, configuration: configuration) { [weak self, item] application, error in
                 DispatchQueue.main.async {
                     if let application {
@@ -218,6 +246,9 @@ final class SwitcherActivationController {
         _ application: NSRunningApplication,
         updateStatusOnFailure: Bool = false
     ) -> Bool {
+        if application.isHidden {
+            _ = application.unhide()
+        }
         let activated = application.activate(options: [.activateAllWindows])
         if !activated && updateStatusOnFailure {
             app.setStatus(

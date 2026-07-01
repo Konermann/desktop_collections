@@ -15,6 +15,8 @@ do {
     try suite.run("switcher row top mode", testSwitcherRowsTopMode)
     try suite.run("switcher row blocklist filtering", testSwitcherRowsBlocklistFiltering)
     try suite.run("switcher row alias assignment", testSwitcherRowsAliasAssignment)
+    try suite.run("switcher row stale runtime resolves", testSwitcherRowsStaleRuntimeAssignmentResolvesByStableAlias)
+    try suite.run("switcher row ambiguous stale runtime is not unknown", testSwitcherRowsAmbiguousStaleRuntimeAssignmentDoesNotBecomeUnknown)
     try suite.run("switcher row multi collection assignment", testSwitcherRowsMultiCollectionAssignment)
     try suite.run("switcher displayed rows include everywhere", testSwitcherDisplayedRowsIncludeEverywhere)
     try suite.run("switcher displayed rows use everywhere return row", testSwitcherDisplayedRowsUseEverywhereReturnRow)

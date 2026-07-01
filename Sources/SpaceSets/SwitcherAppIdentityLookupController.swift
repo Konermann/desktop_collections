@@ -261,22 +261,103 @@ final class SwitcherAppIdentityLookupController {
         return nil
     }
 
+    func switcherEquivalentIdentifiers(forStoredID storedID: String) -> Set<String> {
+        let launchID = stableIDFromSwitcherRuntimeIdentifier(storedID) ?? storedID
+        var identifiers = Set([storedID, launchID])
+
+        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
+        for shortcut in shortcuts where shortcut.matches(anyOf: identifiers) {
+            identifiers.formUnion(shortcut.aliases)
+            identifiers.insert(shortcut.targetBundleID)
+        }
+
+        if let launchURL = switcherLaunchURL(for: SwitcherKnownApp(id: storedID, name: "")) {
+            addBundleIdentifiers(from: launchURL, to: &identifiers)
+        }
+
+        if FileManager.default.fileExists(atPath: launchID) {
+            addBundleIdentifiers(from: URL(fileURLWithPath: launchID), to: &identifiers)
+        }
+
+        return identifiers.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private func addBundleIdentifiers(from url: URL, to identifiers: inout Set<String>) {
+        if let bundlePath = normalizedPath(url) {
+            identifiers.insert(bundlePath)
+        }
+
+        guard let bundle = Bundle(url: url) else {
+            return
+        }
+
+        if let bundleIdentifier = bundle.bundleIdentifier,
+           !bundleIdentifier.isEmpty {
+            identifiers.insert(bundleIdentifier)
+        }
+        if let executablePath = normalizedPath(bundle.executableURL) {
+            identifiers.insert(executablePath)
+        }
+    }
+
     func switcherApplication(
         forStoredID storedID: String,
         runningRecords: [SwitcherRunningAppRecord],
         runningAppsByID: [String: NSRunningApplication]
     ) -> NSRunningApplication? {
-        if let application = runningAppsByID[storedID] {
-            return application
+        for equivalentID in switcherEquivalentIdentifiers(forStoredID: storedID) {
+            if let application = runningAppsByID[equivalentID] {
+                return application
+            }
+        }
+
+        return switcherRunningRecord(forStoredID: storedID, runningRecords: runningRecords)?.application
+    }
+
+    func switcherRunningRecord(
+        forStoredID storedID: String,
+        runningRecords: [SwitcherRunningAppRecord]
+    ) -> SwitcherRunningAppRecord? {
+        let identifiers = switcherEquivalentIdentifiers(forStoredID: storedID)
+        if let directMatch = runningRecords.first(where: { identifiers.contains($0.id) }) {
+            return directMatch
         }
 
         let aliasMatches = runningRecords.filter { record in
-            record.aliases.contains(storedID)
+            !record.aliases.isDisjoint(with: identifiers)
         }
         guard aliasMatches.count == 1 else {
             return nil
         }
-        return aliasMatches.first?.application
+        return aliasMatches.first
+    }
+
+    func switcherRunningApplication(
+        for item: SwitcherItem,
+        runningRecords: [SwitcherRunningAppRecord]
+    ) -> NSRunningApplication? {
+        if let application = item.application,
+           !application.isTerminated {
+            return application
+        }
+
+        if let record = switcherRunningRecord(forStoredID: item.id, runningRecords: runningRecords) {
+            return record.application
+        }
+
+        guard let launchPath = normalizedPath(item.launchURL) else {
+            return nil
+        }
+
+        let pathMatches = runningRecords.filter { record in
+            record.aliases.contains(launchPath) ||
+                normalizedPath(record.application.bundleURL) == launchPath ||
+                normalizedPath(record.application.executableURL) == launchPath
+        }
+        guard pathMatches.count == 1 else {
+            return nil
+        }
+        return pathMatches[0].application
     }
 
     func switcherRecord(
@@ -284,16 +365,9 @@ final class SwitcherAppIdentityLookupController {
         isAssignedBy storedIDs: Set<String>,
         runningRecords: [SwitcherRunningAppRecord]
     ) -> Bool {
-        if storedIDs.contains(record.id) {
-            return true
-        }
-
         for storedID in storedIDs {
-            let aliasMatches = runningRecords.filter { candidate in
-                candidate.aliases.contains(storedID)
-            }
-            if aliasMatches.count == 1,
-               aliasMatches.first?.application.processIdentifier == record.application.processIdentifier {
+            let identifiers = switcherEquivalentIdentifiers(forStoredID: storedID)
+            if identifiers.contains(record.id) || !record.aliases.isDisjoint(with: identifiers) {
                 return true
             }
         }

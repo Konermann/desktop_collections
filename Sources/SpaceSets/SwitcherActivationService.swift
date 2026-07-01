@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreGraphics
 import Foundation
 
@@ -76,6 +77,29 @@ final class SwitcherActivationService {
             processID: application.processIdentifier,
             windowInfo: visibleWindowInfo()
         ).isVisibleOrUnknown
+    }
+
+    func reopenApplication(_ application: NSRunningApplication) -> Bool {
+        guard !application.isTerminated,
+              application.isFinishedLaunching else {
+            return false
+        }
+
+        let targetDescriptor = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
+        let event = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEReopenApplication),
+            targetDescriptor: targetDescriptor,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+
+        do {
+            _ = try event.sendEvent(options: [.noReply], timeout: 1)
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func visibleWindowInfo() -> [[String: Any]]? {
