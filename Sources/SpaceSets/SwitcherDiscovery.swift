@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 private struct PendingSwitcherRunningAppRecord {
     var id: String
     var stableID: String

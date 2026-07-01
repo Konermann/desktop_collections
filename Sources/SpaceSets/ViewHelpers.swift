@@ -16,7 +16,7 @@ final class SpaceSetsButton: NSButton {
     }
 }
 
-extension AppDelegate {
+extension AppCoordinator {
 final class TabDocumentView: NSView {
     weak var contentStack: NSStackView?
 

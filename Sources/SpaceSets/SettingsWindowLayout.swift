@@ -6,7 +6,7 @@ import Foundation
 import ServiceManagement
 import SwiftUI
 
-extension AppDelegate {
+extension AppCoordinator {
 func repairSettingsTabLayout(reason: String) {
     SpaceSetsProfiler.measure(
         "SettingsWindow.repairLayout",

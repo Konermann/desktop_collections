@@ -1,21 +1,30 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+final class HotKeyCoordinator {
+    private unowned let app: AppCoordinator
+    private lazy var hotKeyManager = HotKeyManager { [weak self] hotKey in
+        self?.handleRegisteredHotKey(hotKey)
+    }
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
     func installHotKeyMonitors() {
         if !hotKeyManager.install(shortcuts: currentHotKeyShortcutSet) {
-            setStatus("Could not install global shortcut handler. Try restarting SpaceSets.", isError: true)
+            app.setStatus("Could not install global shortcut handler. Try restarting SpaceSets.", isError: true)
         }
     }
 
     func removeHotKeyMonitors() {
-        hideWindowSwitcher(restoreFocus: false)
+        app.hideWindowSwitcher(restoreFocus: false)
         hotKeyManager.remove()
     }
 
     func registerHotKeys() {
         if !hotKeyManager.register(shortcuts: currentHotKeyShortcutSet) {
-            setStatus("Could not register one or more shortcuts. Try a different key combination.", isError: true)
+            app.setStatus("Could not register one or more shortcuts. Try a different key combination.", isError: true)
         }
     }
 
@@ -34,16 +43,16 @@ extension AppDelegate {
     func dispatch(_ hotKey: RegisteredHotKey) {
         switch hotKey {
         case .previousCollection:
-            cycleCollection(delta: -1)
+            app.cycleCollection(delta: -1)
         case .nextCollection:
-            cycleCollection(delta: 1)
+            app.cycleCollection(delta: 1)
         case .showWindow:
-            toggleSpaceSetsWindow()
+            app.toggleSpaceSetsWindow()
         case .restoreCollection:
-            restoreCurrentCollection()
+            app.restoreCurrentCollection()
         case .windowSwitcher:
-            suppressSwitcherShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.06
-            showOrAdvanceWindowSwitcher()
+            app.suppressSwitcherShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.06
+            app.showOrAdvanceWindowSwitcher()
         }
     }
 
@@ -58,41 +67,41 @@ extension AppDelegate {
     }
 
     var currentPreviousShortcut: KeyboardShortcut {
-        settings.previousShortcut ?? .defaultPrevious
+        app.settings.previousShortcut ?? .defaultPrevious
     }
 
     var currentNextShortcut: KeyboardShortcut {
-        settings.nextShortcut ?? .defaultNext
+        app.settings.nextShortcut ?? .defaultNext
     }
 
     var currentShowShortcut: KeyboardShortcut {
-        settings.showShortcut ?? .defaultShow
+        app.settings.showShortcut ?? .defaultShow
     }
 
     var currentRestoreShortcut: KeyboardShortcut {
-        settings.restoreShortcut ?? .defaultRestore
+        app.settings.restoreShortcut ?? .defaultRestore
     }
 
     var currentWindowSwitcherShortcut: KeyboardShortcut {
-        settings.windowSwitcherShortcut ?? .defaultWindowSwitcher
+        app.settings.windowSwitcherShortcut ?? .defaultWindowSwitcher
     }
 
     var currentNativeCommandTabShortcut: KeyboardShortcut {
-        settings.nativeCommandTabShortcut ?? .defaultNativeCommandTab
+        app.settings.nativeCommandTabShortcut ?? .defaultNativeCommandTab
     }
 
     var isEditingShortcut: Bool {
-        guard let firstResponder = window?.firstResponder else {
+        guard let firstResponder = app.window?.firstResponder else {
             return false
         }
 
         let shortcutFields: [ShortcutField?] = [
-            settingsUI.previousShortcutField,
-            settingsUI.nextShortcutField,
-            settingsUI.showShortcutField,
-            settingsUI.restoreShortcutField,
-            settingsUI.windowSwitcherShortcutField,
-            settingsUI.nativeCommandTabShortcutField
+            app.settingsUI.previousShortcutField,
+            app.settingsUI.nextShortcutField,
+            app.settingsUI.showShortcutField,
+            app.settingsUI.restoreShortcutField,
+            app.settingsUI.windowSwitcherShortcutField,
+            app.settingsUI.nativeCommandTabShortcutField
         ]
         return shortcutFields.contains { field in
             guard let field else {

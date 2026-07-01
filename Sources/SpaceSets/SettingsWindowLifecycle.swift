@@ -6,7 +6,7 @@ import Foundation
 import ServiceManagement
 import SwiftUI
 
-extension AppDelegate {
+extension AppCoordinator {
 func buildWindow() {
     let profiler = SpaceSetsProfiler("SettingsWindow.buildWindow")
     var profileResult = "result=unknown"
@@ -192,7 +192,7 @@ func refreshSelectedSettingsTabControls() {
         }
     case .settings:
         profiler.measure("refresh_settings") {
-            refreshStartAtLoginMenuItem()
+            systemController.refreshStartAtLoginMenuItem()
             refreshSwitcherViewerSharedAppsControl()
             refreshSwitcherReopenWithoutWindowsControl()
         }

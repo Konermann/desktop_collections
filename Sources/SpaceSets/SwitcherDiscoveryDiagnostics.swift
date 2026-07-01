@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 func logSwitcherDuplicateAppRecords(_ records: [SwitcherRunningAppRecord], context: String) {
     let duplicateGroups = Dictionary(grouping: records, by: \.stableID)
         .filter { $0.value.count > 1 }

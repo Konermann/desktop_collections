@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 var isSwitcherAutoHighlightEnabled: Bool {
     settings.switcherAutoHighlight ?? false
 }

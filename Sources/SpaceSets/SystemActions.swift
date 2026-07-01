@@ -5,12 +5,18 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+final class SystemController: NSObject {
+private unowned let app: AppCoordinator
+
+init(app: AppCoordinator) {
+    self.app = app
+}
+
 @objc func copyDebugLog(_ sender: Any?) {
     let log = SpaceSetsDebugLog.shared.read()
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(log, forType: .string)
-    setStatus(log.isEmpty ? "Debug log is empty." : "Copied debug log.")
+    app.setStatus(log.isEmpty ? "Debug log is empty." : "Copied debug log.")
 }
 
 @objc func revealDebugLog(_ sender: Any?) {
@@ -21,7 +27,7 @@ extension AppDelegate {
 
 @objc func clearDebugLog(_ sender: Any?) {
     SpaceSetsDebugLog.shared.clear()
-    setStatus("Cleared debug log.")
+    app.setStatus("Cleared debug log.")
 }
 
 func ensureStartAtLoginEnabled() {
@@ -33,12 +39,12 @@ func ensureStartAtLoginEnabled() {
     case .enabled:
         break
     case .requiresApproval:
-        setStatus("Approve SpaceSets in System Settings > General > Login Items.", isError: true)
+        app.setStatus("Approve SpaceSets in System Settings > General > Login Items.", isError: true)
     default:
         do {
             try SMAppService.mainApp.register()
         } catch {
-            setStatus("Could not add SpaceSets to Login Items: \(error.localizedDescription)", isError: true)
+            app.setStatus("Could not add SpaceSets to Login Items: \(error.localizedDescription)", isError: true)
         }
     }
 
@@ -47,53 +53,66 @@ func ensureStartAtLoginEnabled() {
 
 @objc func toggleStartAtLogin(_ sender: Any?) {
     guard #available(macOS 13.0, *) else {
-        setStatus("Start at Login requires macOS 13 or newer.", isError: true)
+        app.setStatus("Start at Login requires macOS 13 or newer.", isError: true)
         return
     }
 
     do {
         if SMAppService.mainApp.status == .enabled {
             try SMAppService.mainApp.unregister()
-            setStatus("Removed SpaceSets from Login Items.")
+            app.setStatus("Removed SpaceSets from Login Items.")
         } else {
             try SMAppService.mainApp.register()
-            setStatus("Added SpaceSets to Login Items.")
+            app.setStatus("Added SpaceSets to Login Items.")
         }
     } catch {
-        setStatus(error.localizedDescription, isError: true)
+        app.setStatus(error.localizedDescription, isError: true)
     }
 
     refreshStartAtLoginMenuItem()
 }
 
 func refreshStartAtLoginMenuItem() {
-    guard settingsUI.startAtLoginMenuItem != nil || settingsUI.startAtLoginCheckbox != nil else {
+    guard app.settingsUI.startAtLoginMenuItem != nil || app.settingsUI.startAtLoginCheckbox != nil else {
         return
     }
 
     guard #available(macOS 13.0, *) else {
-        settingsUI.startAtLoginMenuItem?.title = "Start at Login Unavailable"
-        settingsUI.startAtLoginMenuItem?.isEnabled = false
-        settingsUI.startAtLoginCheckbox?.isEnabled = false
-        settingsUI.startAtLoginCheckbox?.state = .off
+        app.settingsUI.startAtLoginMenuItem?.title = "Start at Login Unavailable"
+        app.settingsUI.startAtLoginMenuItem?.isEnabled = false
+        app.settingsUI.startAtLoginCheckbox?.isEnabled = false
+        app.settingsUI.startAtLoginCheckbox?.state = .off
         return
     }
 
-    settingsUI.startAtLoginMenuItem?.isEnabled = true
-    settingsUI.startAtLoginCheckbox?.isEnabled = true
+    app.settingsUI.startAtLoginMenuItem?.isEnabled = true
+    app.settingsUI.startAtLoginCheckbox?.isEnabled = true
     switch SMAppService.mainApp.status {
     case .enabled:
-        settingsUI.startAtLoginMenuItem?.title = "Disable Start at Login"
-        settingsUI.startAtLoginCheckbox?.state = .on
-        settingsUI.startAtLoginCheckbox?.toolTip = "Remove SpaceSets from macOS Login Items."
+        app.settingsUI.startAtLoginMenuItem?.title = "Disable Start at Login"
+        app.settingsUI.startAtLoginCheckbox?.state = .on
+        app.settingsUI.startAtLoginCheckbox?.toolTip = "Remove SpaceSets from macOS Login Items."
     case .requiresApproval:
-        settingsUI.startAtLoginMenuItem?.title = "Start at Login Requires Approval"
-        settingsUI.startAtLoginCheckbox?.state = .off
-        settingsUI.startAtLoginCheckbox?.toolTip = "Approve SpaceSets in System Settings > General > Login Items."
+        app.settingsUI.startAtLoginMenuItem?.title = "Start at Login Requires Approval"
+        app.settingsUI.startAtLoginCheckbox?.state = .off
+        app.settingsUI.startAtLoginCheckbox?.toolTip = "Approve SpaceSets in System Settings > General > Login Items."
     default:
-        settingsUI.startAtLoginMenuItem?.title = "Enable Start at Login"
-        settingsUI.startAtLoginCheckbox?.state = .off
-        settingsUI.startAtLoginCheckbox?.toolTip = "Add SpaceSets to macOS Login Items."
+        app.settingsUI.startAtLoginMenuItem?.title = "Enable Start at Login"
+        app.settingsUI.startAtLoginCheckbox?.state = .off
+        app.settingsUI.startAtLoginCheckbox?.toolTip = "Add SpaceSets to macOS Login Items."
+    }
+}
+
+@objc func restartSpaceSets(_ sender: Any?) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = ["-n", Bundle.main.bundleURL.path]
+
+    do {
+        try process.run()
+        NSApp.terminate(nil)
+    } catch {
+        app.setStatus("Could not restart SpaceSets: \(error.localizedDescription)", isError: true)
     }
 }
 

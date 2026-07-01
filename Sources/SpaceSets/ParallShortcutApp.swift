@@ -34,7 +34,7 @@ struct ParallShortcutApp {
     }
 }
 
-extension AppDelegate {
+extension AppCoordinator {
     func parallShortcutApps() -> [ParallShortcutApp] {
         if let switcherParallShortcutAppsCache {
             return switcherParallShortcutAppsCache

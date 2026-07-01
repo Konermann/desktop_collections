@@ -38,7 +38,7 @@ private final class CollectionNameTextField: NSTextField {
     }
 }
 
-extension AppDelegate {
+extension AppCoordinator {
 func numberOfRows(in tableView: NSTableView) -> Int {
     settings.configurations.count
 }
@@ -256,7 +256,7 @@ func refreshAll() {
         profiler.end(profileResult)
     }
 
-    refreshStartAtLoginMenuItem()
+    systemController.refreshStartAtLoginMenuItem()
     guard settingsUI.collections.tableView != nil,
           settingsUI.collections.monitorStack != nil else {
         profileResult = "result=no_ui"

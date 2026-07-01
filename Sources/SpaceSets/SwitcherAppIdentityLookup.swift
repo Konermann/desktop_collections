@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 func sortSwitcherApplications(_ lhs: NSRunningApplication, _ rhs: NSRunningApplication) -> Bool {
     let lhsUsage = usageScore(for: lhs)
     let rhsUsage = usageScore(for: rhs)

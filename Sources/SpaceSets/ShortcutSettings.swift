@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) -> Bool {
     let kind: ShortcutKind = forPrevious ? .previous : .next
     do {
@@ -101,12 +101,12 @@ func refreshShortcutFields() {
         return
     }
 
-    settingsUI.previousShortcutField.setShortcut(currentPreviousShortcut)
-    settingsUI.nextShortcutField.setShortcut(currentNextShortcut)
-    settingsUI.showShortcutField.setShortcut(currentShowShortcut)
-    settingsUI.restoreShortcutField.setShortcut(currentRestoreShortcut)
-    settingsUI.windowSwitcherShortcutField.setShortcut(currentWindowSwitcherShortcut)
-    settingsUI.nativeCommandTabShortcutField.setShortcut(currentNativeCommandTabShortcut)
+    settingsUI.previousShortcutField.setShortcut(hotKeyCoordinator.currentPreviousShortcut)
+    settingsUI.nextShortcutField.setShortcut(hotKeyCoordinator.currentNextShortcut)
+    settingsUI.showShortcutField.setShortcut(hotKeyCoordinator.currentShowShortcut)
+    settingsUI.restoreShortcutField.setShortcut(hotKeyCoordinator.currentRestoreShortcut)
+    settingsUI.windowSwitcherShortcutField.setShortcut(hotKeyCoordinator.currentWindowSwitcherShortcut)
+    settingsUI.nativeCommandTabShortcutField.setShortcut(hotKeyCoordinator.currentNativeCommandTabShortcut)
 }
 
 }

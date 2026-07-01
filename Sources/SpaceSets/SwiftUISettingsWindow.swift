@@ -184,4 +184,4 @@ final class SettingsTabContainerView: NSView {
     }
 }
 
-extension AppDelegate: SettingsTabContentProvider {}
+extension AppCoordinator: SettingsTabContentProvider {}

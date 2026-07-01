@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
     spacesetsDebugLog(
         "add highlighted requested count=\(entries.count) selectedTargets=\(selectedSwitcherAssignmentCollectionKeys().joined(separator: ","))",
@@ -175,16 +175,4 @@ func removeSwitcherAssignedApp(collectionKey: String, appID: String) {
     setStatus("Removed \(removedEntry.name) from \(switcherAssignmentTargetName(for: collectionKey)).")
 }
 
-@objc func restartSpaceSets(_ sender: Any?) {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    process.arguments = ["-n", Bundle.main.bundleURL.path]
-
-    do {
-        try process.run()
-        NSApp.terminate(nil)
-    } catch {
-        setStatus("Could not restart SpaceSets: \(error.localizedDescription)", isError: true)
-    }
-}
 }

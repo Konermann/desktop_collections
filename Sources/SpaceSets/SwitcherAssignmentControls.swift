@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 func refreshSwitcherBlocklistControls() {
     let profiler = SpaceSetsProfiler("SettingsWindow.refreshSwitcherBlocklist")
     var profileResult = "result=unknown"

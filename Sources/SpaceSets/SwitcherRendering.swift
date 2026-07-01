@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 struct RenderedSwitcherRow {
     var view: NSView
     var titlePlaceholder: NSTextField

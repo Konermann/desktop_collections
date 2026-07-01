@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func makeCollectionsTab() -> NSView {
     let stack = NSStackView()
     stack.orientation = .vertical

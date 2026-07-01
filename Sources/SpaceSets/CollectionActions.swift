@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 @objc func addConfiguration(_ sender: Any?) {
     commitEditing()
     saveFieldsIntoSelectedConfiguration()

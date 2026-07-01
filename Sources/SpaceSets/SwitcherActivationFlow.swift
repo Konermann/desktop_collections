@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func refocusSwitcherPanel() {
     guard let panel = switcherPanel,
           panel.isVisible else {

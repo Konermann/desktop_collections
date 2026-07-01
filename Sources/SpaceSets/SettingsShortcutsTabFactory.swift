@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func makeShortcutsTab() -> NSView {
     let stack = makeTabStack()
     stack.addArrangedSubview(sectionTitle("Shortcuts"))
@@ -19,10 +19,10 @@ func makeShortcutSection() -> NSView {
     settingsUI.previousShortcutField = shortcutField()
     settingsUI.previousShortcutField.toolTip = "Click, then press the shortcut that should switch to the previous collection."
     settingsUI.previousShortcutField.onBeginRecording = { [weak self] in
-        self?.unregisterHotKeys()
+        self?.hotKeyCoordinator.unregisterHotKeys()
     }
     settingsUI.previousShortcutField.onEndRecording = { [weak self] in
-        self?.registerHotKeys()
+        self?.hotKeyCoordinator.registerHotKeys()
         self?.refreshShortcutFields()
     }
     settingsUI.previousShortcutField.onShortcutChanged = { [weak self] shortcut in
@@ -36,10 +36,10 @@ func makeShortcutSection() -> NSView {
     settingsUI.nextShortcutField = shortcutField()
     settingsUI.nextShortcutField.toolTip = "Click, then press the shortcut that should switch to the next collection."
     settingsUI.nextShortcutField.onBeginRecording = { [weak self] in
-        self?.unregisterHotKeys()
+        self?.hotKeyCoordinator.unregisterHotKeys()
     }
     settingsUI.nextShortcutField.onEndRecording = { [weak self] in
-        self?.registerHotKeys()
+        self?.hotKeyCoordinator.registerHotKeys()
         self?.refreshShortcutFields()
     }
     settingsUI.nextShortcutField.onShortcutChanged = { [weak self] shortcut in
@@ -53,10 +53,10 @@ func makeShortcutSection() -> NSView {
     settingsUI.showShortcutField = shortcutField()
     settingsUI.showShortcutField.toolTip = "Click, then press the shortcut that should show or hide the SpaceSets window."
     settingsUI.showShortcutField.onBeginRecording = { [weak self] in
-        self?.unregisterHotKeys()
+        self?.hotKeyCoordinator.unregisterHotKeys()
     }
     settingsUI.showShortcutField.onEndRecording = { [weak self] in
-        self?.registerHotKeys()
+        self?.hotKeyCoordinator.registerHotKeys()
         self?.refreshShortcutFields()
     }
     settingsUI.showShortcutField.onShortcutChanged = { [weak self] shortcut in
@@ -70,10 +70,10 @@ func makeShortcutSection() -> NSView {
     settingsUI.restoreShortcutField = shortcutField()
     settingsUI.restoreShortcutField.toolTip = "Click, then press the shortcut that should restore the selected collection's assigned desktops."
     settingsUI.restoreShortcutField.onBeginRecording = { [weak self] in
-        self?.unregisterHotKeys()
+        self?.hotKeyCoordinator.unregisterHotKeys()
     }
     settingsUI.restoreShortcutField.onEndRecording = { [weak self] in
-        self?.registerHotKeys()
+        self?.hotKeyCoordinator.registerHotKeys()
         self?.refreshShortcutFields()
     }
     settingsUI.restoreShortcutField.onShortcutChanged = { [weak self] shortcut in
@@ -87,10 +87,10 @@ func makeShortcutSection() -> NSView {
     settingsUI.windowSwitcherShortcutField = shortcutField()
     settingsUI.windowSwitcherShortcutField.toolTip = "Click, then press the shortcut that should open the SpaceSets window switcher."
     settingsUI.windowSwitcherShortcutField.onBeginRecording = { [weak self] in
-        self?.unregisterHotKeys()
+        self?.hotKeyCoordinator.unregisterHotKeys()
     }
     settingsUI.windowSwitcherShortcutField.onEndRecording = { [weak self] in
-        self?.registerHotKeys()
+        self?.hotKeyCoordinator.registerHotKeys()
         self?.refreshShortcutFields()
     }
     settingsUI.windowSwitcherShortcutField.onShortcutChanged = { [weak self] shortcut in
@@ -104,10 +104,10 @@ func makeShortcutSection() -> NSView {
     settingsUI.nativeCommandTabShortcutField = shortcutField()
     settingsUI.nativeCommandTabShortcutField.toolTip = "Stored for a future native Cmd+Tab replacement. This shortcut is configurable but not active yet."
     settingsUI.nativeCommandTabShortcutField.onBeginRecording = { [weak self] in
-        self?.unregisterHotKeys()
+        self?.hotKeyCoordinator.unregisterHotKeys()
     }
     settingsUI.nativeCommandTabShortcutField.onEndRecording = { [weak self] in
-        self?.registerHotKeys()
+        self?.hotKeyCoordinator.registerHotKeys()
         self?.refreshShortcutFields()
     }
     settingsUI.nativeCommandTabShortcutField.onShortcutChanged = { [weak self] shortcut in

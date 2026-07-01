@@ -1,6 +1,6 @@
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
     func saveSettings() {
         settingsService.save()
     }

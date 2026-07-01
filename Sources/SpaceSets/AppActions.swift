@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 @objc func showSpaceSets(_ sender: Any?) {
     showSpaceSetsWindow()
 }

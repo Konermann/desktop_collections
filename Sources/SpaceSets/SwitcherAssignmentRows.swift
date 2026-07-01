@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 func selectedSwitcherAssignmentCollectionIDs() -> Set<String> {
     Set(selectedSwitcherAssignmentCollectionKeys())
 }

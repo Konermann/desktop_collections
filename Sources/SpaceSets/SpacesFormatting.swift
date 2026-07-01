@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
     func formattedSpacesOverview(includeMissionControlNames: Bool) throws -> String {
         let displays = try spacesAPI.managedDisplaySpaces()
         let names = includeMissionControlNames

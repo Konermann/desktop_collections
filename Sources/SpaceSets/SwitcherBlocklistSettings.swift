@@ -5,7 +5,7 @@ import CoreGraphics
 import Foundation
 import ServiceManagement
 
-extension AppDelegate {
+extension AppCoordinator {
 func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningApplication)] {
     let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
     let allRecords = switcherRunningAppRecords(includeBlocked: true)

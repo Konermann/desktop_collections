@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
     func switcherPlacementStatus(
         for application: NSRunningApplication,
         configuration: DesktopConfiguration

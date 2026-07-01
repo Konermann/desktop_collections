@@ -1,12 +1,15 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func makeSettingsTab() -> NSView {
     let stack = makeTabStack()
     stack.addArrangedSubview(sectionTitle("Settings"))
 
-    settingsUI.startAtLoginCheckbox = settingsSwitch(target: self, action: #selector(toggleStartAtLogin(_:)))
+    settingsUI.startAtLoginCheckbox = settingsSwitch(
+        target: systemController,
+        action: #selector(SystemController.toggleStartAtLogin(_:))
+    )
     stack.addArrangedSubview(switchRow(
         "Start SpaceSets at Login",
         switchControl: settingsUI.startAtLoginCheckbox,
@@ -60,7 +63,11 @@ func makeSettingsTab() -> NSView {
         toolTip: "When enabled, selecting a running app with no visible normal window sends an open/reopen request instead of only activating it. On by default."
     ))
 
-    let restartButton = NSButton(title: "Restart SpaceSets", target: self, action: #selector(restartSpaceSets(_:)))
+    let restartButton = NSButton(
+        title: "Restart SpaceSets",
+        target: systemController,
+        action: #selector(SystemController.restartSpaceSets(_:))
+    )
     restartButton.bezelStyle = .rounded
     restartButton.toolTip = "Quit and reopen SpaceSets. Useful after local development builds."
     stack.addArrangedSubview(restartButton)
@@ -74,13 +81,25 @@ func makeSettingsTab() -> NSView {
     stack.addArrangedSubview(logPath)
 
     let diagnosticsRow = horizontalRow()
-    let copyLogButton = SpaceSetsButton(title: "Copy Debug Log", target: self, action: #selector(copyDebugLog(_:)))
+    let copyLogButton = SpaceSetsButton(
+        title: "Copy Debug Log",
+        target: systemController,
+        action: #selector(SystemController.copyDebugLog(_:))
+    )
     copyLogButton.bezelStyle = .rounded
     copyLogButton.toolTip = "Copy SpaceSets debug.log to the clipboard."
-    let revealLogButton = SpaceSetsButton(title: "Reveal Debug Log", target: self, action: #selector(revealDebugLog(_:)))
+    let revealLogButton = SpaceSetsButton(
+        title: "Reveal Debug Log",
+        target: systemController,
+        action: #selector(SystemController.revealDebugLog(_:))
+    )
     revealLogButton.bezelStyle = .rounded
     revealLogButton.toolTip = "Open Finder at the SpaceSets debug.log file."
-    let clearLogButton = SpaceSetsButton(title: "Clear Debug Log", target: self, action: #selector(clearDebugLog(_:)))
+    let clearLogButton = SpaceSetsButton(
+        title: "Clear Debug Log",
+        target: systemController,
+        action: #selector(SystemController.clearDebugLog(_:))
+    )
     clearLogButton.bezelStyle = .rounded
     clearLogButton.toolTip = "Clear the SpaceSets debug.log file."
     diagnosticsRow.addArrangedSubview(copyLogButton)

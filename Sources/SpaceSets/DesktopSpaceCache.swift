@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
     func installScreenParametersObserver() {
         guard screenParametersObserver == nil else {
             return

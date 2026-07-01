@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func installSwitcherKeyMonitor() {
     switcherSession.inputController.install(
         handleKey: { [weak self] event in
@@ -74,7 +74,7 @@ func handleSwitcherKey(_ event: NSEvent) -> Bool {
         return false
     }
 
-    if currentWindowSwitcherShortcut.matches(event),
+    if hotKeyCoordinator.currentWindowSwitcherShortcut.matches(event),
        ProcessInfo.processInfo.systemUptime < suppressSwitcherShortcutKeyUntil {
         return true
     }

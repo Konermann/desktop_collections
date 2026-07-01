@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
     func makeSpacesTab() -> NSView {
         let stack = makeTabStack()
         stack.addArrangedSubview(sectionTitle("Hammerspoon Spaces API"))

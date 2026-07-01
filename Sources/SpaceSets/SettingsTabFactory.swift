@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func makeSettingsTabContent(for tab: SettingsTab) -> NSView {
     switch tab {
     case .collections:

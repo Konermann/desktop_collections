@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension AppDelegate {
+extension AppCoordinator {
 func makeAppSwitcherTab() -> NSView {
     let stack = makeTabStack()
     stack.addArrangedSubview(sectionTitle("App Switcher"))
