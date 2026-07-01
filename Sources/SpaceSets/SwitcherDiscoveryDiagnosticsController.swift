@@ -1,11 +1,14 @@
 import AppKit
-import ApplicationServices
-import Carbon
 import CoreGraphics
 import Foundation
-import ServiceManagement
 
-extension AppCoordinator {
+final class SwitcherDiscoveryDiagnosticsController {
+private unowned let app: AppCoordinator
+
+init(app: AppCoordinator) {
+    self.app = app
+}
+
 func logSwitcherDuplicateAppRecords(_ records: [SwitcherRunningAppRecord], context: String) {
     let duplicateGroups = Dictionary(grouping: records, by: \.stableID)
         .filter { $0.value.count > 1 }
@@ -21,13 +24,13 @@ func logSwitcherDuplicateAppRecords(_ records: [SwitcherRunningAppRecord], conte
         }
         .joined(separator: ";")
     let now = Date().timeIntervalSinceReferenceDate
-    guard signature != lastSwitcherDuplicateLogSignature ||
-        now - lastSwitcherDuplicateLogTime > 10 else {
+    guard signature != app.switcherCoordinator.lastDuplicateLogSignature ||
+        now - app.switcherCoordinator.lastDuplicateLogTime > 10 else {
         return
     }
 
-    lastSwitcherDuplicateLogSignature = signature
-    lastSwitcherDuplicateLogTime = now
+    app.switcherCoordinator.lastDuplicateLogSignature = signature
+    app.switcherCoordinator.lastDuplicateLogTime = now
     spacesetsDebugLog(
         "duplicate switcher app ids context=\(context) groups=\(duplicateGroups.count) signature=\(signature)",
         category: "SwitcherDiscovery"
@@ -54,7 +57,7 @@ func switcherDiscoveryLogLine(for record: SwitcherRunningAppRecord) -> String {
         "recordID=\(record.id)",
         "stableID=\(record.stableID)",
         "runtimeID=\(record.usesRuntimeIdentifier)",
-        "displayName=\(switcherAppName(for: record))",
+        "displayName=\(app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: record))",
         "localizedName=\(application.localizedName ?? "-")",
         "bundleID=\(application.bundleIdentifier ?? "-")",
         "bundleURL=\(application.bundleURL?.path ?? "-")",
@@ -77,7 +80,7 @@ func visibleWindowOwnerNames(forProcessID processID: pid_t) -> [String] {
 
     var seenNames = Set<String>()
     return windowInfo.compactMap { window in
-        guard let ownerPID = processIDValue(window[kCGWindowOwnerPID as String]),
+        guard let ownerPID = SwitcherActivationService.processIDValue(window[kCGWindowOwnerPID as String]),
               ownerPID == processID,
               let ownerName = window[kCGWindowOwnerName as String] as? String,
               !ownerName.isEmpty,
@@ -102,7 +105,7 @@ func processInspectionLine(forProcessID processID: pid_t, includeEnvironment: Bo
 }
 
 func processInspectionLines(forProcessIDs processIDs: [pid_t], includeEnvironment: Bool) -> [pid_t: String] {
-    switcherSession.appIdentityService.processInspectionLines(
+    app.switcherCoordinator.session.appIdentityService.processInspectionLines(
         forProcessIDs: processIDs,
         includeEnvironment: includeEnvironment
     ) { [weak self] missingProcessIDs, includeEnvironment in

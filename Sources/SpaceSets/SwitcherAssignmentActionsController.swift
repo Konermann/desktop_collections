@@ -1,0 +1,187 @@
+import AppKit
+import Foundation
+
+final class SwitcherAssignmentActionsController: NSObject {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
+    func addSwitcherAssignedApps(_ entries: [SwitcherKnownApp]) {
+        spacesetsDebugLog(
+            "add highlighted requested count=\(entries.count) selectedTargets=\(app.switcherCoordinator.assignmentRowsController.selectedSwitcherAssignmentCollectionKeys().joined(separator: ","))",
+            category: "SwitcherAssign"
+        )
+        guard !entries.isEmpty else {
+            app.setStatus("Highlight at least one app first.", isError: true)
+            return
+        }
+
+        var collectionKeys = app.switcherCoordinator.assignmentRowsController.selectedSwitcherAssignmentCollectionKeys()
+        guard !collectionKeys.isEmpty else {
+            app.setStatus("Check at least one collection target first.", isError: true)
+            return
+        }
+
+        if collectionKeys.contains(AppCoordinator.switcherEveryCollectionKey) {
+            collectionKeys = [AppCoordinator.switcherEveryCollectionKey]
+        }
+        let targetNames = collectionKeys
+            .map(app.switcherCoordinator.assignmentRowsController.switcherAssignmentTargetName)
+            .joined(separator: ", ")
+
+        var addedCount = 0
+        var duplicateCount = 0
+        var skippedSharedNames: [String] = []
+        for entry in entries {
+            if collectionKeys != [AppCoordinator.switcherEveryCollectionKey],
+               app.switcherCoordinator.stateController.isSwitcherApplicationAssignedToEveryCollection(entry.id) {
+                skippedSharedNames.append(entry.name)
+                continue
+            }
+
+            for collectionKey in collectionKeys {
+                if app.switcherCoordinator.stateController.addSwitcherApplication(entry, toCollectionKey: collectionKey) {
+                    addedCount += 1
+                } else {
+                    duplicateCount += 1
+                }
+            }
+        }
+
+        if addedCount > 0 {
+            app.saveSettings()
+        }
+        clearSwitcherAssignmentSelectionState()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        if addedCount > 0 {
+            app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterAssignmentChange()
+        }
+
+        if addedCount > 0 {
+            app.setStatus("Added \(entries.count) highlighted app\(entries.count == 1 ? "" : "s") to \(targetNames).")
+        } else if !skippedSharedNames.isEmpty {
+            app.setStatus("\(skippedSharedNames.joined(separator: ", ")) already \(skippedSharedNames.count == 1 ? "is" : "are") assigned to Every Collection.", isError: true)
+        } else if duplicateCount > 0 {
+            app.setStatus("Highlighted app\(entries.count == 1 ? "" : "s") already assigned to the selected target\(collectionKeys.count == 1 ? "" : "s").")
+        } else {
+            app.setStatus("Nothing changed.")
+        }
+    }
+
+    @objc func addHighlightedSwitcherAssignmentApps(_ sender: Any?) {
+        addSwitcherAssignedApps(app.switcherCoordinator.assignmentRowsController.highlightedSwitcherAssignmentEntries())
+    }
+
+    @objc func clearHighlightedSwitcherAssignmentApps(_ sender: Any?) {
+        guard !app.switcherCoordinator.highlightedAssignmentAppIDs.isEmpty else {
+            return
+        }
+
+        app.switcherCoordinator.highlightedAssignmentAppIDs.removeAll()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.setStatus("Cleared app highlights.")
+    }
+
+    func clearSwitcherAssignmentSelectionState() {
+        app.switcherCoordinator.highlightedAssignmentAppIDs.removeAll()
+        for switchControl in app.switcherCoordinator.assignmentControlsController.switcherAssignmentCollectionSwitches() {
+            switchControl.state = .off
+        }
+    }
+
+    func toggleHighlightedSwitcherAssignmentApp(_ entry: SwitcherKnownApp) {
+        spacesetsDebugLog(
+            "toggle highlight requested id=\(entry.id) name=\(entry.name) wasHighlighted=\(app.switcherCoordinator.highlightedAssignmentAppIDs.contains(entry.id))",
+            category: "SwitcherAssign"
+        )
+        if app.switcherCoordinator.highlightedAssignmentAppIDs.contains(entry.id) {
+            app.switcherCoordinator.highlightedAssignmentAppIDs.remove(entry.id)
+            app.setStatus("Unhighlighted \(entry.name).")
+        } else {
+            app.switcherCoordinator.highlightedAssignmentAppIDs.insert(entry.id)
+            app.setStatus("Highlighted \(entry.name).")
+        }
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+    }
+
+    @objc func addSelectedSwitcherBlockedApp(_ sender: Any?) {
+        guard let entry = app.settingsUI.appSwitcher.blocklistPopup.selectedItem?.representedObject as? SwitcherBlockedApp else {
+            app.setStatus("No switcher app is available to hide.", isError: true)
+            return
+        }
+
+        var blocklist = app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist
+        guard !blocklist.contains(where: { $0.id == entry.id }) else {
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+            app.setStatus("\(entry.name) is already hidden from the switcher.")
+            return
+        }
+
+        blocklist.append(entry)
+        app.settingsService.setSwitcherBlocklist(blocklist)
+        app.saveSettings()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterBlocklistChange()
+        app.setStatus("Hidden \(entry.name) from the switcher.")
+    }
+
+    @objc func removeSwitcherBlockedApp(_ sender: Any?) {
+        guard let button = sender as? NSButton,
+              let id = button.identifier?.rawValue else {
+            return
+        }
+
+        let blocklist = app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist
+        guard let removedEntry = blocklist.first(where: { $0.id == id }) else {
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+            return
+        }
+
+        app.settingsService.setSwitcherBlocklist(blocklist.filter { $0.id != id })
+        app.saveSettings()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterBlocklistChange()
+        app.setStatus("\(removedEntry.name) can appear in the switcher again.")
+    }
+
+    @objc func removeSwitcherAssignedApp(_ sender: Any?) {
+        guard let button = sender as? NSButton,
+              let rawValue = button.identifier?.rawValue else {
+            return
+        }
+
+        let parts = rawValue.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              !parts[0].isEmpty else {
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+            return
+        }
+
+        removeSwitcherAssignedApp(collectionKey: String(parts[0]), appID: String(parts[1]))
+    }
+
+    func removeSwitcherAssignedApp(collectionKey: String, appID: String) {
+        app.settingsWindowCoordinator.layoutController.preserveSelectedSettingsTabScrollPosition()
+        guard let removedEntry = app.switcherCoordinator.stateController.removeSwitcherApplication(
+            id: appID,
+            fromCollectionKey: collectionKey
+        ) else {
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+            app.settingsWindowCoordinator.layoutController.restorePendingSettingsTabScrollPositionIfNeeded()
+            return
+        }
+
+        app.saveSettings()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.settingsWindowCoordinator.layoutController.restorePendingSettingsTabScrollPositionIfNeeded()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterAssignmentChange()
+        app.setStatus(
+            "Removed \(removedEntry.name) from \(app.switcherCoordinator.assignmentRowsController.switcherAssignmentTargetName(for: collectionKey))."
+        )
+    }
+
+}

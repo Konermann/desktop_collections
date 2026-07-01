@@ -1,0 +1,178 @@
+import AppKit
+import Foundation
+
+func testSwitcherRowsHiddenMode() throws {
+    let rows = makeRows(mode: .hidden)
+    try expect(rows.count == 2, "hidden mode should only render collection rows")
+    try expect(itemNames(rows[0]) == ["Alpha", "Unknown"], "collection 1 should show assigned and unknown apps")
+    try expect(itemNames(rows[1]) == ["Beta"], "collection 2 should show its assigned app")
+}
+
+func testSwitcherRowsMergedMode() throws {
+    let rows = makeRows(mode: .mergedIntoCollections)
+    try expect(rows.count == 2, "merged mode should only render collection rows")
+    try expect(itemNames(rows[0]) == ["Alpha", "Shared", "Unknown"], "collection 1 should merge shared apps")
+    try expect(itemNames(rows[1]) == ["Beta", "Shared"], "collection 2 should merge shared apps")
+}
+
+func testSwitcherRowsTopMode() throws {
+    let rows = makeRows(mode: .separateTopRow)
+    try expect(rows.count == 3, "top mode should render an extra everywhere row")
+    try expect(rows[0].isEverywhereRow, "first row should be the everywhere row")
+    try expect(itemNames(rows[0]) == ["Shared"], "everywhere row should contain shared apps")
+    try expect(itemNames(rows[1]) == ["Alpha", "Unknown"], "collection 1 should not duplicate shared apps")
+    try expect(itemNames(rows[2]) == ["Beta"], "collection 2 should not duplicate shared apps")
+}
+
+func testSwitcherRowsBlocklistFiltering() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .mergedIntoCollections,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("blocked", "Blocked")],
+            "__every__": [known("shared", "Shared")]
+        ],
+        blockedIDs: ["blocked", "shared"],
+        runningItems: [
+            runningItem(id: "blocked", name: "Blocked"),
+            runningItem(id: "shared", name: "Shared")
+        ]
+    )
+
+    try expect(rows.count == 2, "blocklist test should render collection rows")
+    try expect(rows[0].items.isEmpty, "blocked assigned apps should not be shown or re-added as unknown")
+    try expect(rows[1].items.isEmpty, "blocked shared apps should not be merged")
+}
+
+func testSwitcherRowsAliasAssignment() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("alias-alpha", "Stored Alpha")]
+        ],
+        runningItems: [
+            runningItem(id: "alpha", name: "Alpha", aliases: ["alias-alpha"])
+        ]
+    )
+
+    try expect(rows.count == 2, "alias assignment should keep normal collection rows")
+    try expect(itemNames(rows[0]) == ["Alpha"], "stored alias should resolve to the running app")
+    try expect(rows[0].items.first?.id == "alpha", "resolved alias should use the running app identity")
+    try expect(rows[1].items.isEmpty, "alias-resolved app should not be re-added as unknown elsewhere")
+}
+
+func testSwitcherRowsMultiCollectionAssignment() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("gamma", "Gamma")],
+            context.configurations[1].id.uuidString: [known("gamma", "Gamma")]
+        ],
+        runningItems: [
+            runningItem(id: "gamma", name: "Gamma")
+        ]
+    )
+
+    try expect(rows.count == 2, "multi-collection assignment should keep collection rows")
+    try expect(itemNames(rows[0]) == ["Gamma"], "first collection should include the assigned app")
+    try expect(itemNames(rows[1]) == ["Gamma"], "second collection should include the same assigned app")
+}
+
+func testSwitcherDisplayedRowsIncludeEverywhere() throws {
+    let rows = makeRows(mode: .separateTopRow)
+
+    let displayedRows = SwitcherRowDisplayPlanner.displayedRows(
+        rows: rows,
+        selectedIndex: 1,
+        returnIndexFromEverywhere: nil,
+        selectedConfigurationID: rows[1].configuration.id
+    )
+
+    try expect(
+        displayedRows == [
+            SwitcherDisplayedRowPlan(rowIndex: 0, role: "everywhere"),
+            SwitcherDisplayedRowPlan(rowIndex: 2, role: "previous"),
+            SwitcherDisplayedRowPlan(rowIndex: 1, role: "current")
+        ],
+        "selected collection should render everywhere, previous, and current rows without duplicate neighbors"
+    )
+}
+
+func testSwitcherDisplayedRowsUseEverywhereReturnRow() throws {
+    let rows = makeRows(mode: .separateTopRow)
+
+    let displayedRows = SwitcherRowDisplayPlanner.displayedRows(
+        rows: rows,
+        selectedIndex: 0,
+        returnIndexFromEverywhere: 2,
+        selectedConfigurationID: rows[1].configuration.id
+    )
+
+    try expect(
+        displayedRows == [
+            SwitcherDisplayedRowPlan(rowIndex: 0, role: "current"),
+            SwitcherDisplayedRowPlan(rowIndex: 2, role: "next")
+        ],
+        "everywhere selection should show the return collection row beneath it"
+    )
+}
+
+func testSwitcherLayoutScalesUpWithoutWrapping() throws {
+    let row = layoutRow(itemCount: 3, name: "Current")
+    let engine = SwitcherLayoutEngine(
+        visibleFrame: NSRect(x: 0, y: 0, width: 1600, height: 1000),
+        displayedRows: [SwitcherLayoutRow(row: row, role: "current")],
+        selectedRowID: row.configuration.id,
+        orderedDisplayIDs: ["m1"]
+    )
+
+    let metrics = engine.metrics()
+
+    try expect(metrics.currentAppearance.itemSize.width > 98, "few apps should allow current row icons to grow")
+    try expect(metrics.currentAppearance.itemSize.width <= 196.01, "current row icons should stay within the 2x cap")
+    try expect(metrics.iconColumns >= 3, "scaling should preserve the base one-row column count")
+    try expect(metrics.panelWidth <= 1520, "panel should fit within visible width minus margin")
+}
+
+func testSwitcherLayoutShrinksBeforeAddingRows() throws {
+    let row = layoutRow(itemCount: 6, name: "Crowded")
+    let engine = SwitcherLayoutEngine(
+        visibleFrame: NSRect(x: 0, y: 0, width: 420, height: 260),
+        displayedRows: [SwitcherLayoutRow(row: row, role: "current")],
+        selectedRowID: row.configuration.id,
+        orderedDisplayIDs: ["m1"]
+    )
+
+    let metrics = engine.metrics()
+
+    try expect(abs(metrics.currentAppearance.itemSize.width - 98) < 0.01, "narrow layouts should stay at base scale before wrapping")
+    try expect(metrics.iconColumns >= 1, "narrow layouts should still expose at least one column")
+    try expect(metrics.panelWidth <= 340.01, "panel should fit within the narrow visible width margin")
+    try expect(metrics.panelHeight <= 180.01, "panel should fit within the constrained visible height margin")
+}
+
+func testSwitcherModifiersReturnFromEverywhereRow() throws {
+    var stateMachine = SwitcherModifierStateMachine()
+    stateMachine.reset(commandDown: false, optionDown: true)
+
+    try expect(
+        stateMachine.actions(commandDown: true, optionDown: true, selectedRowIsEverywhere: false) == [.selectEverywhereRow],
+        "pressing Command while holding Option should select the Everywhere row"
+    )
+    try expect(
+        stateMachine.actions(commandDown: false, optionDown: true, selectedRowIsEverywhere: true) == [.returnFromEverywhereRow],
+        "releasing Command while still holding Option should return to the previous collection row"
+    )
+}
+
+func testSwitcherModifiersOptionReturnsFromEverywhereRow() throws {
+    var stateMachine = SwitcherModifierStateMachine()
+    stateMachine.reset(commandDown: false, optionDown: false)
+
+    try expect(
+        stateMachine.actions(commandDown: false, optionDown: true, selectedRowIsEverywhere: true) == [.returnFromEverywhereRow],
+        "pressing Option on the Everywhere row should return to the previous collection row"
+    )
+}

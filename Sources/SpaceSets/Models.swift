@@ -1,9 +1,6 @@
 import AppKit
-import ApplicationServices
 import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 struct DesktopConfiguration: Codable, Equatable {
     var id: UUID

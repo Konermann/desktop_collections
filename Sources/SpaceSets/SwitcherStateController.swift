@@ -1,37 +1,43 @@
 import AppKit
 import Foundation
 
-extension AppCoordinator {
+final class SwitcherStateController {
+private unowned let app: AppCoordinator
+
+init(app: AppCoordinator) {
+    self.app = app
+}
+
 func captureSwitcherPreviousApplication() {
-    switcherPreviousApplication = switcherActivationService.capturePreviousApplication()
+    app.switcherCoordinator.previousApplication = app.switcherCoordinator.activationService.capturePreviousApplication()
 }
 
 func captureSwitcherAppOrderSnapshot() {
-    switcherAppOrderSnapshot = switcherActivationService.captureAppOrderSnapshot()
+    app.switcherCoordinator.appOrderSnapshot = app.switcherCoordinator.activationService.captureAppOrderSnapshot()
 }
 
 func restoreSwitcherAppOrderSnapshot() {
-    switcherActivationService.restoreAppOrderSnapshot(switcherAppOrderSnapshot)
+    app.switcherCoordinator.activationService.restoreAppOrderSnapshot(app.switcherCoordinator.appOrderSnapshot)
 }
 
 func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
-    switcherActivationService.visibleApplicationProcessIDsInFrontToBackOrder()
+    app.switcherCoordinator.activationService.visibleApplicationProcessIDsInFrontToBackOrder()
 }
 
 func isSwitcherApplicationAssignedToEveryCollection(_ id: String) -> Bool {
-    settingsService.isSwitcherApplicationAssignedToEveryCollection(
+    app.settingsService.isSwitcherApplicationAssignedToEveryCollection(
         id,
-        everyCollectionKey: Self.switcherEveryCollectionKey
+        everyCollectionKey: AppCoordinator.switcherEveryCollectionKey
     )
 }
 
 @discardableResult
 func addSwitcherApplication(_ entry: SwitcherKnownApp, toCollectionKey collectionKey: String) -> Bool {
     do {
-        return try settingsService.addSwitcherApplication(
+        return try app.settingsService.addSwitcherApplication(
             entry,
             toCollectionKey: collectionKey,
-            everyCollectionKey: Self.switcherEveryCollectionKey
+            everyCollectionKey: AppCoordinator.switcherEveryCollectionKey
         )
     } catch {
         return false
@@ -40,10 +46,10 @@ func addSwitcherApplication(_ entry: SwitcherKnownApp, toCollectionKey collectio
 
 func removeSwitcherApplication(id: String, fromCollectionKey collectionKey: String) -> SwitcherKnownApp? {
     do {
-        return try settingsService.removeSwitcherApplication(
+        return try app.settingsService.removeSwitcherApplication(
             id: id,
             fromCollectionKey: collectionKey,
-            everyCollectionKey: Self.switcherEveryCollectionKey
+            everyCollectionKey: AppCoordinator.switcherEveryCollectionKey
         )
     } catch {
         return nil
@@ -55,37 +61,25 @@ func sortSwitcherKnownApps(_ lhs: SwitcherKnownApp, _ rhs: SwitcherKnownApp) -> 
 }
 
 func visibleApplicationProcessIDs() -> Set<pid_t> {
-    switcherActivationService.visibleApplicationProcessIDs()
-}
-
-func intValue(_ value: Any?) -> Int? {
-    SwitcherActivationService.intValue(value)
-}
-
-func processIDValue(_ value: Any?) -> pid_t? {
-    SwitcherActivationService.processIDValue(value)
-}
-
-func cgFloatValue(_ value: Any?) -> CGFloat? {
-    SwitcherActivationService.cgFloatValue(value)
+    app.switcherCoordinator.activationService.visibleApplicationProcessIDs()
 }
 
 func usageScore(for application: NSRunningApplication) -> TimeInterval {
     guard let key = usageKey(for: application) else {
         return 0
     }
-    return appUsageOrder[key] ?? 0
+    return app.switcherCoordinator.appUsageOrder[key] ?? 0
 }
 
 func usageScore(for item: SwitcherItem) -> TimeInterval {
     guard let key = usageKey(for: item) else {
         return 0
     }
-    return appUsageOrder[key] ?? 0
+    return app.switcherCoordinator.appUsageOrder[key] ?? 0
 }
 
 func usageKey(for application: NSRunningApplication) -> String? {
-    switcherAppIdentifier(for: application)
+    app.switcherCoordinator.appIdentityLookupController.switcherAppIdentifier(for: application)
 }
 
 func usageKey(for item: SwitcherItem) -> String? {

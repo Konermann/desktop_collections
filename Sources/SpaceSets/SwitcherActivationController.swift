@@ -1,0 +1,261 @@
+import AppKit
+import Foundation
+
+final class SwitcherActivationController {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
+    func showOrAdvanceWindowSwitcher() {
+        let profiler = SpaceSetsProfiler(
+            "WindowSwitcher.open",
+            metadata: "alreadyVisible=\(app.switcherCoordinator.panel?.isVisible == true)"
+        )
+        var profileResult = "result=unknown"
+        defer {
+            profiler.end(profileResult)
+        }
+
+        if app.switcherCoordinator.panel?.isVisible == true {
+            profiler.measure("advance_selection") {
+                app.switcherCoordinator.inputSelectionController.selectSwitcherItem(offset: 1)
+            }
+            profileResult = "result=advanced"
+            return
+        }
+
+        profiler.measure("capture_previous_application") {
+            app.switcherCoordinator.stateController.captureSwitcherPreviousApplication()
+        }
+        profiler.measure("capture_app_order_snapshot") {
+            app.switcherCoordinator.stateController.captureSwitcherAppOrderSnapshot()
+        }
+        profiler.measure("reset_switcher_state") {
+            app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
+        }
+        app.switcherCoordinator.rows = profiler.measure("load_collection_rows") {
+            app.switcherCoordinator.discoveryController.availableSwitcherCollectionRows()
+        }
+        let rowCount = app.switcherCoordinator.rows.count
+        let appCount = app.switcherCoordinator.rows.reduce(0) { $0 + $1.items.count }
+        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) else {
+            app.switcherCoordinator.previousApplication = nil
+            app.switcherCoordinator.appOrderSnapshot.removeAll()
+            app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
+            profileResult = "result=no_apps rows=\(rowCount) apps=\(appCount)"
+            return
+        }
+
+        profiler.measure("select_initial_items", metadata: "rows=\(rowCount) apps=\(appCount)") {
+            app.switcherCoordinator.selectedCollectionIndex = app.switcherCoordinator.renderingController.selectedConfigurationSwitcherRowIndex()
+            app.switcherCoordinator.selectedIndex = 0
+            app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+            app.switcherCoordinator.lastMouseMovementTime = 0
+            app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
+            app.switcherCoordinator.inputSelectionController.resetSwitcherModifierStateFromCurrentFlags()
+        }
+        profiler.measure("build_panel_if_needed") {
+            app.switcherCoordinator.renderingController.buildSwitcherPanelIfNeeded()
+        }
+        profiler.measure("render_items") {
+            app.switcherCoordinator.shouldDeferMissingPlacementStatus = true
+            app.switcherCoordinator.renderingController.renderSwitcherItems()
+            app.switcherCoordinator.shouldDeferMissingPlacementStatus = false
+        }
+        profiler.measure("show_panel") {
+            app.switcherCoordinator.renderingController.showSwitcherPanel()
+        }
+        profiler.measure("install_input_monitors") {
+            app.switcherCoordinator.inputSelectionController.installSwitcherKeyMonitor()
+        }
+        app.switcherCoordinator.placementController.scheduleSwitcherPlacementStatusRefresh()
+        profiler.measure("preview_selected_item") {
+            app.switcherCoordinator.inputSelectionController.previewSelectedSwitcherItem()
+        }
+        profileResult = "result=shown rows=\(rowCount) apps=\(appCount) selectedCollectionIndex=\(app.switcherCoordinator.selectedCollectionIndex) selectedItemIndex=\(app.switcherCoordinator.selectedIndex)"
+    }
+
+    func refocusSwitcherPanel() {
+        guard let panel = app.switcherCoordinator.panel,
+              panel.isVisible else {
+            return
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFrontRegardless()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(panel.contentView)
+    }
+
+    func activateSelectedSwitcherItem() {
+        guard app.switcherCoordinator.items.indices.contains(app.switcherCoordinator.selectedIndex) else {
+            hideWindowSwitcher(restoreFocus: true)
+            return
+        }
+
+        activateSwitcherItem(at: app.switcherCoordinator.selectedIndex)
+    }
+
+    func activateSwitcherItem(at index: Int) {
+        guard app.switcherCoordinator.items.indices.contains(index) else {
+            hideWindowSwitcher(restoreFocus: true)
+            return
+        }
+
+        app.switcherCoordinator.selectedIndex = index
+        let item = app.switcherCoordinator.items[app.switcherCoordinator.selectedIndex]
+        let collectionIndex = app.switcherCoordinator.selectedCollectionIndex
+        hideWindowSwitcher(restoreFocus: false)
+        let didApplyCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
+        let activate = { [weak self, item] in
+            guard let self else {
+                return
+            }
+            if self.activateSwitcherItem(item, updateStatusOnFailure: true) {
+                self.markSwitcherItemUsed(item)
+            }
+        }
+        if didApplyCollection {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: activate)
+        } else {
+            activate()
+        }
+    }
+
+    func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
+        guard app.switcherCoordinator.rows.indices.contains(index) else {
+            return false
+        }
+
+        let row = app.switcherCoordinator.rows[index]
+        guard !row.isEverywhereRow else {
+            return false
+        }
+        guard app.settings.configurations.indices.contains(row.configurationIndex) else {
+            return false
+        }
+
+        let configuration = app.settings.configurations[row.configurationIndex]
+        guard app.settings.selectedConfigurationID != configuration.id else {
+            return false
+        }
+
+        try? app.settingsService.selectConfiguration(id: configuration.id)
+        app.saveSettings()
+        app.collectionsController.refreshAll()
+        app.collectionActionsController.apply(configuration: configuration)
+        return true
+    }
+
+    @discardableResult
+    func activateSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false) -> Bool {
+        if let application = item.application {
+            if app.switcherCoordinator.optionsController.shouldReopenRunningAppsWithoutWindows,
+               !switcherApplicationHasVisibleNormalWindow(application),
+               item.launchURL != nil {
+                spacesetsDebugLog(
+                    "reopening running app without visible windows name=\(item.name) pid=\(application.processIdentifier)",
+                    category: "Switcher"
+                )
+                if openSwitcherItem(item, updateStatusOnFailure: false) {
+                    return true
+                }
+            }
+
+            return activateApplicationForSwitcher(application, updateStatusOnFailure: updateStatusOnFailure)
+        }
+
+        return openSwitcherItem(item, updateStatusOnFailure: updateStatusOnFailure)
+    }
+
+    @discardableResult
+    func openSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false) -> Bool {
+        guard let launchURL = item.launchURL else {
+            if updateStatusOnFailure {
+                app.setStatus("Could not find \(item.name) to launch.", isError: true)
+            }
+            return false
+        }
+
+        if launchURL.pathExtension == "app" {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: launchURL, configuration: configuration) { [weak self, item] application, error in
+                DispatchQueue.main.async {
+                    if let application {
+                        self?.markApplicationUsed(application)
+                        self?.markSwitcherItemUsed(item)
+                    } else if let error {
+                        self?.app.setStatus("Could not launch \(item.name): \(error.localizedDescription)", isError: true)
+                    }
+                }
+            }
+            return true
+        }
+
+        let opened = NSWorkspace.shared.open(launchURL)
+        if !opened && updateStatusOnFailure {
+            app.setStatus("Could not launch \(item.name).", isError: true)
+        }
+        return opened
+    }
+
+    func switcherApplicationHasVisibleNormalWindow(_ application: NSRunningApplication) -> Bool {
+        app.switcherCoordinator.activationService.applicationHasVisibleNormalWindow(application)
+    }
+
+    @discardableResult
+    func activateApplicationForSwitcher(
+        _ application: NSRunningApplication,
+        updateStatusOnFailure: Bool = false
+    ) -> Bool {
+        let activated = application.activate(options: [.activateAllWindows])
+        if !activated && updateStatusOnFailure {
+            app.setStatus(
+                "Could not activate \(app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application)).",
+                isError: true
+            )
+        }
+        return activated
+    }
+
+    func markApplicationUsed(_ application: NSRunningApplication) {
+        guard let key = app.switcherCoordinator.stateController.usageKey(for: application) else {
+            return
+        }
+        app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
+    }
+
+    func markSwitcherItemUsed(_ item: SwitcherItem) {
+        if let application = item.application {
+            markApplicationUsed(application)
+        }
+
+        guard let key = app.switcherCoordinator.stateController.usageKey(for: item) else {
+            return
+        }
+        app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
+    }
+
+    func hideWindowSwitcher(restoreFocus: Bool = true) {
+        app.switcherCoordinator.panel?.orderOut(nil)
+        app.switcherCoordinator.isPreviewActivation = false
+        app.switcherCoordinator.previewedApplication = nil
+        app.switcherCoordinator.session.inputController.removeMonitors()
+
+        if restoreFocus {
+            app.switcherCoordinator.stateController.restoreSwitcherAppOrderSnapshot()
+            if let switcherPreviousApplication = app.switcherCoordinator.previousApplication,
+               !switcherPreviousApplication.isTerminated {
+                switcherPreviousApplication.activate(options: [])
+            }
+        }
+
+        app.switcherCoordinator.previousApplication = nil
+        app.switcherCoordinator.appOrderSnapshot.removeAll()
+        app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
+        app.switcherCoordinator.session.modifierStateMachine.reset()
+    }
+}

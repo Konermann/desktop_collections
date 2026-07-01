@@ -214,17 +214,21 @@ final class SwitcherIconView: NSView {
         let highlightRect = bounds.insetBy(dx: 3, dy: 3)
         if isSelected {
             NSColor.controlAccentColor.withAlphaComponent(isMisplaced ? 0.18 : 0.22).setFill()
-            highlightRect.roundedPath(radius: 12).fill()
+            roundedPath(for: highlightRect, radius: 12).fill()
         }
 
         if isMisplaced {
             NSColor.systemRed.withAlphaComponent(isSelected ? 0.28 : 0.18).setFill()
-            highlightRect.roundedPath(radius: 12).fill()
+            roundedPath(for: highlightRect, radius: 12).fill()
             NSColor.systemRed.withAlphaComponent(0.78).setStroke()
-            let strokePath = highlightRect.roundedPath(radius: 12)
+            let strokePath = roundedPath(for: highlightRect, radius: 12)
             strokePath.lineWidth = 1.5
             strokePath.stroke()
         }
+    }
+
+    private func roundedPath(for rect: NSRect, radius: CGFloat) -> NSBezierPath {
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -241,11 +245,5 @@ final class SwitcherIconView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         onMouseMoved?(event)
-    }
-}
-
-extension NSRect {
-    func roundedPath(radius: CGFloat) -> NSBezierPath {
-        NSBezierPath(roundedRect: self, xRadius: radius, yRadius: radius)
     }
 }

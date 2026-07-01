@@ -17,6 +17,14 @@ Run the lightweight logic checks with:
 sh scripts/run_logic_tests.sh
 ```
 
+Run the full local quality gate with:
+
+```sh
+sh scripts/check_quality.sh
+```
+
+That gate checks for Swift extension declarations, enforces the 500-line Swift file limit with `HammerspoonSpaces.swift` as the only current exception, runs `git diff --check`, runs the logic tests, and builds the app.
+
 ### Stable Accessibility Permission During Development
 
 macOS Accessibility permission is tied to the app's code-signing identity. If SpaceSets is rebuilt with an ad-hoc signature, macOS can treat it as a different app and ask for Accessibility permission again.

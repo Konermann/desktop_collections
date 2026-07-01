@@ -1,9 +1,5 @@
 import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 final class SpaceSetsButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -16,7 +12,6 @@ final class SpaceSetsButton: NSButton {
     }
 }
 
-extension AppCoordinator {
 final class TabDocumentView: NSView {
     weak var contentStack: NSStackView?
 
@@ -53,90 +48,6 @@ final class TabScrollView: NSScrollView {
     }
 }
 
-func reloadCollectionTable() {
-    guard settingsUI.collections.tableView != nil else {
-        return
-    }
-    settingsUI.collections.tableView.reloadData()
-}
-
-func renameCollection(from field: NSTextField) {
-    let row = field.tag
-    guard settings.configurations.indices.contains(row) else {
-        spacesetsDebugLog("renameCollection invalid row=\(row)", category: "Collections")
-        reloadCollectionTable()
-        return
-    }
-
-    let requestedName = field.stringValue
-    let trimmedName = requestedName.trimmingCharacters(in: .whitespacesAndNewlines)
-    let currentName = settings.configurations[row].name
-    spacesetsDebugLog("renameCollection row=\(row) current=\(currentName) new=\(trimmedName)", category: "Collections")
-    guard !trimmedName.isEmpty else {
-        reloadCollectionTable()
-        setStatus("Collection names cannot be empty.", isError: true)
-        return
-    }
-    guard trimmedName != currentName else {
-        reloadCollectionTable()
-        return
-    }
-
-    do {
-        _ = try settingsService.renameConfiguration(at: row, to: requestedName)
-    } catch {
-        reloadCollectionTable()
-        setStatus("Could not rename collection.", isError: true)
-        return
-    }
-    saveSettings()
-    reloadCollectionTable()
-    setStatus("Renamed collection.")
-}
-
-func commitEditing() {
-    window?.makeFirstResponder(nil)
-}
-
-func saveFieldsIntoSelectedConfiguration() {
-    guard let index = selectedConfigurationIndex else {
-        return
-    }
-
-    for (displayID, field) in settingsUI.collections.desktopFields {
-        if let value = Int(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            try? settingsService.updateDesktopAssignment(
-                configurationIndex: index,
-                displayID: displayID,
-                desktopNumber: value
-            )
-        }
-    }
-}
-
-func desktopSummary(for configuration: DesktopConfiguration) -> String {
-    displays
-        .compactMap { configuration.assignments[$0.id] }
-        .map(String.init)
-        .joined(separator: "+")
-}
-
-func fullDesktopSummary(for configuration: DesktopConfiguration) -> String {
-    displays
-        .map { display in
-            let desktopNumber = configuration.assignments[display.id] ?? 1
-            return "\(monitorLabel(for: display)) (\(display.name)): Desktop \(desktopNumber)"
-        }
-        .joined(separator: "\n")
-}
-
-func monitorLabel(for display: DisplayInfo) -> String {
-    guard let index = displays.firstIndex(where: { $0.id == display.id }) else {
-        return "M?"
-    }
-    return monitorLabel(forDisplayAt: index)
-}
-
 func monitorLabel(forDisplayAt index: Int) -> String {
     "M\(index + 1)"
 }
@@ -164,43 +75,6 @@ func monitorNumberBadge(_ number: Int) -> NSTextField {
     badge.widthAnchor.constraint(equalToConstant: 14).isActive = true
     badge.heightAnchor.constraint(equalToConstant: 14).isActive = true
     return badge
-}
-
-func monitorLabelView(for display: DisplayInfo, index: Int) -> NSView {
-    let container = NSView()
-    container.translatesAutoresizingMaskIntoConstraints = false
-    container.toolTip = display.name
-
-    let badge = monitorNumberBadge(index + 1)
-    container.addSubview(badge)
-
-    let label = copyableLabel(monitorLabel(forDisplayAt: index))
-    label.font = .systemFont(ofSize: 13, weight: .semibold)
-    label.toolTip = display.name
-    label.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(label)
-
-    NSLayoutConstraint.activate([
-        container.widthAnchor.constraint(equalToConstant: 92),
-        container.heightAnchor.constraint(equalToConstant: 26),
-        badge.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-        badge.topAnchor.constraint(equalTo: container.topAnchor),
-        label.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 7),
-        label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-        label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor)
-    ])
-
-    return container
-}
-
-func setStatus(_ message: String, isError: Bool = false) {
-    settingsUI.settingsWindowController.model.setStatus(message, isError: isError)
-    if settingsUI.statusLabel != nil {
-        settingsUI.statusLabel.stringValue = message
-        settingsUI.statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
-    }
-
-    spacesetsDebugLog("\(isError ? "error" : "status"): \(message)", category: "Status")
 }
 
 func copyableLabel(_ title: String) -> NSTextField {
@@ -287,5 +161,4 @@ func shortcutField() -> ShortcutField {
     let field = ShortcutField(frame: .zero)
     field.widthAnchor.constraint(equalToConstant: 190).isActive = true
     return field
-}
 }

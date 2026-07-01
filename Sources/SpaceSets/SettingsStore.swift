@@ -1,9 +1,4 @@
-import AppKit
-import ApplicationServices
-import Carbon
-import CoreGraphics
 import Foundation
-import ServiceManagement
 
 final class SettingsStore {
     private let url: URL
@@ -36,11 +31,17 @@ final class SettingsStore {
 
     func save(_ settings: AppSettings) {
         do {
-            let data = try JSONEncoder.pretty.encode(settings)
+            let data = try Self.prettyJSONEncoder().encode(settings)
             try data.write(to: url, options: .atomic)
         } catch {
             NSLog("SpaceSets could not save settings: \(error.localizedDescription)")
         }
+    }
+
+    private static func prettyJSONEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
     }
 
     static func prepareLoadedSettings(_ settings: inout AppSettings, displays: [DisplayInfo]) {
@@ -174,13 +175,5 @@ final class SettingsStore {
 
     static func defaultDesktopNumber(displayIndex: Int, collectionIndex: Int, collectionCount: Int) -> Int {
         displayIndex * collectionCount + collectionIndex + 1
-    }
-}
-
-extension JSONEncoder {
-    static var pretty: JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return encoder
     }
 }

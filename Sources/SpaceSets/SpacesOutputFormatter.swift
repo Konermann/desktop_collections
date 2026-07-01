@@ -2,16 +2,24 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-extension AppCoordinator {
+final class SpacesOutputFormatter {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
     func formattedSpacesOverview(includeMissionControlNames: Bool) throws -> String {
-        let displays = try spacesAPI.managedDisplaySpaces()
+        let displays = try app.spacesAPI.managedDisplaySpaces()
         let names = includeMissionControlNames
-            ? (try? spacesAPI.missionControlSpaceNames(closeMissionControl: shouldCloseMissionControlAfterCommand()))
+            ? (try? app.spacesAPI.missionControlSpaceNames(
+                closeMissionControl: app.spacesDiagnosticsController.shouldCloseMissionControlAfterCommand()
+            ))
             : nil
-        let focusedSpace = try? spacesAPI.focusedSpace()
+        let focusedSpace = try? app.spacesAPI.focusedSpace()
 
         var lines: [String] = []
-        lines.append("screensHaveSeparateSpaces = \(spacesAPI.screensHaveSeparateSpaces())")
+        lines.append("screensHaveSeparateSpaces = \(app.spacesAPI.screensHaveSeparateSpaces())")
         if let focusedSpace {
             lines.append("focusedSpace = \(focusedSpace)")
         }
@@ -38,18 +46,18 @@ extension AppCoordinator {
     }
 
     func formattedSelectedScreenSpaces() throws -> String {
-        let spaces = try spacesAPI.spacesForScreen(selectedSpaceScreenSpecifier())
-        let displayTitle = settingsUI.spacesScreenPopup.selectedItem?.title ?? "Selected Screen"
+        let spaces = try app.spacesAPI.spacesForScreen(app.spacesDiagnosticsController.selectedSpaceScreenSpecifier())
+        let displayTitle = app.settingsUI.spacesScreenPopup.selectedItem?.title ?? "Selected Screen"
         var lines = ["\(displayTitle)"]
         for (index, spaceID) in spaces.enumerated() {
-            let kind = (try? spacesAPI.spaceType(spaceID).displayName) ?? "unknown"
+            let kind = (try? app.spacesAPI.spaceType(spaceID).displayName) ?? "unknown"
             lines.append("  Space \(index + 1): id=\(spaceID), type=\(kind)")
         }
         return lines.joined(separator: "\n")
     }
 
     func formattedActiveSpaces() throws -> String {
-        let activeSpaces = try spacesAPI.activeSpaces()
+        let activeSpaces = try app.spacesAPI.activeSpaces()
         guard !activeSpaces.isEmpty else {
             return "No active spaces found."
         }

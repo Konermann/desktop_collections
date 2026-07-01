@@ -1,0 +1,180 @@
+import AppKit
+import Foundation
+
+func testDefaultDesktopAssignments() throws {
+    let displays = [display("m1"), display("m2"), display("m3")]
+    let configurations = SettingsStore.defaultConfigurations(displays: displays)
+    try expect(configurations.count == 3, "three displays should default to three collections")
+    try expect(configurations[0].assignments == ["m1": 1, "m2": 4, "m3": 7], "collection 1 should map to 1+4+7")
+    try expect(configurations[1].assignments == ["m1": 2, "m2": 5, "m3": 8], "collection 2 should map to 2+5+8")
+    try expect(configurations[2].assignments == ["m1": 3, "m2": 6, "m3": 9], "collection 3 should map to 3+6+9")
+}
+
+func testDesktopShortcutDescriptors() throws {
+    let desktop1 = try requireShortcut(1)
+    let desktop10 = try requireShortcut(10)
+    let desktop11 = try requireShortcut(11)
+    let desktop20 = try requireShortcut(20)
+
+    try expect(desktop1.keyCode == 18 && !desktop1.usesOption, "desktop 1 should use Control+1")
+    try expect(desktop10.keyCode == 29 && !desktop10.usesOption, "desktop 10 should use Control+0")
+    try expect(desktop11.keyCode == 18 && desktop11.usesOption, "desktop 11 should use Control+Option+1")
+    try expect(desktop20.keyCode == 29 && desktop20.usesOption, "desktop 20 should use Control+Option+0")
+    try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 0) == nil, "desktop 0 should not be supported")
+    try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 21) == nil, "desktop 21 should not be supported")
+}
+
+func requireShortcut(_ desktopNumber: Int) throws -> (keyCode: CGKeyCode, usesOption: Bool) {
+    guard let descriptor = SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: desktopNumber) else {
+        throw TestFailure(description: "missing shortcut for desktop \(desktopNumber)")
+    }
+    return descriptor
+}
+
+func testSettingsSchemaMigration() throws {
+    let configurationID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+    let json = """
+    {
+      "selectedConfigurationID": "\(configurationID.uuidString)",
+      "configurations": [
+        {
+          "id": "\(configurationID.uuidString)",
+          "name": "Personal",
+          "assignments": {
+            "m1": 1
+          }
+        }
+      ]
+    }
+    """
+    var settings = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+    try expect(settings.schemaVersion == 0, "missing schemaVersion should decode as legacy schema 0")
+
+    SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
+
+    try expect(settings.schemaVersion == AppSettings.currentSchemaVersion, "migration should stamp current schema version")
+    try expect(settings.switcherCollectionAppsAreManual == true, "legacy app assignment mode should migrate to manual")
+    try expect(settings.windowSwitcherShortcut == .defaultWindowSwitcher, "legacy window switcher shortcut should default to Option+Tab")
+    try expect(settings.restoreShortcut == .defaultRestore, "restore shortcut should be backfilled")
+    try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
+}
+
+func testSettingsResetDesktopAssignments() throws {
+    let displays = [display("m1"), display("m2"), display("m3")]
+    var settings = AppSettings(
+        selectedConfigurationID: nil,
+        configurations: (0..<4).map { index in
+            DesktopConfiguration(
+                id: UUID(),
+                name: "Collection \(index + 1)",
+                assignments: ["stale": 99]
+            )
+        }
+    )
+
+    let collectionCount = SettingsService.resetDesktopAssignments(&settings, displays: displays)
+
+    try expect(collectionCount == 4, "reset should use the current collection count")
+    try expect(settings.configurations[0].assignments == ["m1": 1, "m2": 5, "m3": 9], "collection 1 should own first desktop of each display group")
+    try expect(settings.configurations[1].assignments == ["m1": 2, "m2": 6, "m3": 10], "collection 2 should own second desktop of each display group")
+    try expect(settings.configurations[2].assignments == ["m1": 3, "m2": 7, "m3": 11], "collection 3 should own third desktop of each display group")
+    try expect(settings.configurations[3].assignments == ["m1": 4, "m2": 8, "m3": 12], "collection 4 should own fourth desktop of each display group")
+}
+
+func testSettingsAddMissingDisplayAssignments() throws {
+    let firstID = UUID(uuidString: "55555555-5555-5555-5555-555555555555")!
+    let secondID = UUID(uuidString: "66666666-6666-6666-6666-666666666666")!
+    var settings = AppSettings(
+        selectedConfigurationID: firstID,
+        configurations: [
+            DesktopConfiguration(id: firstID, name: "One", assignments: ["m1": 42]),
+            DesktopConfiguration(id: secondID, name: "Two", assignments: [:])
+        ]
+    )
+
+    SettingsService.addMissingDisplayAssignments(&settings, displays: [display("m1"), display("m2")])
+
+    try expect(settings.configurations[0].assignments["m1"] == 42, "existing assignments should not be overwritten")
+    try expect(settings.configurations[0].assignments["m2"] == 5, "first collection should get display 2 desktop 5 when two displays reserve four collections")
+    try expect(settings.configurations[1].assignments["m1"] == 2, "second collection should get display 1 desktop 2")
+    try expect(settings.configurations[1].assignments["m2"] == 6, "second collection should get display 2 desktop 6 when two displays reserve four collections")
+}
+
+func testSettingsServiceCollectionMutations() throws {
+    let displays = [display("m1"), display("m2")]
+    let service = SettingsService()
+    service.current = AppSettings(
+        selectedConfigurationID: nil,
+        configurations: [
+            DesktopConfiguration(id: UUID(), name: "One", assignments: ["m1": 1, "m2": 3])
+        ]
+    )
+
+    let added = service.addConfiguration(displays: displays, selectedConfiguration: service.current.configurations[0])
+    try expect(service.current.configurations.count == 2, "add should append a collection")
+    try expect(service.current.selectedConfigurationID == added.id, "added collection should become selected")
+
+    let didRename = try service.renameConfiguration(at: 1, to: " Work ")
+    try expect(didRename == true, "rename should trim and report changes")
+    try expect(service.current.configurations[1].name == "Work", "rename should store trimmed names")
+
+    let moved = try service.moveConfiguration(from: 1, to: 0)
+    try expect(moved.name == "Work", "move should return the moved collection")
+    try expect(service.current.configurations[0].name == "Work", "move should reorder collections")
+
+    try service.updateDesktopAssignment(configurationIndex: 0, displayID: "m1", desktopNumber: 9)
+    try expect(service.current.configurations[0].assignments["m1"] == 9, "desktop assignment should update through the service")
+
+    try service.removeConfiguration(at: 1)
+    try expect(service.current.configurations.count == 1, "remove should delete a collection when more than one exists")
+    do {
+        try service.removeConfiguration(at: 0)
+        throw TestFailure(description: "removing the last collection should fail")
+    } catch SettingsMutationError.cannotRemoveLastCollection {
+    }
+}
+
+func testSettingsServiceShortcutConflicts() throws {
+    let service = SettingsService()
+    service.current = AppSettings(selectedConfigurationID: nil, configurations: [])
+
+    do {
+        try service.setShortcut(.defaultNext, for: .previous)
+        throw TestFailure(description: "active shortcut duplicates should be rejected")
+    } catch SettingsMutationError.duplicateShortcut {
+    }
+
+    try service.setShortcut(.defaultNext, for: .nativeCommandTab)
+    try expect(service.current.nativeCommandTabShortcut == .defaultNext, "inactive stored shortcut may duplicate active shortcuts")
+}
+
+func testSettingsServiceEveryCollectionAssignmentWins() throws {
+    let firstID = UUID(uuidString: "77777777-7777-7777-7777-777777777777")!
+    let secondID = UUID(uuidString: "88888888-8888-8888-8888-888888888888")!
+    let service = SettingsService()
+    service.current = AppSettings(
+        selectedConfigurationID: firstID,
+        configurations: [
+            DesktopConfiguration(id: firstID, name: "One", assignments: [:]),
+            DesktopConfiguration(id: secondID, name: "Two", assignments: [:])
+        ]
+    )
+
+    let app = known("code", "Code")
+    let didAddNormal = try service.addSwitcherApplication(
+        app,
+        toCollectionKey: firstID.uuidString,
+        everyCollectionKey: "__every__"
+    )
+    let didAddEverywhere = try service.addSwitcherApplication(
+        app,
+        toCollectionKey: "__every__",
+        everyCollectionKey: "__every__"
+    )
+    try expect(didAddNormal, "app should be added to a normal collection")
+    try expect(didAddEverywhere, "app should then be movable to every collection")
+
+    try expect(service.current.switcherCollectionApps?[firstID.uuidString]?.isEmpty != false, "every collection assignment should remove normal assignment")
+    try expect(service.current.switcherCollectionApps?["__every__"] == [app], "every collection assignment should store the app once")
+    try expect(service.isSwitcherApplicationAssignedToEveryCollection("code", everyCollectionKey: "__every__"), "service should detect every collection assignments")
+}

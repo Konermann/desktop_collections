@@ -1,0 +1,159 @@
+import AppKit
+import Foundation
+
+final class CollectionActionsController: NSObject {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
+    @objc func addConfiguration(_ sender: Any?) {
+        app.collectionsController.commitEditing()
+        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+
+        _ = app.settingsService.addConfiguration(
+            displays: app.displays,
+            selectedConfiguration: app.collectionsController.selectedConfiguration
+        )
+        app.saveSettings()
+        app.refreshDesktopSpaceCache()
+        app.collectionsController.refreshAll()
+    }
+
+    @objc func removeConfiguration(_ sender: Any?) {
+        app.collectionsController.commitEditing()
+        guard let index = app.collectionsController.selectedConfigurationIndex else {
+            app.setStatus("Select a collection first.", isError: true)
+            return
+        }
+
+        do {
+            try app.settingsService.removeConfiguration(at: index)
+        } catch SettingsMutationError.cannotRemoveLastCollection {
+            app.setStatus("Keep at least one collection.")
+            return
+        } catch {
+            app.setStatus("Select a collection first.", isError: true)
+            return
+        }
+
+        app.saveSettings()
+        app.refreshDesktopSpaceCache()
+        app.collectionsController.refreshAll()
+    }
+
+    @objc func refreshDisplays(_ sender: Any?) {
+        app.collectionsController.commitEditing()
+        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+        app.collectionsController.reloadDisplays()
+        app.settingsService.addMissingDisplayAssignments(displays: app.displays)
+        app.saveSettings()
+        app.refreshDesktopSpaceCache()
+        app.collectionsController.refreshAll()
+        app.setStatus("Displays refreshed.")
+    }
+
+    @objc func resetCollectionDesktopNumbers(_ sender: Any?) {
+        app.collectionsController.commitEditing()
+        app.collectionsController.reloadDisplays()
+
+        let collectionCount = app.settingsService.resetDesktopAssignments(displays: app.displays)
+
+        app.saveSettings()
+        app.refreshDesktopSpaceCache()
+        app.collectionsController.refreshAll()
+        app.setStatus("Reset desktop numbers for \(collectionCount) collections.")
+    }
+
+    @objc func saveConfiguration(_ sender: Any?) {
+        app.collectionsController.commitEditing()
+        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+        app.saveSettings()
+        app.collectionsController.reloadCollectionTable()
+        app.setStatus("Saved.")
+    }
+
+    @objc func applyConfiguration(_ sender: Any?) {
+        app.collectionsController.commitEditing()
+        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+        app.saveSettings()
+        app.collectionsController.reloadCollectionTable()
+
+        guard let configuration = app.collectionsController.selectedConfiguration else {
+            app.setStatus("Select a collection first.", isError: true)
+            return
+        }
+
+        apply(configuration: configuration)
+    }
+
+    func restoreCurrentCollection() {
+        guard !app.isCyclingCollection else {
+            return
+        }
+
+        app.collectionsController.commitEditing()
+        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+        app.saveSettings()
+
+        guard let configuration = app.collectionsController.selectedConfiguration else {
+            app.setStatus("Select a collection first.", isError: true)
+            return
+        }
+
+        spacesetsDebugLog(
+            "restore current collection \(configuration.name) assignments=\(app.collectionsController.desktopSummary(for: configuration))",
+            category: "Collections"
+        )
+        apply(configuration: configuration)
+    }
+
+    @objc func cyclePreviousCollection(_ sender: Any?) {
+        cycleCollection(delta: -1)
+    }
+
+    @objc func cycleNextCollection(_ sender: Any?) {
+        cycleCollection(delta: 1)
+    }
+
+    func cycleCollection(delta: Int) {
+        guard !app.isCyclingCollection else {
+            return
+        }
+
+        app.collectionsController.commitEditing()
+        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+        guard !app.settings.configurations.isEmpty else {
+            app.setStatus("Create a collection first.", isError: true)
+            return
+        }
+
+        let currentIndex = app.collectionsController.selectedConfigurationIndex ?? 0
+        let configuration: DesktopConfiguration
+        do {
+            configuration = try app.settingsService.cycleConfiguration(from: currentIndex, delta: delta)
+        } catch {
+            app.setStatus("Create a collection first.", isError: true)
+            return
+        }
+        app.saveSettings()
+        app.collectionsController.refreshAll()
+
+        app.isCyclingCollection = true
+        defer {
+            app.isCyclingCollection = false
+        }
+
+        apply(configuration: configuration)
+    }
+
+    func apply(configuration: DesktopConfiguration) {
+        do {
+            try SpaceSwitcher.apply(configuration: configuration, displays: app.displays)
+            app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")
+        } catch {
+            app.setStatus(error.localizedDescription, isError: true)
+        }
+    }
+}

@@ -21,3 +21,16 @@ The preferred future extraction is not arbitrary line splitting. Extract only wh
 `scripts/run_logic_tests.sh` is intentionally small and fast, but it still maintains a manual source list. Keep adding pure logic files there when they do not require live AppKit windows, Accessibility permission, Dock injection, or real Spaces state.
 
 Longer term, move the logic tests to a Swift Package or XCTest target once the source graph has enough pure modules to justify the extra project structure. Until then, avoid testing live macOS integration behavior in the logic harness; isolate it behind pure formatters, planners, state machines, and model builders.
+
+## Local Quality Gate
+
+Run `sh scripts/check_quality.sh` before handing off larger changes. It verifies the current architecture rules:
+
+- no Swift `extension` declarations;
+- no Swift files above 500 lines, except `HammerspoonSpaces.swift`;
+- no tracked `.dmg` installer artifacts;
+- no whitespace errors in the current diff;
+- all lightweight logic tests pass;
+- the app builds successfully.
+
+The gate is intentionally local and fast enough for development. If it starts failing because a new architectural rule is needed, update this document and the script together so the repo's quality bar stays executable rather than tribal knowledge.

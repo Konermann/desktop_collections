@@ -1,0 +1,86 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+func testSwitcherPlacementFormatterUnknownWindows() throws {
+    let formatter = makePlacementFormatter()
+    let status = formatter.status(appName: "Code", placements: [], expectedSpaceIDs: [10, 30])
+
+    try expect(status.isMisplaced == false, "apps without reported windows should not be marked misplaced")
+    try expect(status.note == "Desktop unknown", "missing window spaces should use the unknown desktop note")
+    try expect(status.detail.contains("Code: no Space-managed windows reported"), "detail should explain missing windows")
+    try expect(status.detail.contains("M1 D1") && status.detail.contains("M2 D5"), "detail should still include expected spaces")
+}
+
+func testSwitcherPlacementFormatterMisplacedSuggestion() throws {
+    let formatter = makePlacementFormatter()
+    let status = formatter.status(
+        appName: "Code",
+        placements: [
+            placement(windowID: 1, spaceIDs: [20], suggestedTargetSpaceID: 10)
+        ],
+        expectedSpaceIDs: [10]
+    )
+
+    try expect(status.isMisplaced, "a managed window with no expected spaces should be misplaced")
+    try expect(status.note == "M1 D2\n-> M1 D1", "note should show current and suggested desktop")
+    try expect(status.detail.contains("Code is on M1 D2"), "detail should include current desktop")
+    try expect(status.detail.contains("expected M1 D1"), "detail should include expected desktop")
+    try expect(status.detail.contains("Move a window to M1 D1"), "detail should include same-monitor suggestion")
+}
+
+func testSwitcherPlacementFormatterAcceptsOneCorrectWindow() throws {
+    let formatter = makePlacementFormatter()
+    let status = formatter.status(
+        appName: "Finder",
+        placements: [
+            placement(windowID: 1, spaceIDs: [20], suggestedTargetSpaceID: 10),
+            placement(windowID: 2, spaceIDs: [10], expectedSpaceIDs: [10])
+        ],
+        expectedSpaceIDs: [10]
+    )
+
+    try expect(status.isMisplaced == false, "one window in the expected collection should be enough")
+    try expect(status.note == "M1 D1", "note should prefer the correct collection space")
+    try expect(status.detail.contains("selected collection on M1 D1"), "detail should identify the matching window")
+    try expect(status.detail.contains("Other windows are on M1 D2"), "detail should report other windows separately")
+}
+
+func testSwitcherWindowVisibilityUnknownIsUsable() throws {
+    let status = SwitcherActivationService.visibleNormalWindowStatus(processID: 42, windowInfo: nil)
+
+    try expect(status == .unknown, "missing CGWindow data should be represented as unknown")
+    try expect(status.isVisibleOrUnknown, "unknown visibility should still allow app activation/opening")
+}
+
+func testSwitcherWindowVisibilityDetectsNormalWindows() throws {
+    let normalWindow: [String: Any] = [
+        kCGWindowLayer as String: NSNumber(value: 0),
+        kCGWindowOwnerPID as String: NSNumber(value: 42),
+        kCGWindowBounds as String: [
+            "Width": NSNumber(value: 640),
+            "Height": NSNumber(value: 480)
+        ]
+    ]
+    let tinyWindow: [String: Any] = [
+        kCGWindowLayer as String: NSNumber(value: 0),
+        kCGWindowOwnerPID as String: NSNumber(value: 43),
+        kCGWindowBounds as String: [
+            "Width": NSNumber(value: 8),
+            "Height": NSNumber(value: 8)
+        ]
+    ]
+
+    try expect(
+        SwitcherActivationService.visibleNormalWindowStatus(processID: 42, windowInfo: [normalWindow, tinyWindow]) == .visible,
+        "a matching normal window should be visible"
+    )
+    try expect(
+        SwitcherActivationService.visibleNormalWindowStatus(processID: 43, windowInfo: [tinyWindow]) == .noVisibleWindow,
+        "tiny utility windows should not count as visible normal windows"
+    )
+    try expect(
+        SwitcherActivationService.visibleNormalWindowStatus(processID: 44, windowInfo: [normalWindow]) == .noVisibleWindow,
+        "missing app windows should report no visible window"
+    )
+}

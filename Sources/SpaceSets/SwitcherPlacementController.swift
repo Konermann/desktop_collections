@@ -1,23 +1,29 @@
 import AppKit
 import Foundation
 
-extension AppCoordinator {
+final class SwitcherPlacementController {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
     func switcherPlacementStatus(
         for application: NSRunningApplication,
         configuration: DesktopConfiguration
     ) -> SwitcherAppPlacementStatus {
-        return SpaceSetsProfiler.measure(
+        SpaceSetsProfiler.measure(
             "Switcher.placementStatus",
             thresholdMs: 4,
-            metadata: "pid=\(application.processIdentifier) app=\"\(switcherAppName(for: application))\" collection=\"\(configuration.name)\""
+            metadata: "pid=\(application.processIdentifier) app=\"\(app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application))\" collection=\"\(configuration.name)\""
         ) {
-            if desktopSpaceIDByDisplayID.isEmpty || managedDisplayIDByDisplayID.isEmpty {
-                refreshDesktopSpaceCache()
+            if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
+                app.refreshDesktopSpaceCache()
             }
 
-            return switcherPlacementService.status(
+            return app.switcherCoordinator.placementService.status(
                 for: application,
-                appName: switcherAppName(for: application),
+                appName: app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application),
                 configuration: configuration,
                 context: switcherPlacementContext()
             )
@@ -52,7 +58,7 @@ extension AppCoordinator {
         application: NSRunningApplication,
         configuration: DesktopConfiguration
     ) -> SwitcherAppPlacementStatus {
-        if shouldDeferMissingSwitcherPlacementStatus {
+        if app.switcherCoordinator.shouldDeferMissingPlacementStatus {
             return cachedSwitcherPlacementStatus(for: application, configuration: configuration) ??
                 pendingSwitcherPlacementStatus(for: application, configuration: configuration)
         }
@@ -64,7 +70,7 @@ extension AppCoordinator {
         for application: NSRunningApplication,
         configuration: DesktopConfiguration
     ) -> SwitcherAppPlacementStatus? {
-        switcherPlacementService.cachedStatus(
+        app.switcherCoordinator.placementService.cachedStatus(
             for: application,
             configuration: configuration
         )
@@ -77,24 +83,24 @@ extension AppCoordinator {
         SwitcherAppPlacementStatus(
             isMisplaced: false,
             note: "",
-            detail: "\(switcherAppName(for: application)): desktop placement is still being checked."
+            detail: "\(app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application)): desktop placement is still being checked."
         )
     }
 
     func scheduleSwitcherPlacementStatusRefresh() {
         DispatchQueue.main.async { [weak self] in
             guard let self,
-                  self.switcherPanel?.isVisible == true else {
+                  self.app.switcherCoordinator.panel?.isVisible == true else {
                 return
             }
 
-            let displayedRows = self.displayedSwitcherRows()
+            let displayedRows = self.app.switcherCoordinator.renderingController.displayedSwitcherRows()
             let profiler = SpaceSetsProfiler(
                 "Switcher.refreshPlacementAfterShow",
                 metadata: "displayedRows=\(displayedRows.count)"
             )
             let appCount = displayedRows.reduce(0) { $0 + $1.row.items.count }
-            self.invalidateSwitcherPlacementStatusCache()
+            self.app.invalidateSwitcherPlacementStatusCache()
             for displayedRow in displayedRows {
                 guard !displayedRow.row.isEverywhereRow else {
                     continue
@@ -109,49 +115,20 @@ extension AppCoordinator {
                     )
                 }
             }
-            self.renderSwitcherItems()
-            self.showSwitcherPanel()
+            self.app.switcherCoordinator.renderingController.renderSwitcherItems()
+            self.app.switcherCoordinator.renderingController.showSwitcherPanel()
             profiler.end("result=ok apps=\(appCount)")
         }
     }
 
-    @discardableResult
-    func activateApplicationForSwitcher(
-        _ application: NSRunningApplication,
-        updateStatusOnFailure: Bool = false
-    ) -> Bool {
-        let activated = application.activate(options: [.activateAllWindows])
-        if !activated && updateStatusOnFailure {
-            setStatus("Could not activate \(switcherAppName(for: application)).", isError: true)
-        }
-        return activated
-    }
-
-    func waitForWindow(
-        _ windowID: WindowID,
-        toReach targetSpaceID: SpaceID,
-        timeout: TimeInterval = 0.55
-    ) -> [SpaceID]? {
-        switcherPlacementService.waitForWindow(
-            windowID,
-            toReach: targetSpaceID,
-            spacesAPI: spacesAPI,
-            timeout: timeout
-        )
-    }
-
-    func formatSpaceIDs(_ spaceIDs: [SpaceID]?) -> String {
-        switcherPlacementService.formatSpaceIDs(spaceIDs)
-    }
-
     func switcherPlacementContext() -> SwitcherPlacementContext {
         SwitcherPlacementContext(
-            spacesAPI: spacesAPI,
-            displays: displays,
-            desktopSpaceIDByDisplayID: desktopSpaceIDByDisplayID,
-            managedDisplayIDByDisplayID: managedDisplayIDByDisplayID,
-            monitorLabelForDisplayIndex: { [weak self] index in
-                self?.monitorLabel(forDisplayAt: index) ?? "M\(index + 1)"
+            spacesAPI: app.spacesAPI,
+            displays: app.displays,
+            desktopSpaceIDByDisplayID: app.desktopSpaceIDByDisplayID,
+            managedDisplayIDByDisplayID: app.managedDisplayIDByDisplayID,
+            monitorLabelForDisplayIndex: { index in
+                monitorLabel(forDisplayAt: index)
             }
         )
     }

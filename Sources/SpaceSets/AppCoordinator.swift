@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+final class AppCoordinator: NSObject {
     static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
@@ -10,10 +10,16 @@ final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     let settingsService = SettingsService()
     let spaceService = SpaceService()
-    let switcherActivationService = SwitcherActivationService()
-    let switcherPlacementService = SwitcherPlacementService()
     lazy var systemController = SystemController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
+    lazy var spacesDiagnosticsController = SpacesDiagnosticsController(app: self)
+    lazy var spacesOutputFormatter = SpacesOutputFormatter(app: self)
+    lazy var switcherCoordinator = SwitcherCoordinator(app: self)
+    lazy var shortcutSettingsController = ShortcutSettingsController(app: self)
+    lazy var collectionActionsController = CollectionActionsController(app: self)
+    lazy var collectionsController = CollectionsController(app: self)
+    lazy var collectionsTabController = CollectionsTabController(app: self)
+    lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
 
     var settings: AppSettings {
         get { settingsService.current }
@@ -39,121 +45,9 @@ final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
         set { spaceService.managedDisplayIDByDisplayID = newValue }
     }
 
-    let switcherSession = SwitcherSessionState()
     var screenParametersObserver: NSObjectProtocol?
     var isCyclingCollection = false
-    var isRefreshingSelection = false
-    var switcherPanel: SwitcherPanel? {
-        get { switcherSession.renderer.panel }
-        set { switcherSession.renderer.panel = newValue }
-    }
-    var switcherStack: NSStackView? {
-        get { switcherSession.renderer.stack }
-        set { switcherSession.renderer.stack = newValue }
-    }
-    var switcherTitleOverlayView: NSView? {
-        get { switcherSession.renderer.titleOverlayView }
-        set { switcherSession.renderer.titleOverlayView = newValue }
-    }
-    var switcherContainerWidthConstraint: NSLayoutConstraint? {
-        get { switcherSession.renderer.containerWidthConstraint }
-        set { switcherSession.renderer.containerWidthConstraint = newValue }
-    }
-    var switcherContainerHeightConstraint: NSLayoutConstraint? {
-        get { switcherSession.renderer.containerHeightConstraint }
-        set { switcherSession.renderer.containerHeightConstraint = newValue }
-    }
-    var switcherRows: [SwitcherCollectionRow] {
-        get { switcherSession.rows }
-        set { switcherSession.rows = newValue }
-    }
-    var switcherItems: [SwitcherItem] {
-        get { switcherSession.items }
-        set { switcherSession.items = newValue }
-    }
-    var selectedSwitcherCollectionIndex: Int {
-        get { switcherSession.selectedCollectionIndex }
-        set { switcherSession.selectedCollectionIndex = newValue }
-    }
-    var selectedSwitcherIndex: Int {
-        get { switcherSession.selectedIndex }
-        set { switcherSession.selectedIndex = newValue }
-    }
-    var returnSwitcherCollectionIndexBeforeEverywhere: Int? {
-        get { switcherSession.returnCollectionIndexBeforeEverywhere }
-        set { switcherSession.returnCollectionIndexBeforeEverywhere = newValue }
-    }
-    var lastSwitcherMouseMovementTime: TimeInterval {
-        get { switcherSession.lastMouseMovementTime }
-        set { switcherSession.lastMouseMovementTime = newValue }
-    }
-    var suppressSwitcherShortcutKeyUntil: TimeInterval {
-        get { switcherSession.suppressShortcutKeyUntil }
-        set { switcherSession.suppressShortcutKeyUntil = newValue }
-    }
-    var switcherPreviousApplication: NSRunningApplication? {
-        get { switcherSession.previousApplication }
-        set { switcherSession.previousApplication = newValue }
-    }
-    var switcherPreviewedApplication: NSRunningApplication? {
-        get { switcherSession.previewedApplication }
-        set { switcherSession.previewedApplication = newValue }
-    }
-    var switcherAppOrderSnapshot: [NSRunningApplication] {
-        get { switcherSession.appOrderSnapshot }
-        set { switcherSession.appOrderSnapshot = newValue }
-    }
-    var switcherSelectedIndexByCollectionID: [UUID: Int] {
-        get { switcherSession.selectedIndexByCollectionID }
-        set { switcherSession.selectedIndexByCollectionID = newValue }
-    }
-    var shouldDeferMissingSwitcherPlacementStatus: Bool {
-        get { switcherSession.shouldDeferMissingPlacementStatus }
-        set { switcherSession.shouldDeferMissingPlacementStatus = newValue }
-    }
-    var isSwitcherPreviewActivation: Bool {
-        get { switcherSession.isPreviewActivation }
-        set { switcherSession.isPreviewActivation = newValue }
-    }
-    var appUsageOrder: [String: TimeInterval] {
-        get { switcherSession.appUsageOrder }
-        set { switcherSession.appUsageOrder = newValue }
-    }
-    var highlightedSwitcherAssignmentAppIDs: Set<String> {
-        get { switcherSession.highlightedAssignmentAppIDs }
-        set { switcherSession.highlightedAssignmentAppIDs = newValue }
-    }
-    var editingCollectionNameRow: Int?
-    var isPreparingCollectionNameEdit = false
     let settingsUI = AppUIState()
-    var lastSwitcherDuplicateLogSignature: String? {
-        get { switcherSession.lastDuplicateLogSignature }
-        set { switcherSession.lastDuplicateLogSignature = newValue }
-    }
-    var lastSwitcherDuplicateLogTime: TimeInterval {
-        get { switcherSession.lastDuplicateLogTime }
-        set { switcherSession.lastDuplicateLogTime = newValue }
-    }
-    var switcherDisplayNameByPID: [pid_t: String] {
-        get { switcherSession.appIdentityService.displayNameByPID }
-        set { switcherSession.appIdentityService.displayNameByPID = newValue }
-    }
-    var switcherIconPathByPID: [pid_t: String] {
-        get { switcherSession.appIdentityService.iconPathByPID }
-        set { switcherSession.appIdentityService.iconPathByPID = newValue }
-    }
-    var switcherProcessCommandLineCache: [pid_t: String] {
-        get { switcherSession.appIdentityService.processCommandLineCache }
-        set { switcherSession.appIdentityService.processCommandLineCache = newValue }
-    }
-    var switcherProcessEnvironmentLineCache: [pid_t: String] {
-        get { switcherSession.appIdentityService.processEnvironmentLineCache }
-        set { switcherSession.appIdentityService.processEnvironmentLineCache = newValue }
-    }
-    var switcherParallShortcutAppsCache: [ParallShortcutApp]? {
-        get { switcherSession.appIdentityService.parallShortcutAppsCache }
-        set { switcherSession.appIdentityService.parallShortcutAppsCache = newValue }
-    }
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
@@ -162,7 +56,7 @@ final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
         NSApp.setActivationPolicy(.accessory)
         buildMenu()
         buildStatusItem()
-        reloadDisplays(refreshSpaceCache: false)
+        collectionsController.reloadDisplays(refreshSpaceCache: false)
         settingsService.load(displays: displays)
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
@@ -179,7 +73,7 @@ final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
     }
 
     func applicationWillTerminate() {
-        stopSpacesWatcher()
+        spacesDiagnosticsController.stopSpacesWatcher()
         if let screenParametersObserver {
             NotificationCenter.default.removeObserver(screenParametersObserver)
             self.screenParametersObserver = nil
@@ -236,8 +130,16 @@ final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
         let menu = NSMenu()
         menu.addItem(menuItem("Show SpaceSets", action: #selector(showSpaceSets(_:))))
         menu.addItem(menuItem("Window Switcher", action: #selector(openWindowSwitcher(_:))))
-        menu.addItem(menuItem("Previous Collection", action: #selector(cyclePreviousCollection(_:))))
-        menu.addItem(menuItem("Next Collection", action: #selector(cycleNextCollection(_:))))
+        menu.addItem(menuItem(
+            "Previous Collection",
+            target: collectionActionsController,
+            action: #selector(CollectionActionsController.cyclePreviousCollection(_:))
+        ))
+        menu.addItem(menuItem(
+            "Next Collection",
+            target: collectionActionsController,
+            action: #selector(CollectionActionsController.cycleNextCollection(_:))
+        ))
         menu.addItem(NSMenuItem.separator())
 
         settingsUI.startAtLoginMenuItem = menuItem("Start at Login", target: systemController, action: #selector(SystemController.toggleStartAtLogin(_:)))
@@ -266,7 +168,7 @@ final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
         )
 
         if let frontmostApplication = NSWorkspace.shared.frontmostApplication {
-            markApplicationUsed(frontmostApplication)
+            switcherCoordinator.activationController.markApplicationUsed(frontmostApplication)
         }
     }
 
@@ -274,6 +176,123 @@ final class AppCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
-        markApplicationUsed(application)
+        switcherCoordinator.activationController.markApplicationUsed(application)
     }
+
+    func saveSettings() {
+        settingsService.save()
+    }
+
+    func setStatus(_ message: String, isError: Bool = false) {
+        settingsUI.settingsWindowController.model.setStatus(message, isError: isError)
+        if settingsUI.statusLabel != nil {
+            settingsUI.statusLabel.stringValue = message
+            settingsUI.statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
+        }
+
+        spacesetsDebugLog("\(isError ? "error" : "status"): \(message)", category: "Status")
+    }
+
+    func installScreenParametersObserver() {
+        guard screenParametersObserver == nil else {
+            return
+        }
+
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.collectionsController.reloadDisplays()
+            self?.collectionsController.refreshAll()
+        }
+    }
+
+    func refreshDesktopSpaceCache() {
+        invalidateSwitcherPlacementStatusCache()
+
+        do {
+            try spaceService.refreshDesktopSpaceCache(settings: settings)
+        } catch {
+            NSLog("SpaceSets could not refresh desktop/space cache: \(error.localizedDescription)")
+        }
+    }
+
+    func invalidateSwitcherPlacementStatusCache() {
+        switcherCoordinator.placementService.invalidateCache()
+    }
+
+    @objc func showSpaceSets(_ sender: Any?) {
+        showSpaceSetsWindow()
+    }
+
+    @objc func closeSpaceSetsWindow(_ sender: Any?) {
+        if switcherCoordinator.panel?.isVisible == true {
+            switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: true)
+            return
+        }
+
+        window?.performClose(sender)
+    }
+
+    @objc func openWindowSwitcher(_ sender: Any?) {
+        switcherCoordinator.activationController.showOrAdvanceWindowSwitcher()
+    }
+
+    func toggleSpaceSetsWindow() {
+        if let window,
+           window.isVisible && NSApp.isActive {
+            window.orderOut(nil)
+        } else {
+            showSpaceSetsWindow()
+        }
+    }
+
+    func showSpaceSetsWindow() {
+        let profiler = SpaceSetsProfiler(
+            "SettingsWindow.open",
+            metadata: "windowExists=\(window != nil) visible=\(window?.isVisible == true) selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")"
+        )
+        var profileResult = "result=unknown"
+        defer {
+            profiler.end(profileResult)
+        }
+
+        if window == nil {
+            profiler.measure("build_window") {
+                settingsWindowCoordinator.buildWindow()
+            }
+            profiler.measure("refresh_all_after_build") {
+                collectionsController.refreshAll()
+            }
+        }
+
+        if !window.isVisible {
+            profiler.measure("center_window") {
+                window.center()
+            }
+        }
+        profiler.measure("refresh_selected_tab_controls", metadata: "selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")") {
+            settingsWindowCoordinator.refreshSelectedSettingsTabControls()
+        }
+        profiler.measure("calculate_initial_size") {
+            settingsWindowCoordinator.layoutController.calculateInitialSettingsWindowSizeIfNeeded()
+        }
+        profiler.measure("show_window") {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        profiler.measure("schedule_layout") {
+            settingsWindowCoordinator.scheduleSettingsTabLayout()
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.settingsWindowCoordinator.layoutController.repairSettingsTabLayout(reason: "window shown")
+        }
+        spacesetsDebugLog(
+            "show SpaceSets window selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.title ?? "<none>")",
+            category: "Window"
+        )
+        profileResult = "result=shown selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")"
+    }
+
 }

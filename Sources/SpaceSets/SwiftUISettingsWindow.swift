@@ -183,5 +183,3 @@ final class SettingsTabContainerView: NSView {
         NSLayoutConstraint.activate(hostedConstraints)
     }
 }
-
-extension AppCoordinator: SettingsTabContentProvider {}

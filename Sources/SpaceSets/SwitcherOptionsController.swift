@@ -1,0 +1,107 @@
+import AppKit
+import Foundation
+
+final class SwitcherOptionsController: NSObject {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
+    var isAutoHighlightEnabled: Bool {
+        app.settings.switcherAutoHighlight ?? false
+    }
+
+    var shouldApplyCollectionWhileBrowsing: Bool {
+        app.settings.switcherApplyCollectionWhileBrowsing ?? false
+    }
+
+    var currentEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode {
+        if let mode = app.settings.switcherEverywhereAppsDisplayMode {
+            return mode
+        }
+
+        return (app.settings.switcherHideEveryCollectionAppsInViewer ?? true) ?
+            .hidden :
+            .mergedIntoCollections
+    }
+
+    var shouldReopenRunningAppsWithoutWindows: Bool {
+        app.settings.switcherReopenRunningAppsWithoutWindows ?? true
+    }
+
+    @objc func toggleAutoHighlight(_ sender: Any?) {
+        let isEnabled = app.settingsUI.appSwitcher.autoHighlightSwitch?.state == .on
+        app.settingsService.setSwitcherAutoHighlight(isEnabled)
+        app.saveSettings()
+        if !isEnabled {
+            app.switcherCoordinator.previewedApplication = nil
+        }
+        app.setStatus(isEnabled ? "Auto highlight enabled." : "Auto highlight disabled.")
+    }
+
+    @objc func toggleApplyCollectionWhileBrowsing(_ sender: Any?) {
+        let isEnabled = app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch?.state == .on
+        app.settingsService.setSwitcherApplyCollectionWhileBrowsing(isEnabled)
+        app.saveSettings()
+        app.setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
+    }
+
+    @objc func changeEverywhereAppsDisplayMode(_ sender: Any?) {
+        let rawValue = app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup?.selectedItem?.representedObject as? String
+        let mode = rawValue.flatMap(SwitcherEverywhereAppsDisplayMode.init(rawValue:)) ?? .hidden
+        app.settingsService.setSwitcherEverywhereAppsDisplayMode(mode)
+        app.saveSettings()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterAssignmentChange()
+        app.setStatus(mode.statusText)
+    }
+
+    @objc func toggleReopenRunningAppsWithoutWindows(_ sender: Any?) {
+        let isEnabled = app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch?.state == .on
+        app.settingsService.setSwitcherReopenRunningAppsWithoutWindows(isEnabled)
+        app.saveSettings()
+        app.setStatus(isEnabled ? "Running apps without visible windows will be reopened." : "Running apps without visible windows will only be activated.")
+    }
+
+    func refreshAutoHighlightControl() {
+        guard app.settingsUI.appSwitcher.autoHighlightSwitch != nil else {
+            return
+        }
+        app.settingsUI.appSwitcher.autoHighlightSwitch.state = isAutoHighlightEnabled ? .on : .off
+    }
+
+    func refreshCollectionBrowsingControl() {
+        guard app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch != nil else {
+            return
+        }
+        app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch.state = shouldApplyCollectionWhileBrowsing ? .on : .off
+    }
+
+    func refreshViewerSharedAppsControl() {
+        guard app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup != nil else {
+            return
+        }
+        let mode = currentEverywhereAppsDisplayMode
+        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.selectItem(withTitle: mode.title)
+    }
+
+    func refreshReopenWithoutWindowsControl() {
+        guard app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch != nil else {
+            return
+        }
+        app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch.state =
+            shouldReopenRunningAppsWithoutWindows ? .on : .off
+    }
+
+    @objc func refreshBlocklistOptions(_ sender: Any?) {
+        app.switcherCoordinator.appIdentityCacheController.clearSwitcherAppIdentityCaches()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+        app.setStatus("Switcher app list refreshed.")
+    }
+
+    @objc func refreshAssignmentOptions(_ sender: Any?) {
+        app.switcherCoordinator.appIdentityCacheController.clearSwitcherAppIdentityCaches()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.setStatus("Switcher assignment app list refreshed.")
+    }
+}

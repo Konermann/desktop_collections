@@ -34,10 +34,10 @@ struct ParallShortcutApp {
     }
 }
 
-extension AppCoordinator {
-    func parallShortcutApps() -> [ParallShortcutApp] {
-        if let switcherParallShortcutAppsCache {
-            return switcherParallShortcutAppsCache
+enum ParallShortcutScanner {
+    static func shortcutApps(cache: inout [ParallShortcutApp]?) -> [ParallShortcutApp] {
+        if let cache {
+            return cache
         }
 
         let fileManager = FileManager.default
@@ -58,17 +58,17 @@ extension AppCoordinator {
                     return []
                 }
 
-                return appURLs.compactMap(parallShortcutApp(at:))
+                return appURLs.compactMap(shortcutApp(at:))
             }
             .sorted {
                 $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
             }
 
-        switcherParallShortcutAppsCache = shortcuts
+        cache = shortcuts
         return shortcuts
     }
 
-    func parallShortcutApp(at appURL: URL) -> ParallShortcutApp? {
+    private static func shortcutApp(at appURL: URL) -> ParallShortcutApp? {
         guard appURL.pathExtension == "app",
               let bundle = Bundle(url: appURL),
               let info = bundle.infoDictionary,
@@ -93,7 +93,7 @@ extension AppCoordinator {
         )
     }
 
-    func nonEmptyString(_ value: Any?) -> String? {
+    private static func nonEmptyString(_ value: Any?) -> String? {
         guard let string = value as? String else {
             return nil
         }
@@ -101,8 +101,20 @@ extension AppCoordinator {
         let trimmedString = string.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmedString.isEmpty ? nil : trimmedString
     }
+}
+
+final class SwitcherAppIdentityCacheController {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
+    func parallShortcutApps() -> [ParallShortcutApp] {
+        ParallShortcutScanner.shortcutApps(cache: &app.switcherCoordinator.parallShortcutAppsCache)
+    }
 
     func clearSwitcherAppIdentityCaches() {
-        switcherSession.appIdentityService.clearCaches()
+        app.switcherCoordinator.session.appIdentityService.clearCaches()
     }
 }

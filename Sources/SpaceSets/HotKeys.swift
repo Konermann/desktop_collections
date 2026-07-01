@@ -18,7 +18,7 @@ final class HotKeyCoordinator {
     }
 
     func removeHotKeyMonitors() {
-        app.hideWindowSwitcher(restoreFocus: false)
+        app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
         hotKeyManager.remove()
     }
 
@@ -43,16 +43,16 @@ final class HotKeyCoordinator {
     func dispatch(_ hotKey: RegisteredHotKey) {
         switch hotKey {
         case .previousCollection:
-            app.cycleCollection(delta: -1)
+            app.collectionActionsController.cycleCollection(delta: -1)
         case .nextCollection:
-            app.cycleCollection(delta: 1)
+            app.collectionActionsController.cycleCollection(delta: 1)
         case .showWindow:
             app.toggleSpaceSetsWindow()
         case .restoreCollection:
-            app.restoreCurrentCollection()
+            app.collectionActionsController.restoreCurrentCollection()
         case .windowSwitcher:
-            app.suppressSwitcherShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.06
-            app.showOrAdvanceWindowSwitcher()
+            app.switcherCoordinator.suppressShortcutKeyUntil = ProcessInfo.processInfo.systemUptime + 0.06
+            app.switcherCoordinator.activationController.showOrAdvanceWindowSwitcher()
         }
     }
 
