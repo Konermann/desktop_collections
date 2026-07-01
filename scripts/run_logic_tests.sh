@@ -5,6 +5,7 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR="$ROOT_DIR/build/LogicTests"
 MODULE_CACHE_DIR="$ROOT_DIR/build/ModuleCache"
 TEST_BINARY="$BUILD_DIR/SpaceSetsLogicTests"
+SOURCE_ROOT="$ROOT_DIR/Sources/SpaceSets"
 
 mkdir -p "$BUILD_DIR" "$MODULE_CACHE_DIR"
 
@@ -16,17 +17,17 @@ swiftc \
   -framework CoreGraphics \
   -framework ServiceManagement \
   -o "$TEST_BINARY" \
-  "$ROOT_DIR"/Sources/SpaceSets/SpaceTypes.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/Models.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SettingsStore.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SettingsService.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SpaceSwitcher.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SwitcherActivationService.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SwitcherLayoutEngine.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SwitcherModifierStateMachine.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SwitcherModelBuilder.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SwitcherPlacementStatusFormatter.swift \
-  "$ROOT_DIR"/Sources/SpaceSets/SwitcherRowDisplayPlanner.swift \
+  "$SOURCE_ROOT"/Spaces/SpaceTypes.swift \
+  "$SOURCE_ROOT"/Shared/Models/Models.swift \
+  "$SOURCE_ROOT"/Settings/SettingsStore.swift \
+  "$SOURCE_ROOT"/Settings/SettingsService.swift \
+  "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
+  "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
+  "$SOURCE_ROOT"/Switcher/Layout/SwitcherLayoutEngine.swift \
+  "$SOURCE_ROOT"/Switcher/Input/SwitcherModifierStateMachine.swift \
+  "$SOURCE_ROOT"/Switcher/Discovery/SwitcherModelBuilder.swift \
+  "$SOURCE_ROOT"/Switcher/Placement/SwitcherPlacementStatusFormatter.swift \
+  "$SOURCE_ROOT"/Switcher/Layout/SwitcherRowDisplayPlanner.swift \
   "$ROOT_DIR"/Tests/SpaceSetsLogicTests/*.swift
 
 "$TEST_BINARY"

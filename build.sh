@@ -14,6 +14,8 @@ LOCAL_CODESIGN_IDENTITY_FILE="$ROOT_DIR/.spacesets-codesign-identity"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$MODULE_CACHE_DIR"
 
+swift_sources=$(find "$ROOT_DIR/Sources/SpaceSets" -name "*.swift" -print | sort)
+
 swiftc \
   -O \
   -module-cache-path "$MODULE_CACHE_DIR" \
@@ -23,7 +25,7 @@ swiftc \
   -framework ServiceManagement \
   -framework SwiftUI \
   -o "$MACOS_DIR/SpaceSets" \
-  "$ROOT_DIR"/Sources/SpaceSets/*.swift
+  $swift_sources
 
 cp "$ROOT_DIR/Resources/SpaceSets-Info.plist" "$CONTENTS_DIR/Info.plist"
 chmod +x "$MACOS_DIR/SpaceSets"
