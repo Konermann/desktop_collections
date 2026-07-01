@@ -17,6 +17,7 @@ final class SwitcherSessionState {
     var previousApplication: NSRunningApplication?
     var previewedApplication: NSRunningApplication?
     var appOrderSnapshot: [NSRunningApplication] = []
+    var didPreviewApplication = false
     var selectedIndexByCollectionID: [UUID: Int] = [:]
     var shouldDeferMissingPlacementStatus = false
     var isPreviewActivation = false

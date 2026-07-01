@@ -29,8 +29,14 @@ final class SwitcherActivationController {
         profiler.measure("capture_previous_application") {
             app.switcherCoordinator.stateController.captureSwitcherPreviousApplication()
         }
-        profiler.measure("capture_app_order_snapshot") {
-            app.switcherCoordinator.stateController.captureSwitcherAppOrderSnapshot()
+        profiler.measure("reset_preview_restore_state") {
+            app.switcherCoordinator.appOrderSnapshot.removeAll()
+            app.switcherCoordinator.didPreviewApplication = false
+        }
+        if app.switcherCoordinator.optionsController.isAutoHighlightEnabled {
+            profiler.measure("capture_app_order_snapshot") {
+                app.switcherCoordinator.stateController.captureSwitcherAppOrderSnapshot()
+            }
         }
         profiler.measure("reset_switcher_state") {
             app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
@@ -43,6 +49,7 @@ final class SwitcherActivationController {
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) else {
             app.switcherCoordinator.previousApplication = nil
             app.switcherCoordinator.appOrderSnapshot.removeAll()
+            app.switcherCoordinator.didPreviewApplication = false
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
             profileResult = "result=no_apps rows=\(rowCount) apps=\(appCount)"
             return
@@ -246,7 +253,9 @@ final class SwitcherActivationController {
         app.switcherCoordinator.session.inputController.removeMonitors()
 
         if restoreFocus {
-            app.switcherCoordinator.stateController.restoreSwitcherAppOrderSnapshot()
+            if app.switcherCoordinator.didPreviewApplication {
+                app.switcherCoordinator.stateController.restoreSwitcherAppOrderSnapshot()
+            }
             if let switcherPreviousApplication = app.switcherCoordinator.previousApplication,
                !switcherPreviousApplication.isTerminated {
                 switcherPreviousApplication.activate(options: [])
@@ -255,6 +264,7 @@ final class SwitcherActivationController {
 
         app.switcherCoordinator.previousApplication = nil
         app.switcherCoordinator.appOrderSnapshot.removeAll()
+        app.switcherCoordinator.didPreviewApplication = false
         app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
         app.switcherCoordinator.session.modifierStateMachine.reset()
     }

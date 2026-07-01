@@ -358,11 +358,15 @@ final class SwitcherInputSelectionController {
 
         app.switcherCoordinator.previewedApplication = application
         app.switcherCoordinator.isPreviewActivation = true
+        if app.switcherCoordinator.appOrderSnapshot.isEmpty {
+            app.switcherCoordinator.stateController.captureSwitcherAppOrderSnapshot()
+        }
         guard app.switcherCoordinator.activationController.activateApplicationForSwitcher(application) else {
             app.switcherCoordinator.isPreviewActivation = false
             app.switcherCoordinator.previewedApplication = nil
             return
         }
+        app.switcherCoordinator.didPreviewApplication = true
         app.switcherCoordinator.activationController.refocusSwitcherPanel()
         app.switcherCoordinator.isPreviewActivation = false
     }

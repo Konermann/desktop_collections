@@ -101,6 +101,11 @@ final class SwitcherCoordinator {
         set { session.appOrderSnapshot = newValue }
     }
 
+    var didPreviewApplication: Bool {
+        get { session.didPreviewApplication }
+        set { session.didPreviewApplication = newValue }
+    }
+
     var selectedIndexByCollectionID: [UUID: Int] {
         get { session.selectedIndexByCollectionID }
         set { session.selectedIndexByCollectionID = newValue }
