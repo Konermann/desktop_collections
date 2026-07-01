@@ -21,20 +21,21 @@ struct ParallShortcutApp {
             bundlePath,
             displayName
         ]
-        if let executablePath {
-            result.insert(executablePath)
-        }
         if let homeDirectory {
             result.insert(homeDirectory)
         }
         if let dataStoragePath {
             result.insert(dataStoragePath)
         }
+        if let arguments {
+            result.insert(arguments)
+            result.insert(arguments.replacingOccurrences(of: "\"", with: ""))
+        }
         return result
     }
 
     func matches(anyOf identifiers: Set<String>) -> Bool {
-        !aliases.isDisjoint(with: identifiers) || identifiers.contains(targetBundleID)
+        !aliases.isDisjoint(with: identifiers)
     }
 }
 

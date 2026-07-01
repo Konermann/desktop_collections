@@ -234,14 +234,15 @@ final class SwitcherAppIdentityLookupController {
     func switcherLaunchURL(for entry: SwitcherKnownApp) -> URL? {
         let launchID = stableIDFromSwitcherRuntimeIdentifier(entry.id) ?? entry.id
         let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
-        if let shortcut = shortcuts.first(where: {
-            $0.bundleID == entry.id ||
-                $0.bundlePath == entry.id ||
-                $0.aliases.contains(entry.id) ||
-                $0.bundleID == launchID ||
-                $0.bundlePath == launchID ||
-                $0.aliases.contains(launchID)
-        }) {
+        let shortcutIDs = Set([entry.id, launchID])
+        if let shortcut = shortcuts.first(where: { $0.bundleID == entry.id || $0.bundlePath == entry.id }) ??
+            shortcuts.first(where: { $0.bundleID == launchID || $0.bundlePath == launchID }) {
+            return shortcut.bundleURL
+        }
+
+        let aliasMatches = shortcuts.filter { $0.matches(anyOf: shortcutIDs) }
+        if aliasMatches.count == 1,
+           let shortcut = aliasMatches.first {
             return shortcut.bundleURL
         }
 
@@ -266,9 +267,10 @@ final class SwitcherAppIdentityLookupController {
         var identifiers = Set([storedID, launchID])
 
         let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
-        for shortcut in shortcuts where shortcut.matches(anyOf: identifiers) {
+        let shortcutMatches = shortcuts.filter { $0.matches(anyOf: identifiers) }
+        if shortcutMatches.count == 1,
+           let shortcut = shortcutMatches.first {
             identifiers.formUnion(shortcut.aliases)
-            identifiers.insert(shortcut.targetBundleID)
         }
 
         if let launchURL = switcherLaunchURL(for: SwitcherKnownApp(id: storedID, name: "")) {

@@ -104,6 +104,27 @@ func testSwitcherRowsAmbiguousStaleRuntimeAssignmentDoesNotBecomeUnknown() throw
     try expect(itemNames(rows[1]) == ["Stored Code"], "ambiguous stable match should keep the stored launch item")
 }
 
+func testSwitcherRowsVariantAssignmentDoesNotMatchSharedTargetAlias() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[1].id.uuidString: [known("firefox-4", "Firefox 4")]
+        ],
+        runningItems: [
+            runningItem(id: "firefox-4", name: "Firefox 4", aliases: ["firefox-4", "org.mozilla.firefox"]),
+            runningItem(id: "firefox-5", name: "Firefox 5", aliases: ["firefox-5", "org.mozilla.firefox"])
+        ],
+        equivalentStoredIDs: { id in
+            id == "firefox-4" ? [id, "firefox-4"] : [id]
+        }
+    )
+
+    try expect(rows.count == 2, "variant assignment should keep collection rows")
+    try expect(itemNames(rows[0]) == ["Firefox 5"], "unassigned sibling variant should stay unknown in collection 1")
+    try expect(itemNames(rows[1]) == ["Firefox 4"], "assigned variant should be the only sibling in its collection")
+}
+
 func testSwitcherRowsMultiCollectionAssignment() throws {
     let context = switcherBuilderContext()
     let rows = makeRows(
