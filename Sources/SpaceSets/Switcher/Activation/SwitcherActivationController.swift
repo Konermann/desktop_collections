@@ -114,8 +114,26 @@ final class SwitcherActivationController {
         app.switcherCoordinator.selectedIndex = index
         let item = app.switcherCoordinator.items[app.switcherCoordinator.selectedIndex]
         let collectionIndex = app.switcherCoordinator.selectedCollectionIndex
+        let targetApplication = switcherRunningApplication(for: item)
         hideWindowSwitcher(restoreFocus: false)
-        let didApplyCollection = applySwitcherCollectionIfNeeded(at: collectionIndex)
+
+        if targetApplication != nil {
+            if activateSwitcherItem(item, updateStatusOnFailure: true) {
+                markSwitcherItemUsed(item)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, targetApplication] in
+                    _ = self?.applySwitcherCollectionIfNeeded(
+                        at: collectionIndex,
+                        targetApplication: targetApplication
+                    )
+                }
+            }
+            return
+        }
+
+        let didApplyCollection = applySwitcherCollectionIfNeeded(
+            at: collectionIndex,
+            targetApplication: nil
+        )
         let activate = { [weak self, item] in
             guard let self else {
                 return
@@ -131,7 +149,10 @@ final class SwitcherActivationController {
         }
     }
 
-    func applySwitcherCollectionIfNeeded(at index: Int) -> Bool {
+    func applySwitcherCollectionIfNeeded(
+        at index: Int,
+        targetApplication: NSRunningApplication? = nil
+    ) -> Bool {
         guard app.switcherCoordinator.rows.indices.contains(index) else {
             return false
         }
@@ -152,30 +173,33 @@ final class SwitcherActivationController {
         try? app.settingsService.selectConfiguration(id: configuration.id)
         app.saveSettings()
         app.collectionsController.refreshAll()
-        app.collectionActionsController.apply(configuration: configuration)
-        return true
+
+        let excludedDisplayIDs = targetApplication.map {
+            app.switcherCoordinator.placementController.displayIDsContainingSwitcherWindows(for: $0)
+        } ?? []
+        if !excludedDisplayIDs.isEmpty {
+            spacesetsDebugLog(
+                "partial collection apply collection=\(configuration.name) skippedDisplays=\(excludedDisplayIDs.sorted().joined(separator: ",")) targetPID=\(targetApplication?.processIdentifier ?? 0)",
+                category: "Switcher"
+            )
+        }
+
+        app.collectionActionsController.apply(
+            configuration: configuration,
+            excludingDisplayIDs: excludedDisplayIDs
+        )
+        return app.displays.contains { !excludedDisplayIDs.contains($0.id) }
     }
 
     @discardableResult
     func activateSwitcherItem(_ item: SwitcherItem, updateStatusOnFailure: Bool = false) -> Bool {
-        if let application = item.application,
-           !application.isTerminated {
-            return activateRunningSwitcherApplication(
-                application,
-                item: item,
-                updateStatusOnFailure: updateStatusOnFailure
-            )
-        }
-
-        let runningRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
-        if let application = app.switcherCoordinator.appIdentityLookupController.switcherRunningApplication(
-            for: item,
-            runningRecords: runningRecords
-        ) {
-            spacesetsDebugLog(
-                "resolved not-running switcher item to running app name=\(item.name) id=\(item.id) pid=\(application.processIdentifier)",
-                category: "Switcher"
-            )
+        if let application = switcherRunningApplication(for: item) {
+            if item.application == nil || item.application?.isTerminated == true {
+                spacesetsDebugLog(
+                    "resolved not-running switcher item to running app name=\(item.name) id=\(item.id) pid=\(application.processIdentifier)",
+                    category: "Switcher"
+                )
+            }
             return activateRunningSwitcherApplication(
                 application,
                 item: item,
@@ -184,6 +208,19 @@ final class SwitcherActivationController {
         }
 
         return openSwitcherItem(item, updateStatusOnFailure: updateStatusOnFailure)
+    }
+
+    func switcherRunningApplication(for item: SwitcherItem) -> NSRunningApplication? {
+        if let application = item.application,
+           !application.isTerminated {
+            return application
+        }
+
+        let runningRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
+        return app.switcherCoordinator.appIdentityLookupController.switcherRunningApplication(
+            for: item,
+            runningRecords: runningRecords
+        )
     }
 
     @discardableResult

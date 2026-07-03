@@ -106,6 +106,23 @@ final class SwitcherPlacementService {
         return "[\(spaceIDs.map(String.init).joined(separator: ", "))]"
     }
 
+    func displayIDsContainingWindows(
+        for application: NSRunningApplication,
+        context: SwitcherPlacementContext
+    ) -> Set<String> {
+        windowIDs(for: application, context: context).reduce(into: Set<String>()) { result, windowID in
+            guard let spaceIDs = try? context.spacesAPI.windowSpaces(windowID) else {
+                return
+            }
+
+            for spaceID in spaceIDs {
+                if let displayID = displayID(forSpaceID: spaceID, context: context) {
+                    result.insert(displayID)
+                }
+            }
+        }
+    }
+
     private func cacheKey(
         application: NSRunningApplication,
         configuration: DesktopConfiguration
@@ -140,6 +157,19 @@ final class SwitcherPlacementService {
             return targetSpaceID
         }
         return nil
+    }
+
+    private func displayID(forSpaceID spaceID: SpaceID, context: SwitcherPlacementContext) -> String? {
+        for (displayID, desktopMap) in context.desktopSpaceIDByDisplayID {
+            if desktopMap.contains(where: { $0.value == spaceID }) {
+                return displayID
+            }
+        }
+
+        guard let managedDisplayIdentifier = try? context.spacesAPI.spaceDisplay(spaceID) else {
+            return nil
+        }
+        return context.managedDisplayIDByDisplayID.first { $0.value == managedDisplayIdentifier }?.key
     }
 
     private func windowIDs(

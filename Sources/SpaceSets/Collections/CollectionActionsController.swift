@@ -148,9 +148,13 @@ final class CollectionActionsController: NSObject {
         apply(configuration: configuration)
     }
 
-    func apply(configuration: DesktopConfiguration) {
+    func apply(configuration: DesktopConfiguration, excludingDisplayIDs: Set<String> = []) {
         do {
-            try SpaceSwitcher.apply(configuration: configuration, displays: app.displays)
+            try SpaceSwitcher.apply(
+                configuration: configuration,
+                displays: app.displays,
+                excludingDisplayIDs: excludingDisplayIDs
+            )
             app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")
         } catch {
             app.setStatus(error.localizedDescription, isError: true)
