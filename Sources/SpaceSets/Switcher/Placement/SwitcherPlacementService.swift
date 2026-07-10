@@ -159,6 +159,15 @@ final class SwitcherPlacementService {
         return presence == .absent && !discovery.isComplete ? .unknown : presence
     }
 
+    func knownWindowSpaceIDs(
+        for application: NSRunningApplication,
+        context: SwitcherPlacementContext
+    ) -> Set<SpaceID> {
+        Set(windowIDs(for: application, context: context).flatMap { windowID in
+            (try? context.spacesAPI.windowSpaces(windowID)) ?? []
+        })
+    }
+
     private func cacheKey(
         application: NSRunningApplication,
         configuration: DesktopConfiguration
@@ -166,7 +175,7 @@ final class SwitcherPlacementService {
         "\(cacheGeneration):\(configuration.id.uuidString):\(application.processIdentifier)"
     }
 
-    private func targetSpaceIDs(
+    func targetSpaceIDs(
         for configuration: DesktopConfiguration,
         context: SwitcherPlacementContext
     ) -> Set<SpaceID> {

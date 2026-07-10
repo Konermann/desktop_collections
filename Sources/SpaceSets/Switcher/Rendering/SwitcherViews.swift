@@ -186,6 +186,11 @@ final class SwitcherIconView: NSView {
             needsDisplay = true
         }
     }
+    var isUnexpectedlyPresent = false {
+        didSet {
+            needsDisplay = true
+        }
+    }
     var onClick: (() -> Void)?
     var onHover: (() -> Void)?
     var onMouseMoved: ((NSEvent) -> Void)?
@@ -215,6 +220,15 @@ final class SwitcherIconView: NSView {
         if isSelected {
             NSColor.controlAccentColor.withAlphaComponent(isMisplaced ? 0.18 : 0.22).setFill()
             roundedPath(for: highlightRect, radius: 12).fill()
+        }
+
+        if isUnexpectedlyPresent {
+            NSColor.systemGreen.withAlphaComponent(isSelected ? 0.16 : 0.10).setFill()
+            roundedPath(for: highlightRect, radius: 12).fill()
+            NSColor.systemGreen.withAlphaComponent(0.55).setStroke()
+            let strokePath = roundedPath(for: highlightRect, radius: 12)
+            strokePath.lineWidth = 1
+            strokePath.stroke()
         }
 
         if isMisplaced {

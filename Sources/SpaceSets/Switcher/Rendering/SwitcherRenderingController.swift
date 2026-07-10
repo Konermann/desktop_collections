@@ -273,7 +273,7 @@ final class SwitcherRenderingController {
                 iconFlow.addSubview(emptyLabel)
             } else {
                 for (index, item) in row.items.enumerated() {
-                    let placementStatus = row.isEverywhereRow ?
+                    let basePlacementStatus = row.isEverywhereRow ?
                         SwitcherAppPlacementStatus(
                             isMisplaced: false,
                             note: "Everywhere",
@@ -283,11 +283,19 @@ final class SwitcherRenderingController {
                             item: item,
                             configuration: row.configuration
                         )
+                    let placementStatus = item.collectionRole == .unexpectedlyPresent ?
+                        SwitcherAppPlacementStatus(
+                            isMisplaced: false,
+                            note: "Unassigned\n\(basePlacementStatus.note)",
+                            detail: "\(item.name) has a window on \(row.configuration.name), but is not assigned to this collection. \(basePlacementStatus.detail)"
+                        ) :
+                        basePlacementStatus
                     iconFlow.addSubview(makeSwitcherIcon(
                         item: item,
                         index: index,
                         rowIndex: rowIndex,
                         placementStatus: placementStatus,
+                        isUnexpectedlyPresent: item.collectionRole == .unexpectedlyPresent,
                         appearance: appearance
                     ))
                 }
@@ -331,11 +339,13 @@ final class SwitcherRenderingController {
         index: Int,
         rowIndex: Int,
         placementStatus: SwitcherAppPlacementStatus,
+        isUnexpectedlyPresent: Bool,
         appearance: SwitcherRowAppearance
     ) -> NSView {
         let tile = SwitcherIconView()
         tile.isSelected = rowIndex == app.switcherCoordinator.selectedCollectionIndex && index == app.switcherCoordinator.selectedIndex
         tile.isMisplaced = placementStatus.isMisplaced
+        tile.isUnexpectedlyPresent = isUnexpectedlyPresent
         tile.onClick = { [weak self] in
             guard let self,
                   self.app.switcherCoordinator.rows.indices.contains(rowIndex) else {
@@ -388,10 +398,16 @@ final class SwitcherRenderingController {
             ofSize: appearance.placementFontSize,
             weight: placementStatus.isMisplaced ? .semibold : .medium
         )
-        placementLabel.textColor = placementStatus.isMisplaced ? .systemRed : .secondaryLabelColor
+        if placementStatus.isMisplaced {
+            placementLabel.textColor = .systemRed
+        } else if isUnexpectedlyPresent {
+            placementLabel.textColor = .systemGreen
+        } else {
+            placementLabel.textColor = .secondaryLabelColor
+        }
         placementLabel.alignment = .center
         placementLabel.lineBreakMode = .byTruncatingTail
-        placementLabel.maximumNumberOfLines = placementStatus.isMisplaced ? 2 : 1
+        placementLabel.maximumNumberOfLines = placementStatus.isMisplaced || isUnexpectedlyPresent ? 2 : 1
         placementLabel.widthAnchor.constraint(lessThanOrEqualToConstant: appearance.placementLabelWidth).isActive = true
         placementLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         content.addArrangedSubview(placementLabel)

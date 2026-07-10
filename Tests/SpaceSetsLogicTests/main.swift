@@ -22,6 +22,7 @@ do {
     try suite.run("switcher row ambiguous stale runtime is not unknown", testSwitcherRowsAmbiguousStaleRuntimeAssignmentDoesNotBecomeUnknown)
     try suite.run("switcher row variant assignment avoids shared target alias", testSwitcherRowsVariantAssignmentDoesNotMatchSharedTargetAlias)
     try suite.run("switcher row multi collection assignment", testSwitcherRowsMultiCollectionAssignment)
+    try suite.run("switcher rows add unexpectedly present apps", testSwitcherRowsAddUnexpectedlyPresentApps)
     try suite.run("switcher displayed rows include everywhere", testSwitcherDisplayedRowsIncludeEverywhere)
     try suite.run("switcher displayed rows use everywhere return row", testSwitcherDisplayedRowsUseEverywhereReturnRow)
     try suite.run("switcher layout scales up without wrapping", testSwitcherLayoutScalesUpWithoutWrapping)

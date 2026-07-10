@@ -351,6 +351,7 @@ struct SwitcherItem {
     var application: NSRunningApplication?
     var launchURL: URL?
     var iconPath: String?
+    var collectionRole: SwitcherItemCollectionRole = .assigned
 
     var isRunning: Bool {
         application != nil
@@ -362,6 +363,11 @@ struct SwitcherItem {
         }
         return "id:\(id)"
     }
+}
+
+enum SwitcherItemCollectionRole: Equatable {
+    case assigned
+    case unexpectedlyPresent
 }
 
 struct SwitcherCollectionRow {

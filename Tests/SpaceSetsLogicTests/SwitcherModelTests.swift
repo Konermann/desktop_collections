@@ -172,6 +172,48 @@ func testSwitcherRowsMultiCollectionAssignment() throws {
     try expect(itemNames(rows[1]) == ["Gamma"], "second collection should include the same assigned app")
 }
 
+func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
+    let model = makeModel(mode: .hidden)
+    let targetSpaceIDsByConfigurationID = [
+        model.rows[0].configuration.id: Set<SpaceID>([10]),
+        model.rows[1].configuration.id: Set<SpaceID>([20])
+    ]
+    let candidates = model.rows.flatMap(\.items) + model.everywhereItems
+    let enrichedRows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
+        to: model.rows,
+        candidates: candidates,
+        everywhereItemKeys: Set(model.everywhereItems.map(\.dedupeKey)),
+        spaceIDsByItemKey: [
+            "id:alpha": [10],
+            "id:beta": [10],
+            "id:shared": [10],
+            "id:unknown": [10]
+        ],
+        targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+        sortItems: { $0.name < $1.name }
+    )
+
+    let unexpectedItems = enrichedRows[0].items.filter {
+        $0.collectionRole == .unexpectedlyPresent
+    }
+    try expect(unexpectedItems.map(\.name) == ["Beta"], "an app assigned elsewhere but physically present should be appended")
+    try expect(!enrichedRows[0].items.contains(where: { $0.name == "Shared" }), "Everywhere apps should not be marked as unexpected")
+    try expect(enrichedRows[1].items.allSatisfy { $0.collectionRole == .assigned }, "the assigned collection should keep the normal role")
+
+    let refreshedRows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
+        to: enrichedRows,
+        candidates: candidates,
+        everywhereItemKeys: Set(model.everywhereItems.map(\.dedupeKey)),
+        spaceIDsByItemKey: ["id:beta": [20]],
+        targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+        sortItems: { $0.name < $1.name }
+    )
+    try expect(
+        refreshedRows[0].items.allSatisfy { $0.collectionRole == .assigned },
+        "refreshing placement should remove stale unexpected items"
+    )
+}
+
 func testSwitcherDisplayedRowsIncludeEverywhere() throws {
     let rows = makeRows(mode: .separateTopRow)
 

@@ -1,0 +1,81 @@
+import AppKit
+import Foundation
+
+final class SwitcherUnexpectedAppsController {
+    private unowned let app: AppCoordinator
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
+    func refreshUnexpectedlyPresentApps() {
+        guard app.switcherCoordinator.panel?.isVisible == true else {
+            return
+        }
+        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
+            app.refreshDesktopSpaceCache()
+        }
+
+        let baseItems = app.switcherCoordinator.rows
+            .flatMap(\.items)
+            .filter { $0.collectionRole == .assigned && $0.application != nil }
+        let everywhereItems = app.switcherCoordinator.session.everywhereItems
+            .filter { $0.application != nil }
+        let candidates = deduplicatedItems(baseItems + everywhereItems)
+        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
+
+        var spaceIDsByProcessID: [pid_t: Set<SpaceID>] = [:]
+        var spaceIDsByItemKey: [String: Set<SpaceID>] = [:]
+        for item in candidates {
+            guard let application = item.application else {
+                continue
+            }
+            let processID = application.processIdentifier
+            let spaceIDs = spaceIDsByProcessID[processID] ??
+                app.switcherCoordinator.placementService.knownWindowSpaceIDs(
+                    for: application,
+                    context: context
+                )
+            spaceIDsByProcessID[processID] = spaceIDs
+            spaceIDsByItemKey[item.dedupeKey] = spaceIDs
+        }
+
+        let targetSpaceIDsByConfigurationID = Dictionary(uniqueKeysWithValues:
+            app.switcherCoordinator.rows
+                .filter { !$0.isEverywhereRow }
+                .map { row in
+                    (
+                        row.configuration.id,
+                        app.switcherCoordinator.placementService.targetSpaceIDs(
+                            for: row.configuration,
+                            context: context
+                        )
+                    )
+                }
+        )
+        let everywhereItemKeys = Set(everywhereItems.map(\.dedupeKey))
+        app.switcherCoordinator.rows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
+            to: app.switcherCoordinator.rows,
+            candidates: candidates,
+            everywhereItemKeys: everywhereItemKeys,
+            spaceIDsByItemKey: spaceIDsByItemKey,
+            targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+            sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
+        )
+        app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+
+        let unexpectedCount = app.switcherCoordinator.rows
+            .flatMap(\.items)
+            .filter { $0.collectionRole == .unexpectedlyPresent }
+            .count
+        spacesetsDebugLog(
+            "refreshed unexpectedly present switcher apps count=\(unexpectedCount)",
+            category: "Switcher"
+        )
+    }
+
+    private func deduplicatedItems(_ items: [SwitcherItem]) -> [SwitcherItem] {
+        var seen: Set<String> = []
+        return items.filter { seen.insert($0.dedupeKey).inserted }
+    }
+}
