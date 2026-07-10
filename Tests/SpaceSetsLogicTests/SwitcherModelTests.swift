@@ -190,6 +190,10 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
             "id:unknown": [10]
         ],
         targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+        spaceDescriptorsBySpaceID: [
+            10: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D1", order: 1),
+            20: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D2", order: 2)
+        ],
         sortItems: { $0.name < $1.name }
     )
 
@@ -197,6 +201,7 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
         $0.collectionRole == .unexpectedlyPresent
     }
     try expect(unexpectedItems.map(\.name) == ["Beta"], "an app assigned elsewhere but physically present should be appended")
+    try expect(unexpectedItems.first?.unexpectedTargetLabels == ["M1 D2"], "unexpected apps should suggest their assigned desktop on the same monitor")
     try expect(!enrichedRows[0].items.contains(where: { $0.name == "Shared" }), "Everywhere apps should not be marked as unexpected")
     try expect(enrichedRows[1].items.allSatisfy { $0.collectionRole == .assigned }, "the assigned collection should keep the normal role")
 
@@ -206,6 +211,10 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
         everywhereItemKeys: Set(model.everywhereItems.map(\.dedupeKey)),
         spaceIDsByItemKey: ["id:beta": [20]],
         targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+        spaceDescriptorsBySpaceID: [
+            10: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D1", order: 1),
+            20: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D2", order: 2)
+        ],
         sortItems: { $0.name < $1.name }
     )
     try expect(

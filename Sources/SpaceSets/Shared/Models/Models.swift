@@ -352,6 +352,7 @@ struct SwitcherItem {
     var launchURL: URL?
     var iconPath: String?
     var collectionRole: SwitcherItemCollectionRole = .assigned
+    var unexpectedTargetLabels: [String] = []
 
     var isRunning: Bool {
         application != nil

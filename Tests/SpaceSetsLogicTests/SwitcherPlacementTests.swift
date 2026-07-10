@@ -72,6 +72,25 @@ func testSwitcherWindowPresenceResolution() throws {
     )
 }
 
+func testUnexpectedPlacementFormatterShowsTargetArrow() throws {
+    var unexpectedItem = item("beta", "Beta")
+    unexpectedItem.collectionRole = .unexpectedlyPresent
+    unexpectedItem.unexpectedTargetLabels = ["M1 D2", "M1 D3"]
+    let configuration = DesktopConfiguration(id: UUID(), name: "Current", assignments: ["m1": 1])
+    let status = SwitcherUnexpectedPlacementFormatter.status(
+        for: unexpectedItem,
+        configuration: configuration,
+        baseStatus: SwitcherAppPlacementStatus(
+            isMisplaced: false,
+            note: "M1 D1",
+            detail: "Beta is on M1 D1."
+        )
+    )
+
+    try expect(status.note == "M1 D1\n-> M1 D2 +1", "unexpected placement should show a compact destination arrow")
+    try expect(status.detail.contains("M1 D2, M1 D3"), "unexpected placement tooltip should include every assigned destination")
+}
+
 func testSwitcherWindowVisibilityUnknownIsUsable() throws {
     let status = SwitcherActivationService.visibleNormalWindowStatus(processID: 42, windowInfo: nil)
 

@@ -35,6 +35,7 @@ do {
     try suite.run("switcher placement formatter misplaced suggestion", testSwitcherPlacementFormatterMisplacedSuggestion)
     try suite.run("switcher placement formatter accepts one correct window", testSwitcherPlacementFormatterAcceptsOneCorrectWindow)
     try suite.run("switcher window presence resolution", testSwitcherWindowPresenceResolution)
+    try suite.run("unexpected placement formatter target arrow", testUnexpectedPlacementFormatterShowsTargetArrow)
     suite.finish()
 } catch {
     fputs("\(error)\n", stderr)

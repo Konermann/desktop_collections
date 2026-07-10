@@ -1,0 +1,35 @@
+import Foundation
+
+enum SwitcherUnexpectedPlacementFormatter {
+    static func status(
+        for item: SwitcherItem,
+        configuration: DesktopConfiguration,
+        baseStatus: SwitcherAppPlacementStatus
+    ) -> SwitcherAppPlacementStatus {
+        guard item.collectionRole == .unexpectedlyPresent else {
+            return baseStatus
+        }
+
+        let targetSummary = summarizedTargetLabels(item.unexpectedTargetLabels)
+        let note = targetSummary.map { "\(baseStatus.note)\n-> \($0)" } ??
+            "Unassigned\n\(baseStatus.note)"
+        let destination = item.unexpectedTargetLabels.isEmpty ?
+            "" :
+            " Assigned desktop\(item.unexpectedTargetLabels.count == 1 ? "" : "s"): \(item.unexpectedTargetLabels.joined(separator: ", "))."
+        return SwitcherAppPlacementStatus(
+            isMisplaced: false,
+            note: note,
+            detail: "\(item.name) has a window on \(configuration.name), but is not assigned to this collection.\(destination) \(baseStatus.detail)"
+        )
+    }
+
+    private static func summarizedTargetLabels(_ labels: [String]) -> String? {
+        guard let first = labels.first else {
+            return nil
+        }
+        guard labels.count > 1 else {
+            return first
+        }
+        return "\(first) +\(labels.count - 1)"
+    }
+}

@@ -53,6 +53,7 @@ final class SwitcherUnexpectedAppsController {
                     )
                 }
         )
+        let spaceDescriptorsBySpaceID = switcherSpaceDescriptors()
         let everywhereItemKeys = Set(everywhereItems.map(\.dedupeKey))
         app.switcherCoordinator.rows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
             to: app.switcherCoordinator.rows,
@@ -60,6 +61,7 @@ final class SwitcherUnexpectedAppsController {
             everywhereItemKeys: everywhereItemKeys,
             spaceIDsByItemKey: spaceIDsByItemKey,
             targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+            spaceDescriptorsBySpaceID: spaceDescriptorsBySpaceID,
             sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
         )
         app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
@@ -77,5 +79,21 @@ final class SwitcherUnexpectedAppsController {
     private func deduplicatedItems(_ items: [SwitcherItem]) -> [SwitcherItem] {
         var seen: Set<String> = []
         return items.filter { seen.insert($0.dedupeKey).inserted }
+    }
+
+    private func switcherSpaceDescriptors() -> [SpaceID: SwitcherUnexpectedSpaceDescriptor] {
+        var descriptors: [SpaceID: SwitcherUnexpectedSpaceDescriptor] = [:]
+        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
+        for (displayIndex, display) in app.displays.enumerated() {
+            let monitorLabel = context.monitorLabelForDisplayIndex(displayIndex)
+            for (desktopNumber, spaceID) in app.desktopSpaceIDByDisplayID[display.id] ?? [:] {
+                descriptors[spaceID] = SwitcherUnexpectedSpaceDescriptor(
+                    displayID: display.id,
+                    label: "\(monitorLabel) D\(desktopNumber)",
+                    order: displayIndex * 1_000 + desktopNumber
+                )
+            }
+        }
+        return descriptors
     }
 }

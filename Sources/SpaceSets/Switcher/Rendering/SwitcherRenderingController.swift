@@ -283,13 +283,11 @@ final class SwitcherRenderingController {
                             item: item,
                             configuration: row.configuration
                         )
-                    let placementStatus = item.collectionRole == .unexpectedlyPresent ?
-                        SwitcherAppPlacementStatus(
-                            isMisplaced: false,
-                            note: "Unassigned\n\(basePlacementStatus.note)",
-                            detail: "\(item.name) has a window on \(row.configuration.name), but is not assigned to this collection. \(basePlacementStatus.detail)"
-                        ) :
-                        basePlacementStatus
+                    let placementStatus = SwitcherUnexpectedPlacementFormatter.status(
+                        for: item,
+                        configuration: row.configuration,
+                        baseStatus: basePlacementStatus
+                    )
                     iconFlow.addSubview(makeSwitcherIcon(
                         item: item,
                         index: index,
