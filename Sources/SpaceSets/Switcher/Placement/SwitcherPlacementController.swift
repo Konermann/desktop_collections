@@ -98,6 +98,17 @@ final class SwitcherPlacementController {
         )
     }
 
+    func preferredDisplayIDForActivatedSwitcherWindow(for application: NSRunningApplication) -> String? {
+        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
+            app.refreshDesktopSpaceCache()
+        }
+
+        return app.switcherCoordinator.placementService.preferredDisplayIDForActivatedWindow(
+            for: application,
+            context: switcherPlacementContext()
+        )
+    }
+
     func scheduleSwitcherPlacementStatusRefresh() {
         DispatchQueue.main.async { [weak self] in
             guard let self,

@@ -31,6 +31,7 @@ struct SwitcherLayoutEngine {
     var displayedRows: [SwitcherLayoutRow]
     var selectedRowID: UUID?
     var orderedDisplayIDs: [String]
+    var titleOverridesByRowID: [UUID: String] = [:]
 
     func metrics() -> SwitcherLayoutMetrics {
         let maxAvailableWidth = max(280, visibleFrame.width - 80)
@@ -157,7 +158,8 @@ struct SwitcherLayoutEngine {
     }
 
     func titleWidth(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> CGFloat {
-        let title = Self.collectionTitleText(for: row, orderedDisplayIDs: orderedDisplayIDs)
+        let title = titleOverridesByRowID[row.configuration.id] ??
+            Self.collectionTitleText(for: row, orderedDisplayIDs: orderedDisplayIDs)
         return ceil((title as NSString).size(withAttributes: [.font: appearance.titleFont]).width)
     }
 

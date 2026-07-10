@@ -19,13 +19,13 @@ final class SwitcherDiscoveryController {
 
     func availableSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
         let selectedID = app.collectionsController.selectedConfiguration?.id
-        return availableSwitcherCollectionRows(includeBlocked: includeBlocked)
+        return availableSwitcherCollectionModel(includeBlocked: includeBlocked).rows
             .first { $0.configuration.id == selectedID }?
             .items
             .compactMap(\.application) ?? []
     }
 
-    func availableSwitcherCollectionRows(includeBlocked: Bool = false) -> [SwitcherCollectionRow] {
+    func availableSwitcherCollectionModel(includeBlocked: Bool = false) -> SwitcherCollectionModel {
         let profiler = SpaceSetsProfiler(
             "Switcher.collectionRows",
             metadata: "includeBlocked=\(includeBlocked)"
@@ -57,7 +57,7 @@ final class SwitcherDiscoveryController {
             Set(app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist.map(\.id))
         var equivalentStoredIDCache: [String: Set<String>] = [:]
 
-        let rows = profiler.measure(
+        let model = profiler.measure(
             "build_collection_rows",
             metadata: "configs=\(app.settings.configurations.count) assignedBuckets=\(collectionApps.count)"
         ) {
@@ -96,11 +96,11 @@ final class SwitcherDiscoveryController {
                     equivalentStoredIDCache[storedID] = ids
                     return ids
                 }
-            ).buildRows()
+            ).buildModel()
         }
-        let appCount = rows.reduce(0) { $0 + $1.items.count }
-        profileResult = "result=ok records=\(runningRecords.count) rows=\(rows.count) apps=\(appCount)"
-        return rows
+        let appCount = model.rows.reduce(0) { $0 + $1.items.count }
+        profileResult = "result=ok records=\(runningRecords.count) rows=\(model.rows.count) apps=\(appCount) everywhereApps=\(model.everywhereItems.count)"
+        return model
     }
 
     func everywhereSwitcherConfiguration() -> DesktopConfiguration {

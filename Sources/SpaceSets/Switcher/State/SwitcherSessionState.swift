@@ -8,6 +8,7 @@ final class SwitcherSessionState {
     var modifierStateMachine = SwitcherModifierStateMachine()
 
     var rows: [SwitcherCollectionRow] = []
+    var everywhereItems: [SwitcherItem] = []
     var items: [SwitcherItem] = []
     var selectedCollectionIndex = 0
     var selectedIndex = 0
@@ -19,6 +20,7 @@ final class SwitcherSessionState {
     var appOrderSnapshot: [NSRunningApplication] = []
     var didPreviewApplication = false
     var selectedIndexByCollectionID: [UUID: Int] = [:]
+    var searchQuery = ""
     var shouldDeferMissingPlacementStatus = false
     var isPreviewActivation = false
     var appUsageOrder: [String: TimeInterval] = [:]

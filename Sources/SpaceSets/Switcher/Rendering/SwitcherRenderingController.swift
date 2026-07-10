@@ -97,7 +97,12 @@ final class SwitcherRenderingController {
             guard app.switcherCoordinator.rows.indices.contains(rowIndex) else {
                 return nil
             }
-            return (app.switcherCoordinator.rows[rowIndex], plan.role)
+            var row = app.switcherCoordinator.rows[rowIndex]
+            if rowIndex == app.switcherCoordinator.selectedCollectionIndex,
+               app.switcherCoordinator.searchController.isActive {
+                row.items = app.switcherCoordinator.items
+            }
+            return (row, plan.role)
         }
     }
 
@@ -130,21 +135,28 @@ final class SwitcherRenderingController {
     }
 
     func switcherCollectionTitleText(for row: SwitcherCollectionRow) -> String {
-        SwitcherLayoutEngine.collectionTitleText(
+        let title = SwitcherLayoutEngine.collectionTitleText(
             for: row,
             orderedDisplayIDs: app.displays.map(\.id)
         )
+        guard isSelectedSwitcherRow(row),
+              app.switcherCoordinator.searchController.isActive else {
+            return title
+        }
+        return "\(title)  Search: \(app.switcherCoordinator.searchController.query)"
     }
 
     func switcherCollectionTitle(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> NSAttributedString {
         if row.isEverywhereRow {
-            return NSAttributedString(
+            let title = NSMutableAttributedString(
                 string: row.configuration.name,
                 attributes: [
                     .font: appearance.titleFont,
                     .foregroundColor: NSColor.labelColor
                 ]
             )
+            appendSwitcherSearchTitleIfNeeded(to: title, row: row, appearance: appearance)
+            return title
         }
 
         let collectionNumber = row.configurationIndex + 1
@@ -158,7 +170,8 @@ final class SwitcherRenderingController {
             ]
         )
 
-        guard !desktopText.isEmpty else {
+        if desktopText.isEmpty {
+            appendSwitcherSearchTitleIfNeeded(to: title, row: row, appearance: appearance)
             return title
         }
 
@@ -169,7 +182,27 @@ final class SwitcherRenderingController {
                 .foregroundColor: NSColor.secondaryLabelColor
             ]
         ))
+        appendSwitcherSearchTitleIfNeeded(to: title, row: row, appearance: appearance)
         return title
+    }
+
+    private func appendSwitcherSearchTitleIfNeeded(
+        to title: NSMutableAttributedString,
+        row: SwitcherCollectionRow,
+        appearance: SwitcherRowAppearance
+    ) {
+        guard isSelectedSwitcherRow(row),
+              app.switcherCoordinator.searchController.isActive else {
+            return
+        }
+
+        title.append(NSAttributedString(
+            string: "  Search: \(app.switcherCoordinator.searchController.query)",
+            attributes: [
+                .font: appearance.titleFont,
+                .foregroundColor: NSColor.controlAccentColor
+            ]
+        ))
     }
 
     func switcherDesktopText(for configuration: DesktopConfiguration) -> String {
@@ -229,7 +262,10 @@ final class SwitcherRenderingController {
             rowStack.addArrangedSubview(iconFlow)
 
             if row.items.isEmpty {
-                let emptyLabel = NSTextField(labelWithString: "No apps")
+                let emptyText = isCurrentRow && app.switcherCoordinator.searchController.isActive ?
+                    "No matching apps" :
+                    "No apps"
+                let emptyLabel = NSTextField(labelWithString: emptyText)
                 emptyLabel.font = .systemFont(ofSize: 11)
                 emptyLabel.textColor = .tertiaryLabelColor
                 emptyLabel.alignment = .center
@@ -418,7 +454,10 @@ final class SwitcherRenderingController {
                 visibleFrame: (screen ?? switcherScreen()).visibleFrame,
                 displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
                 selectedRowID: selectedSwitcherRow()?.configuration.id,
-                orderedDisplayIDs: app.displays.map(\.id)
+                orderedDisplayIDs: app.displays.map(\.id),
+                titleOverridesByRowID: Dictionary(uniqueKeysWithValues: displayedRows.map {
+                    ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
+                })
             ).metrics()
         }
     }

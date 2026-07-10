@@ -79,8 +79,11 @@ final class SwitcherBlocklistController {
         }
 
         let previousSelectedRowID = app.switcherCoordinator.renderingController.selectedSwitcherRow()?.configuration.id
-        app.switcherCoordinator.rows = app.switcherCoordinator.discoveryController.availableSwitcherCollectionRows()
-        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) else {
+        app.switcherCoordinator.replaceCollectionModel(
+            app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
+        )
+        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
+                !app.switcherCoordinator.session.everywhereItems.isEmpty else {
             app.switcherCoordinator.activationController.hideWindowSwitcher()
             return
         }
@@ -108,8 +111,11 @@ final class SwitcherBlocklistController {
         }
 
         let previousSelectedRowID = app.switcherCoordinator.renderingController.selectedSwitcherRow()?.configuration.id
-        app.switcherCoordinator.rows = app.switcherCoordinator.discoveryController.availableSwitcherCollectionRows()
-        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) else {
+        app.switcherCoordinator.replaceCollectionModel(
+            app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
+        )
+        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
+                !app.switcherCoordinator.session.everywhereItems.isEmpty else {
             app.switcherCoordinator.activationController.hideWindowSwitcher()
             return
         }

@@ -75,6 +75,22 @@ func makeRows(
     runningItems: [SwitcherModelRunningItem]? = nil,
     equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] }
 ) -> [SwitcherCollectionRow] {
+    makeModel(
+        mode: mode,
+        collectionApps: collectionApps,
+        blockedIDs: blockedIDs,
+        runningItems: runningItems,
+        equivalentStoredIDs: equivalentStoredIDs
+    ).rows
+}
+
+func makeModel(
+    mode: SwitcherEverywhereAppsDisplayMode,
+    collectionApps: [String: [SwitcherKnownApp]]? = nil,
+    blockedIDs: Set<String> = [],
+    runningItems: [SwitcherModelRunningItem]? = nil,
+    equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] }
+) -> SwitcherCollectionModel {
     let context = switcherBuilderContext()
     return SwitcherModelBuilder(
         configurations: context.configurations,
@@ -92,7 +108,7 @@ func makeRows(
             lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         },
         equivalentStoredIDs: equivalentStoredIDs
-    ).buildRows()
+    ).buildModel()
 }
 
 func switcherBuilderContext() -> (

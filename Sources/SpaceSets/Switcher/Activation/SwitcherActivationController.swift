@@ -9,6 +9,7 @@ final class SwitcherActivationController {
     }
 
     func showOrAdvanceWindowSwitcher() {
+        app.switcherCoordinator.prepareForRuntime()
         let profiler = SpaceSetsProfiler(
             "WindowSwitcher.open",
             metadata: "alreadyVisible=\(app.switcherCoordinator.panel?.isVisible == true)"
@@ -40,13 +41,16 @@ final class SwitcherActivationController {
         }
         profiler.measure("reset_switcher_state") {
             app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
+            app.switcherCoordinator.searchController.resetSwitcherSearch()
         }
-        app.switcherCoordinator.rows = profiler.measure("load_collection_rows") {
-            app.switcherCoordinator.discoveryController.availableSwitcherCollectionRows()
+        let model = profiler.measure("load_collection_rows") {
+            app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         }
+        app.switcherCoordinator.replaceCollectionModel(model)
         let rowCount = app.switcherCoordinator.rows.count
         let appCount = app.switcherCoordinator.rows.reduce(0) { $0 + $1.items.count }
-        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) else {
+        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
+                !app.switcherCoordinator.session.everywhereItems.isEmpty else {
             app.switcherCoordinator.previousApplication = nil
             app.switcherCoordinator.appOrderSnapshot.removeAll()
             app.switcherCoordinator.didPreviewApplication = false
@@ -123,7 +127,8 @@ final class SwitcherActivationController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, targetApplication] in
                     _ = self?.applySwitcherCollectionIfNeeded(
                         at: collectionIndex,
-                        targetApplication: targetApplication
+                        targetApplication: targetApplication,
+                        force: true
                     )
                 }
             }
@@ -132,7 +137,8 @@ final class SwitcherActivationController {
 
         let didApplyCollection = applySwitcherCollectionIfNeeded(
             at: collectionIndex,
-            targetApplication: nil
+            targetApplication: nil,
+            force: true
         )
         let activate = { [weak self, item] in
             guard let self else {
@@ -151,7 +157,8 @@ final class SwitcherActivationController {
 
     func applySwitcherCollectionIfNeeded(
         at index: Int,
-        targetApplication: NSRunningApplication? = nil
+        targetApplication: NSRunningApplication? = nil,
+        force: Bool = false
     ) -> Bool {
         guard app.switcherCoordinator.rows.indices.contains(index) else {
             return false
@@ -166,16 +173,19 @@ final class SwitcherActivationController {
         }
 
         let configuration = app.settings.configurations[row.configurationIndex]
-        guard app.settings.selectedConfigurationID != configuration.id else {
+        let isAlreadySelected = app.settings.selectedConfigurationID == configuration.id
+        guard force || !isAlreadySelected else {
             return false
         }
 
-        try? app.settingsService.selectConfiguration(id: configuration.id)
-        app.saveSettings()
-        app.collectionsController.refreshAll()
+        if !isAlreadySelected {
+            try? app.settingsService.selectConfiguration(id: configuration.id)
+            app.saveSettings()
+            app.collectionsController.refreshAll()
+        }
 
         let excludedDisplayIDs = targetApplication.map {
-            app.switcherCoordinator.placementController.displayIDsContainingSwitcherWindows(for: $0)
+            displayIDsAlreadyHandledBySwitcherActivation(for: $0)
         } ?? []
         if !excludedDisplayIDs.isEmpty {
             spacesetsDebugLog(
@@ -189,6 +199,23 @@ final class SwitcherActivationController {
             excludingDisplayIDs: excludedDisplayIDs
         )
         return app.displays.contains { !excludedDisplayIDs.contains($0.id) }
+    }
+
+    private func displayIDsAlreadyHandledBySwitcherActivation(
+        for application: NSRunningApplication
+    ) -> Set<String> {
+        guard let displayID = app.switcherCoordinator.placementController
+            .preferredDisplayIDForActivatedSwitcherWindow(for: application) else {
+            let allDisplayIDs = app.switcherCoordinator.placementController
+                .displayIDsContainingSwitcherWindows(for: application)
+            spacesetsDebugLog(
+                "partial collection apply has no focused display for targetPID=\(application.processIdentifier) appDisplayIDs=\(allDisplayIDs.sorted().joined(separator: ",")); applying all displays",
+                category: "Switcher"
+            )
+            return []
+        }
+
+        return [displayID]
     }
 
     @discardableResult
@@ -335,5 +362,6 @@ final class SwitcherActivationController {
         app.switcherCoordinator.didPreviewApplication = false
         app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
         app.switcherCoordinator.session.modifierStateMachine.reset()
+        app.switcherCoordinator.searchController.resetSwitcherSearch()
     }
 }

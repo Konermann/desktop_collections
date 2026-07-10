@@ -8,6 +8,35 @@ func testSwitcherRowsHiddenMode() throws {
     try expect(itemNames(rows[1]) == ["Beta"], "collection 2 should show its assigned app")
 }
 
+func testSwitcherHiddenModeKeepsEverywhereSearchItems() throws {
+    let model = makeModel(mode: .hidden)
+
+    try expect(model.rows.count == 2, "hidden mode should not render the Everywhere row")
+    try expect(model.everywhereItems.map(\.name) == ["Shared"], "hidden Everywhere apps should remain searchable")
+}
+
+func testSwitcherSearchIncludesEverywhereApps() throws {
+    let results = SwitcherSearchEngine.results(
+        query: "ch",
+        collectionItems: [item("safari", "Safari"), item("calendar", "Calendar")],
+        everywhereItems: [item("chatgpt", "ChatGPT")]
+    )
+
+    try expect(results.map(\.name) == ["ChatGPT"], "search should match Everywhere apps outside the current row")
+}
+
+func testSwitcherSearchRanksPrefixesAndDeduplicates() throws {
+    let shared = item("code", "Visual Studio Code")
+    let results = SwitcherSearchEngine.results(
+        query: "code",
+        collectionItems: [item("encode", "Encode"), shared],
+        everywhereItems: [shared, item("runner", "Code Runner")]
+    )
+
+    try expect(results.map(\.name) == ["Code Runner", "Visual Studio Code", "Encode"], "search should rank prefixes before word-prefix and substring matches")
+    try expect(results.filter { $0.id == "code" }.count == 1, "search should deduplicate apps shared by both sources")
+}
+
 func testSwitcherRowsMergedMode() throws {
     let rows = makeRows(mode: .mergedIntoCollections)
     try expect(rows.count == 2, "merged mode should only render collection rows")

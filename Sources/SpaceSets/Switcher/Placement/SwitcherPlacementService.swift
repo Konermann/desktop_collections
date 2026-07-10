@@ -111,16 +111,30 @@ final class SwitcherPlacementService {
         context: SwitcherPlacementContext
     ) -> Set<String> {
         windowIDs(for: application, context: context).reduce(into: Set<String>()) { result, windowID in
-            guard let spaceIDs = try? context.spacesAPI.windowSpaces(windowID) else {
-                return
-            }
-
-            for spaceID in spaceIDs {
-                if let displayID = displayID(forSpaceID: spaceID, context: context) {
-                    result.insert(displayID)
-                }
+            if let displayID = displayID(forWindowID: windowID, context: context) {
+                result.insert(displayID)
             }
         }
+    }
+
+    func preferredDisplayIDForActivatedWindow(
+        for application: NSRunningApplication,
+        context: SwitcherPlacementContext
+    ) -> String? {
+        if let displayID = frontmostDisplayID(for: application, context: context) {
+            return displayID
+        }
+
+        let displayIDs = displayIDsContainingWindows(for: application, context: context)
+        if let focusedDisplayID = focusedDisplayID(context: context),
+           displayIDs.contains(focusedDisplayID) {
+            return focusedDisplayID
+        }
+
+        guard displayIDs.count == 1 else {
+            return nil
+        }
+        return displayIDs.first
     }
 
     private func cacheKey(
@@ -170,6 +184,79 @@ final class SwitcherPlacementService {
             return nil
         }
         return context.managedDisplayIDByDisplayID.first { $0.value == managedDisplayIdentifier }?.key
+    }
+
+    private func displayID(forWindowID windowID: WindowID, context: SwitcherPlacementContext) -> String? {
+        guard let spaceIDs = try? context.spacesAPI.windowSpaces(windowID) else {
+            return nil
+        }
+
+        for spaceID in spaceIDs {
+            if let displayID = displayID(forSpaceID: spaceID, context: context) {
+                return displayID
+            }
+        }
+        return nil
+    }
+
+    private func frontmostDisplayID(
+        for application: NSRunningApplication,
+        context: SwitcherPlacementContext
+    ) -> String? {
+        guard let windowInfo = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else {
+            return nil
+        }
+
+        for window in windowInfo {
+            guard isSwitcherWindow(window, ownedBy: application),
+                  let displayID = displayID(forWindowInfo: window, context: context) else {
+                continue
+            }
+            return displayID
+        }
+
+        return nil
+    }
+
+    private func displayID(
+        forWindowInfo window: [String: Any],
+        context: SwitcherPlacementContext
+    ) -> String? {
+        if let windowID = uint32Value(window[kCGWindowNumber as String]),
+           let displayID = displayID(forWindowID: windowID, context: context) {
+            return displayID
+        }
+
+        guard let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let x = SwitcherActivationService.cgFloatValue(bounds["X"]),
+              let y = SwitcherActivationService.cgFloatValue(bounds["Y"]),
+              let width = SwitcherActivationService.cgFloatValue(bounds["Width"]),
+              let height = SwitcherActivationService.cgFloatValue(bounds["Height"]) else {
+            return nil
+        }
+
+        let windowRect = CGRect(x: x, y: y, width: width, height: height)
+        return context.displays
+            .compactMap { display -> (id: String, area: CGFloat)? in
+                guard let displayNumber = UInt32(display.id) else {
+                    return nil
+                }
+                let displayBounds = CGDisplayBounds(CGDirectDisplayID(displayNumber))
+                let area = windowRect.intersection(displayBounds).area
+                return area > 0 ? (display.id, area) : nil
+            }
+            .max { $0.area < $1.area }?
+            .id
+    }
+
+    private func focusedDisplayID(context: SwitcherPlacementContext) -> String? {
+        guard let focusedSpaceID = try? context.spacesAPI.focusedSpace() else {
+            return nil
+        }
+        return displayID(forSpaceID: focusedSpaceID, context: context)
     }
 
     private func windowIDs(
@@ -332,5 +419,14 @@ final class SwitcherPlacementService {
             return uint32
         }
         return nil
+    }
+}
+
+private extension CGRect {
+    var area: CGFloat {
+        guard !isNull, !isEmpty else {
+            return 0
+        }
+        return width * height
     }
 }

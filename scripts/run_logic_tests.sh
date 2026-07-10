@@ -26,6 +26,7 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherLayoutEngine.swift \
   "$SOURCE_ROOT"/Switcher/Input/SwitcherModifierStateMachine.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherModelBuilder.swift \
+  "$SOURCE_ROOT"/Switcher/Search/SwitcherSearchEngine.swift \
   "$SOURCE_ROOT"/Switcher/Placement/SwitcherPlacementStatusFormatter.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherRowDisplayPlanner.swift \
   "$ROOT_DIR"/Tests/SpaceSetsLogicTests/*.swift

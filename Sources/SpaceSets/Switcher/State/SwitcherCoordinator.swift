@@ -3,6 +3,7 @@ import Foundation
 
 final class SwitcherCoordinator {
     private unowned let app: AppCoordinator
+    private var isRuntimePrepared = false
     let session = SwitcherSessionState()
     let activationService = SwitcherActivationService()
     let placementService = SwitcherPlacementService()
@@ -12,6 +13,7 @@ final class SwitcherCoordinator {
     lazy var activationController = SwitcherActivationController(app: app)
     lazy var discoveryController = SwitcherDiscoveryController(app: app)
     lazy var inputSelectionController = SwitcherInputSelectionController(app: app)
+    lazy var searchController = SwitcherSearchController(app: app)
     lazy var renderingController = SwitcherRenderingController(app: app)
     lazy var placementController = SwitcherPlacementController(app: app)
     lazy var appIdentityLookupController = SwitcherAppIdentityLookupController(app: app)
@@ -24,6 +26,22 @@ final class SwitcherCoordinator {
 
     init(app: AppCoordinator) {
         self.app = app
+    }
+
+    func prepareForRuntime() {
+        guard !isRuntimePrepared else {
+            return
+        }
+
+        _ = optionsController.currentEverywhereAppsDisplayMode
+        renderingController.buildSwitcherPanelIfNeeded()
+        isRuntimePrepared = true
+        spacesetsDebugLog("switcher runtime prepared", category: "Lifecycle")
+    }
+
+    func replaceCollectionModel(_ model: SwitcherCollectionModel) {
+        rows = model.rows
+        session.everywhereItems = model.everywhereItems
     }
 
     var panel: SwitcherPanel? {

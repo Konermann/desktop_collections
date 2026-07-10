@@ -95,6 +95,11 @@ final class SwitcherInputSelectionController {
             return true
         }
 
+        if event.keyCode == 51 {
+            app.switcherCoordinator.searchController.deleteLastCharacter()
+            return true
+        }
+
         switch event.keyCode {
         case 36, 76:
             app.switcherCoordinator.activationController.activateSelectedSwitcherItem()
@@ -103,9 +108,11 @@ final class SwitcherInputSelectionController {
             selectSwitcherItem(offset: event.modifierFlags.contains(.shift) ? -1 : 1)
             return true
         case 124:
+            app.switcherCoordinator.searchController.cancelBeforeHorizontalNavigation()
             selectSwitcherItem(offset: 1)
             return true
         case 123:
+            app.switcherCoordinator.searchController.cancelBeforeHorizontalNavigation()
             selectSwitcherItem(offset: -1)
             return true
         case 125:
@@ -118,8 +125,23 @@ final class SwitcherInputSelectionController {
             app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: true)
             return true
         default:
+            if let text = switcherSearchText(for: event) {
+                app.switcherCoordinator.searchController.append(text)
+            }
             return true
         }
+    }
+
+    func switcherSearchText(for event: NSEvent) -> String? {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard !modifiers.contains(.command),
+              !modifiers.contains(.control),
+              let text = event.charactersIgnoringModifiers,
+              !text.isEmpty,
+              text.unicodeScalars.allSatisfy(CharacterSet.letters.contains) else {
+            return nil
+        }
+        return text
     }
 
     func switcherNumberSelection(for event: NSEvent) -> Int? {
@@ -217,7 +239,7 @@ final class SwitcherInputSelectionController {
         }
 
         rememberSelectedSwitcherIndexForCurrentCollection()
-        let previousSelectedIndex = app.switcherCoordinator.selectedIndex
+        let previousSelectedIndex = app.switcherCoordinator.searchController.isActive ? 0 : app.switcherCoordinator.selectedIndex
         app.switcherCoordinator.selectedCollectionIndex = rowIndex
         if !app.switcherCoordinator.rows[rowIndex].isEverywhereRow {
             app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
@@ -227,6 +249,9 @@ final class SwitcherInputSelectionController {
             fallback: previousSelectedIndex
         )
         refreshSelectedSwitcherItems()
+        if app.switcherCoordinator.searchController.isActive {
+            app.switcherCoordinator.selectedIndex = 0
+        }
         if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing {
             _ = app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: app.switcherCoordinator.selectedCollectionIndex)
         }
@@ -275,6 +300,9 @@ final class SwitcherInputSelectionController {
     }
 
     func rememberSelectedSwitcherIndexForCurrentCollection() {
+        guard !app.switcherCoordinator.searchController.isActive else {
+            return
+        }
         guard app.switcherCoordinator.rows.indices.contains(app.switcherCoordinator.selectedCollectionIndex) else {
             return
         }
@@ -298,7 +326,10 @@ final class SwitcherInputSelectionController {
             return
         }
 
-        app.switcherCoordinator.items = app.switcherCoordinator.rows[app.switcherCoordinator.selectedCollectionIndex].items
+        let row = app.switcherCoordinator.rows[app.switcherCoordinator.selectedCollectionIndex]
+        app.switcherCoordinator.items = app.switcherCoordinator.searchController.isActive ?
+            app.switcherCoordinator.searchController.results(for: row) :
+            row.items
         if app.switcherCoordinator.items.isEmpty {
             app.switcherCoordinator.selectedIndex = 0
         } else {

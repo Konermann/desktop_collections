@@ -6,6 +6,11 @@ struct SwitcherModelRunningItem {
     var item: SwitcherItem
 }
 
+struct SwitcherCollectionModel {
+    var rows: [SwitcherCollectionRow]
+    var everywhereItems: [SwitcherItem]
+}
+
 struct SwitcherModelBuilder {
     var configurations: [DesktopConfiguration]
     var collectionApps: [String: [SwitcherKnownApp]]
@@ -20,9 +25,14 @@ struct SwitcherModelBuilder {
     var equivalentStoredIDs: (String) -> Set<String> = { [$0] }
 
     func buildRows() -> [SwitcherCollectionRow] {
+        buildModel().rows
+    }
+
+    func buildModel() -> SwitcherCollectionModel {
         let validCollectionIDs = Set(configurations.map { $0.id.uuidString })
         let sharedEntries = (collectionApps[everyCollectionKey] ?? [])
             .filter(shouldIncludeStoredApp)
+        let sharedItems = storedItems(for: sharedEntries)
         let sharedIDs = Set(sharedEntries.map(\.id))
         let globallyAssignedIDs = Set(collectionApps.flatMap { item in
             item.key == everyCollectionKey || validCollectionIDs.contains(item.key) ?
@@ -35,7 +45,6 @@ struct SwitcherModelBuilder {
 
         var rows: [SwitcherCollectionRow] = []
         if everywhereMode == .separateTopRow {
-            let sharedItems = storedItems(for: sharedEntries)
             if !sharedItems.isEmpty {
                 rows.append(SwitcherCollectionRow(
                     configurationIndex: -1,
@@ -67,7 +76,7 @@ struct SwitcherModelBuilder {
             ))
         }
 
-        return rows
+        return SwitcherCollectionModel(rows: rows, everywhereItems: sharedItems)
     }
 
     private func shouldIncludeStoredApp(_ entry: SwitcherKnownApp) -> Bool {
