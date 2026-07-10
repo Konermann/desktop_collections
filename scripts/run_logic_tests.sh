@@ -19,6 +19,7 @@ swiftc \
   -o "$TEST_BINARY" \
   "$SOURCE_ROOT"/Spaces/SpaceTypes.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \
+  "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
   "$SOURCE_ROOT"/Settings/SettingsService.swift \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \

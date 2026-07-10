@@ -96,11 +96,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
             return false
         }
 
-        spacesetsDebugLog(
-            "window router forwarding app-grid click point=\(NSStringFromPoint(point)) windowPoint=\(NSStringFromPoint(event.locationInWindow))",
-            category: "MouseRouter"
-        )
-        return app.settingsUI.appSwitcher.assignmentCandidateGrid.handleMouseDown(at: point, source: "window-router")
+        return app.settingsUI.appSwitcher.assignmentCandidateGrid.handleMouseDown(at: point)
     }
 
     func routeCollectionNameClick(_ event: NSEvent) -> Bool {
@@ -124,10 +120,6 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
             return false
         }
 
-        spacesetsDebugLog(
-            "window router collection-name click row=\(row) column=\(column) point=\(NSStringFromPoint(point)) clickCount=\(event.clickCount)",
-            category: "MouseRouter"
-        )
         app.collectionsController.editCollectionName(at: row)
         return true
     }

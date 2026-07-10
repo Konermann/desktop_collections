@@ -193,17 +193,20 @@ final class SwitcherDiscoveryController {
                 return application.processIdentifier
             }
         }
-        let processEnvironmentLines = profiler.measure(
-            "inspect_process_environment",
+        app.switcherCoordinator.session.appIdentityService.retainProcessIdentityCache(
+            forProcessIDs: Set(inspectablePIDs)
+        )
+        let processIdentityLines = profiler.measure(
+            "inspect_process_identity",
             metadata: "pids=\(inspectablePIDs.count)"
         ) {
-            app.switcherCoordinator.discoveryDiagnosticsController.processInspectionLines(
+            app.switcherCoordinator.discoveryDiagnosticsController.processIdentityLines(
                 forProcessIDs: inspectablePIDs,
-                includeEnvironment: true
+                shortcuts: parallShortcuts
             )
         }
 
-        let pendingRecords = profiler.measure("build_pending_records", metadata: "envLines=\(processEnvironmentLines.count)") {
+        let pendingRecords = profiler.measure("build_pending_records", metadata: "identityLines=\(processIdentityLines.count)") {
             applications.compactMap { application -> PendingSwitcherRunningAppRecord? in
                 guard let stableID = stableIDsByPID[application.processIdentifier] else {
                     return nil
@@ -218,7 +221,7 @@ final class SwitcherDiscoveryController {
                     for: application,
                     stableID: stableID,
                     shortcuts: parallShortcuts,
-                    processLine: processEnvironmentLines[application.processIdentifier]
+                    processLine: processIdentityLines[application.processIdentifier]
                 ) {
                     id = shortcut.bundleID
                     aliases.formUnion(shortcut.aliases)

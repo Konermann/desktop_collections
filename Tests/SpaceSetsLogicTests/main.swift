@@ -2,6 +2,8 @@ import Foundation
 
 do {
     var suite = TestSuite()
+    try suite.run("secure local storage permissions and bounds", testSecureLocalStoragePermissionsAndBounds)
+    try suite.run("invalid settings are preserved", testInvalidSettingsArePreserved)
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
     try suite.run("settings schema migration", testSettingsSchemaMigration)

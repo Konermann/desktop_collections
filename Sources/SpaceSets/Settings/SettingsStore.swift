@@ -3,20 +3,24 @@ import Foundation
 final class SettingsStore {
     private let url: URL
 
-    init() {
-        let baseURL = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SpaceSets", isDirectory: true)
-        try? FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
-        self.url = baseURL.appendingPathComponent("settings.json")
+    init(url: URL? = nil) {
+        self.url = url ?? Self.defaultURL()
     }
 
     func load(displays: [DisplayInfo]) -> AppSettings {
-        if let data = try? Data(contentsOf: url),
-           var settings = try? JSONDecoder().decode(AppSettings.self, from: data),
-           !settings.configurations.isEmpty {
-            Self.prepareLoadedSettings(&settings, displays: displays)
-            return settings
+        if FileManager.default.fileExists(atPath: url.path) {
+            secureExistingSettings()
+            do {
+                let data = try Data(contentsOf: url)
+                var settings = try JSONDecoder().decode(AppSettings.self, from: data)
+                guard !settings.configurations.isEmpty else {
+                    throw SettingsFileError.emptyConfigurations
+                }
+                Self.prepareLoadedSettings(&settings, displays: displays)
+                return settings
+            } catch {
+                preserveInvalidSettings(error: error)
+            }
         }
 
         var settings = AppSettings(
@@ -29,13 +33,45 @@ final class SettingsStore {
         return settings
     }
 
+    private func secureExistingSettings() {
+        do {
+            try SecureLocalStorage.prepareDirectory(url.deletingLastPathComponent())
+            try SecureLocalStorage.hardenFile(at: url)
+        } catch {
+            NSLog("SpaceSets could not secure the settings location: \(error.localizedDescription)")
+        }
+    }
+
     func save(_ settings: AppSettings) {
         do {
             let data = try Self.prettyJSONEncoder().encode(settings)
-            try data.write(to: url, options: .atomic)
+            try SecureLocalStorage.write(data, to: url)
         } catch {
             NSLog("SpaceSets could not save settings: \(error.localizedDescription)")
         }
+    }
+
+    private func preserveInvalidSettings(error: Error) {
+        let recoveryURL = url.deletingLastPathComponent().appendingPathComponent("settings.invalid.json")
+        do {
+            let data = try Data(contentsOf: url)
+            try SecureLocalStorage.write(data, to: recoveryURL)
+            NSLog(
+                "SpaceSets settings were invalid and preserved at \(recoveryURL.path): \(error.localizedDescription)"
+            )
+        } catch let preservationError {
+            NSLog(
+                "SpaceSets settings were invalid (\(error.localizedDescription)) and could not be preserved: " +
+                    preservationError.localizedDescription
+            )
+        }
+    }
+
+    private static func defaultURL() -> URL {
+        FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SpaceSets", isDirectory: true)
+            .appendingPathComponent("settings.json")
     }
 
     private static func prettyJSONEncoder() -> JSONEncoder {
@@ -115,7 +151,7 @@ final class SettingsStore {
     }
 
     private static func legacyConfigurationName(for index: Int) -> String {
-        let letter = Character(UnicodeScalar(65 + min(index, 25))!)
+        let letter = UnicodeScalar(65 + min(max(index, 0), 25)).map(Character.init) ?? "A"
         return "Configuration \(letter)"
     }
 
@@ -175,5 +211,13 @@ final class SettingsStore {
 
     static func defaultDesktopNumber(displayIndex: Int, collectionIndex: Int, collectionCount: Int) -> Int {
         displayIndex * collectionCount + collectionIndex + 1
+    }
+}
+
+private enum SettingsFileError: LocalizedError {
+    case emptyConfigurations
+
+    var errorDescription: String? {
+        "The settings file contains no desktop collections."
     }
 }

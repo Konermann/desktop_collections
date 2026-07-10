@@ -170,16 +170,6 @@ final class SwitcherCoordinator {
         set { session.appIdentityService.iconPathByPID = newValue }
     }
 
-    var processCommandLineCache: [pid_t: String] {
-        get { session.appIdentityService.processCommandLineCache }
-        set { session.appIdentityService.processCommandLineCache = newValue }
-    }
-
-    var processEnvironmentLineCache: [pid_t: String] {
-        get { session.appIdentityService.processEnvironmentLineCache }
-        set { session.appIdentityService.processEnvironmentLineCache = newValue }
-    }
-
     var parallShortcutAppsCache: [ParallShortcutApp]? {
         get { session.appIdentityService.parallShortcutAppsCache }
         set { session.appIdentityService.parallShortcutAppsCache = newValue }

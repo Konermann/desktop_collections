@@ -54,6 +54,7 @@ final class AppCoordinator: NSObject {
 
     func applicationDidFinishLaunching() {
         NSApp.setActivationPolicy(.accessory)
+        PlacementDiagnostics.secureExistingLog()
         buildMenu()
         buildStatusItem()
         collectionsController.reloadDisplays(refreshSpaceCache: false)

@@ -81,14 +81,9 @@ final class SwitcherAppGridItemView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        spacesetsDebugLog(
-            "itemView mouseDown title=\(item.title) id=\(item.id) point=\(NSStringFromPoint(point)) removeVisible=\(!removeButton.isHidden)",
-            category: "SwitcherGrid"
-        )
         if !removeButton.isHidden,
            removeButton.frame.contains(point),
            item.onRemove != nil {
-            spacesetsDebugLog("itemView invoking remove title=\(item.title) id=\(item.id)", category: "SwitcherGrid")
             item.onRemove?()
             return
         }

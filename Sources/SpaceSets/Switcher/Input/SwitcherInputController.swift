@@ -8,6 +8,10 @@ final class SwitcherInputController {
     var globalMouseDownMonitor: Any?
     var resignActiveObserver: NSObjectProtocol?
 
+    deinit {
+        removeMonitors()
+    }
+
     func install(
         handleKey: @escaping (NSEvent) -> Bool,
         handleFlags: @escaping (NSEvent) -> Void,

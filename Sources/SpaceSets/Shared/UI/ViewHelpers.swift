@@ -5,11 +5,6 @@ final class SpaceSetsButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
     }
-
-    override func mouseDown(with event: NSEvent) {
-        spacesetsDebugLog("button mouseDown title=\(title) frame=\(NSStringFromRect(frame))", category: "UI")
-        super.mouseDown(with: event)
-    }
 }
 
 final class TabDocumentView: NSView {

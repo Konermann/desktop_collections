@@ -1,6 +1,46 @@
 import AppKit
 import Foundation
 
+func testSecureLocalStoragePermissionsAndBounds() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("SpaceSetsStorageTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let url = root.appendingPathComponent("diagnostics/debug.log")
+    try SecureLocalStorage.write(Data("initial".utf8), to: url)
+    try SecureLocalStorage.append(Data(repeating: 65, count: 96), to: url, maximumBytes: 64)
+
+    let directoryAttributes = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
+    let fileAttributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    let directoryMode = (directoryAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
+    let fileMode = (fileAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
+    let fileSize = (fileAttributes[.size] as? NSNumber)?.intValue ?? 0
+
+    try expect(directoryMode & 0o777 == 0o700, "private storage directories should use mode 0700")
+    try expect(fileMode & 0o777 == 0o600, "private storage files should use mode 0600")
+    try expect(fileSize == 64, "bounded append should not exceed its byte limit")
+}
+
+func testInvalidSettingsArePreserved() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("SpaceSetsSettingsTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let settingsURL = root.appendingPathComponent("settings.json")
+    let invalidData = Data("{ definitely-not-json".utf8)
+    try SecureLocalStorage.write(invalidData, to: settingsURL)
+
+    let settings = SettingsStore(url: settingsURL).load(displays: [display("m1")])
+    let recoveryURL = root.appendingPathComponent("settings.invalid.json")
+    let recoveredData = try Data(contentsOf: recoveryURL)
+    let recoveryAttributes = try FileManager.default.attributesOfItem(atPath: recoveryURL.path)
+    let recoveryMode = (recoveryAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
+
+    try expect(!settings.configurations.isEmpty, "invalid settings should fall back to defaults")
+    try expect(recoveredData == invalidData, "invalid settings should be preserved for recovery")
+    try expect(recoveryMode & 0o777 == 0o600, "recovered settings should remain private")
+}
+
 func testDefaultDesktopAssignments() throws {
     let displays = [display("m1"), display("m2"), display("m3")]
     let configurations = SettingsStore.defaultConfigurations(displays: displays)
