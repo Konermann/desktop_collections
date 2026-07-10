@@ -39,12 +39,24 @@ if [ -z "$codesign_identity" ]; then
 fi
 
 if /usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$codesign_identity\"" >/dev/null 2>&1; then
-  /usr/bin/codesign --force --sign "$codesign_identity" --timestamp=none "$APP_DIR"
+  /usr/bin/codesign \
+    --force \
+    --sign "$codesign_identity" \
+    --timestamp=none \
+    "$APP_DIR"
+
   echo "Signed SpaceSets with \"$codesign_identity\"." >&2
+
+elif [ "${SPACESETS_ALLOW_ADHOC:-0}" = "1" ]; then
+  /usr/bin/codesign --force --sign - "$APP_DIR"
+
+  echo "warning: signed SpaceSets ad-hoc because SPACESETS_ALLOW_ADHOC=1." >&2
+
 else
-  /usr/bin/codesign --force --sign - "$APP_DIR" >/dev/null 2>&1 || true
-  echo "warning: signed SpaceSets ad-hoc. macOS may require Accessibility permission again after rebuilds." >&2
-  echo "warning: create a local Code Signing certificate named \"$DEFAULT_CODESIGN_IDENTITY\" or set SPACESETS_CODESIGN_IDENTITY." >&2
+  echo "error: code-signing identity \"$codesign_identity\" is unavailable." >&2
+  echo "error: when using Codex, run ./build.sh outside the sandbox so it can access the login Keychain." >&2
+  echo "error: set SPACESETS_ALLOW_ADHOC=1 only when ad-hoc signing is intentional." >&2
+  exit 1
 fi
 
 echo "$APP_DIR"

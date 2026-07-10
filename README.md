@@ -39,6 +39,12 @@ To avoid that, create a stable local code-signing certificate once:
 
 After that, `./build.sh` signs with `SpaceSets Local Code Signing` automatically. You will likely need to grant Accessibility one more time after switching from ad-hoc signing to the local certificate, but rebuilds after that should keep the same permission. To use a different signing identity, set `SPACESETS_CODESIGN_IDENTITY` or put the identity name in `.spacesets-codesign-identity`.
 
+The build fails when the configured identity is unavailable instead of silently creating an ad-hoc signature. This protects the stable identity macOS uses for Accessibility permission. Sandboxed tools such as Codex may need to run `./build.sh` outside the sandbox to access the login Keychain. For an intentionally disposable build, opt in explicitly:
+
+```sh
+SPACESETS_ALLOW_ADHOC=1 ./build.sh
+```
+
 ## Desktop Collections
 
 SpaceSets defaults to macOS's monitor-owned desktop numbering. With three displays and three desktops per display, the generated collections are:
