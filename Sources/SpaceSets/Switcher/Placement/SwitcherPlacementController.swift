@@ -109,6 +109,21 @@ final class SwitcherPlacementController {
         )
     }
 
+    func switcherWindowPresence(
+        for application: NSRunningApplication,
+        in configuration: DesktopConfiguration
+    ) -> SwitcherCollectionWindowPresence {
+        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
+            app.refreshDesktopSpaceCache()
+        }
+
+        return app.switcherCoordinator.placementService.windowPresence(
+            for: application,
+            in: configuration,
+            context: switcherPlacementContext()
+        )
+    }
+
     func scheduleSwitcherPlacementStatusRefresh() {
         DispatchQueue.main.async { [weak self] in
             guard let self,

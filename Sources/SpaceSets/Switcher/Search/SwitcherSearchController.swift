@@ -44,15 +44,6 @@ final class SwitcherSearchController {
         }
     }
 
-    func cancelBeforeHorizontalNavigation() {
-        guard isActive else {
-            return
-        }
-
-        app.switcherCoordinator.session.searchQuery = ""
-        restoreSelectionAfterSearch()
-    }
-
     func resetSwitcherSearch() {
         app.switcherCoordinator.session.searchQuery = ""
     }

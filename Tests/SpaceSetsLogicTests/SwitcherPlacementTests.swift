@@ -46,6 +46,32 @@ func testSwitcherPlacementFormatterAcceptsOneCorrectWindow() throws {
     try expect(status.detail.contains("Other windows are on M1 D2"), "detail should report other windows separately")
 }
 
+func testSwitcherWindowPresenceResolution() throws {
+    let expectedSpaceIDs: Set<SpaceID> = [10, 20]
+
+    try expect(
+        SwitcherWindowPresenceResolver.presence(
+            expectedSpaceIDs: expectedSpaceIDs,
+            reportedWindowSpaceIDs: [[30], [20], nil]
+        ) == .present,
+        "one window in the selected collection should make the application present"
+    )
+    try expect(
+        SwitcherWindowPresenceResolver.presence(
+            expectedSpaceIDs: expectedSpaceIDs,
+            reportedWindowSpaceIDs: [[30], [40]]
+        ) == .absent,
+        "fully reported windows outside the selected collection should be absent"
+    )
+    try expect(
+        SwitcherWindowPresenceResolver.presence(
+            expectedSpaceIDs: expectedSpaceIDs,
+            reportedWindowSpaceIDs: [[30], nil]
+        ) == .unknown,
+        "an unreadable window should prevent a definite absence result"
+    )
+}
+
 func testSwitcherWindowVisibilityUnknownIsUsable() throws {
     let status = SwitcherActivationService.visibleNormalWindowStatus(processID: 42, windowInfo: nil)
 

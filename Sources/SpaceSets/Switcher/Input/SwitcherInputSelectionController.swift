@@ -108,11 +108,9 @@ final class SwitcherInputSelectionController {
             selectSwitcherItem(offset: event.modifierFlags.contains(.shift) ? -1 : 1)
             return true
         case 124:
-            app.switcherCoordinator.searchController.cancelBeforeHorizontalNavigation()
             selectSwitcherItem(offset: 1)
             return true
         case 123:
-            app.switcherCoordinator.searchController.cancelBeforeHorizontalNavigation()
             selectSwitcherItem(offset: -1)
             return true
         case 125:

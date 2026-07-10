@@ -11,6 +11,11 @@ struct SwitcherPlacementContext {
 }
 
 final class SwitcherPlacementService {
+    private struct WindowDiscovery {
+        var ids: [WindowID]
+        var isComplete: Bool
+    }
+
     private var statusCache: [String: SwitcherAppPlacementStatus] = [:]
     private var cacheGeneration = 0
     private var managedWindowIDsSnapshot: [WindowID]?
@@ -135,6 +140,23 @@ final class SwitcherPlacementService {
             return nil
         }
         return displayIDs.first
+    }
+
+    func windowPresence(
+        for application: NSRunningApplication,
+        in configuration: DesktopConfiguration,
+        context: SwitcherPlacementContext
+    ) -> SwitcherCollectionWindowPresence {
+        let expectedSpaceIDs = targetSpaceIDs(for: configuration, context: context)
+        let discovery = windowDiscovery(for: application, context: context)
+        let reportedWindowSpaceIDs = discovery.ids.map { windowID in
+            try? context.spacesAPI.windowSpaces(windowID)
+        }
+        let presence = SwitcherWindowPresenceResolver.presence(
+            expectedSpaceIDs: expectedSpaceIDs,
+            reportedWindowSpaceIDs: reportedWindowSpaceIDs
+        )
+        return presence == .absent && !discovery.isComplete ? .unknown : presence
     }
 
     private func cacheKey(
@@ -263,6 +285,13 @@ final class SwitcherPlacementService {
         for application: NSRunningApplication,
         context: SwitcherPlacementContext
     ) -> [WindowID] {
+        windowDiscovery(for: application, context: context).ids
+    }
+
+    private func windowDiscovery(
+        for application: NSRunningApplication,
+        context: SwitcherPlacementContext
+    ) -> WindowDiscovery {
         let managedWindowIDs = managedSpaceWindowIDs(context: context)
         let managedWindowDescriptions = windowDescriptions(for: managedWindowIDs)
         let managedMatches = matchingWindowIDs(in: managedWindowDescriptions, for: application)
@@ -271,11 +300,14 @@ final class SwitcherPlacementService {
             [.optionAll, .excludeDesktopElements],
             kCGNullWindowID
         ) as? [[String: Any]] else {
-            return managedMatches
+            return WindowDiscovery(ids: managedMatches, isComplete: false)
         }
 
-        return uniqueWindowIDs(
-            managedMatches + matchingWindowIDs(in: windowInfo, for: application)
+        return WindowDiscovery(
+            ids: uniqueWindowIDs(
+                managedMatches + matchingWindowIDs(in: windowInfo, for: application)
+            ),
+            isComplete: true
         )
     }
 

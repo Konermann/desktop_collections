@@ -24,6 +24,34 @@ struct SwitcherSpaceLocation: Equatable {
     var label: String
 }
 
+enum SwitcherCollectionWindowPresence: Equatable {
+    case present
+    case absent
+    case unknown
+}
+
+enum SwitcherWindowPresenceResolver {
+    static func presence(
+        expectedSpaceIDs: Set<SpaceID>,
+        reportedWindowSpaceIDs: [[SpaceID]?]
+    ) -> SwitcherCollectionWindowPresence {
+        guard !expectedSpaceIDs.isEmpty else {
+            return .unknown
+        }
+
+        if reportedWindowSpaceIDs.contains(where: { reportedSpaceIDs in
+            guard let reportedSpaceIDs else {
+                return false
+            }
+            return !Set(reportedSpaceIDs).isDisjoint(with: expectedSpaceIDs)
+        }) {
+            return .present
+        }
+
+        return reportedWindowSpaceIDs.contains(where: { $0 == nil }) ? .unknown : .absent
+    }
+}
+
 struct SwitcherPlacementStatusFormatter {
     var locationForSpaceID: (SpaceID) -> SwitcherSpaceLocation?
 

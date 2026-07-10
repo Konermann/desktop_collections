@@ -119,7 +119,20 @@ final class SwitcherActivationController {
         let item = app.switcherCoordinator.items[app.switcherCoordinator.selectedIndex]
         let collectionIndex = app.switcherCoordinator.selectedCollectionIndex
         let targetApplication = switcherRunningApplication(for: item)
+        let finderCollectionIndex = targetApplication.flatMap {
+            finderCollectionIndexIfNewWindowIsNeeded(for: $0, selectedCollectionIndex: collectionIndex)
+        }
         hideWindowSwitcher(restoreFocus: false)
+
+        if let targetApplication,
+           let finderCollectionIndex {
+            openFinderWindow(
+                for: targetApplication,
+                item: item,
+                collectionIndex: finderCollectionIndex
+            )
+            return
+        }
 
         if targetApplication != nil {
             if activateSwitcherItem(item, updateStatusOnFailure: true) {
@@ -152,6 +165,78 @@ final class SwitcherActivationController {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: activate)
         } else {
             activate()
+        }
+    }
+
+    private func finderCollectionIndexIfNewWindowIsNeeded(
+        for application: NSRunningApplication,
+        selectedCollectionIndex: Int
+    ) -> Int? {
+        guard application.bundleIdentifier == "com.apple.finder",
+              let collectionIndex = effectiveCollectionIndex(at: selectedCollectionIndex),
+              app.switcherCoordinator.rows.indices.contains(collectionIndex) else {
+            return nil
+        }
+
+        let configuration = app.switcherCoordinator.rows[collectionIndex].configuration
+        let presence = app.switcherCoordinator.placementController.switcherWindowPresence(
+            for: application,
+            in: configuration
+        )
+        spacesetsDebugLog(
+            "Finder collection window presence=\(String(describing: presence)) collection=\(configuration.name)",
+            category: "Switcher"
+        )
+        return presence == .absent ? collectionIndex : nil
+    }
+
+    private func effectiveCollectionIndex(at selectedIndex: Int) -> Int? {
+        guard app.switcherCoordinator.rows.indices.contains(selectedIndex) else {
+            return nil
+        }
+
+        let selectedRow = app.switcherCoordinator.rows[selectedIndex]
+        guard selectedRow.isEverywhereRow else {
+            return selectedIndex
+        }
+
+        return app.switcherCoordinator.rows.firstIndex { row in
+            !row.isEverywhereRow && row.configuration.id == app.settings.selectedConfigurationID
+        }
+    }
+
+    private func openFinderWindow(
+        for application: NSRunningApplication,
+        item: SwitcherItem,
+        collectionIndex: Int
+    ) {
+        let didApplyCollection = applySwitcherCollectionIfNeeded(
+            at: collectionIndex,
+            targetApplication: nil,
+            force: true
+        )
+        let reopen = { [weak self, application, item] in
+            guard let self else {
+                return
+            }
+
+            if self.app.switcherCoordinator.activationService.reopenApplication(application) {
+                self.markApplicationUsed(application)
+                self.markSwitcherItemUsed(item)
+                spacesetsDebugLog("opened Finder window in selected collection", category: "Switcher")
+            } else {
+                _ = self.activateRunningSwitcherApplication(
+                    application,
+                    item: item,
+                    updateStatusOnFailure: true
+                )
+            }
+        }
+
+        if didApplyCollection {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: reopen)
+        } else {
+            reopen()
         }
     }
 
