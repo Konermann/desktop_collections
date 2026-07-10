@@ -37,6 +37,22 @@ func testSwitcherSearchRanksPrefixesAndDeduplicates() throws {
     try expect(results.filter { $0.id == "code" }.count == 1, "search should deduplicate apps shared by both sources")
 }
 
+func testSwitcherIconSourcePrefersResolvedBundle() throws {
+    let codexPath = "/Applications/Codex.app"
+    let item = SwitcherItem(
+        id: "com.openai.codex",
+        name: "Codex",
+        application: nil,
+        launchURL: URL(fileURLWithPath: "/Applications/Other.app"),
+        iconPath: codexPath
+    )
+    let preferredPath = SwitcherIconSourceResolver.preferredPath(for: item) { path in
+        path == codexPath || path == "/Applications/Other.app"
+    }
+
+    try expect(preferredPath == codexPath, "the resolved app bundle should own the switcher icon")
+}
+
 func testSwitcherRowsMergedMode() throws {
     let rows = makeRows(mode: .mergedIntoCollections)
     try expect(rows.count == 2, "merged mode should only render collection rows")
@@ -273,8 +289,8 @@ func testSwitcherLayoutScalesUpWithoutWrapping() throws {
 
     let metrics = engine.metrics()
 
-    try expect(metrics.currentAppearance.itemSize.width > 98, "few apps should allow current row icons to grow")
-    try expect(metrics.currentAppearance.itemSize.width <= 196.01, "current row icons should stay within the 2x cap")
+    try expect(metrics.currentAppearance.itemSize.width > 112, "few apps should allow current row icons to grow")
+    try expect(metrics.currentAppearance.itemSize.width <= 224.01, "current row icons should stay within the 2x cap")
     try expect(metrics.iconColumns >= 3, "scaling should preserve the base one-row column count")
     try expect(metrics.panelWidth <= 1520, "panel should fit within visible width minus margin")
 }
@@ -290,7 +306,7 @@ func testSwitcherLayoutShrinksBeforeAddingRows() throws {
 
     let metrics = engine.metrics()
 
-    try expect(abs(metrics.currentAppearance.itemSize.width - 98) < 0.01, "narrow layouts should stay at base scale before wrapping")
+    try expect(abs(metrics.currentAppearance.itemSize.width - 112) < 0.01, "narrow layouts should stay at base scale before wrapping")
     try expect(metrics.iconColumns >= 1, "narrow layouts should still expose at least one column")
     try expect(metrics.panelWidth <= 340.01, "panel should fit within the narrow visible width margin")
     try expect(metrics.panelHeight <= 180.01, "panel should fit within the constrained visible height margin")

@@ -14,6 +14,8 @@ struct SwitcherRowAppearance {
     var itemSize: NSSize
     var imageSize: CGFloat
     var titleFont: NSFont
+    var appNameFont: NSFont
+    var appNameLabelWidth: CGFloat
     var placementFontSize: CGFloat
     var placementLabelWidth: CGFloat
     var horizontalSpacing: CGFloat
@@ -166,11 +168,13 @@ struct SwitcherLayoutEngine {
     static func rowAppearance(isCurrent: Bool, scale: CGFloat = 1) -> SwitcherRowAppearance {
         if isCurrent {
             return SwitcherRowAppearance(
-                itemSize: NSSize(width: 98 * scale, height: 108 * scale),
+                itemSize: NSSize(width: 112 * scale, height: 126 * scale),
                 imageSize: 64 * scale,
                 titleFont: .systemFont(ofSize: 15 * scale, weight: .semibold),
+                appNameFont: .systemFont(ofSize: 11, weight: .medium),
+                appNameLabelWidth: 104 * scale,
                 placementFontSize: 9 * scale,
-                placementLabelWidth: 88 * scale,
+                placementLabelWidth: 104 * scale,
                 horizontalSpacing: 14 * scale,
                 verticalSpacing: 8 * scale,
                 contentSpacing: 4 * scale
@@ -178,11 +182,13 @@ struct SwitcherLayoutEngine {
         }
 
         return SwitcherRowAppearance(
-            itemSize: NSSize(width: 56, height: 62),
+            itemSize: NSSize(width: 68, height: 78),
             imageSize: 37,
             titleFont: .systemFont(ofSize: 12, weight: .medium),
+            appNameFont: .systemFont(ofSize: 8, weight: .medium),
+            appNameLabelWidth: 62,
             placementFontSize: 7,
-            placementLabelWidth: 50,
+            placementLabelWidth: 62,
             horizontalSpacing: 8,
             verticalSpacing: 5,
             contentSpacing: 2

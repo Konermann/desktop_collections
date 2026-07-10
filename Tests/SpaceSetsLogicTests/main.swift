@@ -14,6 +14,7 @@ do {
     try suite.run("switcher hidden mode keeps everywhere search items", testSwitcherHiddenModeKeepsEverywhereSearchItems)
     try suite.run("switcher search includes everywhere apps", testSwitcherSearchIncludesEverywhereApps)
     try suite.run("switcher search ranks prefixes", testSwitcherSearchRanksPrefixesAndDeduplicates)
+    try suite.run("switcher icon source prefers resolved bundle", testSwitcherIconSourcePrefersResolvedBundle)
     try suite.run("switcher row merged mode", testSwitcherRowsMergedMode)
     try suite.run("switcher row top mode", testSwitcherRowsTopMode)
     try suite.run("switcher row blocklist filtering", testSwitcherRowsBlocklistFiltering)
