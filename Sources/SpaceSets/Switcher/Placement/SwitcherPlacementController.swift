@@ -127,20 +127,13 @@ final class SwitcherPlacementController {
     func scheduleSwitcherPlacementStatusRefresh() {
         DispatchQueue.main.async { [weak self] in
             guard let self,
-                  self.app.switcherCoordinator.panel?.isVisible == true else {
+                  self.app.switcherCoordinator.renderer.panel?.isVisible == true else {
                 return
             }
 
-            let profiler = SpaceSetsProfiler(
-                "Switcher.refreshPlacementAfterShow",
-                metadata: "rows=\(self.app.switcherCoordinator.rows.count)"
-            )
             self.app.invalidateSwitcherPlacementStatusCache()
-            profiler.measure("unexpected_apps") {
-                self.app.switcherCoordinator.unexpectedAppsController.refreshUnexpectedlyPresentApps()
-            }
+            self.app.switcherCoordinator.unexpectedAppsController.refreshUnexpectedlyPresentApps()
             let displayedRows = self.app.switcherCoordinator.renderingController.displayedSwitcherRows()
-            let appCount = displayedRows.reduce(0) { $0 + $1.row.items.count }
             for displayedRow in displayedRows {
                 guard !displayedRow.row.isEverywhereRow else {
                     continue
@@ -157,7 +150,6 @@ final class SwitcherPlacementController {
             }
             self.app.switcherCoordinator.renderingController.renderSwitcherItems()
             self.app.switcherCoordinator.renderingController.showSwitcherPanel()
-            profiler.end("result=ok apps=\(appCount)")
         }
     }
 

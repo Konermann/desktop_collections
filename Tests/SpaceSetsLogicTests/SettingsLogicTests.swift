@@ -71,7 +71,7 @@ func requireShortcut(_ desktopNumber: Int) throws -> (keyCode: CGKeyCode, usesOp
     return descriptor
 }
 
-func testSettingsSchemaMigration() throws {
+func testSettingsDefaultsAreBackfilled() throws {
     let configurationID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
     let json = """
     {
@@ -88,12 +88,9 @@ func testSettingsSchemaMigration() throws {
     }
     """
     var settings = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
-    try expect(settings.schemaVersion == 0, "missing schemaVersion should decode as legacy schema 0")
 
     SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
 
-    try expect(settings.schemaVersion == AppSettings.currentSchemaVersion, "migration should stamp current schema version")
-    try expect(settings.switcherCollectionAppsAreManual == true, "legacy app assignment mode should migrate to manual")
     try expect(settings.windowSwitcherShortcut == .defaultWindowSwitcher, "legacy window switcher shortcut should default to Option+Tab")
     try expect(settings.restoreShortcut == .defaultRestore, "restore shortcut should be backfilled")
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
@@ -184,8 +181,6 @@ func testSettingsServiceShortcutConflicts() throws {
     } catch SettingsMutationError.duplicateShortcut {
     }
 
-    try service.setShortcut(.defaultNext, for: .nativeCommandTab)
-    try expect(service.current.nativeCommandTabShortcut == .defaultNext, "inactive stored shortcut may duplicate active shortcuts")
 }
 
 func testSettingsServiceEveryCollectionAssignmentWins() throws {

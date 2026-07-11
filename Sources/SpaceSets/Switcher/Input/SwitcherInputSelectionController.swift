@@ -9,7 +9,7 @@ final class SwitcherInputSelectionController {
     }
 
     func installSwitcherKeyMonitor() {
-        app.switcherCoordinator.session.inputController.install(
+        app.switcherCoordinator.inputController.install(
             handleKey: { [weak self] event in
                 self?.handleSwitcherKey(event) == true
             },
@@ -32,14 +32,14 @@ final class SwitcherInputSelectionController {
     }
 
     func recordSwitcherMouseMovement(_ event: NSEvent) {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
         app.switcherCoordinator.lastMouseMovementTime = event.timestamp
     }
 
     var shouldHonorSwitcherHover: Bool {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return false
         }
         return ProcessInfo.processInfo.systemUptime - app.switcherCoordinator.lastMouseMovementTime < 0.35
@@ -47,14 +47,14 @@ final class SwitcherInputSelectionController {
 
     func resetSwitcherModifierStateFromCurrentFlags() {
         let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        app.switcherCoordinator.session.modifierStateMachine.reset(
+        app.switcherCoordinator.modifierStateMachine.reset(
             commandDown: flags.contains(.command),
             optionDown: flags.contains(.option)
         )
     }
 
     func handleSwitcherModifierFlags(_ event: NSEvent) {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
 
@@ -62,7 +62,7 @@ final class SwitcherInputSelectionController {
         let commandDown = flags.contains(.command)
         let optionDown = flags.contains(.option)
 
-        let actions = app.switcherCoordinator.session.modifierStateMachine.actions(
+        let actions = app.switcherCoordinator.modifierStateMachine.actions(
             commandDown: commandDown,
             optionDown: optionDown,
             selectedRowIsEverywhere: app.switcherCoordinator.renderingController.selectedSwitcherRow()?.isEverywhereRow == true
@@ -76,7 +76,7 @@ final class SwitcherInputSelectionController {
     }
 
     func handleSwitcherKey(_ event: NSEvent) -> Bool {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return false
         }
 
@@ -170,7 +170,7 @@ final class SwitcherInputSelectionController {
     }
 
     func handleSwitcherScroll(_ event: NSEvent) {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
 
@@ -253,7 +253,7 @@ final class SwitcherInputSelectionController {
         if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing {
             _ = app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: app.switcherCoordinator.selectedCollectionIndex)
         }
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
 
@@ -388,7 +388,8 @@ final class SwitcherInputSelectionController {
         app.switcherCoordinator.previewedApplication = application
         app.switcherCoordinator.isPreviewActivation = true
         if app.switcherCoordinator.appOrderSnapshot.isEmpty {
-            app.switcherCoordinator.stateController.captureSwitcherAppOrderSnapshot()
+            app.switcherCoordinator.appOrderSnapshot =
+                app.switcherCoordinator.activationService.captureAppOrderSnapshot()
         }
         guard app.switcherCoordinator.activationController.activateApplicationForSwitcher(application) else {
             app.switcherCoordinator.isPreviewActivation = false

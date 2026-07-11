@@ -116,10 +116,10 @@ final class SwitcherAppIdentityCacheController {
     }
 
     func parallShortcutApps() -> [ParallShortcutApp] {
-        ParallShortcutScanner.shortcutApps(cache: &app.switcherCoordinator.parallShortcutAppsCache)
+        ParallShortcutScanner.shortcutApps(cache: &app.switcherCoordinator.appIdentityService.parallShortcutAppsCache)
     }
 
     func clearSwitcherAppIdentityCaches() {
-        app.switcherCoordinator.session.appIdentityService.clearCaches()
+        app.switcherCoordinator.appIdentityService.clearCaches()
     }
 }

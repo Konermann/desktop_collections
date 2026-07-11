@@ -24,10 +24,6 @@ struct SwitcherModelBuilder {
     var sortItems: (SwitcherItem, SwitcherItem) -> Bool
     var equivalentStoredIDs: (String) -> Set<String> = { [$0] }
 
-    func buildRows() -> [SwitcherCollectionRow] {
-        buildModel().rows
-    }
-
     func buildModel() -> SwitcherCollectionModel {
         let validCollectionIDs = Set(configurations.map { $0.id.uuidString })
         let sharedEntries = (collectionApps[everyCollectionKey] ?? [])
@@ -113,33 +109,19 @@ struct SwitcherModelBuilder {
     }
 
     private func isRunningItem(_ candidate: SwitcherModelRunningItem, assignedBy storedIDs: Set<String>) -> Bool {
-        for storedID in storedIDs {
-            let storedIDSet = storedIDsEquivalent(to: storedID)
-            if storedIDSet.contains(candidate.id) || !candidate.aliases.isDisjoint(with: storedIDSet) {
-                return true
-            }
-
-            if runningItem(forStoredID: storedID)?.id == candidate.id {
-                return true
-            }
+        storedIDs.contains { storedID in
+            runningItem(forStoredID: storedID)?.id == candidate.id
         }
-
-        return false
     }
 
     private func runningItem(forStoredID storedID: String) -> SwitcherModelRunningItem? {
         let storedIDSet = storedIDsEquivalent(to: storedID)
-        if let directMatch = runningItems.first(where: { storedIDSet.contains($0.id) }) {
-            return directMatch
-        }
-
-        let aliasMatches = runningItems.filter { item in
-            !item.aliases.isDisjoint(with: storedIDSet)
-        }
-        guard aliasMatches.count == 1 else {
-            return nil
-        }
-        return aliasMatches.first
+        return SwitcherIdentityMatcher.uniqueMatch(
+            for: storedIDSet,
+            in: runningItems,
+            id: \.id,
+            aliases: \.aliases
+        )
     }
 
     private func storedIDsEquivalent(to storedID: String) -> Set<String> {

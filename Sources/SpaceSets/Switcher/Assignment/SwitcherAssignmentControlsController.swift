@@ -9,94 +9,67 @@ final class SwitcherAssignmentControlsController: NSObject {
     }
 
     func refreshSwitcherBlocklistControls() {
-        let profiler = SpaceSetsProfiler("SettingsWindow.refreshSwitcherBlocklist")
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
         guard app.settingsUI.appSwitcher.blocklistPopup != nil,
               app.settingsUI.appSwitcher.blocklistAddButton != nil,
               app.settingsUI.appSwitcher.blocklistStack != nil else {
-            profileResult = "result=no_controls"
             return
         }
 
         app.settingsUI.appSwitcher.blocklistPopup.removeAllItems()
-        let candidates = profiler.measure("candidate_entries") {
-            app.switcherCoordinator.blocklistController.switcherBlocklistCandidateEntries()
-        }
+        let candidates = app.switcherCoordinator.blocklistController.switcherBlocklistCandidateEntries()
         if candidates.isEmpty {
             app.settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: "No visible apps to hide")
             app.settingsUI.appSwitcher.blocklistPopup.isEnabled = false
             app.settingsUI.appSwitcher.blocklistAddButton.isEnabled = false
         } else {
-            profiler.measure("populate_popup", metadata: "candidates=\(candidates.count)") {
-                for (entry, application) in candidates {
-                    app.settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: entry.name)
-                    let item = app.settingsUI.appSwitcher.blocklistPopup.lastItem
-                    item?.representedObject = entry
-                    item?.image = app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: application)
-                }
+            for (entry, application) in candidates {
+                app.settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: entry.name)
+                let item = app.settingsUI.appSwitcher.blocklistPopup.lastItem
+                item?.representedObject = entry
+                item?.image = app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: application)
             }
             app.settingsUI.appSwitcher.blocklistPopup.isEnabled = true
             app.settingsUI.appSwitcher.blocklistAddButton.isEnabled = true
         }
 
-        profiler.measure("rebuild_rows") {
-            app.switcherCoordinator.blocklistController.rebuildSwitcherBlocklistRows()
-        }
-        profileResult = "result=ok candidates=\(candidates.count)"
+        app.switcherCoordinator.blocklistController.rebuildSwitcherBlocklistRows()
     }
 
     func refreshSwitcherAssignmentControls() {
-        let profiler = SpaceSetsProfiler("SettingsWindow.refreshSwitcherAssignment")
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
         guard app.settingsUI.appSwitcher.assignmentCandidateGrid != nil,
               app.settingsUI.appSwitcher.assignmentCollectionStack != nil,
               app.settingsUI.appSwitcher.assignmentToggleAllButton != nil,
               app.settingsUI.appSwitcher.assignmentAddHighlightedButton != nil,
               app.settingsUI.appSwitcher.assignmentClearHighlightsButton != nil,
               app.settingsUI.appSwitcher.assignmentStack != nil else {
-            profileResult = "result=no_controls"
             return
         }
 
         let checkedCollectionIDs = app.switcherCoordinator.assignmentRowsController.selectedSwitcherAssignmentCollectionIDs()
-        let runningRecords = profiler.measure("running_records") {
-            app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
-        }
-        let candidates = profiler.measure("candidate_entries") {
-            app.switcherCoordinator.assignmentRowsController.switcherAssignmentCandidateEntries(runningRecords: runningRecords)
-        }
+        let runningRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
+        let candidates = app.switcherCoordinator.assignmentRowsController.switcherAssignmentCandidateEntries(
+            runningRecords: runningRecords
+        )
         let availableIDs = Set(candidates.map { $0.0.id })
         app.switcherCoordinator.highlightedAssignmentAppIDs.formIntersection(availableIDs)
 
-        profiler.measure("populate_candidate_grid", metadata: "candidates=\(candidates.count)") {
-            app.settingsUI.appSwitcher.assignmentCandidateGrid.items = candidates.map { entry, application in
-                let appEntry = entry
-                return SwitcherAppGridItem(
-                    id: appEntry.id,
-                    title: appEntry.name,
-                    icon: app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: application),
-                    isHighlighted: app.switcherCoordinator.highlightedAssignmentAppIDs.contains(appEntry.id),
-                    toolTip: "Click to highlight \(appEntry.name) for batch assignment.",
-                    removeToolTip: nil,
-                    onActivate: { [weak self] in
-                        self?.app.switcherCoordinator.assignmentActionsController.toggleHighlightedSwitcherAssignmentApp(appEntry)
-                    },
-                    onRemove: nil
-                )
-            }
+        app.settingsUI.appSwitcher.assignmentCandidateGrid.items = candidates.map { entry, application in
+            let appEntry = entry
+            return SwitcherAppGridItem(
+                id: appEntry.id,
+                title: appEntry.name,
+                icon: app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: application),
+                isHighlighted: app.switcherCoordinator.highlightedAssignmentAppIDs.contains(appEntry.id),
+                toolTip: "Click to highlight \(appEntry.name) for batch assignment.",
+                removeToolTip: nil,
+                onActivate: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController.toggleHighlightedSwitcherAssignmentApp(appEntry)
+                },
+                onRemove: nil
+            )
         }
 
-        profiler.measure("rebuild_collection_checkboxes", metadata: "checked=\(checkedCollectionIDs.count)") {
-            rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
-        }
+        rebuildSwitcherAssignmentCollectionCheckboxes(checkedCollectionIDs: checkedCollectionIDs)
         app.settingsUI.appSwitcher.assignmentToggleAllButton.isEnabled = !app.settings.configurations.isEmpty
         app.settingsUI.appSwitcher.assignmentAddHighlightedButton.isEnabled =
             !app.switcherCoordinator.highlightedAssignmentAppIDs.isEmpty &&
@@ -104,13 +77,8 @@ final class SwitcherAssignmentControlsController: NSObject {
         app.settingsUI.appSwitcher.assignmentClearHighlightsButton.isEnabled =
             !app.switcherCoordinator.highlightedAssignmentAppIDs.isEmpty
 
-        profiler.measure("rebuild_assignment_rows") {
-            app.switcherCoordinator.assignmentRowsController.rebuildSwitcherAssignmentRows(runningRecords: runningRecords)
-        }
-        profiler.measure("schedule_layout") {
-            app.settingsWindowCoordinator.scheduleSettingsTabLayout()
-        }
-        profileResult = "result=ok candidates=\(candidates.count) highlighted=\(app.switcherCoordinator.highlightedAssignmentAppIDs.count)"
+        app.switcherCoordinator.assignmentRowsController.rebuildSwitcherAssignmentRows(runningRecords: runningRecords)
+        app.settingsWindowCoordinator.scheduleSettingsTabLayout()
     }
 
     @objc func toggleAllSwitcherAssignmentCollections(_ sender: Any?) {

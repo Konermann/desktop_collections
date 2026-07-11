@@ -86,13 +86,6 @@ final class ShortcutSettingsController {
         return true
     }
 
-    func setNativeCommandTabShortcut(_ shortcut: KeyboardShortcut) -> Bool {
-        try? app.settingsService.setShortcut(shortcut, for: .nativeCommandTab)
-        app.saveSettings()
-        app.setStatus("Old Cmd+Tab shortcut saved as \(shortcut.displayName). It is not active yet.")
-        return true
-    }
-
     func activeShortcuts(excluding excludedShortcut: KeyboardShortcut) -> [KeyboardShortcut] {
         app.settingsService.activeShortcuts().filter { $0 != excludedShortcut }
     }
@@ -102,8 +95,7 @@ final class ShortcutSettingsController {
               app.settingsUI.nextShortcutField != nil,
               app.settingsUI.showShortcutField != nil,
               app.settingsUI.restoreShortcutField != nil,
-              app.settingsUI.windowSwitcherShortcutField != nil,
-              app.settingsUI.nativeCommandTabShortcutField != nil else {
+              app.settingsUI.windowSwitcherShortcutField != nil else {
             return
         }
 
@@ -112,7 +104,6 @@ final class ShortcutSettingsController {
         app.settingsUI.showShortcutField.setShortcut(app.hotKeyCoordinator.currentShowShortcut)
         app.settingsUI.restoreShortcutField.setShortcut(app.hotKeyCoordinator.currentRestoreShortcut)
         app.settingsUI.windowSwitcherShortcutField.setShortcut(app.hotKeyCoordinator.currentWindowSwitcherShortcut)
-        app.settingsUI.nativeCommandTabShortcutField.setShortcut(app.hotKeyCoordinator.currentNativeCommandTabShortcut)
     }
 
     func makeShortcutsTab() -> NSView {
@@ -217,24 +208,6 @@ final class ShortcutSettingsController {
         switcherRow.addArrangedSubview(formLabel("Switcher"))
         switcherRow.addArrangedSubview(app.settingsUI.windowSwitcherShortcutField)
         stack.addArrangedSubview(switcherRow)
-
-        let nativeRow = horizontalRow()
-        app.settingsUI.nativeCommandTabShortcutField = shortcutField()
-        app.settingsUI.nativeCommandTabShortcutField.toolTip =
-            "Stored for a future native Cmd+Tab replacement. This shortcut is configurable but not active yet."
-        app.settingsUI.nativeCommandTabShortcutField.onBeginRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.unregisterHotKeys()
-        }
-        app.settingsUI.nativeCommandTabShortcutField.onEndRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.registerHotKeys()
-            self?.refreshShortcutFields()
-        }
-        app.settingsUI.nativeCommandTabShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setNativeCommandTabShortcut(shortcut) ?? false
-        }
-        nativeRow.addArrangedSubview(formLabel("Old Cmd+Tab"))
-        nativeRow.addArrangedSubview(app.settingsUI.nativeCommandTabShortcutField)
-        stack.addArrangedSubview(nativeRow)
 
         return stack
     }

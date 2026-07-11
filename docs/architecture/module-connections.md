@@ -36,7 +36,7 @@ flowchart TB
     DIAGNOSTICS --> SETTINGS
 
     subgraph SW["App switcher subsystem"]
-        SWITCHER --> SESSION["SwitcherSessionState<br/>ephemeral rows, selection, caches"]
+        SWITCHER --> SESSION["Coordinator runtime state<br/>rows, selection, caches"]
         SWITCHER --> DISCOVERY["Discovery + identity"]
         DISCOVERY --> MODEL["SwitcherModelBuilder"]
         MODEL --> SESSION
@@ -88,7 +88,7 @@ flowchart LR
     JSON -->|launch load + migration| STORE
     STORE --> SERVICE
     SERVICE -->|AppCoordinator.settings| FEATURES["Collections, switcher, spaces, system"]
-    FEATURES -->|derived runtime model| SESSION["SwitcherSessionState + SpaceService caches"]
+    FEATURES -->|derived runtime model| SESSION["SwitcherCoordinator + SpaceService caches"]
 ```
 
 ## Legend
@@ -103,7 +103,6 @@ flowchart LR
 - [`AppCoordinator.swift`](../../Sources/SpaceSets/App/AppCoordinator.swift) is the composition root. [`AppDelegate.swift`](../../Sources/SpaceSets/App/AppDelegate.swift) only forwards application lifecycle events.
 - Settings UI is a SwiftUI shell hosting AppKit tab content: [`SettingsWindowCoordinator.swift`](../../Sources/SpaceSets/Settings/SettingsWindowCoordinator.swift) routes each tab to its owning controller.
 - Persistent configuration has one main path: controllers mutate [`SettingsService.swift`](../../Sources/SpaceSets/Settings/SettingsService.swift), which delegates JSON persistence and migration to [`SettingsStore.swift`](../../Sources/SpaceSets/Settings/SettingsStore.swift).
-- Switcher runtime state is centralized in [`SwitcherSessionState.swift`](../../Sources/SpaceSets/Switcher/State/SwitcherSessionState.swift); [`SwitcherCoordinator.swift`](../../Sources/SpaceSets/Switcher/State/SwitcherCoordinator.swift) owns the specialized discovery, input, rendering, placement, activation, search, and assignment controllers.
+- [`SwitcherCoordinator.swift`](../../Sources/SpaceSets/Switcher/State/SwitcherCoordinator.swift) directly owns switcher runtime state and the specialized discovery, input, rendering, placement, activation, search, and assignment controllers.
 - Spaces are split between public/synthetic behavior in [`SpaceSwitcher.swift`](../../Sources/SpaceSets/Spaces/SpaceSwitcher.swift) and the private SkyLight/SLS plus Mission Control Accessibility boundary in [`HammerspoonSpaces.swift`](../../Sources/SpaceSets/Spaces/HammerspoonSpaces.swift).
 - App identity starts with `NSWorkspace`, then [`SwitcherDiscoveryController.swift`](../../Sources/SpaceSets/Switcher/Discovery/SwitcherDiscoveryController.swift) and the identity controllers reconcile bundle IDs, launch paths, running processes, and Parall shortcut metadata before [`SwitcherModelBuilder.swift`](../../Sources/SpaceSets/Switcher/Discovery/SwitcherModelBuilder.swift) builds collection rows.
-- [`YabaiWindowMover.swift`](../../Sources/SpaceSets/Spaces/YabaiWindowMover.swift) is currently isolated: no production module references it, while active switcher placement is read through `CGWindowList` and `HammerspoonSpaces`.

@@ -86,10 +86,6 @@ final class HotKeyCoordinator {
         app.settings.windowSwitcherShortcut ?? .defaultWindowSwitcher
     }
 
-    var currentNativeCommandTabShortcut: KeyboardShortcut {
-        app.settings.nativeCommandTabShortcut ?? .defaultNativeCommandTab
-    }
-
     var isEditingShortcut: Bool {
         guard let firstResponder = app.window?.firstResponder else {
             return false
@@ -100,8 +96,7 @@ final class HotKeyCoordinator {
             app.settingsUI.nextShortcutField,
             app.settingsUI.showShortcutField,
             app.settingsUI.restoreShortcutField,
-            app.settingsUI.windowSwitcherShortcutField,
-            app.settingsUI.nativeCommandTabShortcutField
+            app.settingsUI.windowSwitcherShortcutField
         ]
         return shortcutFields.contains { field in
             guard let field else {

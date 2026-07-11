@@ -9,8 +9,8 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func sortSwitcherApplications(_ lhs: NSRunningApplication, _ rhs: NSRunningApplication) -> Bool {
-        let lhsUsage = app.switcherCoordinator.stateController.usageScore(for: lhs)
-        let rhsUsage = app.switcherCoordinator.stateController.usageScore(for: rhs)
+        let lhsUsage = app.switcherCoordinator.activationController.usageScore(for: lhs)
+        let rhsUsage = app.switcherCoordinator.activationController.usageScore(for: rhs)
         if lhsUsage != rhsUsage {
             return lhsUsage > rhsUsage
         }
@@ -21,8 +21,8 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func sortSwitcherItems(_ lhs: SwitcherItem, _ rhs: SwitcherItem) -> Bool {
-        let lhsUsage = app.switcherCoordinator.stateController.usageScore(for: lhs)
-        let rhsUsage = app.switcherCoordinator.stateController.usageScore(for: rhs)
+        let lhsUsage = app.switcherCoordinator.activationController.usageScore(for: lhs)
+        let rhsUsage = app.switcherCoordinator.activationController.usageScore(for: rhs)
         if lhsUsage != rhsUsage {
             return lhsUsage > rhsUsage
         }
@@ -32,37 +32,6 @@ final class SwitcherAppIdentityLookupController {
         }
 
         return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-    }
-
-    func visibleSwitcherApplications(includeBlocked: Bool = false) -> [NSRunningApplication] {
-        let visibleWindowPIDs = app.switcherCoordinator.stateController.visibleApplicationProcessIDs()
-        return NSWorkspace.shared.runningApplications
-            .filter { application in
-                application.activationPolicy == .regular &&
-                    !application.isTerminated &&
-                    application.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
-                    visibleWindowPIDs.contains(application.processIdentifier) &&
-                    (includeBlocked || !isSwitcherBlocked(application))
-            }
-    }
-
-    func switcherBlocklistCandidateApplications() -> [NSRunningApplication] {
-        let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
-        let records = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
-        return records
-            .filter { !switcherRecord($0, isAssignedBy: blockedIDs, runningRecords: records) }
-            .map(\.application)
-            .sorted(by: sortSwitcherApplications)
-    }
-
-    func isSwitcherBlocked(_ application: NSRunningApplication) -> Bool {
-        let blockedIDs = Set(currentSwitcherBlocklist.map(\.id))
-        let runningRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
-        guard let currentRecord = runningRecords.first(where: { $0.application.processIdentifier == application.processIdentifier }) else {
-            return false
-        }
-
-        return switcherRecord(currentRecord, isAssignedBy: blockedIDs, runningRecords: runningRecords)
     }
 
     var currentSwitcherBlocklist: [SwitcherBlockedApp] {
@@ -157,7 +126,7 @@ final class SwitcherAppIdentityLookupController {
         for application: NSRunningApplication,
         stableID: String,
         shortcuts: [ParallShortcutApp],
-        processLine: String?
+        sanitizedIdentityLine: String?
     ) -> ParallShortcutApp? {
         let candidates = parallShortcutCandidates(
             for: application,
@@ -165,30 +134,13 @@ final class SwitcherAppIdentityLookupController {
             shortcuts: shortcuts
         )
         guard !candidates.isEmpty,
-              let processLine,
-              processLine != "-" else {
+              let sanitizedIdentityLine else {
             return nil
         }
 
-        let bundleMatches = candidates.filter { shortcut in
-            processLine.contains("__CFBundleIdentifier=\(shortcut.bundleID)") ||
-                processLine.contains("XPC_SERVICE_NAME=application.\(shortcut.bundleID).") ||
-                processLine.contains(shortcut.bundleID)
-        }
-        if bundleMatches.count == 1 {
-            return bundleMatches[0]
-        }
-
-        let pathMatches = candidates.filter { shortcut in
-            shortcutProcessMarkers(for: shortcut).contains { marker in
-                processLine.contains(marker)
-            }
-        }
-        if pathMatches.count == 1 {
-            return pathMatches[0]
-        }
-
-        return nil
+        let matchedBundleIDs = Set(sanitizedIdentityLine.split(whereSeparator: \.isWhitespace).map(String.init))
+        let matches = candidates.filter { matchedBundleIDs.contains($0.bundleID) }
+        return matches.count == 1 ? matches[0] : nil
     }
 
     func shortcutProcessMarkers(for shortcut: ParallShortcutApp) -> [String] {
@@ -302,36 +254,17 @@ final class SwitcherAppIdentityLookupController {
         }
     }
 
-    func switcherApplication(
-        forStoredID storedID: String,
-        runningRecords: [SwitcherRunningAppRecord],
-        runningAppsByID: [String: NSRunningApplication]
-    ) -> NSRunningApplication? {
-        for equivalentID in switcherEquivalentIdentifiers(forStoredID: storedID) {
-            if let application = runningAppsByID[equivalentID] {
-                return application
-            }
-        }
-
-        return switcherRunningRecord(forStoredID: storedID, runningRecords: runningRecords)?.application
-    }
-
     func switcherRunningRecord(
         forStoredID storedID: String,
         runningRecords: [SwitcherRunningAppRecord]
     ) -> SwitcherRunningAppRecord? {
         let identifiers = switcherEquivalentIdentifiers(forStoredID: storedID)
-        if let directMatch = runningRecords.first(where: { identifiers.contains($0.id) }) {
-            return directMatch
-        }
-
-        let aliasMatches = runningRecords.filter { record in
-            !record.aliases.isDisjoint(with: identifiers)
-        }
-        guard aliasMatches.count == 1 else {
-            return nil
-        }
-        return aliasMatches.first
+        return SwitcherIdentityMatcher.uniqueMatch(
+            for: identifiers,
+            in: runningRecords,
+            id: \.id,
+            aliases: \.aliases
+        )
     }
 
     func switcherRunningApplication(
@@ -367,14 +300,31 @@ final class SwitcherAppIdentityLookupController {
         isAssignedBy storedIDs: Set<String>,
         runningRecords: [SwitcherRunningAppRecord]
     ) -> Bool {
-        for storedID in storedIDs {
+        storedIDs.contains { storedID in
             let identifiers = switcherEquivalentIdentifiers(forStoredID: storedID)
-            if identifiers.contains(record.id) || !record.aliases.isDisjoint(with: identifiers) {
-                return true
-            }
+            return SwitcherIdentityMatcher.uniqueMatch(
+                for: identifiers,
+                in: runningRecords,
+                id: \.id,
+                aliases: \.aliases
+            )?.id == record.id
         }
+    }
 
-        return false
+    func recordsNotAssigned(
+        in records: [SwitcherRunningAppRecord],
+        storedIDs: Set<String>
+    ) -> [SwitcherRunningAppRecord] {
+        records.filter { !switcherRecord($0, isAssignedBy: storedIDs, runningRecords: records) }
+    }
+
+    func sortedCandidateRecords(
+        in records: [SwitcherRunningAppRecord],
+        excluding storedIDs: Set<String>
+    ) -> [SwitcherRunningAppRecord] {
+        recordsNotAssigned(in: records, storedIDs: storedIDs).sorted {
+            sortSwitcherApplications($0.application, $1.application)
+        }
     }
 
     func switcherAppName(for record: SwitcherRunningAppRecord) -> String {
@@ -386,7 +336,7 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherAppName(for application: NSRunningApplication) -> String {
-        if let override = app.switcherCoordinator.displayNameByPID[application.processIdentifier] {
+        if let override = app.switcherCoordinator.appIdentityService.displayNameByPID[application.processIdentifier] {
             return override
         }
 
@@ -398,7 +348,7 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherIcon(for application: NSRunningApplication) -> NSImage? {
-        if let iconPath = app.switcherCoordinator.iconPathByPID[application.processIdentifier],
+        if let iconPath = app.switcherCoordinator.appIdentityService.iconPathByPID[application.processIdentifier],
            FileManager.default.fileExists(atPath: iconPath) {
             return NSWorkspace.shared.icon(forFile: iconPath)
         }

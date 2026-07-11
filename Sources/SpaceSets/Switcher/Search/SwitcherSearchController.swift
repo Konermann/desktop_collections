@@ -10,11 +10,11 @@ final class SwitcherSearchController {
     }
 
     var isActive: Bool {
-        !app.switcherCoordinator.session.searchQuery.isEmpty
+        !app.switcherCoordinator.searchQuery.isEmpty
     }
 
     var query: String {
-        app.switcherCoordinator.session.searchQuery
+        app.switcherCoordinator.searchQuery
     }
 
     func append(_ text: String) {
@@ -26,7 +26,7 @@ final class SwitcherSearchController {
         if !isActive {
             app.switcherCoordinator.inputSelectionController.rememberSelectedSwitcherIndexForCurrentCollection()
         }
-        app.switcherCoordinator.session.searchQuery.append(contentsOf: text)
+        app.switcherCoordinator.searchQuery.append(contentsOf: text)
         refreshSelection()
     }
 
@@ -35,7 +35,7 @@ final class SwitcherSearchController {
             return
         }
 
-        app.switcherCoordinator.session.searchQuery.removeLast()
+        app.switcherCoordinator.searchQuery.removeLast()
         if isActive {
             refreshSelection()
         } else {
@@ -45,14 +45,14 @@ final class SwitcherSearchController {
     }
 
     func resetSwitcherSearch() {
-        app.switcherCoordinator.session.searchQuery = ""
+        app.switcherCoordinator.searchQuery = ""
     }
 
     func results(for row: SwitcherCollectionRow) -> [SwitcherItem] {
         SwitcherSearchEngine.results(
             query: query,
             collectionItems: row.items,
-            everywhereItems: app.switcherCoordinator.session.everywhereItems
+            everywhereItems: app.switcherCoordinator.everywhereItems
         )
     }
 
@@ -60,10 +60,6 @@ final class SwitcherSearchController {
         app.switcherCoordinator.selectedIndex = 0
         app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
         renderSelection()
-        spacesetsDebugLog(
-            "switcher search query=\(query.debugDescription) matches=\(app.switcherCoordinator.items.count)",
-            category: "Switcher"
-        )
     }
 
     private func restoreSelectionAfterSearch() {
@@ -78,7 +74,7 @@ final class SwitcherSearchController {
     }
 
     private func renderSelection() {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
 

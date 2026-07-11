@@ -52,7 +52,7 @@ final class SwitcherOptionsController: NSObject {
         let mode = rawValue.flatMap(SwitcherEverywhereAppsDisplayMode.init(rawValue:)) ?? .hidden
         app.settingsService.setSwitcherEverywhereAppsDisplayMode(mode)
         app.saveSettings()
-        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterAssignmentChange()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterSettingsChange()
         app.setStatus(mode.statusText)
     }
 

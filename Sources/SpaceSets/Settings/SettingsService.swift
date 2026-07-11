@@ -13,11 +13,6 @@ enum ShortcutKind {
     case show
     case restore
     case windowSwitcher
-    case nativeCommandTab
-
-    var participatesInConflictChecks: Bool {
-        self != .nativeCommandTab
-    }
 }
 
 final class SettingsService {
@@ -172,8 +167,7 @@ final class SettingsService {
     }
 
     func setShortcut(_ shortcut: KeyboardShortcut, for kind: ShortcutKind) throws {
-        if kind.participatesInConflictChecks,
-           activeShortcuts(excluding: kind).contains(shortcut) {
+        if activeShortcuts(excluding: kind).contains(shortcut) {
             throw SettingsMutationError.duplicateShortcut
         }
 
@@ -188,8 +182,6 @@ final class SettingsService {
             current.restoreShortcut = shortcut
         case .windowSwitcher:
             current.windowSwitcherShortcut = shortcut
-        case .nativeCommandTab:
-            current.nativeCommandTabShortcut = shortcut
         }
     }
 
@@ -273,7 +265,6 @@ final class SettingsService {
             }
         }
         current.switcherCollectionApps = collectionApps
-        current.switcherCollectionAppsAreManual = true
         return true
     }
 
@@ -300,7 +291,6 @@ final class SettingsService {
             collectionApps[collectionKey] = entries.sorted(by: Self.sortSwitcherKnownApps)
         }
         current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
-        current.switcherCollectionAppsAreManual = true
         return removedEntry
     }
 

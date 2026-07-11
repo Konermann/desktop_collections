@@ -26,17 +26,10 @@ final class SwitcherAssignmentRowsController {
 
     func switcherAssignmentCandidateEntries(runningRecords: [SwitcherRunningAppRecord]) -> [(SwitcherKnownApp, NSRunningApplication)] {
         let blockedIDs = Set(app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist.map(\.id))
-        let records = runningRecords
-            .filter {
-                !app.switcherCoordinator.appIdentityLookupController.switcherRecord(
-                    $0,
-                    isAssignedBy: blockedIDs,
-                    runningRecords: runningRecords
-                )
-            }
-            .sorted {
-                app.switcherCoordinator.appIdentityLookupController.sortSwitcherApplications($0.application, $1.application)
-            }
+        let records = app.switcherCoordinator.appIdentityLookupController.sortedCandidateRecords(
+            in: runningRecords,
+            excluding: blockedIDs
+        )
         app.switcherCoordinator.discoveryDiagnosticsController.logSwitcherDuplicateAppRecords(records, context: "assignment candidates")
         return records.map { record in
             (
@@ -65,7 +58,7 @@ final class SwitcherAssignmentRowsController {
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
         let iconRecords = runningRecords ?? app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
         let sharedEntries = (collectionApps[AppCoordinator.switcherEveryCollectionKey] ?? [])
-            .sorted(by: app.switcherCoordinator.stateController.sortSwitcherKnownApps)
+            .sorted(by: SettingsService.sortSwitcherKnownApps)
         let sharedIDs = Set(sharedEntries.map(\.id))
         var didAddAssignedApp = !sharedEntries.isEmpty
 
@@ -80,7 +73,7 @@ final class SwitcherAssignmentRowsController {
         for configuration in app.settings.configurations {
             let entries = (collectionApps[configuration.id.uuidString] ?? [])
                 .filter { !sharedIDs.contains($0.id) }
-                .sorted(by: app.switcherCoordinator.stateController.sortSwitcherKnownApps)
+                .sorted(by: SettingsService.sortSwitcherKnownApps)
             guard !entries.isEmpty else {
                 continue
             }

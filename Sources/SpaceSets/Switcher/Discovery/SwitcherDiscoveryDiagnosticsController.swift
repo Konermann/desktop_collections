@@ -102,7 +102,7 @@ final class SwitcherDiscoveryDiagnosticsController {
             )
         }
 
-        return app.switcherCoordinator.session.appIdentityService.processIdentityLines(
+        return app.switcherCoordinator.appIdentityService.processIdentityLines(
             forProcessIDs: processIDs,
             fetchMissing: fetchProcessEnvironmentLines(forProcessIDs:),
             sanitizeFetchedLine: { line in

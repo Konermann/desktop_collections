@@ -9,7 +9,7 @@ final class SwitcherUnexpectedAppsController {
     }
 
     func refreshUnexpectedlyPresentApps() {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
         if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
@@ -19,7 +19,7 @@ final class SwitcherUnexpectedAppsController {
         let baseItems = app.switcherCoordinator.rows
             .flatMap(\.items)
             .filter { $0.collectionRole == .assigned && $0.application != nil }
-        let everywhereItems = app.switcherCoordinator.session.everywhereItems
+        let everywhereItems = app.switcherCoordinator.everywhereItems
             .filter { $0.application != nil }
         let candidates = deduplicatedItems(baseItems + everywhereItems)
         let context = app.switcherCoordinator.placementController.switcherPlacementContext()

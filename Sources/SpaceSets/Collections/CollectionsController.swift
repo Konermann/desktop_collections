@@ -68,23 +68,14 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         let row = app.settings.configurations.indices.contains(clickedRow) ?
             clickedRow :
             app.settingsUI.collections.tableView.selectedRow
-        spacesetsDebugLog(
-            "editSelectedCollectionName clickedRow=\(clickedRow) selectedRow=\(app.settingsUI.collections.tableView.selectedRow) resolvedRow=\(row)",
-            category: "Collections"
-        )
         editCollectionName(at: row)
     }
 
     func editCollectionName(at row: Int) {
         guard app.settings.configurations.indices.contains(row) else {
-            spacesetsDebugLog("editCollectionName ignored invalid row=\(row)", category: "Collections")
             return
         }
 
-        spacesetsDebugLog(
-            "editCollectionName starting row=\(row) name=\(app.settings.configurations[row].name)",
-            category: "Collections"
-        )
         app.settingsUI.collections.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         editingCollectionNameRow = row
         isPreparingCollectionNameEdit = true
@@ -102,7 +93,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
                     makeIfNecessary: true
                   ) as? NSTextField else {
                 self?.isPreparingCollectionNameEdit = false
-                spacesetsDebugLog("editCollectionName failed to obtain field row=\(row)", category: "Collections")
                 return
             }
 
@@ -112,18 +102,10 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             self.app.window?.makeFirstResponder(field)
             field.selectText(nil)
             self.isPreparingCollectionNameEdit = false
-            spacesetsDebugLog(
-                "editCollectionName installed editor row=\(row) firstResponder=\(self.app.window?.firstResponder === field)",
-                category: "Collections"
-            )
         }
     }
 
     @objc func renameSelectedCollection(_ sender: Any?) {
-        spacesetsDebugLog(
-            "rename button action selectedRow=\(app.settingsUI.collections.tableView.selectedRow) selectedConfigIndex=\(selectedConfigurationIndex.map(String.init) ?? "<nil>")",
-            category: "Collections"
-        )
         let row: Int
         if app.settings.configurations.indices.contains(app.settingsUI.collections.tableView.selectedRow) {
             row = app.settingsUI.collections.tableView.selectedRow
@@ -143,14 +125,9 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
 
     func selectCollectionRow(_ row: Int) {
         guard app.settings.configurations.indices.contains(row) else {
-            spacesetsDebugLog("selectCollectionRow ignored invalid row=\(row)", category: "Collections")
             return
         }
 
-        spacesetsDebugLog(
-            "selectCollectionRow row=\(row) wasSelected=\(app.settingsUI.collections.tableView.selectedRow == row)",
-            category: "Collections"
-        )
         let wasSelected = app.settingsUI.collections.tableView.selectedRow == row
         app.settingsUI.collections.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         if wasSelected {
@@ -224,7 +201,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
 
         if field.identifier == AppCoordinator.collectionNameColumnID {
             if isPreparingCollectionNameEdit {
-                spacesetsDebugLog("ignored collection name end-edit while preparing editor row=\(field.tag)", category: "Collections")
                 return
             }
 
@@ -242,39 +218,22 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
     }
 
     func refreshAll() {
-        let profiler = SpaceSetsProfiler(
-            "SettingsWindow.refreshAll",
-            metadata: "uiReady=\(app.settingsUI.collections.tableView != nil && app.settingsUI.collections.monitorStack != nil) selectedTab=\(app.settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")"
-        )
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
         app.systemController.refreshStartAtLoginMenuItem()
         guard app.settingsUI.collections.tableView != nil,
               app.settingsUI.collections.monitorStack != nil else {
-            profileResult = "result=no_ui"
             return
         }
 
-        profiler.measure("refresh_common_controls") {
-            app.shortcutSettingsController.refreshShortcutFields()
-            app.switcherCoordinator.optionsController.refreshAutoHighlightControl()
-            app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
-            app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
-            app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
-        }
-        profiler.measure("refresh_collections_tab") {
-            refreshCollectionsTabControls()
-        }
+        app.shortcutSettingsController.refreshShortcutFields()
+        app.switcherCoordinator.optionsController.refreshAutoHighlightControl()
+        app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
+        app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
+        app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
+        refreshCollectionsTabControls()
         if app.settingsWindowCoordinator.isSelectedSettingsTab(.appSwitcher) {
-            profiler.measure("refresh_app_switcher_tab") {
-                app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
-                app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
-            }
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
         }
-        profileResult = "result=ok selectedTab=\(app.settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")"
     }
 
     func refreshCollectionsTabControls() {
@@ -367,7 +326,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
     func renameCollection(from field: NSTextField) {
         let row = field.tag
         guard app.settings.configurations.indices.contains(row) else {
-            spacesetsDebugLog("renameCollection invalid row=\(row)", category: "Collections")
             reloadCollectionTable()
             return
         }
@@ -375,7 +333,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         let requestedName = field.stringValue
         let trimmedName = requestedName.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentName = app.settings.configurations[row].name
-        spacesetsDebugLog("renameCollection row=\(row) current=\(currentName) new=\(trimmedName)", category: "Collections")
         guard !trimmedName.isEmpty else {
             reloadCollectionTable()
             app.setStatus("Collection names cannot be empty.", isError: true)

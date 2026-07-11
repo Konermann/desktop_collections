@@ -321,10 +321,6 @@ final class SpacesDiagnosticsController: NSObject {
         }
     }
 
-    func spacesSummary() throws -> String {
-        try app.spacesOutputFormatter.formattedSpacesOverview(includeMissionControlNames: false)
-    }
-
     func selectedSpaceScreenSpecifier() throws -> SpaceScreenSpecifier {
         guard let item = app.settingsUI.spacesScreenPopup.selectedItem,
               let number = item.representedObject as? NSNumber else {

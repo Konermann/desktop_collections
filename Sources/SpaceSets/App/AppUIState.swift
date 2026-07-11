@@ -34,7 +34,6 @@ final class AppUIState {
     var showShortcutField: ShortcutField!
     var restoreShortcutField: ShortcutField!
     var windowSwitcherShortcutField: ShortcutField!
-    var nativeCommandTabShortcutField: ShortcutField!
     var spacesScreenPopup: NSPopUpButton!
     var spacesSpaceIDField: NSTextField!
     var spacesWindowIDField: NSTextField!

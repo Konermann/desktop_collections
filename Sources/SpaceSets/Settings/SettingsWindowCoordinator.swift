@@ -11,12 +11,6 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
     }
 
     func buildWindow() {
-        let profiler = SpaceSetsProfiler("SettingsWindow.buildWindow")
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
         app.window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -32,10 +26,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
         app.settingsUI.settingsWindowController.onSelectionChanged = { [weak self] tab in
             self?.handleSettingsTabSelection(tab)
         }
-        profiler.measure("build_tab_cache") {
-            for tab in SettingsTab.allCases {
-                _ = ensureSettingsTabContent(for: tab)
-            }
+        for tab in SettingsTab.allCases {
+            _ = ensureSettingsTabContent(for: tab)
         }
 
         let rootView = SpaceSetsSettingsRootView(
@@ -46,13 +38,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         app.window.contentView = hostingView
 
-        profiler.measure("install_mouse_monitor") {
-            installSettingsWindowMouseMonitor()
-        }
-        profiler.measure("order_out") {
-            app.window.orderOut(nil)
-        }
-        profileResult = "result=ok tabs=\(SettingsTab.allCases.count)"
+        installSettingsWindowMouseMonitor()
+        app.window.orderOut(nil)
     }
 
     func installSettingsWindowMouseMonitor() {
@@ -169,47 +156,25 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
         }
         _ = ensureSettingsTabContent(for: selectedTab)
 
-        let profiler = SpaceSetsProfiler(
-            "SettingsWindow.refreshSelectedTabControls",
-            metadata: "tab=\(selectedTab.rawValue)"
-        )
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
         switch selectedTab {
         case .collections:
-            profiler.measure("refresh_collections") {
-                app.collectionsController.refreshCollectionsTabControls()
-            }
+            app.collectionsController.refreshCollectionsTabControls()
         case .shortcuts:
-            profiler.measure("refresh_shortcuts") {
-                app.shortcutSettingsController.refreshShortcutFields()
-            }
+            app.shortcutSettingsController.refreshShortcutFields()
         case .appSwitcher:
-            profiler.measure("refresh_switcher_toggles") {
-                app.switcherCoordinator.optionsController.refreshAutoHighlightControl()
-                app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
-                app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
-                app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
-            }
-            profiler.measure("refresh_blocklist") {
-                app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
-            }
-            profiler.measure("refresh_assignment") {
-                app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
-            }
+            app.switcherCoordinator.optionsController.refreshAutoHighlightControl()
+            app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
+            app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
+            app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+            app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
         case .settings:
-            profiler.measure("refresh_settings") {
-                app.systemController.refreshStartAtLoginMenuItem()
-                app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
-                app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
-            }
+            app.systemController.refreshStartAtLoginMenuItem()
+            app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
+            app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
         case .spaces:
             break
         }
-        profileResult = "result=ok tab=\(selectedTab.rawValue)"
     }
 
     func handleSettingsTabSelection(_ selectedTab: SettingsTab) {
@@ -229,7 +194,6 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
                 self.app.settingsUI.appSwitcher.assignmentCandidateGrid?.layoutSubtreeIfNeeded()
                 self.app.settingsUI.appSwitcher.assignmentCandidateGrid?.needsDisplay = true
                 self.layoutController.repairSettingsTabLayout(reason: "app switcher selected")
-                self.layoutController.spacesetsLogAppSwitcherLayout(reason: "tab selected")
             }
         }
     }

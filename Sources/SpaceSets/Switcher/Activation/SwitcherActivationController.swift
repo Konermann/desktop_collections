@@ -10,86 +10,56 @@ final class SwitcherActivationController {
 
     func showOrAdvanceWindowSwitcher() {
         app.switcherCoordinator.prepareForRuntime()
-        let profiler = SpaceSetsProfiler(
-            "WindowSwitcher.open",
-            metadata: "alreadyVisible=\(app.switcherCoordinator.panel?.isVisible == true)"
-        )
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
-        if app.switcherCoordinator.panel?.isVisible == true {
-            profiler.measure("advance_selection") {
-                app.switcherCoordinator.inputSelectionController.selectSwitcherItem(offset: 1)
-            }
-            profileResult = "result=advanced"
+        if app.switcherCoordinator.renderer.panel?.isVisible == true {
+            app.switcherCoordinator.inputSelectionController.selectSwitcherItem(offset: 1)
             return
         }
 
-        profiler.measure("capture_previous_application") {
-            app.switcherCoordinator.stateController.captureSwitcherPreviousApplication()
-        }
-        profiler.measure("reset_preview_restore_state") {
-            app.switcherCoordinator.appOrderSnapshot.removeAll()
-            app.switcherCoordinator.didPreviewApplication = false
-        }
+        app.switcherCoordinator.previousApplication =
+            app.switcherCoordinator.activationService.capturePreviousApplication()
+        app.switcherCoordinator.appOrderSnapshot.removeAll()
+        app.switcherCoordinator.didPreviewApplication = false
         if app.switcherCoordinator.optionsController.isAutoHighlightEnabled {
-            profiler.measure("capture_app_order_snapshot") {
-                app.switcherCoordinator.stateController.captureSwitcherAppOrderSnapshot()
-            }
+            app.switcherCoordinator.appOrderSnapshot =
+                app.switcherCoordinator.activationService.captureAppOrderSnapshot()
         }
-        profiler.measure("reset_switcher_state") {
-            app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
-            app.switcherCoordinator.searchController.resetSwitcherSearch()
-        }
-        let model = profiler.measure("load_collection_rows") {
+        app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
+        app.switcherCoordinator.searchController.resetSwitcherSearch()
+
+        let model = SpaceSetsProfiler.measure("Switcher.collectionModel", thresholdMs: 5) {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         }
         app.switcherCoordinator.replaceCollectionModel(model)
-        let rowCount = app.switcherCoordinator.rows.count
-        let appCount = app.switcherCoordinator.rows.reduce(0) { $0 + $1.items.count }
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
-                !app.switcherCoordinator.session.everywhereItems.isEmpty else {
+                !app.switcherCoordinator.everywhereItems.isEmpty else {
             app.switcherCoordinator.previousApplication = nil
             app.switcherCoordinator.appOrderSnapshot.removeAll()
             app.switcherCoordinator.didPreviewApplication = false
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
-            profileResult = "result=no_apps rows=\(rowCount) apps=\(appCount)"
             return
         }
 
-        profiler.measure("select_initial_items", metadata: "rows=\(rowCount) apps=\(appCount)") {
-            app.switcherCoordinator.selectedCollectionIndex = app.switcherCoordinator.renderingController.selectedConfigurationSwitcherRowIndex()
-            app.switcherCoordinator.selectedIndex = 0
-            app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
-            app.switcherCoordinator.lastMouseMovementTime = 0
-            app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
-            app.switcherCoordinator.inputSelectionController.resetSwitcherModifierStateFromCurrentFlags()
-        }
-        profiler.measure("build_panel_if_needed") {
-            app.switcherCoordinator.renderingController.buildSwitcherPanelIfNeeded()
-        }
-        profiler.measure("render_items") {
+        app.switcherCoordinator.selectedCollectionIndex =
+            app.switcherCoordinator.renderingController.selectedConfigurationSwitcherRowIndex()
+        app.switcherCoordinator.selectedIndex = 0
+        app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+        app.switcherCoordinator.lastMouseMovementTime = 0
+        app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
+        app.switcherCoordinator.inputSelectionController.resetSwitcherModifierStateFromCurrentFlags()
+        app.switcherCoordinator.renderingController.buildSwitcherPanelIfNeeded()
+        SpaceSetsProfiler.measure("Switcher.firstRender", thresholdMs: 5) {
             app.switcherCoordinator.shouldDeferMissingPlacementStatus = true
             app.switcherCoordinator.renderingController.renderSwitcherItems()
             app.switcherCoordinator.shouldDeferMissingPlacementStatus = false
         }
-        profiler.measure("show_panel") {
-            app.switcherCoordinator.renderingController.showSwitcherPanel()
-        }
-        profiler.measure("install_input_monitors") {
-            app.switcherCoordinator.inputSelectionController.installSwitcherKeyMonitor()
-        }
+        app.switcherCoordinator.renderingController.showSwitcherPanel()
+        app.switcherCoordinator.inputSelectionController.installSwitcherKeyMonitor()
         app.switcherCoordinator.placementController.scheduleSwitcherPlacementStatusRefresh()
-        profiler.measure("preview_selected_item") {
-            app.switcherCoordinator.inputSelectionController.previewSelectedSwitcherItem()
-        }
-        profileResult = "result=shown rows=\(rowCount) apps=\(appCount) selectedCollectionIndex=\(app.switcherCoordinator.selectedCollectionIndex) selectedItemIndex=\(app.switcherCoordinator.selectedIndex)"
+        app.switcherCoordinator.inputSelectionController.previewSelectedSwitcherItem()
     }
 
     func refocusSwitcherPanel() {
-        guard let panel = app.switcherCoordinator.panel,
+        guard let panel = app.switcherCoordinator.renderer.panel,
               panel.isVisible else {
             return
         }
@@ -409,7 +379,7 @@ final class SwitcherActivationController {
     }
 
     func markApplicationUsed(_ application: NSRunningApplication) {
-        guard let key = app.switcherCoordinator.stateController.usageKey(for: application) else {
+        guard let key = usageKey(for: application) else {
             return
         }
         app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
@@ -420,21 +390,23 @@ final class SwitcherActivationController {
             markApplicationUsed(application)
         }
 
-        guard let key = app.switcherCoordinator.stateController.usageKey(for: item) else {
+        guard let key = usageKey(for: item) else {
             return
         }
         app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
     }
 
     func hideWindowSwitcher(restoreFocus: Bool = true) {
-        app.switcherCoordinator.panel?.orderOut(nil)
+        app.switcherCoordinator.renderer.panel?.orderOut(nil)
         app.switcherCoordinator.isPreviewActivation = false
         app.switcherCoordinator.previewedApplication = nil
-        app.switcherCoordinator.session.inputController.removeMonitors()
+        app.switcherCoordinator.inputController.removeMonitors()
 
         if restoreFocus {
             if app.switcherCoordinator.didPreviewApplication {
-                app.switcherCoordinator.stateController.restoreSwitcherAppOrderSnapshot()
+                app.switcherCoordinator.activationService.restoreAppOrderSnapshot(
+                    app.switcherCoordinator.appOrderSnapshot
+                )
             }
             if let switcherPreviousApplication = app.switcherCoordinator.previousApplication,
                !switcherPreviousApplication.isTerminated {
@@ -446,7 +418,23 @@ final class SwitcherActivationController {
         app.switcherCoordinator.appOrderSnapshot.removeAll()
         app.switcherCoordinator.didPreviewApplication = false
         app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
-        app.switcherCoordinator.session.modifierStateMachine.reset()
+        app.switcherCoordinator.modifierStateMachine.reset()
         app.switcherCoordinator.searchController.resetSwitcherSearch()
+    }
+
+    func usageScore(for application: NSRunningApplication) -> TimeInterval {
+        usageKey(for: application).flatMap { app.switcherCoordinator.appUsageOrder[$0] } ?? 0
+    }
+
+    func usageScore(for item: SwitcherItem) -> TimeInterval {
+        usageKey(for: item).flatMap { app.switcherCoordinator.appUsageOrder[$0] } ?? 0
+    }
+
+    private func usageKey(for application: NSRunningApplication) -> String? {
+        app.switcherCoordinator.appIdentityLookupController.switcherAppIdentifier(for: application)
+    }
+
+    private func usageKey(for item: SwitcherItem) -> String? {
+        item.application.flatMap(usageKey(for:)) ?? item.id
     }
 }

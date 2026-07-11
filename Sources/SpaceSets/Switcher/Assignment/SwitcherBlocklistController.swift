@@ -11,17 +11,10 @@ final class SwitcherBlocklistController {
     func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningApplication)] {
         let blockedIDs = Set(app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist.map(\.id))
         let allRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
-        let records = allRecords
-            .filter {
-                !app.switcherCoordinator.appIdentityLookupController.switcherRecord(
-                    $0,
-                    isAssignedBy: blockedIDs,
-                    runningRecords: allRecords
-                )
-            }
-            .sorted {
-                app.switcherCoordinator.appIdentityLookupController.sortSwitcherApplications($0.application, $1.application)
-            }
+        let records = app.switcherCoordinator.appIdentityLookupController.sortedCandidateRecords(
+            in: allRecords,
+            excluding: blockedIDs
+        )
         app.switcherCoordinator.discoveryDiagnosticsController.logSwitcherDuplicateAppRecords(records, context: "blocklist candidates")
         return records.map { record in
             return (
@@ -73,8 +66,8 @@ final class SwitcherBlocklistController {
         }
     }
 
-    func refreshVisibleSwitcherAfterBlocklistChange() {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
+    func refreshVisibleSwitcherAfterSettingsChange(closeWhenSelectionIsEmpty: Bool = false) {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
 
@@ -83,7 +76,7 @@ final class SwitcherBlocklistController {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         )
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
-                !app.switcherCoordinator.session.everywhereItems.isEmpty else {
+                !app.switcherCoordinator.everywhereItems.isEmpty else {
             app.switcherCoordinator.activationController.hideWindowSwitcher()
             return
         }
@@ -95,38 +88,17 @@ final class SwitcherBlocklistController {
             app.switcherCoordinator.selectedCollectionIndex = min(app.switcherCoordinator.selectedCollectionIndex, app.switcherCoordinator.rows.count - 1)
         }
         app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
-        guard !app.switcherCoordinator.items.isEmpty else {
+        if closeWhenSelectionIsEmpty && app.switcherCoordinator.items.isEmpty {
             app.switcherCoordinator.activationController.hideWindowSwitcher()
             return
         }
 
-        app.switcherCoordinator.selectedIndex = min(app.switcherCoordinator.selectedIndex, app.switcherCoordinator.items.count - 1)
-        app.switcherCoordinator.renderingController.renderSwitcherItems()
-        app.switcherCoordinator.renderingController.showSwitcherPanel()
-    }
-
-    func refreshVisibleSwitcherAfterAssignmentChange() {
-        guard app.switcherCoordinator.panel?.isVisible == true else {
-            return
+        if !app.switcherCoordinator.items.isEmpty {
+            app.switcherCoordinator.selectedIndex = min(
+                app.switcherCoordinator.selectedIndex,
+                app.switcherCoordinator.items.count - 1
+            )
         }
-
-        let previousSelectedRowID = app.switcherCoordinator.renderingController.selectedSwitcherRow()?.configuration.id
-        app.switcherCoordinator.replaceCollectionModel(
-            app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
-        )
-        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
-                !app.switcherCoordinator.session.everywhereItems.isEmpty else {
-            app.switcherCoordinator.activationController.hideWindowSwitcher()
-            return
-        }
-
-        if let previousSelectedRowID,
-           let rowIndex = app.switcherCoordinator.rows.firstIndex(where: { $0.configuration.id == previousSelectedRowID }) {
-            app.switcherCoordinator.selectedCollectionIndex = rowIndex
-        } else {
-            app.switcherCoordinator.selectedCollectionIndex = min(app.switcherCoordinator.selectedCollectionIndex, app.switcherCoordinator.rows.count - 1)
-        }
-        app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
         app.switcherCoordinator.renderingController.renderSwitcherItems()
         app.switcherCoordinator.renderingController.showSwitcherPanel()
     }

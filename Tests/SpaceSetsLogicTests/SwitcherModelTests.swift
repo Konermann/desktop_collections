@@ -128,7 +128,7 @@ func testSwitcherRowsStaleRuntimeAssignmentResolvesByStableAlias() throws {
     try expect(rows[1].items.first?.id == "current-alpha", "resolved stale runtime should use the current running identity")
 }
 
-func testSwitcherRowsAmbiguousStaleRuntimeAssignmentDoesNotBecomeUnknown() throws {
+func testSwitcherRowsAmbiguousStaleRuntimeAssignmentStaysUnassigned() throws {
     let context = switcherBuilderContext()
     let rows = makeRows(
         mode: .hidden,
@@ -145,7 +145,10 @@ func testSwitcherRowsAmbiguousStaleRuntimeAssignmentDoesNotBecomeUnknown() throw
     )
 
     try expect(rows.count == 2, "ambiguous stale runtime assignment should keep collection rows")
-    try expect(rows[0].items.isEmpty, "ambiguous stable matches should not be inserted as unknown apps in collection 1")
+    try expect(
+        itemNames(rows[0]) == ["Code 1", "Code 2"],
+        "ambiguous stable matches should remain visibly unassigned in collection 1"
+    )
     try expect(itemNames(rows[1]) == ["Stored Code"], "ambiguous stable match should keep the stored launch item")
 }
 
@@ -168,6 +171,37 @@ func testSwitcherRowsVariantAssignmentDoesNotMatchSharedTargetAlias() throws {
     try expect(rows.count == 2, "variant assignment should keep collection rows")
     try expect(itemNames(rows[0]) == ["Firefox 5"], "unassigned sibling variant should stay unknown in collection 1")
     try expect(itemNames(rows[1]) == ["Firefox 4"], "assigned variant should be the only sibling in its collection")
+}
+
+func testSwitcherIdentityMatcherRejectsAmbiguousParallAliases() throws {
+    let candidates = [
+        SwitcherModelRunningItem(
+            id: "firefox-4",
+            aliases: ["firefox-4", "org.mozilla.firefox", "/Applications/Firefox.app"],
+            item: item("firefox-4", "Firefox 4")
+        ),
+        SwitcherModelRunningItem(
+            id: "firefox-5",
+            aliases: ["firefox-5", "org.mozilla.firefox", "/Applications/Firefox.app"],
+            item: item("firefox-5", "Firefox 5")
+        )
+    ]
+
+    let ambiguous = SwitcherIdentityMatcher.uniqueMatch(
+        for: ["org.mozilla.firefox"],
+        in: candidates,
+        id: \.id,
+        aliases: \.aliases
+    )
+    let direct = SwitcherIdentityMatcher.uniqueMatch(
+        for: ["firefox-5", "org.mozilla.firefox"],
+        in: candidates,
+        id: \.id,
+        aliases: \.aliases
+    )
+
+    try expect(ambiguous == nil, "shared target aliases must not select an arbitrary Parall sibling")
+    try expect(direct?.id == "firefox-5", "a shortcut bundle ID should select its exact Parall sibling")
 }
 
 func testSwitcherRowsMultiCollectionAssignment() throws {

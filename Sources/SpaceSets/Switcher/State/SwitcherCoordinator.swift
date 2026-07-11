@@ -4,12 +4,36 @@ import Foundation
 final class SwitcherCoordinator {
     private unowned let app: AppCoordinator
     private var isRuntimePrepared = false
-    let session = SwitcherSessionState()
+
+    let renderer = SwitcherRenderer()
+    let inputController = SwitcherInputController()
+    let appIdentityService = SwitcherAppIdentityService()
     let activationService = SwitcherActivationService()
     let placementService = SwitcherPlacementService()
+    var modifierStateMachine = SwitcherModifierStateMachine()
+
+    var rows: [SwitcherCollectionRow] = []
+    var everywhereItems: [SwitcherItem] = []
+    var items: [SwitcherItem] = []
+    var selectedCollectionIndex = 0
+    var selectedIndex = 0
+    var returnCollectionIndexBeforeEverywhere: Int?
+    var lastMouseMovementTime: TimeInterval = 0
+    var suppressShortcutKeyUntil: TimeInterval = 0
+    var previousApplication: NSRunningApplication?
+    var previewedApplication: NSRunningApplication?
+    var appOrderSnapshot: [NSRunningApplication] = []
+    var didPreviewApplication = false
+    var selectedIndexByCollectionID: [UUID: Int] = [:]
+    var searchQuery = ""
+    var shouldDeferMissingPlacementStatus = false
+    var isPreviewActivation = false
+    var appUsageOrder: [String: TimeInterval] = [:]
+    var highlightedAssignmentAppIDs: Set<String> = []
+    var lastDuplicateLogSignature: String?
+    var lastDuplicateLogTime: TimeInterval = 0
 
     lazy var appIdentityCacheController = SwitcherAppIdentityCacheController(app: app)
-    lazy var stateController = SwitcherStateController(app: app)
     lazy var activationController = SwitcherActivationController(app: app)
     lazy var discoveryController = SwitcherDiscoveryController(app: app)
     lazy var inputSelectionController = SwitcherInputSelectionController(app: app)
@@ -42,136 +66,6 @@ final class SwitcherCoordinator {
 
     func replaceCollectionModel(_ model: SwitcherCollectionModel) {
         rows = model.rows
-        session.everywhereItems = model.everywhereItems
-    }
-
-    var panel: SwitcherPanel? {
-        get { session.renderer.panel }
-        set { session.renderer.panel = newValue }
-    }
-
-    var stack: NSStackView? {
-        get { session.renderer.stack }
-        set { session.renderer.stack = newValue }
-    }
-
-    var titleOverlayView: NSView? {
-        get { session.renderer.titleOverlayView }
-        set { session.renderer.titleOverlayView = newValue }
-    }
-
-    var containerWidthConstraint: NSLayoutConstraint? {
-        get { session.renderer.containerWidthConstraint }
-        set { session.renderer.containerWidthConstraint = newValue }
-    }
-
-    var containerHeightConstraint: NSLayoutConstraint? {
-        get { session.renderer.containerHeightConstraint }
-        set { session.renderer.containerHeightConstraint = newValue }
-    }
-
-    var rows: [SwitcherCollectionRow] {
-        get { session.rows }
-        set { session.rows = newValue }
-    }
-
-    var items: [SwitcherItem] {
-        get { session.items }
-        set { session.items = newValue }
-    }
-
-    var selectedCollectionIndex: Int {
-        get { session.selectedCollectionIndex }
-        set { session.selectedCollectionIndex = newValue }
-    }
-
-    var selectedIndex: Int {
-        get { session.selectedIndex }
-        set { session.selectedIndex = newValue }
-    }
-
-    var returnCollectionIndexBeforeEverywhere: Int? {
-        get { session.returnCollectionIndexBeforeEverywhere }
-        set { session.returnCollectionIndexBeforeEverywhere = newValue }
-    }
-
-    var lastMouseMovementTime: TimeInterval {
-        get { session.lastMouseMovementTime }
-        set { session.lastMouseMovementTime = newValue }
-    }
-
-    var suppressShortcutKeyUntil: TimeInterval {
-        get { session.suppressShortcutKeyUntil }
-        set { session.suppressShortcutKeyUntil = newValue }
-    }
-
-    var previousApplication: NSRunningApplication? {
-        get { session.previousApplication }
-        set { session.previousApplication = newValue }
-    }
-
-    var previewedApplication: NSRunningApplication? {
-        get { session.previewedApplication }
-        set { session.previewedApplication = newValue }
-    }
-
-    var appOrderSnapshot: [NSRunningApplication] {
-        get { session.appOrderSnapshot }
-        set { session.appOrderSnapshot = newValue }
-    }
-
-    var didPreviewApplication: Bool {
-        get { session.didPreviewApplication }
-        set { session.didPreviewApplication = newValue }
-    }
-
-    var selectedIndexByCollectionID: [UUID: Int] {
-        get { session.selectedIndexByCollectionID }
-        set { session.selectedIndexByCollectionID = newValue }
-    }
-
-    var shouldDeferMissingPlacementStatus: Bool {
-        get { session.shouldDeferMissingPlacementStatus }
-        set { session.shouldDeferMissingPlacementStatus = newValue }
-    }
-
-    var isPreviewActivation: Bool {
-        get { session.isPreviewActivation }
-        set { session.isPreviewActivation = newValue }
-    }
-
-    var appUsageOrder: [String: TimeInterval] {
-        get { session.appUsageOrder }
-        set { session.appUsageOrder = newValue }
-    }
-
-    var highlightedAssignmentAppIDs: Set<String> {
-        get { session.highlightedAssignmentAppIDs }
-        set { session.highlightedAssignmentAppIDs = newValue }
-    }
-
-    var lastDuplicateLogSignature: String? {
-        get { session.lastDuplicateLogSignature }
-        set { session.lastDuplicateLogSignature = newValue }
-    }
-
-    var lastDuplicateLogTime: TimeInterval {
-        get { session.lastDuplicateLogTime }
-        set { session.lastDuplicateLogTime = newValue }
-    }
-
-    var displayNameByPID: [pid_t: String] {
-        get { session.appIdentityService.displayNameByPID }
-        set { session.appIdentityService.displayNameByPID = newValue }
-    }
-
-    var iconPathByPID: [pid_t: String] {
-        get { session.appIdentityService.iconPathByPID }
-        set { session.appIdentityService.iconPathByPID = newValue }
-    }
-
-    var parallShortcutAppsCache: [ParallShortcutApp]? {
-        get { session.appIdentityService.parallShortcutAppsCache }
-        set { session.appIdentityService.parallShortcutAppsCache = newValue }
+        everywhereItems = model.everywhereItems
     }
 }

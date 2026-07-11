@@ -95,8 +95,6 @@ flowchart TD
     ExactBundle{"Exactly one candidate shortcut<br/>bundle ID remains?"}
     Shortcut["Resolved ParallShortcutApp"]
     Unknown["Unresolved variant<br/>retain target stableID"]
-    Raw["Raw process line supplied outside<br/>the production discovery pipeline"]
-    Defensive{"Exactly one raw home/data/<br/>argument marker matches?"}
 
     App --> Stable
     App --> Candidates
@@ -109,9 +107,6 @@ flowchart TD
     Sanitize --> ExactBundle
     ExactBundle -- "Yes" --> Shortcut
     ExactBundle -- "No or ambiguous" --> Unknown
-    Raw -.->|defensive / legacy path| Defensive
-    Defensive -- "Yes" --> Shortcut
-    Defensive -- "No or ambiguous" --> Unknown
 ```
 
 `parallShortcutCandidates(for:stableID:shortcuts:)` first narrows the shortcut list using target bundle ID, executable path, or the installed target application's path. These checks intentionally cast a wide net because a running shortcut may look like its target application to `NSRunningApplication`.
@@ -125,9 +120,7 @@ The known markers are:
 - the shortcut bundle ID itself;
 - configured home directory, data storage path, and argument strings returned by `shortcutProcessMarkers(for:)`.
 
-In the current production path, `parallShortcut(for:stableID:shortcuts:processLine:)` therefore receives a space-separated set of sanitized shortcut bundle IDs, not the raw process environment. It resolves the process only when exactly one candidate's shortcut bundle ID is present. Zero or multiple matching bundle IDs remain ambiguous and produce no shortcut match.
-
-`parallShortcut` also contains a later `shortcutProcessMarkers(for:)` branch that can match a home directory, data path, or argument directly in a raw `processLine`. That branch is defensive/legacy behavior for callers that provide an unsanitized line. It is not normally reached through the current `SwitcherDiscoveryDiagnosticsController.processIdentityLines` pipeline because those raw markers have already been converted into shortcut bundle IDs.
+In the current production path, `parallShortcut(for:stableID:shortcuts:sanitizedIdentityLine:)` therefore receives a space-separated set of sanitized shortcut bundle IDs, not the raw process environment. It tokenizes those IDs and resolves the process only when exactly one candidate shortcut remains. Zero or multiple matching bundle IDs remain ambiguous and produce no shortcut match.
 
 When resolution succeeds, `SwitcherDiscoveryController.makeSwitcherRunningAppRecords(from:)` changes the pending record's ID to the shortcut's bundle ID, adds the shortcut aliases, and stores PID-keyed display-name and icon-path overrides. The icon override points to the shortcut bundle path, so the shortcut's icon is used instead of the target process's potentially misleading `NSRunningApplication.icon`.
 
@@ -200,7 +193,7 @@ flowchart LR
     Alias -- "Zero or multiple" --> Dormant
 ```
 
-The settings UI creates candidates in `SwitcherAssignmentRowsController.switcherAssignmentCandidateEntries(runningRecords:)`. It persists `SwitcherKnownApp(id: record.id, name: switcherAppName(for: record))` through `SwitcherAssignmentActionsController`, `SwitcherStateController`, and `SettingsService`. Collection keys are configuration UUID strings, plus the special Every Collection key.
+The settings UI creates candidates in `SwitcherAssignmentRowsController.switcherAssignmentCandidateEntries(runningRecords:)`. It persists `SwitcherKnownApp(id: record.id, name: switcherAppName(for: record))` through `SwitcherAssignmentActionsController` and `SettingsService`. Collection keys are configuration UUID strings, plus the special Every Collection key.
 
 `SwitcherModelBuilder` joins persisted entries with current `SwitcherModelRunningItem` values. Matching uses:
 
@@ -210,20 +203,11 @@ The settings UI creates candidates in `SwitcherAssignmentRowsController.switcher
 
 The uniqueness requirement prevents SpaceSets from silently choosing the wrong Parall sibling. If no unique running match exists, the configured entry remains a non-running `SwitcherItem` even if an ambiguous target process is running.
 
-### Residual broad-alias filtering
+### Shared uniqueness rule
 
-That uniqueness guarantee does not apply to every identity predicate. `SwitcherAppIdentityLookupController.switcherRecord(_:isAssignedBy:runningRecords:)` returns `true` as soon as either the record ID matches or **any** record alias intersects an equivalent stored-ID set. Its `runningRecords` parameter is currently unused, so the method never counts sibling matches and never rejects an ambiguous alias intersection.
+`SwitcherIdentityMatcher` now supplies the same rule to row construction, activation, blocklist filtering, and assignment candidates: prefer one exact record ID; otherwise accept an alias match only when exactly one running candidate matches. `SwitcherAppIdentityLookupController.recordsNotAssigned` and `sortedCandidateRecords` reuse that rule instead of maintaining separate broad filters.
 
-This broad predicate is used by blocklist and candidate filtering in:
-
-- `SwitcherDiscoveryController.switcherRunningAppRecords(includeBlocked:)`;
-- `SwitcherAppIdentityLookupController.switcherBlocklistCandidateApplications()` and `isSwitcherBlocked(_:)`;
-- `SwitcherAssignmentRowsController.switcherAssignmentCandidateEntries(runningRecords:)`;
-- `SwitcherBlocklistController.switcherBlocklistCandidateEntries()`.
-
-Resolved and unresolved Parall siblings can still share target-app aliases such as a target bundle path, executable path, bundle identifier, or name. Consequently, a stored blocked/assigned identity that intersects one of those broad aliases can cause multiple sibling variants to be treated as matching and filtered together. This is less strict than `SwitcherModelBuilder.runningItem(forStoredID:)` and `switcherRunningRecord(forStoredID:runningRecords:)`, both of which accept an alias-only match only when exactly one running item or record matches.
-
-The practical distinction is important: unique matching protects row construction and activation from arbitrarily selecting one sibling, but it does not currently protect all blocklist/assignment-related filtering from grouping siblings through a shared alias.
+Resolved and unresolved Parall siblings can still share target-app aliases such as a target bundle path, executable path, bundle identifier, or name. Those shared aliases no longer cause all siblings to be treated as one assigned or blocked app. If no shortcut bundle ID resolves the ambiguity, each running sibling remains visibly unassigned rather than being silently attached to an arbitrary stored entry.
 
 Unknown running apps that match no globally assigned ID are added to the first collection by `SwitcherModelBuilder`. This is why an unresolved variant can appear in Collection 1 in addition to, or instead of, its intended assignment.
 
@@ -298,4 +282,3 @@ The current implementation depends on these invariants:
 4. Keep raw process environments ephemeral. Only sanitized shortcut bundle IDs are cached.
 5. Prefer shortcut bundle paths for names, icons, and launch URLs once a Parall shortcut has been resolved.
 6. Treat an unresolved Parall process as ambiguous rather than silently assigning it to one sibling shortcut.
-7. Treat the broad-alias `switcherRecord` predicate as a known exception to the uniqueness rule until its filtering call sites are consolidated.

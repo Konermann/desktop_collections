@@ -28,7 +28,6 @@ final class SettingsStore {
             configurations: Self.defaultConfigurations(displays: displays)
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
-        settings.switcherCollectionAppsAreManual = true
         Self.prepareLoadedSettings(&settings, displays: displays)
         return settings
     }
@@ -81,21 +80,8 @@ final class SettingsStore {
     }
 
     static func prepareLoadedSettings(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        migrateToCurrentSchema(&settings, displays: displays)
         normalize(&settings, displays: displays)
         ensureShortcuts(&settings)
-        settings.schemaVersion = AppSettings.currentSchemaVersion
-    }
-
-    private static func migrateToCurrentSchema(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        guard settings.schemaVersion < AppSettings.currentSchemaVersion else {
-            return
-        }
-
-        if settings.schemaVersion < 1 {
-            migrateLegacyDefaultsIfNeeded(&settings, displays: displays)
-            migrateManualSwitcherAssignmentsIfNeeded(&settings)
-        }
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
@@ -118,43 +104,6 @@ final class SettingsStore {
         }
     }
 
-    private static func migrateLegacyDefaultsIfNeeded(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        guard settings.configurations.indices.allSatisfy({ legacyConfigurationName(for: $0) == settings.configurations[$0].name }),
-              isLegacyDefaultConfiguration(settings, displays: displays) else {
-            return
-        }
-
-        settings.configurations = Self.defaultConfigurations(displays: displays)
-        settings.selectedConfigurationID = settings.configurations.first?.id
-    }
-
-    private static func migrateManualSwitcherAssignmentsIfNeeded(_ settings: inout AppSettings) {
-        guard settings.switcherCollectionAppsAreManual != true else {
-            return
-        }
-
-        settings.switcherCollectionApps = nil
-        settings.switcherCollectionAppsAreManual = true
-    }
-
-    private static func isLegacyDefaultConfiguration(_ settings: AppSettings, displays: [DisplayInfo]) -> Bool {
-        let displayCount = max(displays.count, 1)
-        for (configurationIndex, configuration) in settings.configurations.enumerated() {
-            for (displayIndex, display) in displays.enumerated() {
-                let legacyDesktopNumber = configurationIndex * displayCount + displayIndex + 1
-                guard configuration.assignments[display.id] == legacyDesktopNumber else {
-                    return false
-                }
-            }
-        }
-        return true
-    }
-
-    private static func legacyConfigurationName(for index: Int) -> String {
-        let letter = UnicodeScalar(65 + min(max(index, 0), 25)).map(Character.init) ?? "A"
-        return "Configuration \(letter)"
-    }
-
     private static func ensureShortcuts(_ settings: inout AppSettings) {
         if settings.previousShortcut == nil {
             settings.previousShortcut = .defaultPrevious
@@ -170,9 +119,6 @@ final class SettingsStore {
         }
         if settings.windowSwitcherShortcut == nil || settings.windowSwitcherShortcut == .legacyWindowSwitcher {
             settings.windowSwitcherShortcut = .defaultWindowSwitcher
-        }
-        if settings.nativeCommandTabShortcut == nil {
-            settings.nativeCommandTabShortcut = .defaultNativeCommandTab
         }
     }
 

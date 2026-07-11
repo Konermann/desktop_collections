@@ -77,7 +77,7 @@ App switcher controls:
 - Return or icon click: activate the selected app.
 - Esc or a click outside the switcher: abort and restore focus.
 
-Optional auto-highlight previews the selected app behind the selector while keeping the selector order stable. Mouse hover selects apps only after recent mouse movement, so a resting pointer does not unexpectedly steer keyboard selection. Hide unwanted apps from the switcher with the Hidden Switcher Apps blocklist in the SpaceSets window. The configured Old Cmd+Tab shortcut is stored for the future native Cmd+Tab replacement, but it is not active yet.
+Optional auto-highlight previews the selected app behind the selector while keeping the selector order stable. Mouse hover selects apps only after recent mouse movement, so a resting pointer does not unexpectedly steer keyboard selection. Hide unwanted apps from the switcher with the Hidden Switcher Apps blocklist in the SpaceSets window.
 
 Use Restart SpaceSets from the menu bar item while developing or testing a fresh build.
 

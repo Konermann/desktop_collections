@@ -229,7 +229,7 @@ final class AppCoordinator: NSObject {
     }
 
     @objc func closeSpaceSetsWindow(_ sender: Any?) {
-        if switcherCoordinator.panel?.isVisible == true {
+        if switcherCoordinator.renderer.panel?.isVisible == true {
             switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: true)
             return
         }
@@ -251,42 +251,21 @@ final class AppCoordinator: NSObject {
     }
 
     func showSpaceSetsWindow() {
-        let profiler = SpaceSetsProfiler(
-            "SettingsWindow.open",
-            metadata: "windowExists=\(window != nil) visible=\(window?.isVisible == true) selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")"
-        )
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
         if window == nil {
-            profiler.measure("build_window") {
-                settingsWindowCoordinator.buildWindow()
-            }
-            profiler.measure("refresh_all_after_build") {
-                collectionsController.refreshAll()
-            }
+            settingsWindowCoordinator.buildWindow()
+            collectionsController.refreshAll()
         }
 
         if !window.isVisible {
-            profiler.measure("center_window") {
-                window.center()
-            }
+            window.center()
         }
-        profiler.measure("refresh_selected_tab_controls", metadata: "selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")") {
-            settingsWindowCoordinator.refreshSelectedSettingsTabControls()
-        }
-        profiler.measure("calculate_initial_size") {
-            settingsWindowCoordinator.layoutController.calculateInitialSettingsWindowSizeIfNeeded()
-        }
-        profiler.measure("show_window") {
+        settingsWindowCoordinator.refreshSelectedSettingsTabControls()
+        settingsWindowCoordinator.layoutController.calculateInitialSettingsWindowSizeIfNeeded()
+        SpaceSetsProfiler.measure("SettingsWindow.open", thresholdMs: 10) {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
-        profiler.measure("schedule_layout") {
-            settingsWindowCoordinator.scheduleSettingsTabLayout()
-        }
+        settingsWindowCoordinator.scheduleSettingsTabLayout()
         DispatchQueue.main.async { [weak self] in
             self?.settingsWindowCoordinator.layoutController.repairSettingsTabLayout(reason: "window shown")
         }
@@ -294,7 +273,6 @@ final class AppCoordinator: NSObject {
             "show SpaceSets window selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.title ?? "<none>")",
             category: "Window"
         )
-        profileResult = "result=shown selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.rawValue ?? "<none>")"
     }
 
 }

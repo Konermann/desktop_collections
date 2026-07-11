@@ -18,7 +18,7 @@ final class SwitcherRenderingController {
     }
 
     func buildSwitcherPanelIfNeeded() {
-        app.switcherCoordinator.session.renderer.buildPanelIfNeeded(
+        app.switcherCoordinator.renderer.buildPanelIfNeeded(
             onScroll: { [weak self] event in
                 self?.app.switcherCoordinator.inputSelectionController.handleSwitcherScroll(event)
             },
@@ -32,59 +32,35 @@ final class SwitcherRenderingController {
     }
 
     func renderSwitcherItems() {
-        let profiler = SpaceSetsProfiler(
-            "Switcher.renderItems",
-            metadata: "rows=\(app.switcherCoordinator.rows.count) selectedCollectionIndex=\(app.switcherCoordinator.selectedCollectionIndex) selectedItemIndex=\(app.switcherCoordinator.selectedIndex)"
-        )
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
-        guard let switcherStack = app.switcherCoordinator.stack else {
-            profileResult = "result=no_stack"
+        guard let switcherStack = app.switcherCoordinator.renderer.stack else {
             return
         }
 
-        profiler.measure("clear_title_overlay") {
-            for subview in app.switcherCoordinator.titleOverlayView?.subviews ?? [] {
-                subview.removeFromSuperview()
-            }
+        for subview in app.switcherCoordinator.renderer.titleOverlayView?.subviews ?? [] {
+            subview.removeFromSuperview()
         }
 
-        profiler.measure("clear_rows", metadata: "oldRows=\(switcherStack.arrangedSubviews.count)") {
-            for subview in switcherStack.arrangedSubviews {
-                switcherStack.removeArrangedSubview(subview)
-                subview.removeFromSuperview()
-            }
+        for subview in switcherStack.arrangedSubviews {
+            switcherStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
         }
 
         var renderedRows: [RenderedSwitcherRow] = []
-        let displayedRows = profiler.measure("displayed_rows") {
-            displayedSwitcherRows()
-        }
-        let metrics = profiler.measure("layout_metrics") {
-            switcherLayoutMetrics(displayedRows: displayedRows)
-        }
-        profiler.measure("make_rows", metadata: "displayedRows=\(displayedRows.count)") {
-            for displayedRow in displayedRows {
-                let renderedRow = makeSwitcherRow(
-                    row: displayedRow.row,
-                    role: displayedRow.role,
-                    metrics: metrics
-                )
-                renderedRows.append(renderedRow)
-                switcherStack.addArrangedSubview(renderedRow.view)
-            }
+        let displayedRows = displayedSwitcherRows()
+        let metrics = switcherLayoutMetrics(displayedRows: displayedRows)
+        for displayedRow in displayedRows {
+            let renderedRow = makeSwitcherRow(
+                row: displayedRow.row,
+                role: displayedRow.role,
+                metrics: metrics
+            )
+            renderedRows.append(renderedRow)
+            switcherStack.addArrangedSubview(renderedRow.view)
         }
 
-        profiler.measure("title_overlays", metadata: "renderedRows=\(renderedRows.count)") {
-            for renderedRow in renderedRows {
-                addSwitcherTitleOverlay(for: renderedRow)
-            }
+        for renderedRow in renderedRows {
+            addSwitcherTitleOverlay(for: renderedRow)
         }
-        let renderedAppCount = displayedRows.reduce(0) { $0 + $1.row.items.count }
-        profileResult = "result=ok displayedRows=\(displayedRows.count) renderedApps=\(renderedAppCount)"
     }
 
     func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
@@ -311,7 +287,7 @@ final class SwitcherRenderingController {
     }
 
     private func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
-        guard let switcherTitleOverlayView = app.switcherCoordinator.titleOverlayView else {
+        guard let switcherTitleOverlayView = app.switcherCoordinator.renderer.titleOverlayView else {
             return
         }
 
@@ -334,40 +310,20 @@ final class SwitcherRenderingController {
     }
 
     func showSwitcherPanel() {
-        let profiler = SpaceSetsProfiler("Switcher.showPanel")
-        var profileResult = "result=unknown"
-        defer {
-            profiler.end(profileResult)
-        }
-
-        guard let panel = app.switcherCoordinator.panel else {
-            profileResult = "result=no_panel"
+        guard let panel = app.switcherCoordinator.renderer.panel else {
             return
         }
 
-        let screen = profiler.measure("screen") {
-            switcherScreen()
-        }
+        let screen = switcherScreen()
         let screenFrame = screen.frame
-        let metrics = profiler.measure("layout_metrics") {
-            switcherLayoutMetrics(for: screen)
-        }
-        profiler.measure("apply_frame", metadata: "panelWidth=\(Int(metrics.panelWidth)) panelHeight=\(Int(metrics.panelHeight))") {
-            app.switcherCoordinator.containerWidthConstraint?.constant = metrics.panelWidth
-            app.switcherCoordinator.containerHeightConstraint?.constant = metrics.panelHeight
-            panel.setFrame(screenFrame, display: true)
-        }
-        profiler.measure("layout_subtree") {
-            panel.contentView?.layoutSubtreeIfNeeded()
-        }
-        profiler.measure("activate_app") {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        profiler.measure("order_panel") {
-            panel.makeKeyAndOrderFront(nil)
-            panel.makeFirstResponder(panel.contentView)
-        }
-        profileResult = "result=ok screenWidth=\(Int(screenFrame.width)) screenHeight=\(Int(screenFrame.height))"
+        let metrics = switcherLayoutMetrics(for: screen)
+        app.switcherCoordinator.renderer.containerWidthConstraint?.constant = metrics.panelWidth
+        app.switcherCoordinator.renderer.containerHeightConstraint?.constant = metrics.panelHeight
+        panel.setFrame(screenFrame, display: true)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(panel.contentView)
     }
 
     func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics {

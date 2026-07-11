@@ -4,7 +4,9 @@
 
 This is a deletion-focused audit of the production code under `Sources/SpaceSets`. It does not propose a new architecture for its own sake. Recommendations are ranked by expected maintenance payoff divided by behavioral risk, and line estimates are **net production lines removed** after any small replacement code is added.
 
-The current tree contains about 12,400 lines of Swift and roughly 58 named controller, coordinator, service, or UI types. The main issue is not oversized files: only the intentional private-API boundary `HammerspoonSpaces.swift` exceeds 500 lines. The more important issue is that the previous ownership refactor created several one-client controllers and forwarding layers that do not actually isolate state. Most switcher controllers still navigate through `AppCoordinator -> SwitcherCoordinator -> another controller/service`, so some abstractions add names without reducing coupling.
+**Implementation status, 2026-07-11:** ranks 1-7 and 9 were completed. The production Swift tree fell from about 12,433 to 11,399 lines, a net reduction of 1,034 lines while adding the shared Parall identity matcher. Ranks 8 and 10 remain intentionally untouched because they protect known settings-layout regressions and requested Spaces diagnostics.
+
+At audit time the tree contained about 12,400 lines of Swift and roughly 58 named controller, coordinator, service, or UI types. The main issue was not oversized files: only the intentional private-API boundary `HammerspoonSpaces.swift` exceeded 500 lines. The more important issue was that the previous ownership refactor created several one-client controllers and forwarding layers that did not actually isolate state.
 
 The existing logic harness covers settings, model building, layout, search, and placement formatting. It does not exercise live AppKit settings tabs, switcher input sessions, Accessibility, or native Spaces. Recommendations that touch those paths explicitly require manual checks or new integration tests first.
 
@@ -12,15 +14,15 @@ The existing logic harness covers settings, model building, layout, search, and 
 
 | Rank | Cut | Estimated net production lines | Risk | Recommendation |
 |---|---|---:|---|---|
-| 1 | Delete dead files and unreferenced APIs | 140-155 | Very low | Do now |
-| 2 | Fold `SwitcherSessionState` into `SwitcherCoordinator` | 120-135 | Low-medium | Do next |
-| 3 | Delete `SwitcherStateController` | 50-65 | Low-medium | Do with rank 2 |
-| 4 | Deduplicate assignment/blocklist refresh pipelines | 45-65 | Low-medium | Do next |
-| 5 | Remove dormant native Cmd+Tab configuration | 45-60 | Low, product decision | Do if feature is not imminent |
-| 6 | Reduce always-on profiler ceremony | 140-220 | Low functional, medium observability | Do after one benchmark baseline |
-| 7 | Collapse the settings AppKit bridge ownership wrappers | 35-50 | Medium | Do after UI smoke coverage |
+| 1 | Delete dead files and unreferenced APIs | 140-155 | Very low | Completed |
+| 2 | Fold `SwitcherSessionState` into `SwitcherCoordinator` | 120-135 | Low-medium | Completed |
+| 3 | Delete `SwitcherStateController` | 50-65 | Low-medium | Completed |
+| 4 | Deduplicate assignment/blocklist refresh pipelines | 45-65 | Low-medium | Completed |
+| 5 | Remove dormant native Cmd+Tab configuration | 45-60 | Low, product decision | Completed |
+| 6 | Reduce always-on profiler ceremony | 140-220 | Low functional, medium observability | Completed |
+| 7 | Collapse the settings AppKit bridge ownership wrappers | 35-50 | Medium | Completed |
 | 8 | Replace settings layout repair machinery with one layout policy | 130-175 | Medium-high | Test first |
-| 9 | Retire completed settings migrations and manual Codable boilerplate | 70-110 | Medium | Do only with a migration cutoff |
+| 9 | Retire completed settings migrations and manual Codable boilerplate | 70-110 | Medium | Completed |
 | 10 | Remove the Spaces diagnostics explorer | 700-950 | High, deletes a requested feature | Do not do by default |
 
 The first four items should remove approximately **355-420 production lines** without deleting a user-visible feature. Ranks 5-7 raise the practical target to roughly **575-750 lines**, depending on whether dormant configuration and detailed profiling are retained.
@@ -85,7 +87,7 @@ The first four items should remove approximately **355-420 production lines** wi
 
 - In `Sources/SpaceSets/Switcher/Assignment/SwitcherBlocklistController.swift`, merge `refreshVisibleSwitcherAfterBlocklistChange` and `refreshVisibleSwitcherAfterAssignmentChange` into one `refreshVisibleSwitcherAfterSettingsChange` method. Preserve the only meaningful policy difference, whether an empty selected row should close the panel, as a parameter or a small guard at the caller.
 - Consolidate the nearly identical unblocked-running-record filtering in `SwitcherBlocklistController.switcherBlocklistCandidateEntries` and `SwitcherAssignmentRowsController.switcherAssignmentCandidateEntries(runningRecords:)`. Put one record-producing function beside discovery/identity matching and map it to `SwitcherBlockedApp` or `SwitcherKnownApp` at the UI edge.
-- Replace `SwitcherAppIdentityLookupController.switcherRecord(_:isAssignedBy:runningRecords:)` with a shared predicate that accepts an alias-only match only when it resolves to one running record. Its `runningRecords` parameter is currently unused, and the broad intersection can incorrectly filter multiple Parall siblings that share target-app aliases.
+- Use one shared predicate that accepts an alias-only match only when it resolves to one running record. This is now implemented by `SwitcherIdentityMatcher`; `switcherRecord`, model construction, blocklist filtering, and assignment candidates all reuse it so shared target aliases cannot select multiple Parall siblings.
 - In `SwitcherAssignmentControlsController.refreshSwitcherBlocklistControls` and `refreshSwitcherAssignmentControls`, remove lifecycle-style profiler scaffolding as part of rank 6 rather than preserving two variants of it.
 - Do not merge all four assignment files merely to reduce file count. `SwitcherAppGridView` rendering and settings mutations are different responsibilities; the duplication above is the actual problem.
 
@@ -209,7 +211,7 @@ If the Spaces API explorer is no longer a product feature, a deliberate removal 
 - Preserve secure local storage and bounded diagnostics. Their code is small relative to the data-loss and privacy problems they prevent.
 - Do not split `SwitcherPlacementService` or `HammerspoonSpaces` merely because they approach or exceed 500 lines. Extract only a pure parser or stable external boundary; moving methods between files does not reduce complexity.
 
-## Recommended Execution Order
+## Original Recommended Execution Order
 
 1. Delete rank 1 and run the existing quality gate.
 2. Add the session-state and candidate-filtering tests, then implement ranks 2-4 together. Target at least 350 net production lines removed.
