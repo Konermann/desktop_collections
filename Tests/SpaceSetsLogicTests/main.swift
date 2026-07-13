@@ -46,6 +46,7 @@ do {
     try suite.run("switcher row variant assignment avoids shared target alias", testSwitcherRowsVariantAssignmentDoesNotMatchSharedTargetAlias)
     try suite.run("switcher identity matcher rejects ambiguous Parall aliases", testSwitcherIdentityMatcherRejectsAmbiguousParallAliases)
     try suite.run("switcher identity query keeps bundle paths exact", testSwitcherIdentityQueryKeepsBundlePathsExact)
+    try suite.run("switcher identity query allows alias reuse", testSwitcherIdentityQueryAllowsAliasBasedReuse)
     try suite.run("switcher rows keep Chrome shortcut variants distinct", testSwitcherRowsKeepChromeShortcutVariantsDistinct)
     try suite.run("switcher row multi collection assignment", testSwitcherRowsMultiCollectionAssignment)
     try suite.run("switcher rows add unexpectedly present apps", testSwitcherRowsAddUnexpectedlyPresentApps)

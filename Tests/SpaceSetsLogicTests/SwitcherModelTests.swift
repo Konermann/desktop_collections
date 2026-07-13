@@ -224,7 +224,18 @@ func testSwitcherIdentityQueryKeepsBundlePathsExact() throws {
     )
 
     try expect(query.aliasIdentifiers.isEmpty, "stored app bundle paths must not use shared bundle aliases")
+    try expect(query.requiresExactApplicationInstance, "stored app bundle paths must launch an exact new instance")
     try expect(match == nil, "ChatGPT 1 must not resolve to a running ChatGPT 5 process")
+}
+
+func testSwitcherIdentityQueryAllowsAliasBasedReuse() throws {
+    let query = SwitcherIdentityQuery.storedApp(
+        storedID: "app.parall.mac.firefox-4",
+        stableID: "app.parall.mac.firefox-4",
+        equivalentIdentifiers: ["app.parall.mac.firefox-4", "org.mozilla.firefox"]
+    )
+
+    try expect(!query.requiresExactApplicationInstance, "bundle-ID identities should continue to reuse an exact matched process")
 }
 
 func testSwitcherRowsKeepChromeShortcutVariantsDistinct() throws {

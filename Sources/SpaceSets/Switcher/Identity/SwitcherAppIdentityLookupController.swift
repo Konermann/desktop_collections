@@ -290,20 +290,7 @@ final class SwitcherAppIdentityLookupController {
         if let record = switcherRunningRecord(forStoredID: item.id, runningRecords: runningRecords) {
             return record.application
         }
-
-        guard let launchPath = normalizedPath(item.launchURL) else {
-            return nil
-        }
-
-        let pathMatches = runningRecords.filter { record in
-            record.aliases.contains(launchPath) ||
-                normalizedPath(record.application.bundleURL) == launchPath ||
-                normalizedPath(record.application.executableURL) == launchPath
-        }
-        guard pathMatches.count == 1 else {
-            return nil
-        }
-        return pathMatches[0].application
+        return nil
     }
 
     func switcherRecord(

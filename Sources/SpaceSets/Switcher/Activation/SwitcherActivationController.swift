@@ -302,8 +302,15 @@ final class SwitcherActivationController {
 
         if launchURL.pathExtension == "app" {
             let configuration = NSWorkspace.OpenConfiguration()
+            let identityQuery = app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
+                forStoredID: item.id
+            )
             configuration.activates = true
-            configuration.createsNewApplicationInstance = false
+            configuration.createsNewApplicationInstance = identityQuery.requiresExactApplicationInstance
+            spacesetsDebugLog(
+                "launching app name=\(item.name) path=\(launchURL.path) exactInstance=\(configuration.createsNewApplicationInstance)",
+                category: "Switcher"
+            )
             NSWorkspace.shared.openApplication(at: launchURL, configuration: configuration) { [weak self, item] application, error in
                 DispatchQueue.main.async {
                     if let application {

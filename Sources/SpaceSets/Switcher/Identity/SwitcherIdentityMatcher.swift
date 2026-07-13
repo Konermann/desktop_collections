@@ -4,6 +4,13 @@ struct SwitcherIdentityQuery: Equatable {
     var directIdentifiers: Set<String>
     var aliasIdentifiers: Set<String>
 
+    var requiresExactApplicationInstance: Bool {
+        aliasIdentifiers.isEmpty && directIdentifiers.contains { identifier in
+            identifier.hasPrefix("/") &&
+                URL(fileURLWithPath: identifier).pathExtension.lowercased() == "app"
+        }
+    }
+
     static func storedApp(
         storedID: String,
         stableID: String,
