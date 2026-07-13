@@ -15,6 +15,7 @@ final class SwitcherActivationController {
             return
         }
 
+        app.switcherCoordinator.transitionController.cancel()
         app.switcherCoordinator.previousApplication =
             app.switcherCoordinator.activationService.capturePreviousApplication()
         app.switcherCoordinator.appOrderSnapshot.removeAll()
@@ -92,6 +93,7 @@ final class SwitcherActivationController {
         let finderCollectionIndex = targetApplication.flatMap {
             finderCollectionIndexIfNewWindowIsNeeded(for: $0, selectedCollectionIndex: collectionIndex)
         }
+        app.switcherCoordinator.transitionController.cancel()
         hideWindowSwitcher(restoreFocus: false)
 
         if let targetApplication,
@@ -104,23 +106,17 @@ final class SwitcherActivationController {
             return
         }
 
-        if targetApplication != nil {
-            if activateSwitcherItem(item, updateStatusOnFailure: true) {
-                markSwitcherItemUsed(item)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, targetApplication] in
-                    _ = self?.applySwitcherCollectionIfNeeded(
-                        at: collectionIndex,
-                        targetApplication: targetApplication,
-                        force: true
-                    )
-                }
-            }
+        if let targetApplication {
+            app.switcherCoordinator.transitionController.activateExistingApplication(
+                targetApplication,
+                item: item,
+                collectionIndex: collectionIndex
+            )
             return
         }
 
         let didApplyCollection = applySwitcherCollectionIfNeeded(
             at: collectionIndex,
-            targetApplication: nil,
             force: true
         )
         let activate = { [weak self, item] in
@@ -182,7 +178,6 @@ final class SwitcherActivationController {
     ) {
         let didApplyCollection = applySwitcherCollectionIfNeeded(
             at: collectionIndex,
-            targetApplication: nil,
             force: true
         )
         let openFolder = { [weak self, application, item] in
@@ -216,7 +211,6 @@ final class SwitcherActivationController {
 
     func applySwitcherCollectionIfNeeded(
         at index: Int,
-        targetApplication: NSRunningApplication? = nil,
         force: Bool = false
     ) -> Bool {
         guard app.switcherCoordinator.rows.indices.contains(index) else {
@@ -243,38 +237,8 @@ final class SwitcherActivationController {
             app.collectionsController.refreshAll()
         }
 
-        let excludedDisplayIDs = targetApplication.map {
-            displayIDsAlreadyHandledBySwitcherActivation(for: $0)
-        } ?? []
-        if !excludedDisplayIDs.isEmpty {
-            spacesetsDebugLog(
-                "partial collection apply collection=\(configuration.name) skippedDisplays=\(excludedDisplayIDs.sorted().joined(separator: ",")) targetPID=\(targetApplication?.processIdentifier ?? 0)",
-                category: "Switcher"
-            )
-        }
-
-        app.collectionActionsController.apply(
-            configuration: configuration,
-            excludingDisplayIDs: excludedDisplayIDs
-        )
-        return app.displays.contains { !excludedDisplayIDs.contains($0.id) }
-    }
-
-    private func displayIDsAlreadyHandledBySwitcherActivation(
-        for application: NSRunningApplication
-    ) -> Set<String> {
-        guard let displayID = app.switcherCoordinator.placementController
-            .preferredDisplayIDForActivatedSwitcherWindow(for: application) else {
-            let allDisplayIDs = app.switcherCoordinator.placementController
-                .displayIDsContainingSwitcherWindows(for: application)
-            spacesetsDebugLog(
-                "partial collection apply has no focused display for targetPID=\(application.processIdentifier) appDisplayIDs=\(allDisplayIDs.sorted().joined(separator: ",")); applying all displays",
-                category: "Switcher"
-            )
-            return []
-        }
-
-        return [displayID]
+        app.collectionActionsController.apply(configuration: configuration)
+        return !app.displays.isEmpty
     }
 
     @discardableResult

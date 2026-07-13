@@ -87,28 +87,6 @@ final class SwitcherPlacementController {
         )
     }
 
-    func displayIDsContainingSwitcherWindows(for application: NSRunningApplication) -> Set<String> {
-        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
-            app.refreshDesktopSpaceCache()
-        }
-
-        return app.switcherCoordinator.placementService.displayIDsContainingWindows(
-            for: application,
-            context: switcherPlacementContext()
-        )
-    }
-
-    func preferredDisplayIDForActivatedSwitcherWindow(for application: NSRunningApplication) -> String? {
-        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
-            app.refreshDesktopSpaceCache()
-        }
-
-        return app.switcherCoordinator.placementService.preferredDisplayIDForActivatedWindow(
-            for: application,
-            context: switcherPlacementContext()
-        )
-    }
-
     func switcherWindowPresence(
         for application: NSRunningApplication,
         in configuration: DesktopConfiguration

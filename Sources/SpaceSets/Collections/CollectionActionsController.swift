@@ -148,12 +148,11 @@ final class CollectionActionsController: NSObject {
         apply(configuration: configuration)
     }
 
-    func apply(configuration: DesktopConfiguration, excludingDisplayIDs: Set<String> = []) {
+    func apply(configuration: DesktopConfiguration) {
         do {
             try SpaceSwitcher.apply(
                 configuration: configuration,
-                displays: app.displays,
-                excludingDisplayIDs: excludingDisplayIDs
+                displays: app.displays
             )
             app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")
         } catch {

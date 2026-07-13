@@ -35,6 +35,7 @@ final class SwitcherCoordinator {
 
     lazy var appIdentityCacheController = SwitcherAppIdentityCacheController(app: app)
     lazy var activationController = SwitcherActivationController(app: app)
+    lazy var transitionController = SwitcherTransitionController(app: app)
     lazy var discoveryController = SwitcherDiscoveryController(app: app)
     lazy var inputSelectionController = SwitcherInputSelectionController(app: app)
     lazy var searchController = SwitcherSearchController(app: app)

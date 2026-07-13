@@ -38,8 +38,7 @@ enum SpaceSwitcher {
 
     static func apply(
         configuration: DesktopConfiguration,
-        displays: [DisplayInfo],
-        excludingDisplayIDs: Set<String> = []
+        displays: [DisplayInfo]
     ) throws {
         guard !displays.isEmpty else {
             throw SpaceSetsError.message("No displays were detected.")
@@ -55,12 +54,11 @@ enum SpaceSwitcher {
 
         var seenShortcuts = Set<DesktopShortcut>()
         var shortcutsToPost: [DesktopShortcut] = []
-        let targetDisplays = displays.filter { !excludingDisplayIDs.contains($0.id) }
-        guard !targetDisplays.isEmpty else {
+        guard !displays.isEmpty else {
             return
         }
 
-        for display in targetDisplays {
+        for display in displays {
             let desktopNumber = configuration.assignments[display.id] ?? 1
             guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
                 throw SpaceSetsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 20.")
