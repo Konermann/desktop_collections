@@ -4,6 +4,8 @@ import Foundation
 final class SwitcherTransitionController {
     private unowned let app: AppCoordinator
     private var generation = 0
+    private var activeSpacesBeforeActivation: [String: SpaceID]?
+    private var preservedDisplayIDs = Set<String>()
     private let pollInterval: TimeInterval = 0.04
     private let maxRepairAttempts = 2
     private let maxFocusRepairRounds = 1
@@ -14,6 +16,8 @@ final class SwitcherTransitionController {
 
     func cancel() {
         generation &+= 1
+        activeSpacesBeforeActivation = nil
+        preservedDisplayIDs.removeAll()
     }
 
     func activateExistingApplication(
@@ -27,6 +31,7 @@ final class SwitcherTransitionController {
         if let configuration {
             selectConfiguration(configuration)
         }
+        activeSpacesBeforeActivation = try? app.spacesAPI.activeSpaces()
 
         guard app.switcherCoordinator.activationController.activateRunningSwitcherApplication(
             application,
@@ -147,6 +152,11 @@ final class SwitcherTransitionController {
         let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier ==
             application.processIdentifier
         if Date() >= deadline || (isFrontmost && nextStableSamples >= 1) {
+            preserveDisplaysShowingSelectedWindow(
+                application,
+                targets: targets,
+                activeSpacesAfterActivation: activeSpaces
+            )
             repairDisplaysIfNeeded(
                 application,
                 item: item,
@@ -424,7 +434,13 @@ final class SwitcherTransitionController {
         }
 
         if mismatch.isEmpty {
-            app.setStatus("Applied \(configuration.name) and focused \(item.name).")
+            if preservedDisplayIDs.isEmpty {
+                app.setStatus("Applied \(configuration.name) and focused \(item.name).")
+            } else {
+                app.setStatus(
+                    "Focused \(item.name) and applied \(configuration.name) to the other displays. Move its window manually."
+                )
+            }
         } else {
             app.setStatus(
                 "Focused \(item.name), but displays \(mismatch.sorted().joined(separator: ", ")) did not settle on \(configuration.name).",
@@ -441,7 +457,35 @@ final class SwitcherTransitionController {
         }
         return SwitcherSpaceTransitionPolicy.mismatchedDisplayIDs(
             targets: targets,
-            activeSpaces: activeSpaces
+            activeSpaces: activeSpaces,
+            excluding: preservedDisplayIDs
+        )
+    }
+
+    private func preserveDisplaysShowingSelectedWindow(
+        _ application: NSRunningApplication,
+        targets: [SwitcherDisplaySpaceTarget],
+        activeSpacesAfterActivation: [String: SpaceID]?
+    ) {
+        guard let activeSpacesAfterActivation else {
+            return
+        }
+        let windowSpaceIDs = app.switcherCoordinator.placementService.knownWindowSpaceIDs(
+            for: application,
+            context: app.switcherCoordinator.placementController.switcherPlacementContext()
+        )
+        preservedDisplayIDs = SwitcherSpaceTransitionPolicy.displayIDsShowingSelectedWindowOnWrongSpace(
+            targets: targets,
+            activeSpacesBeforeActivation: activeSpacesBeforeActivation,
+            activeSpacesAfterActivation: activeSpacesAfterActivation,
+            selectedWindowSpaceIDs: windowSpaceIDs
+        )
+        guard !preservedDisplayIDs.isEmpty else {
+            return
+        }
+        spacesetsDebugLog(
+            "preserving selected-window displays=\(preservedDisplayIDs.sorted().joined(separator: ","))",
+            category: "SwitcherTransition"
         )
     }
 
