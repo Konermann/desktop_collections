@@ -3,12 +3,35 @@ import Foundation
 
 final class SwitcherAssignmentControlsController: NSObject {
     private unowned let app: AppCoordinator
+    private var renderedApplicationSignature: [String]?
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
-    func refreshSwitcherBlocklistControls() {
+    func refreshAppSwitcherControlsIfNeeded() {
+        let snapshot = app.switcherCoordinator.settingsAppSnapshotController.snapshot()
+        guard renderedApplicationSignature != snapshot.applicationSignature else {
+            return
+        }
+        renderAppSwitcherControls(snapshot)
+    }
+
+    func refreshAppSwitcherControls(forceDiscovery: Bool = false) {
+        renderAppSwitcherControls(
+            app.switcherCoordinator.settingsAppSnapshotController.snapshot(
+                forceRefresh: forceDiscovery
+            )
+        )
+    }
+
+    private func renderAppSwitcherControls(_ snapshot: SwitcherSettingsAppSnapshot) {
+        refreshSwitcherBlocklistControls(runningRecords: snapshot.runningRecords)
+        refreshSwitcherAssignmentControls(runningRecords: snapshot.runningRecords)
+        renderedApplicationSignature = snapshot.applicationSignature
+    }
+
+    func refreshSwitcherBlocklistControls(runningRecords: [SwitcherRunningAppRecord]? = nil) {
         guard app.settingsUI.appSwitcher.blocklistPopup != nil,
               app.settingsUI.appSwitcher.blocklistAddButton != nil,
               app.settingsUI.appSwitcher.blocklistStack != nil else {
@@ -16,7 +39,11 @@ final class SwitcherAssignmentControlsController: NSObject {
         }
 
         app.settingsUI.appSwitcher.blocklistPopup.removeAllItems()
-        let candidates = app.switcherCoordinator.blocklistController.switcherBlocklistCandidateEntries()
+        let records = runningRecords ??
+            app.switcherCoordinator.settingsAppSnapshotController.snapshot().runningRecords
+        let candidates = app.switcherCoordinator.blocklistController.switcherBlocklistCandidateEntries(
+            runningRecords: records
+        )
         if candidates.isEmpty {
             app.settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: "No visible apps to hide")
             app.settingsUI.appSwitcher.blocklistPopup.isEnabled = false
@@ -35,7 +62,7 @@ final class SwitcherAssignmentControlsController: NSObject {
         app.switcherCoordinator.blocklistController.rebuildSwitcherBlocklistRows()
     }
 
-    func refreshSwitcherAssignmentControls() {
+    func refreshSwitcherAssignmentControls(runningRecords: [SwitcherRunningAppRecord]? = nil) {
         guard app.settingsUI.appSwitcher.assignmentCandidateGrid != nil,
               app.settingsUI.appSwitcher.assignmentCollectionStack != nil,
               app.settingsUI.appSwitcher.assignmentToggleAllButton != nil,
@@ -46,9 +73,10 @@ final class SwitcherAssignmentControlsController: NSObject {
         }
 
         let checkedCollectionIDs = app.switcherCoordinator.assignmentRowsController.selectedSwitcherAssignmentCollectionIDs()
-        let runningRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
+        let records = runningRecords ??
+            app.switcherCoordinator.settingsAppSnapshotController.snapshot().runningRecords
         let candidates = app.switcherCoordinator.assignmentRowsController.switcherAssignmentCandidateEntries(
-            runningRecords: runningRecords
+            runningRecords: records
         )
         let availableIDs = Set(candidates.map { $0.0.id })
         app.switcherCoordinator.highlightedAssignmentAppIDs.formIntersection(availableIDs)
@@ -77,7 +105,7 @@ final class SwitcherAssignmentControlsController: NSObject {
         app.settingsUI.appSwitcher.assignmentClearHighlightsButton.isEnabled =
             !app.switcherCoordinator.highlightedAssignmentAppIDs.isEmpty
 
-        app.switcherCoordinator.assignmentRowsController.rebuildSwitcherAssignmentRows(runningRecords: runningRecords)
+        app.switcherCoordinator.assignmentRowsController.rebuildSwitcherAssignmentRows(runningRecords: records)
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
     }
 

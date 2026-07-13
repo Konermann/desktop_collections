@@ -64,6 +64,7 @@ final class AppCoordinator: NSObject {
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
         saveSettings()
         switcherCoordinator.prepareForRuntime()
+        switcherCoordinator.settingsAppSnapshotController.schedulePreload()
         linkRoutingController.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
         installApplicationActivationObserver()

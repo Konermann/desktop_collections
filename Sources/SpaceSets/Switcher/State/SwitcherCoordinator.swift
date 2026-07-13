@@ -46,6 +46,7 @@ final class SwitcherCoordinator {
     lazy var optionsController = SwitcherOptionsController(app: app)
     lazy var blocklistController = SwitcherBlocklistController(app: app)
     lazy var assignmentRowsController = SwitcherAssignmentRowsController(app: app)
+    lazy var settingsAppSnapshotController = SwitcherSettingsAppSnapshotController(app: app)
     lazy var assignmentControlsController = SwitcherAssignmentControlsController(app: app)
     lazy var assignmentActionsController = SwitcherAssignmentActionsController(app: app)
 

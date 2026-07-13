@@ -40,6 +40,9 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
 
         installSettingsWindowMouseMonitor()
         app.window.orderOut(nil)
+        DispatchQueue.main.async { [weak self] in
+            self?.app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControlsIfNeeded()
+        }
     }
 
     func installSettingsWindowMouseMonitor() {
@@ -166,8 +169,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
             app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
             app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
             app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
-            app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
-            app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+            app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControlsIfNeeded()
         case .settings:
             app.systemController.refreshStartAtLoginMenuItem()
             app.linkRoutingController.refreshSettingsControls()

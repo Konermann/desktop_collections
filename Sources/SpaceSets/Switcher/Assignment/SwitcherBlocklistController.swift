@@ -8,9 +8,12 @@ final class SwitcherBlocklistController {
         self.app = app
     }
 
-    func switcherBlocklistCandidateEntries() -> [(SwitcherBlockedApp, NSRunningApplication)] {
+    func switcherBlocklistCandidateEntries(
+        runningRecords: [SwitcherRunningAppRecord]? = nil
+    ) -> [(SwitcherBlockedApp, NSRunningApplication)] {
         let blockedIDs = Set(app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist.map(\.id))
-        let allRecords = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
+        let allRecords = runningRecords ??
+            app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
         let records = app.switcherCoordinator.appIdentityLookupController.sortedCandidateRecords(
             in: allRecords,
             excluding: blockedIDs

@@ -95,13 +95,13 @@ final class SwitcherOptionsController: NSObject {
 
     @objc func refreshBlocklistOptions(_ sender: Any?) {
         app.switcherCoordinator.appIdentityCacheController.clearSwitcherAppIdentityCaches()
-        app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+        app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControls(forceDiscovery: true)
         app.setStatus("Switcher app list refreshed.")
     }
 
     @objc func refreshAssignmentOptions(_ sender: Any?) {
         app.switcherCoordinator.appIdentityCacheController.clearSwitcherAppIdentityCaches()
-        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControls(forceDiscovery: true)
         app.setStatus("Switcher assignment app list refreshed.")
     }
 }
