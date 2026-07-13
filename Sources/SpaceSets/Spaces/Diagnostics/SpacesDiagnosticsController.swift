@@ -87,6 +87,7 @@ final class SpacesDiagnosticsController: NSObject {
         scrollView.hasHorizontalScroller = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.heightAnchor.constraint(equalToConstant: 260).isActive = true
+        stack.addArrangedSubview(scrollView)
         scrollView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         app.settingsUI.spacesOutputView = scrollView.documentView as? NSTextView ?? NSTextView()
@@ -102,7 +103,6 @@ final class SpacesDiagnosticsController: NSObject {
             height: CGFloat.greatestFiniteMagnitude
         )
         app.settingsUI.spacesOutputView.textContainer?.widthTracksTextView = true
-        stack.addArrangedSubview(scrollView)
 
         let commandControls = SpacesDiagnosticsCommandViewFactory.makeCommandSections(
             target: self,
