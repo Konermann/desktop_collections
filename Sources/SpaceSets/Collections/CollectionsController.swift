@@ -277,6 +277,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         app.settingsUI.collections.desktopFields.removeAll()
         app.settingsUI.collections.monitorNameFields.removeAll()
         app.settingsUI.collections.desktopNameFields.removeAll()
+        app.settingsUI.collections.monitorStackHeightConstraint?.constant = 0
         app.settingsUI.collections.assignmentTitleLabel?.stringValue = "Desktop Assignment"
 
         guard let configuration = selectedConfiguration else {
@@ -286,16 +287,14 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             "Desktop Assignment: \(configuration.name)"
 
         for (index, display) in app.displays.enumerated() {
-            let displayStack = NSStackView()
-            displayStack.orientation = .vertical
-            displayStack.alignment = .leading
-            displayStack.spacing = 5
+            let displayStack = intrinsicHeightVerticalStack(spacing: 5)
 
             let monitorRow = horizontalRow()
             let label = monitorIdentifierView(display: display, index: index)
 
-            let monitorNameField = NSTextField(
-                string: app.workspaceNaming.customMonitorName(for: display.id) ?? ""
+            let monitorNameField = singleLineTextField(
+                app.workspaceNaming.customMonitorName(for: display.id) ?? "",
+                width: 250
             )
             monitorNameField.placeholderString = display.name
             monitorNameField.identifier = NSUserInterfaceItemIdentifier("monitor-name:\(display.id)")
@@ -303,7 +302,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             monitorNameField.action = #selector(CollectionActionsController.saveConfiguration(_:))
             monitorNameField.delegate = self
             monitorNameField.toolTip = "Custom monitor name. Leave empty to use the macOS display name: \(display.name)."
-            monitorNameField.widthAnchor.constraint(equalToConstant: 250).isActive = true
             monitorRow.addArrangedSubview(label)
             monitorRow.addArrangedSubview(monitorNameField)
             displayStack.addArrangedSubview(monitorRow)
@@ -334,8 +332,9 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             stepper.toolTip = desktopField.toolTip
 
             let desktopNumber = desktopField.integerValue
-            let desktopNameField = NSTextField(
-                string: app.workspaceNaming.customDesktopName(for: desktopNumber) ?? ""
+            let desktopNameField = singleLineTextField(
+                app.workspaceNaming.customDesktopName(for: desktopNumber) ?? "",
+                width: 150
             )
             desktopNameField.placeholderString = "Name D\(desktopNumber)"
             desktopNameField.identifier = NSUserInterfaceItemIdentifier("desktop-name:\(display.id)")
@@ -343,7 +342,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             desktopNameField.action = #selector(CollectionActionsController.saveConfiguration(_:))
             desktopNameField.delegate = self
             desktopNameField.toolTip = "Custom name for Desktop \(desktopNumber). This name is shared wherever D\(desktopNumber) appears."
-            desktopNameField.widthAnchor.constraint(equalToConstant: 150).isActive = true
 
             let desktopRow = horizontalRow()
             let indent = NSView()
@@ -360,6 +358,8 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             app.settingsUI.collections.monitorNameFields[display.id] = monitorNameField
             app.settingsUI.collections.desktopNameFields[display.id] = desktopNameField
         }
+        app.settingsUI.collections.monitorStackHeightConstraint.constant =
+            arrangedContentHeight(app.settingsUI.collections.monitorStack)
         app.linkRoutingSettingsController.refreshCollectionOverrides()
     }
 

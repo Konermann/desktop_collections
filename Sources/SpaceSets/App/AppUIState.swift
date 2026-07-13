@@ -5,6 +5,7 @@ final class CollectionsTabUIState {
     var tableView: NSTableView!
     var assignmentTitleLabel: NSTextField!
     var monitorStack: NSStackView!
+    var monitorStackHeightConstraint: NSLayoutConstraint!
     var desktopFields: [String: NSTextField] = [:]
     var monitorNameFields: [String: NSTextField] = [:]
     var desktopNameFields: [String: NSTextField] = [:]

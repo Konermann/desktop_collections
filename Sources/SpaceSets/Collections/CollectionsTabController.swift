@@ -71,19 +71,16 @@ final class CollectionsTabController {
         collectionStack.addArrangedSubview(makeCollectionTable())
         contentRow.addArrangedSubview(collectionStack)
 
-        let detailStack = NSStackView()
-        detailStack.orientation = .vertical
-        detailStack.alignment = .leading
-        detailStack.spacing = 12
+        let detailStack = intrinsicHeightVerticalStack(spacing: 12)
         app.settingsUI.collections.assignmentTitleLabel = sectionTitle("Desktop Assignment")
         app.settingsUI.collections.assignmentTitleLabel.lineBreakMode = .byTruncatingTail
         app.settingsUI.collections.assignmentTitleLabel.widthAnchor.constraint(equalToConstant: 400).isActive = true
         detailStack.addArrangedSubview(app.settingsUI.collections.assignmentTitleLabel)
 
-        app.settingsUI.collections.monitorStack = NSStackView()
-        app.settingsUI.collections.monitorStack.orientation = .vertical
-        app.settingsUI.collections.monitorStack.alignment = .leading
-        app.settingsUI.collections.monitorStack.spacing = 12
+        app.settingsUI.collections.monitorStack = intrinsicHeightVerticalStack(spacing: 12)
+        app.settingsUI.collections.monitorStackHeightConstraint =
+            app.settingsUI.collections.monitorStack.heightAnchor.constraint(equalToConstant: 0)
+        app.settingsUI.collections.monitorStackHeightConstraint.isActive = true
         detailStack.addArrangedSubview(app.settingsUI.collections.monitorStack)
 
         let actions = horizontalRow()

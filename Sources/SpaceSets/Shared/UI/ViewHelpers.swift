@@ -104,6 +104,14 @@ func copyableLabel(_ title: String) -> NSTextField {
     return label
 }
 
+func singleLineTextField(_ value: String, width: CGFloat) -> NSTextField {
+    let field = NSTextField(string: value)
+    field.cell?.usesSingleLineMode = true
+    field.lineBreakMode = .byTruncatingTail
+    field.widthAnchor.constraint(equalToConstant: width).isActive = true
+    return field
+}
+
 func sectionTitle(_ title: String) -> NSTextField {
     let label = copyableLabel(title)
     label.font = .boldSystemFont(ofSize: 15)
@@ -157,6 +165,23 @@ func horizontalRow() -> NSStackView {
     row.alignment = .centerY
     row.spacing = 8
     return row
+}
+
+func intrinsicHeightVerticalStack(spacing: CGFloat) -> NSStackView {
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = spacing
+    stack.setContentHuggingPriority(.required, for: .vertical)
+    stack.setContentCompressionResistancePriority(.required, for: .vertical)
+    return stack
+}
+
+func arrangedContentHeight(_ stack: NSStackView) -> CGFloat {
+    let visibleViews = stack.arrangedSubviews.filter { !$0.isHidden }
+    let viewHeight = visibleViews.reduce(CGFloat.zero) { $0 + $1.fittingSize.height }
+    let spacingHeight = CGFloat(max(visibleViews.count - 1, 0)) * stack.spacing
+    return ceil(viewHeight + spacingHeight)
 }
 
 func settingsSwitch(target: AnyObject? = nil, action: Selector? = nil) -> NSSwitch {
