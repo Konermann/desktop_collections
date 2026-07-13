@@ -23,9 +23,16 @@ final class AppSwitcherSettingsUIState {
     var assignmentStack: NSStackView!
 }
 
+final class LinkRoutingUIState {
+    var enabledSwitch: NSSwitch!
+    var statusLabel: NSTextField!
+    var collectionBrowserPopup: NSPopUpButton!
+}
+
 final class AppUIState {
     let collections = CollectionsTabUIState()
     let appSwitcher = AppSwitcherSettingsUIState()
+    let linkRouting = LinkRoutingUIState()
 
     var startAtLoginMenuItem: NSMenuItem!
     var startAtLoginCheckbox: NSSwitch!

@@ -64,6 +64,14 @@ SpaceSets hides in the menu bar by default and automatically registers itself as
 
 The Previous, Next, and Apply buttons use the same collection paths. To change a shortcut, click its shortcut field and press the replacement key combination.
 
+## Collection-Aware Web Links
+
+Turn on **Route Web Links by Collection** in the Settings tab to make SpaceSets the HTTP and HTTPS handler. macOS may ask for confirmation. SpaceSets remembers the previous default browser so turning the setting off restores it.
+
+Each collection has a **Link Browser** menu. Choose a specific app or leave it on Automatic. Automatic routing first prefers the family of the browser that was the default before SpaceSets, then favors an app intentionally assigned to the current collection, followed by Every Collection apps, the previous default browser, and other running browsers. For example, a Firefox variant assigned to the active collection wins over Chrome when Firefox was the original default browser.
+
+Browser references include their exact application path. This keeps separately installed and Parall-created Firefox variants distinct when a link is opened. If the selected app is missing or cannot open the URL, SpaceSets falls back to the remembered browser.
+
 Use Option+Tab to open the SpaceSets app switcher. It shows apps grouped by desktop collection: the active collection is centered, the previous collection is dimmed above it, and the next collection is dimmed below it. Unknown apps appear in Collection 1 by default, manually assigned apps may appear in multiple collections, and Every Collection apps can be hidden, merged into all rows, or shown as a separate top row.
 
 App switcher controls:

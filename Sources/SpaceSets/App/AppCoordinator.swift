@@ -19,6 +19,7 @@ final class AppCoordinator: NSObject {
     lazy var collectionActionsController = CollectionActionsController(app: self)
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsTabController = CollectionsTabController(app: self)
+    lazy var linkRoutingController = LinkRoutingController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
 
     var settings: AppSettings {
@@ -63,6 +64,7 @@ final class AppCoordinator: NSObject {
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
         saveSettings()
         switcherCoordinator.prepareForRuntime()
+        linkRoutingController.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
         installApplicationActivationObserver()
         installScreenParametersObserver()

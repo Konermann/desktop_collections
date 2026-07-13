@@ -155,6 +155,17 @@ final class SettingsService {
         current.configurations[configurationIndex].assignments[displayID] = desktopNumber
     }
 
+    func setPreferredBrowser(_ browser: LinkBrowserReference?, configurationIndex: Int) throws {
+        guard current.configurations.indices.contains(configurationIndex) else {
+            throw SettingsMutationError.invalidCollectionIndex
+        }
+        current.configurations[configurationIndex].preferredBrowser = browser
+    }
+
+    func setLinkRoutingFallbackBrowser(_ browser: LinkBrowserReference?) {
+        current.linkRoutingFallbackBrowser = browser
+    }
+
     @discardableResult
     func cycleConfiguration(from currentIndex: Int, delta: Int) throws -> DesktopConfiguration {
         guard !current.configurations.isEmpty else {

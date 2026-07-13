@@ -170,6 +170,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
             app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
         case .settings:
             app.systemController.refreshStartAtLoginMenuItem()
+            app.linkRoutingController.refreshSettingsControls()
             app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
             app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
         case .spaces:

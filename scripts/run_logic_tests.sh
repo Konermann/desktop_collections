@@ -23,6 +23,7 @@ swiftc \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
   "$SOURCE_ROOT"/Settings/SettingsService.swift \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
+  "$SOURCE_ROOT"/Links/LinkRoutingPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherLayoutEngine.swift \
   "$SOURCE_ROOT"/Switcher/Input/SwitcherModifierStateMachine.swift \

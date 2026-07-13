@@ -94,6 +94,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.windowSwitcherShortcut == .defaultWindowSwitcher, "legacy window switcher shortcut should default to Option+Tab")
     try expect(settings.restoreShortcut == .defaultRestore, "restore shortcut should be backfilled")
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
+    try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
 }
 
 func testSettingsResetDesktopAssignments() throws {
@@ -181,6 +182,28 @@ func testSettingsServiceShortcutConflicts() throws {
     } catch SettingsMutationError.duplicateShortcut {
     }
 
+}
+
+func testSettingsServiceBrowserPreference() throws {
+    let configurationID = UUID()
+    let service = SettingsService()
+    service.current = AppSettings(
+        selectedConfigurationID: configurationID,
+        configurations: [
+            DesktopConfiguration(id: configurationID, name: "One", assignments: [:])
+        ]
+    )
+    let browser = LinkBrowserReference(
+        id: "local.parall.firefox-work",
+        name: "Firefox Work",
+        bundlePath: "/Applications/Firefox Work.app"
+    )
+
+    try service.setPreferredBrowser(browser, configurationIndex: 0)
+    service.setLinkRoutingFallbackBrowser(browser)
+
+    try expect(service.current.configurations[0].preferredBrowser == browser, "collection browser preference should persist")
+    try expect(service.current.linkRoutingFallbackBrowser == browser, "fallback browser should persist")
 }
 
 func testSettingsServiceEveryCollectionAssignmentWins() throws {

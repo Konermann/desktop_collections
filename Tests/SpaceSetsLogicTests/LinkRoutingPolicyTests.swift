@@ -1,0 +1,63 @@
+import Foundation
+
+func testLinkRoutingPrefersDefaultBrowserFamily() throws {
+    let candidates = [
+        browserCandidate("chrome-work", "Chrome Work", family: "chrome", source: .assignedCollection),
+        browserCandidate("firefox", "Firefox", family: "firefox", source: .fallback)
+    ]
+
+    let selected = LinkRoutingPolicy.preferredCandidate(from: candidates, preferredFamily: "firefox")
+    try expect(selected?.reference.id == "firefox", "the original default-browser family should beat another assigned browser")
+}
+
+func testLinkRoutingPrefersAssignedFamilyVariant() throws {
+    let candidates = [
+        browserCandidate("firefox", "Firefox", family: "firefox", source: .fallback),
+        browserCandidate("firefox-running", "Firefox 2", family: "firefox", source: .available),
+        browserCandidate("firefox-work", "Firefox 4", family: "firefox", source: .assignedCollection)
+    ]
+
+    let selected = LinkRoutingPolicy.preferredCandidate(from: candidates, preferredFamily: "firefox")
+    try expect(selected?.reference.id == "firefox-work", "an assigned variant should win within the preferred family")
+}
+
+func testLinkRoutingFallbackIsDeterministic() throws {
+    let candidates = [
+        browserCandidate("z-browser", "Zulu", family: "zulu", source: .available),
+        browserCandidate("a-browser", "Alpha", family: "alpha", source: .available),
+        browserCandidate("shared", "Shared", family: "shared", source: .everyCollection)
+    ]
+
+    let selected = LinkRoutingPolicy.preferredCandidate(from: candidates, preferredFamily: nil)
+    try expect(selected?.reference.id == "shared", "intentional Every Collection assignment should beat other available browsers")
+}
+
+func testBrowserFamilyClassification() throws {
+    try expect(
+        BrowserFamilyClassifier.family(
+            identifiers: ["local.parall.firefox-work", "org.mozilla.firefox"],
+            name: "Firefox 4"
+        ) == "firefox",
+        "Parall Firefox variants should share the Firefox family"
+    )
+    try expect(
+        BrowserFamilyClassifier.family(
+            identifiers: ["com.google.Chrome"],
+            name: "Google Chrome"
+        ) == "chrome",
+        "Chrome should have a stable family"
+    )
+}
+
+private func browserCandidate(
+    _ id: String,
+    _ name: String,
+    family: String,
+    source: LinkBrowserCandidateSource
+) -> LinkBrowserCandidate {
+    LinkBrowserCandidate(
+        reference: LinkBrowserReference(id: id, name: name, bundlePath: nil),
+        family: family,
+        source: source
+    )
+}

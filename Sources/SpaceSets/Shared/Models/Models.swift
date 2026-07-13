@@ -2,10 +2,17 @@ import AppKit
 import Carbon
 import Foundation
 
+struct LinkBrowserReference: Codable, Equatable {
+    var id: String
+    var name: String
+    var bundlePath: String?
+}
+
 struct DesktopConfiguration: Codable, Equatable {
     var id: UUID
     var name: String
     var assignments: [String: Int]
+    var preferredBrowser: LinkBrowserReference? = nil
 }
 
 struct KeyboardShortcut: Codable, Equatable {
@@ -189,6 +196,7 @@ struct AppSettings: Codable {
     var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
     var spacesMissionControlWaitTime: Double? = nil
+    var linkRoutingFallbackBrowser: LinkBrowserReference? = nil
 
 }
 

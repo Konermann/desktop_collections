@@ -289,6 +289,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             app.settingsUI.collections.monitorStack.addArrangedSubview(row)
             app.settingsUI.collections.desktopFields[display.id] = desktopField
         }
+        app.linkRoutingController.refreshCollectionBrowserControl()
     }
 
     func reloadDisplays(refreshSpaceCache: Bool = true) {

@@ -9,6 +9,7 @@ SpaceSets uses several identifiers for different jobs. They are related, but the
 | Term | Current type or source | Lifetime | Purpose |
 | --- | --- | --- | --- |
 | Configured app | `SwitcherKnownApp` in `AppSettings.switcherCollectionApps` | Persisted in `settings.json` | Remembers an app name and ID assigned to a collection. |
+| Link browser | `LinkBrowserReference` in a collection or the routing fallback | Persisted in `settings.json` | Remembers a browser ID, label, and exact app path for collection-aware URL routing. |
 | Primary or stable ID | `SwitcherAppIdentityLookupController.switcherAppIdentifier(for:)` | Expected to survive a process restart | Prefers the normalized app bundle path, then executable path, bundle identifier, and localized name. |
 | Parall shortcut ID | `ParallShortcutApp.bundleID` | Stable while the shortcut bundle remains installed | Distinguishes a Parall shortcut from its target app and from sibling shortcuts. |
 | Runtime ID | `__spacesets_runtime_pid__:<pid>:<stableID>` | Current process only | Prevents two unresolved running processes with the same ID from collapsing into one switcher item. |
@@ -212,6 +213,8 @@ Resolved and unresolved Parall siblings can still share target-app aliases such 
 Unknown running apps that match no globally assigned ID are added to the first collection by `SwitcherModelBuilder`. This is why an unresolved variant can appear in Collection 1 in addition to, or instead of, its intended assignment.
 
 ## Relaunch and Activation
+
+Collection-aware link routing uses the same launch identity without activating through the switcher. `LinkBrowserResolver` stores an exact app path in `LinkBrowserReference`, resolves Parall metadata only when one shortcut path or bundle ID matches, and classifies the underlying browser family from the target bundle. `LinkRoutingController` opens incoming HTTP/HTTPS URLs with `allowsRunningApplicationSubstitution` disabled so LaunchServices does not replace a selected shortcut with another running copy of the target browser.
 
 For a selected `SwitcherItem`, `SwitcherActivationController.activateSwitcherItem(_:)` first asks `switcherRunningApplication(for:)` for a current process. Matching again requires a direct identity or one unambiguous alias/path match. A matched process is activated; a running app with no visible normal window may receive a reopen Apple event when that setting is enabled.
 

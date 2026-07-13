@@ -96,6 +96,7 @@ final class CollectionsTabController {
         app.settingsUI.collections.monitorStack.alignment = .leading
         app.settingsUI.collections.monitorStack.spacing = 7
         detailStack.addArrangedSubview(app.settingsUI.collections.monitorStack)
+        detailStack.addArrangedSubview(app.linkRoutingController.makeCollectionBrowserRow())
 
         let actions = NSStackView()
         actions.orientation = .horizontal
