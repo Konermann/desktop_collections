@@ -25,24 +25,50 @@ enum LinkRoutingPolicy {
 
     static func preferredCandidate(
         from candidates: [LinkBrowserCandidate],
-        preferredFamily: String?
+        preferredFamily: String?,
+        useAnyAssignedBrowserFallback: Bool = true
     ) -> LinkBrowserCandidate? {
-        candidates.sorted { lhs, rhs in
-            let lhsMatchesFamily = preferredFamily.map { lhs.family == $0 } ?? false
-            let rhsMatchesFamily = preferredFamily.map { rhs.family == $0 } ?? false
-            if lhsMatchesFamily != rhsMatchesFamily {
-                return lhsMatchesFamily
-            }
-            if lhs.source.rawValue != rhs.source.rawValue {
-                return lhs.source.rawValue > rhs.source.rawValue
-            }
+        let assignedSources: Set<LinkBrowserCandidateSource> = [.assignedCollection, .everyCollection]
+        if let preferredFamily,
+           let assignedFamilyCandidate = bestCandidate(in: candidates, where: { candidate in
+               candidate.family == preferredFamily && assignedSources.contains(candidate.source)
+           }) {
+            return assignedFamilyCandidate
+        }
 
-            let nameOrder = lhs.reference.name.localizedStandardCompare(rhs.reference.name)
-            if nameOrder != .orderedSame {
-                return nameOrder == .orderedAscending
-            }
-            return lhs.reference.id.localizedStandardCompare(rhs.reference.id) == .orderedAscending
-        }.first
+        if useAnyAssignedBrowserFallback,
+           let assignedCandidate = bestCandidate(in: candidates, where: { assignedSources.contains($0.source) }) {
+            return assignedCandidate
+        }
+
+        if let preferredFamily,
+           let familyCandidate = bestCandidate(in: candidates, where: { $0.family == preferredFamily }) {
+            return familyCandidate
+        }
+
+        if let fallbackCandidate = bestCandidate(in: candidates, where: { $0.source == .fallback }) {
+            return fallbackCandidate
+        }
+        return bestCandidate(in: candidates, where: { _ in true })
+    }
+
+    private static func bestCandidate(
+        in candidates: [LinkBrowserCandidate],
+        where predicate: (LinkBrowserCandidate) -> Bool
+    ) -> LinkBrowserCandidate? {
+        candidates.filter(predicate).sorted(by: candidateSort).first
+    }
+
+    private static func candidateSort(_ lhs: LinkBrowserCandidate, _ rhs: LinkBrowserCandidate) -> Bool {
+        if lhs.source.rawValue != rhs.source.rawValue {
+            return lhs.source.rawValue > rhs.source.rawValue
+        }
+
+        let nameOrder = lhs.reference.name.localizedStandardCompare(rhs.reference.name)
+        if nameOrder != .orderedSame {
+            return nameOrder == .orderedAscending
+        }
+        return lhs.reference.id.localizedStandardCompare(rhs.reference.id) == .orderedAscending
     }
 }
 
@@ -85,5 +111,24 @@ enum BrowserFamilyClassifier {
         return identifiers
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .first { !$0.isEmpty }
+    }
+
+    static func displayName(for family: String) -> String {
+        let names = [
+            "arc": "Arc",
+            "brave": "Brave",
+            "chrome": "Chrome",
+            "duckduckgo": "DuckDuckGo",
+            "edge": "Microsoft Edge",
+            "firefox": "Firefox",
+            "librewolf": "LibreWolf",
+            "opera": "Opera",
+            "orion": "Orion",
+            "safari": "Safari",
+            "vivaldi": "Vivaldi",
+            "waterfox": "Waterfox",
+            "zen": "Zen"
+        ]
+        return names[family] ?? family.capitalized
     }
 }

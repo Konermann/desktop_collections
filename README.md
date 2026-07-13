@@ -66,9 +66,11 @@ The Previous, Next, and Apply buttons use the same collection paths. To change a
 
 ## Collection-Aware Web Links
 
-Turn on **Route Web Links by Collection** in the Settings tab to make SpaceSets the HTTP and HTTPS handler. macOS may ask for confirmation. SpaceSets remembers the previous default browser so turning the setting off restores it.
+Open the **Links** tab and turn on **Route Web Links by Collection** to make SpaceSets the HTTP and HTTPS handler. macOS may ask for confirmation. SpaceSets remembers the previous default browser so turning the setting off restores it.
 
-Each collection has a **Link Browser** menu. Choose a specific app or leave it on Automatic. Automatic routing first prefers the family of the browser that was the default before SpaceSets, then favors an app intentionally assigned to the current collection, followed by Every Collection apps, the previous default browser, and other running browsers. For example, a Firefox variant assigned to the active collection wins over Chrome when Firefox was the original default browser.
+**Default Browser Family** sets the browser family used across all collections, such as Firefox, Safari, or Chrome. Leaving it on the previous macOS default uses the family that handled links before SpaceSets. Automatic routing first looks for that family among apps assigned to the active collection or Every Collection. By default, **Use Another Browser Assigned to the Collection** then allows any assigned browser to win when the preferred family is unavailable there. Turn that switch off to stay with the preferred family even when its browser is outside the active collection.
+
+The **Collection Browsers** section provides an exact override for every collection. Choose a specific app such as Firefox Work or leave the collection on Automatic. An exact override always wins over the global family and fallback behavior.
 
 Browser references include their exact application path. This keeps separately installed and Parall-created Firefox variants distinct when a link is opened. A stopped variant is launched from that path; a running variant receives the URL through its exact process without a second launch. If the selected app is missing or cannot open the URL, SpaceSets falls back to the remembered browser.
 

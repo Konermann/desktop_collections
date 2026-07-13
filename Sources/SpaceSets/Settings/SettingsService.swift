@@ -166,6 +166,14 @@ final class SettingsService {
         current.linkRoutingFallbackBrowser = browser
     }
 
+    func setLinkRoutingPreferredBrowserFamily(_ family: String?) {
+        current.linkRoutingPreferredBrowserFamily = family
+    }
+
+    func setLinkRoutingUseAnyAssignedBrowserFallback(_ enabled: Bool) {
+        current.linkRoutingUseAnyAssignedBrowserFallback = enabled
+    }
+
     @discardableResult
     func cycleConfiguration(from currentIndex: Int, delta: Int) throws -> DesktopConfiguration {
         guard !current.configurations.isEmpty else {

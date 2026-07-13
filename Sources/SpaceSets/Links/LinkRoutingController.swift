@@ -1,12 +1,15 @@
 import AppKit
 import Foundation
 
-final class LinkRoutingController: NSObject {
-    private static let automaticPopupKey = "__spacesets_automatic_browser__"
+struct LinkRoutingControlState {
+    var isActive: Bool
+    var canChange: Bool
+    var statusText: String
+}
 
+final class LinkRoutingController: NSObject {
     private unowned let app: AppCoordinator
-    private lazy var resolver = LinkBrowserResolver(app: app)
-    private var popupReferencesByKey: [String: LinkBrowserReference] = [:]
+    lazy var resolver = LinkBrowserResolver(app: app)
     private var pendingURLs: [URL] = []
     private var isPrepared = false
     private var isChangingDefaultHandler = false
@@ -17,7 +20,7 @@ final class LinkRoutingController: NSObject {
 
     func prepareForRuntime() {
         isPrepared = true
-        refreshSettingsControls()
+        app.linkRoutingSettingsController.refreshControls()
         guard !pendingURLs.isEmpty else {
             return
         }
@@ -43,132 +46,28 @@ final class LinkRoutingController: NSObject {
         route(webURLs)
     }
 
-    func makeCollectionBrowserRow() -> NSView {
-        let row = horizontalRow()
-        let label = formLabel("Link Browser")
-        label.toolTip = "Choose a browser for this collection, or let SpaceSets prefer the original default-browser family and assigned apps."
-
-        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
-        popup.widthAnchor.constraint(equalToConstant: 270).isActive = true
-        popup.target = self
-        popup.action = #selector(changePreferredBrowser(_:))
-        popup.toolTip = label.toolTip
-        app.settingsUI.linkRouting.collectionBrowserPopup = popup
-
-        row.addArrangedSubview(label)
-        row.addArrangedSubview(popup)
-        refreshCollectionBrowserControl()
-        return row
-    }
-
-    func makeSettingsToggleRow() -> NSView {
-        let toggle = settingsSwitch(target: self, action: #selector(toggleLinkRouting(_:)))
-        app.settingsUI.linkRouting.enabledSwitch = toggle
-        let row = switchRow(
-            "Route Web Links by Collection",
-            switchControl: toggle,
-            toolTip: "Make SpaceSets the HTTP and HTTPS handler. SpaceSets then opens each link in the browser selected for the active collection."
-        )
-        refreshSettingsControls()
-        return row
-    }
-
-    func makeSettingsStatusLabel() -> NSView {
-        let label = copyableLabel("")
-        label.font = .systemFont(ofSize: 12)
-        label.textColor = .secondaryLabelColor
-        label.maximumNumberOfLines = 3
-        label.lineBreakMode = .byWordWrapping
-        app.settingsUI.linkRouting.statusLabel = label
-        refreshSettingsControls()
-        return label
-    }
-
-    func refreshCollectionBrowserControl() {
-        guard let popup = app.settingsUI.linkRouting.collectionBrowserPopup else {
-            return
-        }
-        popup.removeAllItems()
-        popupReferencesByKey.removeAll()
-
-        guard let configuration = selectedConfiguration else {
-            popup.addItem(withTitle: "No collection selected")
-            popup.isEnabled = false
-            return
-        }
-        popup.isEnabled = true
-
-        let automaticBrowser = resolver.automaticBrowser(for: configuration)
-        let automaticTitle = automaticBrowser.map { "Automatic (\($0.reference.name))" } ?? "Automatic"
-        popup.addItem(withTitle: automaticTitle)
-        popup.lastItem?.representedObject = Self.automaticPopupKey
-
-        let browsers = resolver.availableBrowsers(for: configuration)
-        if !browsers.isEmpty {
-            popup.menu?.addItem(.separator())
-        }
-        for browser in browsers {
-            let key = popupKey(for: browser.reference)
-            popupReferencesByKey[key] = browser.reference
-            popup.addItem(withTitle: browserMenuTitle(browser.reference, configuration: configuration))
-            popup.lastItem?.representedObject = key
-            popup.lastItem?.image = browserIcon(at: browser.launchURL)
-        }
-
-        if let explicit = configuration.preferredBrowser {
-            let explicitKey = popupKey(for: explicit)
-            if popupReferencesByKey[explicitKey] == nil {
-                popupReferencesByKey[explicitKey] = explicit
-                popup.addItem(withTitle: "Missing: \(explicit.name)")
-                popup.lastItem?.representedObject = explicitKey
-            }
-            selectPopupItem(representedBy: explicitKey, in: popup)
-        } else {
-            selectPopupItem(representedBy: Self.automaticPopupKey, in: popup)
-        }
-    }
-
-    func refreshSettingsControls() {
-        guard let toggle = app.settingsUI.linkRouting.enabledSwitch else {
-            return
-        }
+    func controlState() -> LinkRoutingControlState {
         let httpIsSpaceSets = defaultHandler(for: "http").map { resolver.isSpaceSets($0) } ?? false
         let httpsIsSpaceSets = defaultHandler(for: "https").map { resolver.isSpaceSets($0) } ?? false
-        toggle.state = httpIsSpaceSets && httpsIsSpaceSets ? .on : .off
-        toggle.isEnabled = !isChangingDefaultHandler
-
-        guard let statusLabel = app.settingsUI.linkRouting.statusLabel else {
-            return
-        }
+        let statusText: String
         if httpIsSpaceSets && httpsIsSpaceSets {
-            statusLabel.stringValue = "Active. New web links follow the browser preference of the selected collection."
+            statusText = "Active. New web links follow the browser preference of the selected collection."
         } else if httpIsSpaceSets || httpsIsSpaceSets {
-            statusLabel.stringValue = "Partially active. Toggle routing off and on to repair the HTTP/HTTPS association."
+            statusText = "Partially active. Toggle routing off and on to repair the HTTP/HTTPS association."
         } else {
             let handlerName = defaultHandler(for: "https")
                 .map { resolver.reference(for: $0) }?.name ?? "the current default browser"
-            statusLabel.stringValue = "Inactive. Web links currently open with \(handlerName)."
+            statusText = "Inactive. Web links currently open with \(handlerName)."
         }
+        return LinkRoutingControlState(
+            isActive: httpIsSpaceSets && httpsIsSpaceSets,
+            canChange: !isChangingDefaultHandler,
+            statusText: statusText
+        )
     }
 
-    @objc func changePreferredBrowser(_ sender: NSPopUpButton) {
-        guard let index = app.collectionsController.selectedConfigurationIndex,
-              let key = sender.selectedItem?.representedObject as? String else {
-            return
-        }
-        let browser = key == Self.automaticPopupKey ? nil : popupReferencesByKey[key]
-        do {
-            try app.settingsService.setPreferredBrowser(browser, configurationIndex: index)
-            app.saveSettings()
-            refreshCollectionBrowserControl()
-            app.setStatus(browser.map { "\($0.name) will open links for this collection." } ?? "Browser selection set to Automatic.")
-        } catch {
-            app.setStatus("Could not update the collection browser.", isError: true)
-        }
-    }
-
-    @objc func toggleLinkRouting(_ sender: NSSwitch) {
-        if sender.state == .on {
+    func setRoutingEnabled(_ enabled: Bool) {
+        if enabled {
             enableLinkRouting()
         } else {
             disableLinkRouting()
@@ -322,7 +221,7 @@ final class LinkRoutingController: NSObject {
         }
         guard let fallback = resolver.baselineBrowser() else {
             app.setStatus("No previous browser is available to restore.", isError: true)
-            refreshSettingsControls()
+            app.linkRoutingSettingsController.refreshControls()
             return
         }
         setDefaultHandlers(to: fallback.launchURL) { [weak self] error in
@@ -339,7 +238,7 @@ final class LinkRoutingController: NSObject {
 
     private func setDefaultHandlers(to applicationURL: URL, completion: @escaping (Error?) -> Void) {
         isChangingDefaultHandler = true
-        refreshSettingsControls()
+        app.linkRoutingSettingsController.refreshControls()
         NSWorkspace.shared.setDefaultApplication(
             at: applicationURL,
             toOpenURLsWithScheme: "http"
@@ -366,7 +265,7 @@ final class LinkRoutingController: NSObject {
 
     private func finishChangingDefaultHandler(error: Error?, completion: (Error?) -> Void) {
         isChangingDefaultHandler = false
-        refreshSettingsControls()
+        app.linkRoutingSettingsController.refreshControls()
         completion(error)
     }
 
@@ -376,37 +275,4 @@ final class LinkRoutingController: NSObject {
         }
     }
 
-    private func browserMenuTitle(
-        _ browser: LinkBrowserReference,
-        configuration: DesktopConfiguration
-    ) -> String {
-        let collectionApps = app.settings.switcherCollectionApps ?? [:]
-        if (collectionApps[configuration.id.uuidString] ?? []).contains(where: { $0.id == browser.id }) {
-            return "\(browser.name) - This Collection"
-        }
-        if (collectionApps[AppCoordinator.switcherEveryCollectionKey] ?? []).contains(where: { $0.id == browser.id }) {
-            return "\(browser.name) - Every Collection"
-        }
-        if collectionApps.values.joined().contains(where: { $0.id == browser.id }) {
-            return "\(browser.name) - Other Collection"
-        }
-        return browser.name
-    }
-
-    private func popupKey(for browser: LinkBrowserReference) -> String {
-        browser.bundlePath?.lowercased() ?? browser.id.lowercased()
-    }
-
-    private func selectPopupItem(representedBy key: String, in popup: NSPopUpButton) {
-        guard let item = popup.itemArray.first(where: { ($0.representedObject as? String) == key }) else {
-            return
-        }
-        popup.select(item)
-    }
-
-    private func browserIcon(at applicationURL: URL) -> NSImage {
-        let icon = NSWorkspace.shared.icon(forFile: applicationURL.path).copy() as? NSImage ?? NSImage()
-        icon.size = NSSize(width: 16, height: 16)
-        return icon
-    }
 }

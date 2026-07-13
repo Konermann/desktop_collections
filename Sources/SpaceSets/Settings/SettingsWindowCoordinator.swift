@@ -138,6 +138,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
             return app.shortcutSettingsController.makeShortcutsTab()
         case .appSwitcher:
             return app.switcherCoordinator.assignmentControlsController.makeAppSwitcherTab()
+        case .links:
+            return app.linkRoutingSettingsController.makeLinksTab()
         case .settings:
             return app.systemController.makeSettingsTab()
         case .spaces:
@@ -170,9 +172,10 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
             app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
             app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
             app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControlsIfNeeded()
+        case .links:
+            app.linkRoutingSettingsController.refreshControls()
         case .settings:
             app.systemController.refreshStartAtLoginMenuItem()
-            app.linkRoutingController.refreshSettingsControls()
             app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
             app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
         case .spaces:

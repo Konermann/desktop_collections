@@ -82,6 +82,9 @@ final class SettingsStore {
     static func prepareLoadedSettings(_ settings: inout AppSettings, displays: [DisplayInfo]) {
         normalize(&settings, displays: displays)
         ensureShortcuts(&settings)
+        if settings.linkRoutingUseAnyAssignedBrowserFallback == nil {
+            settings.linkRoutingUseAnyAssignedBrowserFallback = true
+        }
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {

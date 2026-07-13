@@ -197,6 +197,8 @@ struct AppSettings: Codable {
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
     var spacesMissionControlWaitTime: Double? = nil
     var linkRoutingFallbackBrowser: LinkBrowserReference? = nil
+    var linkRoutingPreferredBrowserFamily: String? = nil
+    var linkRoutingUseAnyAssignedBrowserFallback: Bool? = nil
 
 }
 

@@ -128,10 +128,6 @@ final class SystemController: NSObject {
             toolTip: "Add or remove SpaceSets from macOS Login Items."
         ))
 
-        stack.addArrangedSubview(sectionTitle("Link Routing"))
-        stack.addArrangedSubview(app.linkRoutingController.makeSettingsToggleRow())
-        stack.addArrangedSubview(app.linkRoutingController.makeSettingsStatusLabel())
-
         app.settingsUI.appSwitcher.autoHighlightSwitch = settingsSwitch(
             target: app.switcherCoordinator.optionsController,
             action: #selector(SwitcherOptionsController.toggleAutoHighlight(_:))

@@ -20,6 +20,7 @@ final class AppCoordinator: NSObject {
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsTabController = CollectionsTabController(app: self)
     lazy var linkRoutingController = LinkRoutingController(app: self)
+    lazy var linkRoutingSettingsController = LinkRoutingSettingsController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
 
     var settings: AppSettings {

@@ -1,13 +1,13 @@
 import Foundation
 
-func testLinkRoutingPrefersDefaultBrowserFamily() throws {
+func testLinkRoutingUsesAssignedBrowserWhenPreferredFamilyIsUnassigned() throws {
     let candidates = [
         browserCandidate("chrome-work", "Chrome Work", family: "chrome", source: .assignedCollection),
         browserCandidate("firefox", "Firefox", family: "firefox", source: .fallback)
     ]
 
     let selected = LinkRoutingPolicy.preferredCandidate(from: candidates, preferredFamily: "firefox")
-    try expect(selected?.reference.id == "firefox", "the original default-browser family should beat another assigned browser")
+    try expect(selected?.reference.id == "chrome-work", "an assigned browser should keep links in the collection when the preferred family is unavailable there")
 }
 
 func testLinkRoutingPrefersAssignedFamilyVariant() throws {
@@ -30,6 +30,20 @@ func testLinkRoutingFallbackIsDeterministic() throws {
 
     let selected = LinkRoutingPolicy.preferredCandidate(from: candidates, preferredFamily: nil)
     try expect(selected?.reference.id == "shared", "intentional Every Collection assignment should beat other available browsers")
+}
+
+func testLinkRoutingCanRequirePreferredBrowserFamily() throws {
+    let candidates = [
+        browserCandidate("chrome-work", "Chrome Work", family: "chrome", source: .assignedCollection),
+        browserCandidate("firefox", "Firefox", family: "firefox", source: .fallback)
+    ]
+
+    let selected = LinkRoutingPolicy.preferredCandidate(
+        from: candidates,
+        preferredFamily: "firefox",
+        useAnyAssignedBrowserFallback: false
+    )
+    try expect(selected?.reference.id == "firefox", "disabling assigned-browser fallback should keep the selected browser family")
 }
 
 func testBrowserFamilyClassification() throws {

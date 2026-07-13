@@ -34,10 +34,11 @@ final class LinkBrowserResolver {
 
     func automaticBrowser(for configuration: DesktopConfiguration) -> LinkBrowserResolution? {
         let candidates = automaticCandidates(for: configuration)
-        let preferredFamily = baselineBrowser()?.family
+        let preferredFamily = app.settings.linkRoutingPreferredBrowserFamily ?? baselineBrowser()?.family
         guard let selected = LinkRoutingPolicy.preferredCandidate(
             from: candidates.map(\.policyCandidate),
-            preferredFamily: preferredFamily
+            preferredFamily: preferredFamily,
+            useAnyAssignedBrowserFallback: app.settings.linkRoutingUseAnyAssignedBrowserFallback ?? true
         ) else {
             return nil
         }
@@ -57,13 +58,37 @@ final class LinkBrowserResolver {
                 resolve($0, source: .available)
             })
         }
-        if let explicit = configuration.preferredBrowser,
-           let resolution = resolve(explicit, source: .assignedCollection) {
-            candidates.append(resolution)
+        for explicit in app.settings.configurations.compactMap(\.preferredBrowser) {
+            if let resolution = resolve(explicit, source: .available) {
+                candidates.append(resolution)
+            }
         }
 
         return deduplicated(candidates).sorted {
             $0.reference.name.localizedStandardCompare($1.reference.name) == .orderedAscending
+        }
+    }
+
+    func availableBrowserFamilies() -> [String] {
+        var browsers = installedBrowsers()
+        for entries in (app.settings.switcherCollectionApps ?? [:]).values {
+            browsers.append(contentsOf: entries.compactMap {
+                resolve($0, source: .available)
+            })
+        }
+        for configuration in app.settings.configurations {
+            if let explicit = configuration.preferredBrowser,
+               let browser = resolve(explicit, source: .available) {
+                browsers.append(browser)
+            }
+        }
+        if let baseline = baselineBrowser() {
+            browsers.append(baseline)
+        }
+        return Array(Set(browsers.map(\.family))).sorted {
+            BrowserFamilyClassifier.displayName(for: $0).localizedStandardCompare(
+                BrowserFamilyClassifier.displayName(for: $1)
+            ) == .orderedAscending
         }
     }
 
@@ -201,9 +226,7 @@ final class LinkBrowserResolver {
         if let baseline = baselineBrowser() {
             candidates.append(baseline)
         }
-        if candidates.isEmpty {
-            candidates.append(contentsOf: installedBrowsers())
-        }
+        candidates.append(contentsOf: installedBrowsers())
         return deduplicated(candidates)
     }
 
