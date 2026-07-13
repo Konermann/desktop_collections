@@ -101,6 +101,22 @@ final class SystemController: NSObject {
         }
     }
 
+    @objc func toggleAutomaticSpaceManagement(_ sender: NSSwitch) {
+        app.settingsService.setAutomaticSpaceManagementEnabled(sender.state == .on)
+        app.saveSettings()
+        app.setStatus(sender.state == .on
+            ? "Automatic native Space management enabled."
+            : "Automatic native Space management disabled.")
+    }
+
+    func refreshAutomaticSpaceManagementSwitch() {
+        guard app.settingsUI.automaticSpaceManagementSwitch != nil else {
+            return
+        }
+        app.settingsUI.automaticSpaceManagementSwitch.state =
+            app.settings.automaticallyManageSpacesForCollections == true ? .on : .off
+    }
+
     @objc func restartSpaceSets(_ sender: Any?) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -126,6 +142,18 @@ final class SystemController: NSObject {
             "Start SpaceSets at Login",
             switchControl: app.settingsUI.startAtLoginCheckbox,
             toolTip: "Add or remove SpaceSets from macOS Login Items."
+        ))
+
+        stack.addArrangedSubview(sectionTitle("Desktop Collections"))
+        app.settingsUI.automaticSpaceManagementSwitch = settingsSwitch(
+            target: self,
+            action: #selector(toggleAutomaticSpaceManagement(_:))
+        )
+        refreshAutomaticSpaceManagementSwitch()
+        stack.addArrangedSubview(switchRow(
+            "Keep Native Spaces Matched to Collections (Experimental)",
+            switchControl: app.settingsUI.automaticSpaceManagementSwitch,
+            toolTip: "Off by default. When collections are added or deleted, use Mission Control Accessibility controls to make every monitor's normal Space count match the collection count. Fullscreen Spaces are ignored."
         ))
 
         app.settingsUI.appSwitcher.autoHighlightSwitch = settingsSwitch(

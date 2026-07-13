@@ -163,6 +163,10 @@ final class SettingsService {
         Self.setOptionalName(name, key: String(desktopNumber), values: &current.desktopNames)
     }
 
+    func setAutomaticSpaceManagementEnabled(_ enabled: Bool) {
+        current.automaticallyManageSpacesForCollections = enabled
+    }
+
     func setPreferredBrowser(_ browser: LinkBrowserReference?, configurationIndex: Int) throws {
         guard current.configurations.indices.contains(configurationIndex) else {
             throw SettingsMutationError.invalidCollectionIndex

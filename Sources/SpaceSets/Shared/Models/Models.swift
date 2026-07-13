@@ -201,6 +201,7 @@ struct AppSettings: Codable {
     var linkRoutingUseAnyAssignedBrowserFallback: Bool? = nil
     var monitorNames: [String: String]? = nil
     var desktopNames: [String: String]? = nil
+    var automaticallyManageSpacesForCollections: Bool? = nil
 
 }
 

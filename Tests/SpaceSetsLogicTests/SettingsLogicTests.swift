@@ -96,6 +96,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
     try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
+    try expect(settings.automaticallyManageSpacesForCollections == false, "automatic Space management should be off by default")
 }
 
 func testSettingsResetDesktopAssignments() throws {
@@ -152,6 +153,9 @@ func testSettingsServiceCollectionMutations() throws {
     let added = service.addConfiguration(displays: displays, selectedConfiguration: service.current.configurations[0])
     try expect(service.current.configurations.count == 2, "add should append a collection")
     try expect(service.current.selectedConfigurationID == added.id, "added collection should become selected")
+
+    service.setAutomaticSpaceManagementEnabled(true)
+    try expect(service.current.automaticallyManageSpacesForCollections == true, "automatic Space management should persist through SettingsService")
 
     let didRename = try service.renameConfiguration(at: 1, to: " Work ")
     try expect(didRename == true, "rename should trim and report changes")

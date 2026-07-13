@@ -10,6 +10,7 @@ do {
     try suite.run("invalid settings are preserved", testInvalidSettingsArePreserved)
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
+    try suite.run("collection Space reconciliation planning", testCollectionSpaceReconciliationPlanning)
     try suite.run("settings defaults are backfilled", testSettingsDefaultsAreBackfilled)
     try suite.run("settings reset desktop assignments", testSettingsResetDesktopAssignments)
     try suite.run("settings add missing display assignments", testSettingsAddMissingDisplayAssignments)

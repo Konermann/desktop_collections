@@ -16,9 +16,13 @@ final class CollectionActionsController: NSObject {
             displays: app.displays,
             selectedConfiguration: app.collectionsController.selectedConfiguration
         )
+        if app.settings.automaticallyManageSpacesForCollections == true {
+            app.settingsService.resetDesktopAssignments(displays: app.displays)
+        }
         app.saveSettings()
         app.refreshDesktopSpaceCache()
         app.collectionsController.refreshAll()
+        app.collectionSpaceReconciler.reconcileAfterCollectionChange()
     }
 
     @objc func removeConfiguration(_ sender: Any?) {
@@ -38,9 +42,13 @@ final class CollectionActionsController: NSObject {
             return
         }
 
+        if app.settings.automaticallyManageSpacesForCollections == true {
+            app.settingsService.resetDesktopAssignments(displays: app.displays)
+        }
         app.saveSettings()
         app.refreshDesktopSpaceCache()
         app.collectionsController.refreshAll()
+        app.collectionSpaceReconciler.reconcileAfterCollectionChange(preferredRemovalIndex: index)
     }
 
     @objc func refreshDisplays(_ sender: Any?) {

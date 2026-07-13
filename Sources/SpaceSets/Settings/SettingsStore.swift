@@ -85,6 +85,9 @@ final class SettingsStore {
         if settings.linkRoutingUseAnyAssignedBrowserFallback == nil {
             settings.linkRoutingUseAnyAssignedBrowserFallback = true
         }
+        if settings.automaticallyManageSpacesForCollections == nil {
+            settings.automaticallyManageSpacesForCollections = false
+        }
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {

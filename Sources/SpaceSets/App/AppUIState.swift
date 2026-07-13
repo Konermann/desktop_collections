@@ -33,6 +33,7 @@ final class AppUIState {
 
     var startAtLoginMenuItem: NSMenuItem!
     var startAtLoginCheckbox: NSSwitch!
+    var automaticSpaceManagementSwitch: NSSwitch!
     var previousShortcutField: ShortcutField!
     var nextShortcutField: ShortcutField!
     var showShortcutField: ShortcutField!

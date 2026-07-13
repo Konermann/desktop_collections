@@ -20,6 +20,7 @@ final class AppCoordinator: NSObject {
     lazy var switcherCoordinator = SwitcherCoordinator(app: self)
     lazy var shortcutSettingsController = ShortcutSettingsController(app: self)
     lazy var collectionActionsController = CollectionActionsController(app: self)
+    lazy var collectionSpaceReconciler = CollectionSpaceReconciler(app: self)
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsTabController = CollectionsTabController(app: self)
     lazy var linkRoutingController = LinkRoutingController(app: self)
