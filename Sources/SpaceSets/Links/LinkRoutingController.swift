@@ -268,9 +268,9 @@ final class LinkRoutingController: NSObject {
         configuration.activates = true
         configuration.createsNewApplicationInstance = false
         configuration.allowsRunningApplicationSubstitution = false
-        NSWorkspace.shared.open(
-            urls,
-            withApplicationAt: browser.launchURL,
+        configuration.arguments = urls.map(\.absoluteString)
+        NSWorkspace.shared.openApplication(
+            at: browser.launchURL,
             configuration: configuration
         ) { [weak self] _, error in
             DispatchQueue.main.async {
