@@ -108,107 +108,105 @@ final class ShortcutSettingsController {
 
     func makeShortcutsTab() -> NSView {
         let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Shortcuts"))
-        stack.addArrangedSubview(makeShortcutSection())
+        stack.addArrangedSubview(sectionTitle("Keyboard Shortcuts"))
+
+        app.settingsUI.previousShortcutField = makeShortcutField(
+            toolTip: "Set the shortcut that switches to the previous desktop collection."
+        ) { [weak self] shortcut in
+            self?.setShortcut(shortcut, forPrevious: true) ?? false
+        }
+        app.settingsUI.nextShortcutField = makeShortcutField(
+            toolTip: "Set the shortcut that switches to the next desktop collection."
+        ) { [weak self] shortcut in
+            self?.setShortcut(shortcut, forPrevious: false) ?? false
+        }
+        app.settingsUI.restoreShortcutField = makeShortcutField(
+            toolTip: "Set the shortcut that restores the active collection's desktop assignments."
+        ) { [weak self] shortcut in
+            self?.setRestoreShortcut(shortcut) ?? false
+        }
+        app.settingsUI.showShortcutField = makeShortcutField(
+            toolTip: "Set the shortcut that shows or hides the SpaceSets settings window."
+        ) { [weak self] shortcut in
+            self?.setShowShortcut(shortcut) ?? false
+        }
+        app.settingsUI.windowSwitcherShortcutField = makeShortcutField(
+            toolTip: "Set the shortcut that opens the SpaceSets app switcher."
+        ) { [weak self] shortcut in
+            self?.setWindowSwitcherShortcut(shortcut) ?? false
+        }
+
+        stack.addArrangedSubview(sectionTitle("Collection Navigation"))
+        stack.addArrangedSubview(makeShortcutGrid([
+            ("Previous Collection", "chevron.left.2", app.settingsUI.previousShortcutField),
+            ("Next Collection", "chevron.right.2", app.settingsUI.nextShortcutField),
+            ("Restore Desktops", "arrow.counterclockwise", app.settingsUI.restoreShortcutField)
+        ]))
+
+        stack.addArrangedSubview(sectionTitle("SpaceSets"))
+        stack.addArrangedSubview(makeShortcutGrid([
+            ("Show Settings", "gearshape", app.settingsUI.showShortcutField),
+            ("App Switcher", "rectangle.stack", app.settingsUI.windowSwitcherShortcutField)
+        ]))
+
+        refreshShortcutFields()
         return makeTabContainer(stack)
     }
 
-    func makeShortcutSection() -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 7
-
-        let previousRow = horizontalRow()
-        app.settingsUI.previousShortcutField = shortcutField()
-        app.settingsUI.previousShortcutField.toolTip =
-            "Click, then press the shortcut that should switch to the previous collection."
-        app.settingsUI.previousShortcutField.onBeginRecording = { [weak self] in
+    private func makeShortcutField(
+        toolTip: String,
+        onChange: @escaping (KeyboardShortcut) -> Bool
+    ) -> ShortcutField {
+        let field = shortcutField()
+        field.toolTip = toolTip
+        field.onBeginRecording = { [weak self] in
             self?.app.hotKeyCoordinator.unregisterHotKeys()
         }
-        app.settingsUI.previousShortcutField.onEndRecording = { [weak self] in
+        field.onEndRecording = { [weak self] in
             self?.app.hotKeyCoordinator.registerHotKeys()
             self?.refreshShortcutFields()
         }
-        app.settingsUI.previousShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setShortcut(shortcut, forPrevious: true) ?? false
-        }
-        previousRow.addArrangedSubview(formLabel("Previous"))
-        previousRow.addArrangedSubview(app.settingsUI.previousShortcutField)
-        stack.addArrangedSubview(previousRow)
+        field.onShortcutChanged = onChange
+        return field
+    }
 
-        let nextRow = horizontalRow()
-        app.settingsUI.nextShortcutField = shortcutField()
-        app.settingsUI.nextShortcutField.toolTip =
-            "Click, then press the shortcut that should switch to the next collection."
-        app.settingsUI.nextShortcutField.onBeginRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.unregisterHotKeys()
-        }
-        app.settingsUI.nextShortcutField.onEndRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.registerHotKeys()
-            self?.refreshShortcutFields()
-        }
-        app.settingsUI.nextShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setShortcut(shortcut, forPrevious: false) ?? false
-        }
-        nextRow.addArrangedSubview(formLabel("Next"))
-        nextRow.addArrangedSubview(app.settingsUI.nextShortcutField)
-        stack.addArrangedSubview(nextRow)
+    private func makeShortcutGrid(
+        _ definitions: [(title: String, symbol: String, field: ShortcutField)]
+    ) -> NSGridView {
+        let grid = NSGridView()
+        grid.rowSpacing = 12
+        grid.columnSpacing = 24
+        grid.xPlacement = .leading
+        grid.yPlacement = .center
 
-        let showRow = horizontalRow()
-        app.settingsUI.showShortcutField = shortcutField()
-        app.settingsUI.showShortcutField.toolTip =
-            "Click, then press the shortcut that should show or hide the SpaceSets window."
-        app.settingsUI.showShortcutField.onBeginRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.unregisterHotKeys()
+        for definition in definitions {
+            grid.addRow(with: [
+                shortcutNameView(title: definition.title, symbol: definition.symbol),
+                definition.field
+            ])
         }
-        app.settingsUI.showShortcutField.onEndRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.registerHotKeys()
-            self?.refreshShortcutFields()
-        }
-        app.settingsUI.showShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setShowShortcut(shortcut) ?? false
-        }
-        showRow.addArrangedSubview(formLabel("Show App"))
-        showRow.addArrangedSubview(app.settingsUI.showShortcutField)
-        stack.addArrangedSubview(showRow)
+        grid.column(at: 0).xPlacement = .leading
+        grid.column(at: 1).xPlacement = .leading
+        return grid
+    }
 
-        let restoreRow = horizontalRow()
-        app.settingsUI.restoreShortcutField = shortcutField()
-        app.settingsUI.restoreShortcutField.toolTip =
-            "Click, then press the shortcut that should restore the selected collection's assigned desktops."
-        app.settingsUI.restoreShortcutField.onBeginRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.unregisterHotKeys()
-        }
-        app.settingsUI.restoreShortcutField.onEndRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.registerHotKeys()
-            self?.refreshShortcutFields()
-        }
-        app.settingsUI.restoreShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setRestoreShortcut(shortcut) ?? false
-        }
-        restoreRow.addArrangedSubview(formLabel("Restore"))
-        restoreRow.addArrangedSubview(app.settingsUI.restoreShortcutField)
-        stack.addArrangedSubview(restoreRow)
+    private func shortcutNameView(title: String, symbol: String) -> NSView {
+        let row = horizontalRow()
+        let imageView = NSImageView()
+        let configuration = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        imageView.image = NSImage(
+            systemSymbolName: symbol,
+            accessibilityDescription: title
+        )?.withSymbolConfiguration(configuration)
+        imageView.contentTintColor = .secondaryLabelColor
+        imageView.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: 22).isActive = true
 
-        let switcherRow = horizontalRow()
-        app.settingsUI.windowSwitcherShortcutField = shortcutField()
-        app.settingsUI.windowSwitcherShortcutField.toolTip =
-            "Click, then press the shortcut that should open the SpaceSets window switcher."
-        app.settingsUI.windowSwitcherShortcutField.onBeginRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.unregisterHotKeys()
-        }
-        app.settingsUI.windowSwitcherShortcutField.onEndRecording = { [weak self] in
-            self?.app.hotKeyCoordinator.registerHotKeys()
-            self?.refreshShortcutFields()
-        }
-        app.settingsUI.windowSwitcherShortcutField.onShortcutChanged = { [weak self] shortcut in
-            self?.setWindowSwitcherShortcut(shortcut) ?? false
-        }
-        switcherRow.addArrangedSubview(formLabel("Switcher"))
-        switcherRow.addArrangedSubview(app.settingsUI.windowSwitcherShortcutField)
-        stack.addArrangedSubview(switcherRow)
-
-        return stack
+        let label = copyableLabel(title)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        row.addArrangedSubview(imageView)
+        row.addArrangedSubview(label)
+        return row
     }
 }

@@ -264,10 +264,13 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             subview.removeFromSuperview()
         }
         app.settingsUI.collections.desktopFields.removeAll()
+        app.settingsUI.collections.assignmentTitleLabel?.stringValue = "Desktop Assignment"
 
         guard let configuration = selectedConfiguration else {
             return
         }
+        app.settingsUI.collections.assignmentTitleLabel.stringValue =
+            "Desktop Assignment: \(configuration.name)"
 
         for (index, display) in app.displays.enumerated() {
             let row = horizontalRow()
@@ -275,21 +278,50 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             let label = monitorLabelView(for: display, index: index)
 
             let desktopField = NSTextField(string: String(configuration.assignments[display.id] ?? index + 1))
-            desktopField.alignment = .right
+            desktopField.identifier = NSUserInterfaceItemIdentifier(display.id)
+            desktopField.alignment = .center
             desktopField.target = app.collectionActionsController
             desktopField.action = #selector(CollectionActionsController.saveConfiguration(_:))
             desktopField.delegate = self
             desktopField.toolTip = "Desktop number to switch this display to when the selected collection is applied."
-            desktopField.widthAnchor.constraint(equalToConstant: 64).isActive = true
+            desktopField.widthAnchor.constraint(equalToConstant: 56).isActive = true
+
+            let formatter = NumberFormatter()
+            formatter.allowsFloats = false
+            formatter.minimum = 1
+            formatter.maximum = 20
+            desktopField.formatter = formatter
+
+            let stepper = NSStepper()
+            stepper.identifier = NSUserInterfaceItemIdentifier(display.id)
+            stepper.minValue = 1
+            stepper.maxValue = 20
+            stepper.increment = 1
+            stepper.integerValue = desktopField.integerValue
+            stepper.target = self
+            stepper.action = #selector(changeDesktopAssignment(_:))
+            stepper.toolTip = desktopField.toolTip
 
             row.addArrangedSubview(label)
-            row.addArrangedSubview(formLabel("Desktop"))
+            row.addArrangedSubview(copyableLabel("Desktop"))
             row.addArrangedSubview(desktopField)
+            row.addArrangedSubview(stepper)
 
             app.settingsUI.collections.monitorStack.addArrangedSubview(row)
             app.settingsUI.collections.desktopFields[display.id] = desktopField
         }
         app.linkRoutingSettingsController.refreshCollectionOverrides()
+    }
+
+    @objc func changeDesktopAssignment(_ sender: NSStepper) {
+        guard let displayID = sender.identifier?.rawValue,
+              let field = app.settingsUI.collections.desktopFields[displayID] else {
+            return
+        }
+        field.integerValue = sender.integerValue
+        saveFieldsIntoSelectedConfiguration()
+        app.saveSettings()
+        reloadCollectionTable()
     }
 
     func reloadDisplays(refreshSpaceCache: Bool = true) {
@@ -353,6 +385,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         }
         app.saveSettings()
         reloadCollectionTable()
+        rebuildMonitorRows()
         app.setStatus("Renamed collection.")
     }
 

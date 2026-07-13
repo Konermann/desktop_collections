@@ -19,7 +19,7 @@ final class CollectionNameTextField: NSTextField {
             return
         }
 
-        if event.clickCount >= 2 || window?.firstResponder !== self {
+        if event.clickCount >= 2 {
             onEditRow?(tag)
         } else {
             onSelectRow?(tag)

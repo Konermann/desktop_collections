@@ -3,6 +3,7 @@ import Foundation
 
 final class CollectionsTabUIState {
     var tableView: NSTableView!
+    var assignmentTitleLabel: NSTextField!
     var monitorStack: NSStackView!
     var desktopFields: [String: NSTextField] = [:]
 }

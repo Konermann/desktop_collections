@@ -90,7 +90,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
     }
 
     func routeCollectionNameClick(_ event: NSEvent) -> Bool {
-        guard selectedSettingsTab() == .collections,
+        guard event.clickCount >= 2,
+              selectedSettingsTab() == .collections,
               app.settingsUI.collections.tableView != nil,
               app.settingsUI.collections.tableView.window === event.window else {
             return false

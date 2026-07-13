@@ -154,6 +154,7 @@ func switchRow(_ title: String, switchControl: NSSwitch, toolTip: String? = nil)
 
 func shortcutField() -> ShortcutField {
     let field = ShortcutField(frame: .zero)
-    field.widthAnchor.constraint(equalToConstant: 190).isActive = true
+    field.widthAnchor.constraint(equalToConstant: 220).isActive = true
+    field.heightAnchor.constraint(equalToConstant: 30).isActive = true
     return field
 }

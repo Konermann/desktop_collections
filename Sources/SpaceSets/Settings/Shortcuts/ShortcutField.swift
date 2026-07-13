@@ -68,8 +68,11 @@ final class ShortcutField: NSTextField {
         isSelectable = false
         isBordered = true
         drawsBackground = true
+        bezelStyle = .roundedBezel
+        controlSize = .large
         focusRingType = .default
         alignment = .center
+        font = .monospacedSystemFont(ofSize: 13, weight: .medium)
     }
 
     private func beginRecording() {
@@ -102,4 +105,3 @@ final class ShortcutField: NSTextField {
         onEndRecording?()
     }
 }
-

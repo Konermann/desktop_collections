@@ -10,6 +10,7 @@ final class AppCoordinator: NSObject {
 
     let settingsService = SettingsService()
     let spaceService = SpaceService()
+    lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
     lazy var spacesDiagnosticsController = SpacesDiagnosticsController(app: self)
@@ -93,37 +94,7 @@ final class AppCoordinator: NSObject {
     }
 
     func buildMenu() {
-        let menu = NSMenu()
-        let appMenuItem = NSMenuItem()
-        menu.addItem(appMenuItem)
-
-        let appMenu = NSMenu()
-        appMenu.addItem(menuItem("Show SpaceSets", action: #selector(showSpaceSets(_:))))
-        appMenu.addItem(menuItem("Restart SpaceSets", target: systemController, action: #selector(SystemController.restartSpaceSets(_:))))
-        let quitItem = NSMenuItem(title: "Quit SpaceSets", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        quitItem.target = NSApp
-        appMenu.addItem(quitItem)
-        appMenuItem.submenu = appMenu
-
-        let fileMenuItem = NSMenuItem()
-        menu.addItem(fileMenuItem)
-        let fileMenu = NSMenu(title: "File")
-        let closeItem = NSMenuItem(title: "Close Window", action: #selector(closeSpaceSetsWindow(_:)), keyEquivalent: "w")
-        closeItem.target = self
-        fileMenu.addItem(closeItem)
-        fileMenuItem.submenu = fileMenu
-
-        let editMenuItem = NSMenuItem()
-        menu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        editMenu.addItem(NSMenuItem.separator())
-        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
-        editMenuItem.submenu = editMenu
-
-        NSApp.mainMenu = menu
+        mainMenuController.installMainMenu()
     }
 
     func buildStatusItem() {
