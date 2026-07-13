@@ -348,15 +348,24 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherIcon(for application: NSRunningApplication) -> NSImage? {
+        if let icon = application.icon {
+            return icon
+        }
+
         if let iconPath = app.switcherCoordinator.appIdentityService.iconPathByPID[application.processIdentifier],
            FileManager.default.fileExists(atPath: iconPath) {
             return NSWorkspace.shared.icon(forFile: iconPath)
         }
 
-        return application.icon
+        return nil
     }
 
     func switcherIcon(for item: SwitcherItem) -> NSImage? {
+        if let application = item.application,
+           let icon = switcherIcon(for: application) {
+            return icon
+        }
+
         if let iconPath = SwitcherIconSourceResolver.preferredPath(for: item) {
             return NSWorkspace.shared.icon(forFile: iconPath)
         }
