@@ -18,6 +18,8 @@ swiftc \
   -framework ServiceManagement \
   -o "$TEST_BINARY" \
   "$SOURCE_ROOT"/Spaces/SpaceTypes.swift \
+  "$SOURCE_ROOT"/App/AppEnums.swift \
+  "$SOURCE_ROOT"/Spaces/Diagnostics/SpacesCommandCapability.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \
   "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \

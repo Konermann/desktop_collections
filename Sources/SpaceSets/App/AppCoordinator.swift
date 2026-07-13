@@ -15,6 +15,7 @@ final class AppCoordinator: NSObject {
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
     lazy var spacesDiagnosticsController = SpacesDiagnosticsController(app: self)
     lazy var spacesOutputFormatter = SpacesOutputFormatter(app: self)
+    lazy var spacesWindowMetadataResolver = SpacesWindowMetadataResolver(app: self)
     lazy var switcherCoordinator = SwitcherCoordinator(app: self)
     lazy var shortcutSettingsController = ShortcutSettingsController(app: self)
     lazy var collectionActionsController = CollectionActionsController(app: self)

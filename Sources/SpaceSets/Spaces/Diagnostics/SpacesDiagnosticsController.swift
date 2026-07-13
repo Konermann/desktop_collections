@@ -4,28 +4,42 @@ import Foundation
 
 final class SpacesDiagnosticsController: NSObject {
     private unowned let app: AppCoordinator
+    private var commandButtons: [SpacesCommand: NSButton] = [:]
+    private let capabilityState: SpacesDiagnosticsCapabilityState
 
     init(app: AppCoordinator) {
         self.app = app
+        capabilityState = SpacesDiagnosticsCapabilityState(app: app)
     }
     func makeSpacesTab() -> NSView {
+        commandButtons.removeAll()
         let stack = makeTabStack()
         stack.addArrangedSubview(sectionTitle("Hammerspoon Spaces API"))
 
-        let optionsRow = horizontalRow()
         app.settingsUI.spacesScreenPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        app.settingsUI.spacesScreenPopup.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        app.settingsUI.spacesScreenPopup.widthAnchor.constraint(equalToConstant: 520).isActive = true
         app.settingsUI.spacesScreenPopup.toolTip = "Screen used by screen-specific space commands."
 
         app.settingsUI.spacesSpaceIDField = NSTextField(string: "")
         app.settingsUI.spacesSpaceIDField.placeholderString = "Space ID"
-        app.settingsUI.spacesSpaceIDField.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        app.settingsUI.spacesSpaceIDField.widthAnchor.constraint(equalToConstant: 520).isActive = true
         app.settingsUI.spacesSpaceIDField.toolTip = "Space ID for space-specific commands like Go To Space, Remove Space, Space Type, or Windows For Space."
 
-        app.settingsUI.spacesWindowIDField = NSTextField(string: "")
-        app.settingsUI.spacesWindowIDField.placeholderString = "Window ID"
-        app.settingsUI.spacesWindowIDField.widthAnchor.constraint(equalToConstant: 120).isActive = true
-        app.settingsUI.spacesWindowIDField.toolTip = "Window ID for window-specific commands like Window Spaces or Move Window To Space."
+        app.settingsUI.spacesWindowIDField = NSComboBox()
+        app.settingsUI.spacesWindowIDField.placeholderString = "Window ID or choose an app window"
+        app.settingsUI.spacesWindowIDField.widthAnchor.constraint(equalToConstant: 520).isActive = true
+        app.settingsUI.spacesWindowIDField.numberOfVisibleItems = 14
+        app.settingsUI.spacesWindowIDField.completes = true
+        app.settingsUI.spacesWindowIDField.toolTip = "Choose a human-readable app window or enter a raw Window ID."
+
+        let targetGrid = NSGridView(views: [
+            [formLabel("Display"), app.settingsUI.spacesScreenPopup],
+            [formLabel("Space"), app.settingsUI.spacesSpaceIDField],
+            [formLabel("Window"), app.settingsUI.spacesWindowIDField]
+        ])
+        targetGrid.rowSpacing = 8
+        targetGrid.columnSpacing = 8
+        stack.addArrangedSubview(targetGrid)
 
         app.settingsUI.spacesForceMoveCheckbox = settingsSwitch()
 
@@ -36,9 +50,7 @@ final class SpacesDiagnosticsController: NSObject {
         app.settingsUI.spacesWaitTimeField.widthAnchor.constraint(equalToConstant: 64).isActive = true
         app.settingsUI.spacesWaitTimeField.toolTip = "Seconds to wait after opening Mission Control before Accessibility commands inspect it."
 
-        optionsRow.addArrangedSubview(app.settingsUI.spacesScreenPopup)
-        optionsRow.addArrangedSubview(app.settingsUI.spacesSpaceIDField)
-        optionsRow.addArrangedSubview(app.settingsUI.spacesWindowIDField)
+        let optionsRow = horizontalRow()
         optionsRow.addArrangedSubview(switchRow(
             "Force",
             switchControl: app.settingsUI.spacesForceMoveCheckbox,
@@ -52,6 +64,9 @@ final class SpacesDiagnosticsController: NSObject {
         optionsRow.addArrangedSubview(formLabel("MC Wait"))
         optionsRow.addArrangedSubview(app.settingsUI.spacesWaitTimeField)
         stack.addArrangedSubview(optionsRow)
+
+        let legend = SpacesDiagnosticsCommandViewFactory.makeCapabilityLegend()
+        stack.addArrangedSubview(legend)
 
         let outputHeaderRow = horizontalRow()
         outputHeaderRow.addArrangedSubview(sectionTitle("Output"))
@@ -69,34 +84,38 @@ final class SpacesDiagnosticsController: NSObject {
         let scrollView = NSTextView.scrollableTextView()
         scrollView.borderType = .bezelBorder
         scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
+        scrollView.hasHorizontalScroller = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.widthAnchor.constraint(equalToConstant: 900).isActive = true
         scrollView.heightAnchor.constraint(equalToConstant: 260).isActive = true
+        scrollView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         app.settingsUI.spacesOutputView = scrollView.documentView as? NSTextView ?? NSTextView()
         app.settingsUI.spacesOutputView.isEditable = false
         app.settingsUI.spacesOutputView.isSelectable = true
-        app.settingsUI.spacesOutputView.isHorizontallyResizable = true
+        app.settingsUI.spacesOutputView.isHorizontallyResizable = false
         app.settingsUI.spacesOutputView.isVerticallyResizable = true
         app.settingsUI.spacesOutputView.autoresizingMask = [.width]
         app.settingsUI.spacesOutputView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         app.settingsUI.spacesOutputView.textContainerInset = NSSize(width: 8, height: 8)
         app.settingsUI.spacesOutputView.textContainer?.containerSize = NSSize(
-            width: CGFloat.greatestFiniteMagnitude,
+            width: max(scrollView.contentSize.width, 1),
             height: CGFloat.greatestFiniteMagnitude
         )
-        app.settingsUI.spacesOutputView.textContainer?.widthTracksTextView = false
+        app.settingsUI.spacesOutputView.textContainer?.widthTracksTextView = true
         stack.addArrangedSubview(scrollView)
 
-        let commandGrid = NSGridView(views: commandRows())
-        commandGrid.rowSpacing = 8
-        commandGrid.columnSpacing = 8
-        commandGrid.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(commandGrid)
+        let commandControls = SpacesDiagnosticsCommandViewFactory.makeCommandSections(
+            target: self,
+            action: #selector(performSpacesCommand(_:))
+        )
+        commandButtons = commandControls.buttons
+        stack.addArrangedSubview(commandControls.view)
+        commandControls.view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         refreshSpacesScreenPopup()
-        setSpacesOutput("Ready.\n\nPress Refresh or All Spaces to print the current spaces state here.")
+        refreshSpacesWindowChoices()
+        refreshCommandButtonStates()
+        setSpacesOutput("Ready. Choose a command below.\n\n\(capabilityState.summary())")
         return makeTabContainer(stack)
     }
 
@@ -111,15 +130,30 @@ final class SpacesDiagnosticsController: NSObject {
     }
 
     func dispatch(_ command: SpacesCommand) {
+        let started = CFAbsoluteTimeGetCurrent()
         do {
             applyMissionControlWaitTime()
             let output = try runSpacesCommand(command)
+            capabilityState.clearRuntimeFailure(for: command)
+            refreshCommandButtonStates()
             setSpacesOutput(renderSpacesOutput(command: command, output: output))
             app.setStatus("\(command.title) output updated.")
+            let duration = Int((CFAbsoluteTimeGetCurrent() - started) * 1_000)
+            spacesetsDebugLog(
+                "command=\(command.rawValue) result=success duration_ms=\(duration)",
+                category: "SpacesAPI"
+            )
         } catch {
             let message = error.localizedDescription
+            capabilityState.recordFailure(command: command, error: error)
+            refreshCommandButtonStates()
             setSpacesOutput(renderSpacesOutput(command: command, output: "Error: \(message)"))
             app.setStatus(message, isError: true)
+            let duration = Int((CFAbsoluteTimeGetCurrent() - started) * 1_000)
+            spacesetsDebugLog(
+                "command=\(command.rawValue) result=failure duration_ms=\(duration) error=\(message)",
+                category: "SpacesAPI"
+            )
         }
     }
 
@@ -140,11 +174,43 @@ final class SpacesDiagnosticsController: NSObject {
         app.settingsUI.spacesScreenPopup.isEnabled = app.settingsUI.spacesScreenPopup.numberOfItems > 0
     }
 
+    func refreshSpacesWindowChoices() {
+        guard app.settingsUI.spacesWindowIDField != nil else {
+            return
+        }
+        let currentValue = app.settingsUI.spacesWindowIDField.stringValue
+        let windows = app.spacesWindowMetadataResolver.allWindows()
+            .filter(\.isApplicationWindow)
+            .sorted {
+                let appComparison = $0.applicationName.localizedStandardCompare($1.applicationName)
+                if appComparison != .orderedSame {
+                    return appComparison == .orderedAscending
+                }
+                return ($0.title ?? "").localizedStandardCompare($1.title ?? "") == .orderedAscending
+            }
+        app.settingsUI.spacesWindowIDField.removeAllItems()
+        app.settingsUI.spacesWindowIDField.addItems(withObjectValues: windows.map(\.selectionTitle))
+        app.settingsUI.spacesWindowIDField.stringValue = currentValue
+    }
+
+    func refreshCommandButtonStates() {
+        for (command, button) in commandButtons {
+            SpacesDiagnosticsCommandViewFactory.configure(
+                button,
+                command: command,
+                capability: capabilityState.capability(for: command)
+            )
+        }
+    }
+
     func runSpacesCommand(_ command: SpacesCommand) throws -> String {
         switch command {
         case .refresh:
             refreshSpacesScreenPopup()
-            return try app.spacesOutputFormatter.formattedSpacesOverview(includeMissionControlNames: false)
+            refreshSpacesWindowChoices()
+            refreshCommandButtonStates()
+            return try app.spacesOutputFormatter.formattedSpacesOverview(includeMissionControlNames: false) +
+                "\n\n" + capabilityState.summary()
         case .screensHaveSeparateSpaces:
             return "screensHaveSeparateSpaces = \(app.spacesAPI.screensHaveSeparateSpaces())"
         case .dataManagedDisplaySpaces:
@@ -166,9 +232,9 @@ final class SpacesDiagnosticsController: NSObject {
         case .spaceType:
             return "spaceType = \(try app.spacesAPI.spaceType(requiredSpaceID()).displayName)"
         case .windowsForSpace:
-            return "windowsForSpace = \(try app.spacesAPI.windowsForSpace(requiredSpaceID()))"
+            return try app.spacesOutputFormatter.formattedWindowsForSpace(requiredSpaceID())
         case .windowSpaces:
-            return "windowSpaces = \(try app.spacesAPI.windowSpaces(requiredWindowID()))"
+            return try app.spacesOutputFormatter.formattedWindowSpaces(requiredWindowID())
         case .moveWindowToSpace:
             let windowID = try requiredWindowID()
             let spaceID = try requiredSpaceID()
@@ -187,12 +253,20 @@ final class SpacesDiagnosticsController: NSObject {
             )
                 ?? (try? app.spacesAPI.windowSpaces(windowID))
             return """
-            windowID = \(windowID)
-            targetSpaceID = \(spaceID)
-            force = \(force)
-            beforeWindowSpaces = \(app.switcherCoordinator.placementService.formatSpaceIDs(beforeSpaceIDs))
-            afterWindowSpaces = \(app.switcherCoordinator.placementService.formatSpaceIDs(afterSpaceIDs))
-            verified = \(afterSpaceIDs?.contains(spaceID) == true)
+            Window
+            \(app.spacesOutputFormatter.formattedWindowSummary(windowID))
+
+            Target
+              Space ID \(spaceID)
+              Force: \(force)
+
+            Before
+              \(app.spacesOutputFormatter.formattedSpaceIDs(beforeSpaceIDs))
+
+            After
+              \(app.spacesOutputFormatter.formattedSpaceIDs(afterSpaceIDs))
+
+            Verified: \(afterSpaceIDs?.contains(spaceID) == true)
             """
         case .placementLog:
             return PlacementDiagnostics.contents()
@@ -237,90 +311,6 @@ final class SpacesDiagnosticsController: NSObject {
         }
     }
 
-    func commandRows() -> [[NSView]] {
-        let rows: [[SpacesCommand]] = [
-            [.refresh, .screensHaveSeparateSpaces, .focusedSpace, .dataManagedDisplaySpaces],
-            [.allSpaces, .activeSpaces, .spacesForScreen, .activeSpaceOnScreen],
-            [.spaceDisplay, .spaceType, .windowsForSpace, .windowSpaces],
-            [.moveWindowToSpace, .placementLog, .addSpaceToScreen, .gotoSpace],
-            [.removeSpace, .toggleMissionControl, .openMissionControl, .closeMissionControl],
-            [.missionControlSpaceNames, .toggleShowDesktop, .toggleAppExpose, .toggleLaunchPad],
-            [.dataMissionControlAXUIElementData, .saveMissionControlWaitTime, .startWatcher, .stopWatcher]
-        ]
-
-        return rows.map { row in
-            row.map { command in
-                let button = NSButton(title: command.title, target: self, action: #selector(performSpacesCommand(_:)))
-                button.bezelStyle = .rounded
-                button.identifier = NSUserInterfaceItemIdentifier(command.rawValue)
-                button.toolTip = tooltip(for: command)
-                button.widthAnchor.constraint(equalToConstant: 190).isActive = true
-                return button
-            }
-        }
-    }
-
-    func tooltip(for command: SpacesCommand) -> String {
-        switch command {
-        case .refresh:
-            return "Refresh screen choices and print a short spaces summary."
-        case .screensHaveSeparateSpaces:
-            return "Report whether macOS gives each display its own set of spaces."
-        case .dataManagedDisplaySpaces:
-            return "Print raw SLSCopyManagedDisplaySpaces data."
-        case .dataMissionControlAXUIElementData:
-            return "Open Mission Control and print the relevant Dock Accessibility tree."
-        case .focusedSpace:
-            return "Print the currently focused space ID."
-        case .spacesForScreen:
-            return "Print all spaces for the selected screen."
-        case .activeSpaceOnScreen:
-            return "Print the active space on the selected screen."
-        case .activeSpaces:
-            return "Print active spaces for all screens."
-        case .allSpaces:
-            return "Print every known space grouped by display UUID."
-        case .spaceDisplay:
-            return "Find which display owns the Space ID field."
-        case .spaceType:
-            return "Print whether the Space ID field is a user or fullscreen space."
-        case .windowsForSpace:
-            return "Print window IDs in the Space ID field."
-        case .windowSpaces:
-            return "Print spaces containing the Window ID field."
-        case .moveWindowToSpace:
-            return "Move the Window ID field to the Space ID field."
-        case .placementLog:
-            return "Print the SpaceSets app switcher window placement diagnostic log."
-        case .toggleShowDesktop:
-            return "Ask Dock to toggle Show Desktop."
-        case .toggleMissionControl:
-            return "Ask Dock to toggle Mission Control."
-        case .openMissionControl:
-            return "Open Mission Control if it is closed."
-        case .closeMissionControl:
-            return "Close Mission Control if it is open."
-        case .toggleAppExpose:
-            return "Ask Dock to toggle App Expose."
-        case .toggleLaunchPad:
-            return "Ask Dock to toggle Launchpad."
-        case .missionControlSpaceNames:
-            return "Read Mission Control Accessibility labels for spaces."
-        case .addSpaceToScreen:
-            return "Add a new space to the selected screen through Mission Control."
-        case .gotoSpace:
-            return "Switch to the Space ID field through Mission Control."
-        case .removeSpace:
-            return "Remove the Space ID field through Mission Control."
-        case .saveMissionControlWaitTime:
-            return "Save the Mission Control wait time to SpaceSets settings."
-        case .startWatcher:
-            return "Start watching active space changes and print active Space IDs."
-        case .stopWatcher:
-            return "Stop watching active space changes."
-        }
-    }
-
     func selectedSpaceScreenSpecifier() throws -> SpaceScreenSpecifier {
         guard let item = app.settingsUI.spacesScreenPopup.selectedItem,
               let number = item.representedObject as? NSNumber else {
@@ -339,7 +329,9 @@ final class SpacesDiagnosticsController: NSObject {
 
     func requiredWindowID() throws -> WindowID {
         let trimmed = app.settingsUI.spacesWindowIDField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = WindowID(trimmed) else {
+        let leadingDigits = trimmed.prefix(while: { $0.isNumber })
+        guard !leadingDigits.isEmpty,
+              let value = WindowID(leadingDigits) else {
             throw SpaceSetsError.message("Enter a valid Window ID first.")
         }
         return value
@@ -421,7 +413,8 @@ final class SpacesDiagnosticsController: NSObject {
 
     func renderSpacesOutput(command: SpacesCommand, output: String) -> String {
         let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-        return "\(command.title)  \(timestamp)\n\n\(output)"
+        let capability = capabilityState.capability(for: command)
+        return "\(command.title)  \(timestamp)\nStatus: \(capability.reliability.title)\n\(capability.detail)\n\n\(output)"
     }
 
 }

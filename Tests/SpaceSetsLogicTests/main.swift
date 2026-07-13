@@ -2,6 +2,10 @@ import Foundation
 
 do {
     var suite = TestSuite()
+    try suite.run("spaces public diagnostics remain available", testSpacesPublicDiagnosticsRemainAvailableWithoutPrivateSymbols)
+    try suite.run("spaces private reads require symbols", testSpacesPrivateReadsAreDisabledWhenSymbolsAreMissing)
+    try suite.run("spaces movement is marked as known issue", testSpacesWindowMovementIsMarkedAsKnownIssue)
+    try suite.run("spaces Mission Control and Launchpad availability", testSpacesMissionControlAndLaunchpadAvailability)
     try suite.run("secure local storage permissions and bounds", testSecureLocalStoragePermissionsAndBounds)
     try suite.run("invalid settings are preserved", testInvalidSettingsArePreserved)
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)

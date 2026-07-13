@@ -123,6 +123,20 @@ final class HammerspoonSpaces {
 
     private let symbols = SkyLightSymbols()
 
+    func capabilities() -> SpacesAPICapabilities {
+        let compatibilityMoveAvailable = symbols.spaceSetCompatID != nil && symbols.setWindowListWorkspace != nil
+        return SpacesAPICapabilities(
+            managedSpaces: symbols.copyManagedDisplaySpaces != nil,
+            focusedSpace: symbols.getActiveSpace != nil,
+            windowListing: symbols.copyWindowsWithOptionsAndTags != nil && symbols.spaceGetType != nil,
+            windowSpaces: symbols.copySpacesForWindows != nil,
+            windowMovement: symbols.copySpacesForWindows != nil &&
+                symbols.spaceGetType != nil &&
+                (compatibilityMoveAvailable || symbols.moveWindowsToManagedSpace != nil),
+            dockNotifications: symbols.coreDockSendNotification != nil
+        )
+    }
+
     func screensHaveSeparateSpaces() -> Bool {
         NSScreen.screensHaveSeparateSpaces
     }

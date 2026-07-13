@@ -37,7 +37,7 @@ final class AppUIState {
     var windowSwitcherShortcutField: ShortcutField!
     var spacesScreenPopup: NSPopUpButton!
     var spacesSpaceIDField: NSTextField!
-    var spacesWindowIDField: NSTextField!
+    var spacesWindowIDField: NSComboBox!
     var spacesForceMoveCheckbox: NSSwitch!
     var spacesCloseMissionControlCheckbox: NSSwitch!
     var spacesWaitTimeField: NSTextField!
