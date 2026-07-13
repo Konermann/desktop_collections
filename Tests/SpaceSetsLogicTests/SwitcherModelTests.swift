@@ -204,6 +204,68 @@ func testSwitcherIdentityMatcherRejectsAmbiguousParallAliases() throws {
     try expect(direct?.id == "firefox-5", "a shortcut bundle ID should select its exact Parall sibling")
 }
 
+func testSwitcherIdentityQueryKeepsBundlePathsExact() throws {
+    let chatGPT1 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 1.app"
+    let chatGPT5 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 5.app"
+    let sharedBundleID = "com.google.Chrome.app.shared-web-app"
+    let query = SwitcherIdentityQuery.storedApp(
+        storedID: chatGPT1,
+        stableID: chatGPT1,
+        equivalentIdentifiers: [chatGPT1, sharedBundleID]
+    )
+    let candidates = [
+        runningItem(id: chatGPT5, name: "ChatGPT 5", aliases: [sharedBundleID])
+    ]
+    let match = SwitcherIdentityMatcher.uniqueMatch(
+        for: query,
+        in: candidates,
+        id: \.id,
+        aliases: \.aliases
+    )
+
+    try expect(query.aliasIdentifiers.isEmpty, "stored app bundle paths must not use shared bundle aliases")
+    try expect(match == nil, "ChatGPT 1 must not resolve to a running ChatGPT 5 process")
+}
+
+func testSwitcherRowsKeepChromeShortcutVariantsDistinct() throws {
+    let context = switcherBuilderContext()
+    let chatGPT1 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 1.app"
+    let chatGPT5 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 5.app"
+    let sharedBundleID = "com.google.Chrome.app.shared-web-app"
+    let rows = makeRows(
+        mode: .hidden,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known(chatGPT1, "ChatGPT 1")],
+            context.configurations[1].id.uuidString: [known(chatGPT5, "ChatGPT 5")]
+        ],
+        runningItems: [
+            SwitcherModelRunningItem(
+                id: chatGPT5,
+                aliases: [chatGPT5, sharedBundleID],
+                item: SwitcherItem(
+                    id: chatGPT5,
+                    name: "ChatGPT 5",
+                    application: .current,
+                    launchURL: nil,
+                    iconPath: nil
+                )
+            )
+        ],
+        identityQueryForStoredID: { storedID in
+            SwitcherIdentityQuery.storedApp(
+                storedID: storedID,
+                stableID: storedID,
+                equivalentIdentifiers: [storedID, sharedBundleID]
+            )
+        }
+    )
+
+    try expect(itemNames(rows[0]) == ["ChatGPT 1"], "the stopped ChatGPT 1 shortcut should retain its own row identity")
+    try expect(rows[0].items[0].isRunning == false, "ChatGPT 1 must remain launchable while only ChatGPT 5 is running")
+    try expect(itemNames(rows[1]) == ["ChatGPT 5"], "the running ChatGPT 5 shortcut should retain its own row identity")
+    try expect(rows[1].items[0].isRunning, "the exact ChatGPT 5 bundle path should attach to its live process")
+}
+
 func testSwitcherRowsMultiCollectionAssignment() throws {
     let context = switcherBuilderContext()
     let rows = makeRows(

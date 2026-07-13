@@ -73,14 +73,16 @@ func makeRows(
     collectionApps: [String: [SwitcherKnownApp]]? = nil,
     blockedIDs: Set<String> = [],
     runningItems: [SwitcherModelRunningItem]? = nil,
-    equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] }
+    equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] },
+    identityQueryForStoredID: ((String) -> SwitcherIdentityQuery)? = nil
 ) -> [SwitcherCollectionRow] {
     makeModel(
         mode: mode,
         collectionApps: collectionApps,
         blockedIDs: blockedIDs,
         runningItems: runningItems,
-        equivalentStoredIDs: equivalentStoredIDs
+        equivalentStoredIDs: equivalentStoredIDs,
+        identityQueryForStoredID: identityQueryForStoredID
     ).rows
 }
 
@@ -89,7 +91,8 @@ func makeModel(
     collectionApps: [String: [SwitcherKnownApp]]? = nil,
     blockedIDs: Set<String> = [],
     runningItems: [SwitcherModelRunningItem]? = nil,
-    equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] }
+    equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] },
+    identityQueryForStoredID: ((String) -> SwitcherIdentityQuery)? = nil
 ) -> SwitcherCollectionModel {
     let context = switcherBuilderContext()
     return SwitcherModelBuilder(
@@ -107,7 +110,13 @@ func makeModel(
         sortItems: { lhs, rhs in
             lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         },
-        equivalentStoredIDs: equivalentStoredIDs
+        identityQueryForStoredID: identityQueryForStoredID ?? { storedID in
+            let identifiers = equivalentStoredIDs(storedID).union([storedID])
+            return SwitcherIdentityQuery(
+                directIdentifiers: identifiers,
+                aliasIdentifiers: identifiers
+            )
+        }
     ).buildModel()
 }
 

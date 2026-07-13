@@ -236,6 +236,18 @@ final class SwitcherAppIdentityLookupController {
         return identifiers.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
+    func switcherIdentityQuery(
+        forStoredID storedID: String,
+        equivalentIdentifiers: Set<String>? = nil
+    ) -> SwitcherIdentityQuery {
+        let stableID = stableIDFromSwitcherRuntimeIdentifier(storedID) ?? storedID
+        return SwitcherIdentityQuery.storedApp(
+            storedID: storedID,
+            stableID: stableID,
+            equivalentIdentifiers: equivalentIdentifiers ?? switcherEquivalentIdentifiers(forStoredID: storedID)
+        )
+    }
+
     private func addBundleIdentifiers(from url: URL, to identifiers: inout Set<String>) {
         if let bundlePath = normalizedPath(url) {
             identifiers.insert(bundlePath)
@@ -258,9 +270,8 @@ final class SwitcherAppIdentityLookupController {
         forStoredID storedID: String,
         runningRecords: [SwitcherRunningAppRecord]
     ) -> SwitcherRunningAppRecord? {
-        let identifiers = switcherEquivalentIdentifiers(forStoredID: storedID)
         return SwitcherIdentityMatcher.uniqueMatch(
-            for: identifiers,
+            for: switcherIdentityQuery(forStoredID: storedID),
             in: runningRecords,
             id: \.id,
             aliases: \.aliases
@@ -301,13 +312,7 @@ final class SwitcherAppIdentityLookupController {
         runningRecords: [SwitcherRunningAppRecord]
     ) -> Bool {
         storedIDs.contains { storedID in
-            let identifiers = switcherEquivalentIdentifiers(forStoredID: storedID)
-            return SwitcherIdentityMatcher.uniqueMatch(
-                for: identifiers,
-                in: runningRecords,
-                id: \.id,
-                aliases: \.aliases
-            )?.id == record.id
+            switcherRunningRecord(forStoredID: storedID, runningRecords: runningRecords)?.id == record.id
         }
     }
 

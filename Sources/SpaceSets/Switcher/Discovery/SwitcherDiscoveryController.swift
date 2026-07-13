@@ -64,14 +64,20 @@ final class SwitcherDiscoveryController {
                 sortItems: { lhs, rhs in
                     self.app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems(lhs, rhs)
                 },
-                equivalentStoredIDs: { storedID in
+                identityQueryForStoredID: { storedID in
                     if let cachedIDs = equivalentStoredIDCache[storedID] {
-                        return cachedIDs
+                        return self.app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
+                            forStoredID: storedID,
+                            equivalentIdentifiers: cachedIDs
+                        )
                     }
 
                     let ids = self.app.switcherCoordinator.appIdentityLookupController.switcherEquivalentIdentifiers(forStoredID: storedID)
                     equivalentStoredIDCache[storedID] = ids
-                    return ids
+                    return self.app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
+                        forStoredID: storedID,
+                        equivalentIdentifiers: ids
+                    )
                 }
             ).buildModel()
         }

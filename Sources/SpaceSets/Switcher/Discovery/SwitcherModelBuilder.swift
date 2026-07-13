@@ -22,7 +22,9 @@ struct SwitcherModelBuilder {
     var everywhereConfiguration: DesktopConfiguration
     var itemForStoredApp: (SwitcherKnownApp, SwitcherModelRunningItem?) -> SwitcherItem
     var sortItems: (SwitcherItem, SwitcherItem) -> Bool
-    var equivalentStoredIDs: (String) -> Set<String> = { [$0] }
+    var identityQueryForStoredID: (String) -> SwitcherIdentityQuery = {
+        SwitcherIdentityQuery(directIdentifiers: [$0], aliasIdentifiers: [$0])
+    }
 
     func buildModel() -> SwitcherCollectionModel {
         let validCollectionIDs = Set(configurations.map { $0.id.uuidString })
@@ -115,18 +117,11 @@ struct SwitcherModelBuilder {
     }
 
     private func runningItem(forStoredID storedID: String) -> SwitcherModelRunningItem? {
-        let storedIDSet = storedIDsEquivalent(to: storedID)
         return SwitcherIdentityMatcher.uniqueMatch(
-            for: storedIDSet,
+            for: identityQueryForStoredID(storedID),
             in: runningItems,
             id: \.id,
             aliases: \.aliases
         )
-    }
-
-    private func storedIDsEquivalent(to storedID: String) -> Set<String> {
-        var ids = equivalentStoredIDs(storedID)
-        ids.insert(storedID)
-        return ids
     }
 }
