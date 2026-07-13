@@ -336,7 +336,7 @@ final class SwitcherActivationController {
         if application.isHidden {
             _ = application.unhide()
         }
-        let activated = application.activate(options: [.activateAllWindows])
+        let activated = application.activate(options: [])
         if !activated && updateStatusOnFailure {
             app.setStatus(
                 "Could not activate \(app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application)).",

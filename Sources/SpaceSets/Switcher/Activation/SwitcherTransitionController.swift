@@ -3,12 +3,9 @@ import Foundation
 
 final class SwitcherTransitionController {
     private unowned let app: AppCoordinator
+    private let windowFocusService = SwitcherWindowFocusService()
     private var generation = 0
-    private var activeSpacesBeforeActivation: [String: SpaceID]?
-    private var preservedDisplayIDs = Set<String>()
     private let pollInterval: TimeInterval = 0.04
-    private let maxRepairAttempts = 2
-    private let maxFocusRepairRounds = 1
 
     init(app: AppCoordinator) {
         self.app = app
@@ -16,8 +13,6 @@ final class SwitcherTransitionController {
 
     func cancel() {
         generation &+= 1
-        activeSpacesBeforeActivation = nil
-        preservedDisplayIDs.removeAll()
     }
 
     func activateExistingApplication(
@@ -31,7 +26,7 @@ final class SwitcherTransitionController {
         if let configuration {
             selectConfiguration(configuration)
         }
-        activeSpacesBeforeActivation = try? app.spacesAPI.activeSpaces()
+        let activeSpacesBeforeActivation = try? app.spacesAPI.activeSpaces()
 
         guard app.switcherCoordinator.activationController.activateRunningSwitcherApplication(
             application,
@@ -43,22 +38,11 @@ final class SwitcherTransitionController {
         app.switcherCoordinator.activationController.markSwitcherItemUsed(item)
 
         guard let configuration else {
-            waitForFrontmostApplication(
-                application,
-                item: item,
-                configuration: nil,
-                targets: [],
-                token: token,
-                focusRepairRound: 0,
-                didRetryFocus: false,
-                deadline: Date().addingTimeInterval(focusTimeout)
-            )
             return
         }
-
         let targets = displayTargets(for: configuration)
         spacesetsDebugLog(
-            "begin verified app transition app=\(item.name) collection=\(configuration.name) displays=\(targets.count)",
+            "begin one-shot app transition app=\(item.name) collection=\(configuration.name) displays=\(targets.count)",
             category: "SwitcherTransition"
         )
         waitForInitialActivation(
@@ -66,9 +50,11 @@ final class SwitcherTransitionController {
             item: item,
             configuration: configuration,
             targets: targets,
-            token: token,
+            activeSpacesBeforeActivation: activeSpacesBeforeActivation,
             previousActiveSpaces: nil,
             stableSamples: 0,
+            token: token,
+            settleNotBefore: Date().addingTimeInterval(spaceSettleDelay),
             deadline: Date().addingTimeInterval(activationTimeout)
         )
     }
@@ -77,20 +63,16 @@ final class SwitcherTransitionController {
         max(0.7, app.spacesAPI.missionControlWaitTime * 3)
     }
 
-    private var repairTimeout: TimeInterval {
+    private var switchTimeout: TimeInterval {
         max(0.8, app.spacesAPI.missionControlWaitTime * 3)
-    }
-
-    private var focusTimeout: TimeInterval {
-        max(0.4, app.spacesAPI.missionControlWaitTime * 2)
-    }
-
-    private var postFocusVerificationDelay: TimeInterval {
-        max(0.12, app.spacesAPI.missionControlWaitTime)
     }
 
     private var spaceSettleDelay: TimeInterval {
         max(0.12, app.spacesAPI.missionControlWaitTime)
+    }
+
+    private var postFocusVerificationDelay: TimeInterval {
+        max(0.08, app.spacesAPI.missionControlWaitTime / 2)
     }
 
     private func switcherConfiguration(at index: Int) -> DesktopConfiguration? {
@@ -138,9 +120,11 @@ final class SwitcherTransitionController {
         item: SwitcherItem,
         configuration: DesktopConfiguration,
         targets: [SwitcherDisplaySpaceTarget],
-        token: Int,
+        activeSpacesBeforeActivation: [String: SpaceID]?,
         previousActiveSpaces: [String: SpaceID]?,
         stableSamples: Int,
+        token: Int,
+        settleNotBefore: Date,
         deadline: Date
     ) {
         guard token == generation else {
@@ -148,23 +132,21 @@ final class SwitcherTransitionController {
         }
 
         let activeSpaces = try? app.spacesAPI.activeSpaces()
-        let nextStableSamples = activeSpaces == previousActiveSpaces ? stableSamples + 1 : 0
+        let nextStableSamples = activeSpaces != nil && activeSpaces == previousActiveSpaces
+            ? stableSamples + 1
+            : 0
         let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier ==
             application.processIdentifier
-        if Date() >= deadline || (isFrontmost && nextStableSamples >= 1) {
-            preserveDisplaysShowingSelectedWindow(
-                application,
-                targets: targets,
-                activeSpacesAfterActivation: activeSpaces
-            )
-            repairDisplaysIfNeeded(
+        let settled = isFrontmost && nextStableSamples >= 2 && Date() >= settleNotBefore
+        if settled || Date() >= deadline {
+            createAndExecutePlan(
                 application,
                 item: item,
                 configuration: configuration,
                 targets: targets,
-                token: token,
-                repairAttempt: 0,
-                focusRepairRound: 0
+                activeSpacesBeforeActivation: activeSpacesBeforeActivation,
+                activeSpacesAfterActivation: activeSpaces ?? activeSpacesBeforeActivation ?? [:],
+                token: token
             )
             return
         }
@@ -175,318 +157,222 @@ final class SwitcherTransitionController {
                 item: item,
                 configuration: configuration,
                 targets: targets,
-                token: token,
+                activeSpacesBeforeActivation: activeSpacesBeforeActivation,
                 previousActiveSpaces: activeSpaces,
                 stableSamples: nextStableSamples,
-                deadline: deadline
-            )
-        }
-    }
-
-    private func repairDisplaysIfNeeded(
-        _ application: NSRunningApplication,
-        item: SwitcherItem,
-        configuration: DesktopConfiguration,
-        targets: [SwitcherDisplaySpaceTarget],
-        token: Int,
-        repairAttempt: Int,
-        focusRepairRound: Int
-    ) {
-        guard token == generation else {
-            return
-        }
-
-        let mismatch = mismatchedDisplayIDs(targets: targets)
-        guard !mismatch.isEmpty else {
-            requestFinalFocus(
-                application,
-                item: item,
-                configuration: configuration,
-                targets: targets,
                 token: token,
-                focusRepairRound: focusRepairRound
-            )
-            return
-        }
-
-        guard repairAttempt < maxRepairAttempts else {
-            spacesetsDebugLog(
-                "display repair exhausted app=\(item.name) collection=\(configuration.name) displays=\(mismatch.sorted().joined(separator: ","))",
-                category: "SwitcherTransition"
-            )
-            requestFinalFocus(
-                application,
-                item: item,
-                configuration: configuration,
-                targets: targets,
-                token: token,
-                focusRepairRound: focusRepairRound
-            )
-            return
-        }
-
-        let displays = app.displays.filter { mismatch.contains($0.id) }
-        do {
-            try SpaceSwitcher.apply(configuration: configuration, displays: displays)
-            spacesetsDebugLog(
-                "repair collection displays attempt=\(repairAttempt + 1) app=\(item.name) collection=\(configuration.name) displays=\(mismatch.sorted().joined(separator: ","))",
-                category: "SwitcherTransition"
-            )
-        } catch {
-            app.setStatus(error.localizedDescription, isError: true)
-            requestFinalFocus(
-                application,
-                item: item,
-                configuration: configuration,
-                targets: targets,
-                token: token,
-                focusRepairRound: focusRepairRound
-            )
-            return
-        }
-
-        waitForDisplayRepair(
-            application,
-            item: item,
-            configuration: configuration,
-            targets: targets,
-            token: token,
-            repairAttempt: repairAttempt,
-            focusRepairRound: focusRepairRound,
-            settleNotBefore: Date().addingTimeInterval(spaceSettleDelay),
-            deadline: Date().addingTimeInterval(repairTimeout)
-        )
-    }
-
-    private func waitForDisplayRepair(
-        _ application: NSRunningApplication,
-        item: SwitcherItem,
-        configuration: DesktopConfiguration,
-        targets: [SwitcherDisplaySpaceTarget],
-        token: Int,
-        repairAttempt: Int,
-        focusRepairRound: Int,
-        settleNotBefore: Date,
-        deadline: Date
-    ) {
-        guard token == generation else {
-            return
-        }
-
-        if mismatchedDisplayIDs(targets: targets).isEmpty,
-           Date() >= settleNotBefore {
-            requestFinalFocus(
-                application,
-                item: item,
-                configuration: configuration,
-                targets: targets,
-                token: token,
-                focusRepairRound: focusRepairRound
-            )
-            return
-        }
-        guard Date() < deadline else {
-            repairDisplaysIfNeeded(
-                application,
-                item: item,
-                configuration: configuration,
-                targets: targets,
-                token: token,
-                repairAttempt: repairAttempt + 1,
-                focusRepairRound: focusRepairRound
-            )
-            return
-        }
-
-        schedule { [weak self] in
-            self?.waitForDisplayRepair(
-                application,
-                item: item,
-                configuration: configuration,
-                targets: targets,
-                token: token,
-                repairAttempt: repairAttempt,
-                focusRepairRound: focusRepairRound,
                 settleNotBefore: settleNotBefore,
                 deadline: deadline
             )
         }
     }
 
-    private func requestFinalFocus(
+    private func createAndExecutePlan(
         _ application: NSRunningApplication,
         item: SwitcherItem,
         configuration: DesktopConfiguration,
         targets: [SwitcherDisplaySpaceTarget],
-        token: Int,
-        focusRepairRound: Int
+        activeSpacesBeforeActivation: [String: SpaceID]?,
+        activeSpacesAfterActivation: [String: SpaceID],
+        token: Int
     ) {
         guard token == generation else {
             return
         }
-        if application.isHidden {
-            _ = application.unhide()
+        let focusToken = windowFocusService.capture(
+            processID: application.processIdentifier,
+            displays: app.displays
+        )
+        let windowSpaceIDs = app.switcherCoordinator.placementService.knownWindowSpaceIDs(
+            for: application,
+            context: app.switcherCoordinator.placementController.switcherPlacementContext()
+        )
+        let plan = SwitcherSpaceTransitionPolicy.oneShotPlan(
+            targets: targets,
+            activeSpacesBeforeActivation: activeSpacesBeforeActivation,
+            activeSpacesAfterActivation: activeSpacesAfterActivation,
+            selectedWindowSpaceIDs: windowSpaceIDs,
+            focusedWindowDisplayID: focusToken.displayID
+        )
+        log(plan: plan, item: item)
+
+        let displaysToSwitch = app.displays.filter { plan.displayIDsToSwitch.contains($0.id) }
+        guard !displaysToSwitch.isEmpty else {
+            finishTransition(
+                application,
+                item: item,
+                configuration: configuration,
+                targets: targets,
+                plan: plan,
+                focusToken: focusToken,
+                switchError: nil,
+                token: token
+            )
+            return
         }
-        _ = application.activate(options: [])
-        waitForFrontmostApplication(
+
+        do {
+            try SpaceSwitcher.apply(configuration: configuration, displays: displaysToSwitch)
+        } catch {
+            finishTransition(
+                application,
+                item: item,
+                configuration: configuration,
+                targets: targets,
+                plan: plan,
+                focusToken: focusToken,
+                switchError: error,
+                token: token
+            )
+            return
+        }
+
+        waitForOneShotSwitch(
             application,
             item: item,
             configuration: configuration,
             targets: targets,
+            plan: plan,
+            focusToken: focusToken,
             token: token,
-            focusRepairRound: focusRepairRound,
-            didRetryFocus: false,
-            deadline: Date().addingTimeInterval(focusTimeout)
+            settleNotBefore: Date().addingTimeInterval(spaceSettleDelay),
+            deadline: Date().addingTimeInterval(switchTimeout)
         )
     }
 
-    private func waitForFrontmostApplication(
+    private func waitForOneShotSwitch(
         _ application: NSRunningApplication,
         item: SwitcherItem,
-        configuration: DesktopConfiguration?,
+        configuration: DesktopConfiguration,
         targets: [SwitcherDisplaySpaceTarget],
+        plan: SwitcherSpaceTransitionPlan,
+        focusToken: SwitcherWindowFocusService.FocusToken,
         token: Int,
-        focusRepairRound: Int,
-        didRetryFocus: Bool,
+        settleNotBefore: Date,
         deadline: Date
     ) {
         guard token == generation else {
             return
         }
-
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier {
-            guard let configuration else {
-                return
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + postFocusVerificationDelay) { [weak self] in
-                self?.verifyAfterFinalFocus(
-                    application,
-                    item: item,
-                    configuration: configuration,
-                    targets: targets,
-                    token: token,
-                    focusRepairRound: focusRepairRound
-                )
-            }
-            return
-        }
-
-        if Date() >= deadline {
-            guard !didRetryFocus else {
-                app.setStatus("Applied \(configuration?.name ?? "the current collection"), but could not focus \(item.name).", isError: true)
-                return
-            }
-            _ = application.activate(options: [])
-            waitForFrontmostApplication(
+        let outstanding = mismatchedDisplayIDs(targets: targets)
+            .intersection(plan.displayIDsToSwitch)
+        if (outstanding.isEmpty && Date() >= settleNotBefore) || Date() >= deadline {
+            finishTransition(
                 application,
                 item: item,
                 configuration: configuration,
                 targets: targets,
-                token: token,
-                focusRepairRound: focusRepairRound,
-                didRetryFocus: true,
-                deadline: Date().addingTimeInterval(focusTimeout)
+                plan: plan,
+                focusToken: focusToken,
+                switchError: nil,
+                token: token
             )
             return
         }
 
         schedule { [weak self] in
-            self?.waitForFrontmostApplication(
+            self?.waitForOneShotSwitch(
                 application,
                 item: item,
                 configuration: configuration,
                 targets: targets,
+                plan: plan,
+                focusToken: focusToken,
                 token: token,
-                focusRepairRound: focusRepairRound,
-                didRetryFocus: didRetryFocus,
+                settleNotBefore: settleNotBefore,
                 deadline: deadline
             )
         }
     }
 
-    private func verifyAfterFinalFocus(
+    private func finishTransition(
         _ application: NSRunningApplication,
         item: SwitcherItem,
         configuration: DesktopConfiguration,
         targets: [SwitcherDisplaySpaceTarget],
-        token: Int,
-        focusRepairRound: Int
+        plan: SwitcherSpaceTransitionPlan,
+        focusToken: SwitcherWindowFocusService.FocusToken,
+        switchError: Error?,
+        token: Int
     ) {
         guard token == generation else {
             return
         }
-        let mismatch = mismatchedDisplayIDs(targets: targets)
-        if !mismatch.isEmpty && focusRepairRound < maxFocusRepairRounds {
-            spacesetsDebugLog(
-                "final focus changed collection spaces app=\(item.name) displays=\(mismatch.sorted().joined(separator: ",")); repairing",
-                category: "SwitcherTransition"
-            )
-            repairDisplaysIfNeeded(
+        _ = windowFocusService.restore(focusToken)
+        DispatchQueue.main.asyncAfter(deadline: .now() + postFocusVerificationDelay) { [weak self] in
+            self?.verifyTransition(
                 application,
                 item: item,
                 configuration: configuration,
                 targets: targets,
-                token: token,
-                repairAttempt: 0,
-                focusRepairRound: focusRepairRound + 1
-            )
-            return
-        }
-
-        if mismatch.isEmpty {
-            if preservedDisplayIDs.isEmpty {
-                app.setStatus("Applied \(configuration.name) and focused \(item.name).")
-            } else {
-                app.setStatus(
-                    "Focused \(item.name) and applied \(configuration.name) to the other displays. Move its window manually."
-                )
-            }
-        } else {
-            app.setStatus(
-                "Focused \(item.name), but displays \(mismatch.sorted().joined(separator: ", ")) did not settle on \(configuration.name).",
-                isError: true
+                plan: plan,
+                switchError: switchError,
+                token: token
             )
         }
     }
 
-    private func mismatchedDisplayIDs(
-        targets: [SwitcherDisplaySpaceTarget]
-    ) -> Set<String> {
+    private func verifyTransition(
+        _ application: NSRunningApplication,
+        item: SwitcherItem,
+        configuration: DesktopConfiguration,
+        targets: [SwitcherDisplaySpaceTarget],
+        plan: SwitcherSpaceTransitionPlan,
+        switchError: Error?,
+        token: Int
+    ) {
+        guard token == generation else {
+            return
+        }
+        if let switchError {
+            app.setStatus(switchError.localizedDescription, isError: true)
+            return
+        }
+
+        let mismatch = mismatchedDisplayIDs(targets: targets)
+        let unexpectedMismatch = mismatch.subtracting(plan.selectedWindowDisplayIDs)
+        if !unexpectedMismatch.isEmpty {
+            app.setStatus(
+                "Focused \(item.name), but displays \(displayList(unexpectedMismatch)) did not reach \(configuration.name). No retry was made.",
+                isError: true
+            )
+            return
+        }
+        let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier ==
+            application.processIdentifier
+        guard isFrontmost else {
+            app.setStatus("Applied \(configuration.name), but could not focus \(item.name).", isError: true)
+            return
+        }
+
+        if plan.selectedWindowDisplayIDs.isEmpty {
+            app.setStatus("Applied \(configuration.name) and focused \(item.name).")
+        } else {
+            app.setStatus(
+                "Focused \(item.name) and applied \(configuration.name) to the other displays. Move its window manually."
+            )
+        }
+    }
+
+    private func mismatchedDisplayIDs(targets: [SwitcherDisplaySpaceTarget]) -> Set<String> {
         guard let activeSpaces = try? app.spacesAPI.activeSpaces() else {
             return Set(targets.map(\.displayID))
         }
         return SwitcherSpaceTransitionPolicy.mismatchedDisplayIDs(
             targets: targets,
-            activeSpaces: activeSpaces,
-            excluding: preservedDisplayIDs
+            activeSpaces: activeSpaces
         )
     }
 
-    private func preserveDisplaysShowingSelectedWindow(
-        _ application: NSRunningApplication,
-        targets: [SwitcherDisplaySpaceTarget],
-        activeSpacesAfterActivation: [String: SpaceID]?
-    ) {
-        guard let activeSpacesAfterActivation else {
-            return
-        }
-        let windowSpaceIDs = app.switcherCoordinator.placementService.knownWindowSpaceIDs(
-            for: application,
-            context: app.switcherCoordinator.placementController.switcherPlacementContext()
-        )
-        preservedDisplayIDs = SwitcherSpaceTransitionPolicy.displayIDsShowingSelectedWindowOnWrongSpace(
-            targets: targets,
-            activeSpacesBeforeActivation: activeSpacesBeforeActivation,
-            activeSpacesAfterActivation: activeSpacesAfterActivation,
-            selectedWindowSpaceIDs: windowSpaceIDs
-        )
-        guard !preservedDisplayIDs.isEmpty else {
-            return
-        }
+    private func log(plan: SwitcherSpaceTransitionPlan, item: SwitcherItem) {
         spacesetsDebugLog(
-            "preserving selected-window displays=\(preservedDisplayIDs.sorted().joined(separator: ","))",
+            "one-shot plan app=\(item.name) switch=\(displayList(plan.displayIDsToSwitch)) selected=\(displayList(plan.selectedWindowDisplayIDs)) consumed=\(displayList(plan.movementBudgetConsumedDisplayIDs))",
             category: "SwitcherTransition"
         )
+    }
+
+    private func displayList(_ displayIDs: Set<String>) -> String {
+        displayIDs.isEmpty ? "none" : displayIDs.sorted().joined(separator: ",")
     }
 
     private func schedule(_ action: @escaping () -> Void) {

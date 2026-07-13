@@ -6,6 +6,12 @@ struct SwitcherDisplaySpaceTarget: Equatable {
     var expectedSpaceID: SpaceID?
 }
 
+struct SwitcherSpaceTransitionPlan: Equatable {
+    var displayIDsToSwitch: Set<String>
+    var selectedWindowDisplayIDs: Set<String>
+    var movementBudgetConsumedDisplayIDs: Set<String>
+}
+
 enum SwitcherSpaceTransitionPolicy {
     static func mismatchedDisplayIDs(
         targets: [SwitcherDisplaySpaceTarget],
@@ -25,24 +31,57 @@ enum SwitcherSpaceTransitionPolicy {
         })
     }
 
-    static func displayIDsShowingSelectedWindowOnWrongSpace(
+    static func oneShotPlan(
         targets: [SwitcherDisplaySpaceTarget],
         activeSpacesBeforeActivation: [String: SpaceID]?,
         activeSpacesAfterActivation: [String: SpaceID],
-        selectedWindowSpaceIDs: Set<SpaceID>
-    ) -> Set<String> {
-        Set(targets.compactMap { target in
+        selectedWindowSpaceIDs: Set<SpaceID>,
+        focusedWindowDisplayID: String?
+    ) -> SwitcherSpaceTransitionPlan {
+        let mismatchedDisplayIDs = mismatchedDisplayIDs(
+            targets: targets,
+            activeSpaces: activeSpacesAfterActivation
+        )
+        let movedDisplayIDs = Set(targets.compactMap { target -> String? in
             guard let managedDisplayID = target.managedDisplayID,
-                  let expectedSpaceID = target.expectedSpaceID,
+                  let previousSpaceID = activeSpacesBeforeActivation?[managedDisplayID],
                   let activeSpaceID = activeSpacesAfterActivation[managedDisplayID],
-                  activeSpaceID != expectedSpaceID else {
+                  previousSpaceID != activeSpaceID else {
                 return nil
             }
-
-            let showsSelectedWindow = selectedWindowSpaceIDs.contains(activeSpaceID)
-            let changedDuringActivation = activeSpacesBeforeActivation?[managedDisplayID]
-                .map { $0 != activeSpaceID } ?? false
-            return showsSelectedWindow || changedDuringActivation ? target.displayID : nil
+            return target.displayID
         })
+        let displaysShowingSelectedWindows = Set(targets.compactMap { target -> String? in
+            guard mismatchedDisplayIDs.contains(target.displayID),
+                  let managedDisplayID = target.managedDisplayID,
+                  let activeSpaceID = activeSpacesAfterActivation[managedDisplayID],
+                  selectedWindowSpaceIDs.contains(activeSpaceID) else {
+                return nil
+            }
+            return target.displayID
+        })
+        var selectedWindowDisplayIDs = Set<String>()
+        if let focusedWindowDisplayID,
+           mismatchedDisplayIDs.contains(focusedWindowDisplayID) {
+            selectedWindowDisplayIDs.insert(focusedWindowDisplayID)
+        }
+
+        if selectedWindowDisplayIDs.isEmpty && focusedWindowDisplayID == nil {
+            selectedWindowDisplayIDs = mismatchedDisplayIDs.intersection(movedDisplayIDs)
+        }
+        if selectedWindowDisplayIDs.isEmpty && focusedWindowDisplayID == nil {
+            selectedWindowDisplayIDs = displaysShowingSelectedWindows
+        }
+
+        let consumedDisplayIDs = mismatchedDisplayIDs
+            .intersection(movedDisplayIDs)
+            .subtracting(selectedWindowDisplayIDs)
+        return SwitcherSpaceTransitionPlan(
+            displayIDsToSwitch: mismatchedDisplayIDs
+                .subtracting(selectedWindowDisplayIDs)
+                .subtracting(consumedDisplayIDs),
+            selectedWindowDisplayIDs: selectedWindowDisplayIDs,
+            movementBudgetConsumedDisplayIDs: consumedDisplayIDs
+        )
     }
 }
