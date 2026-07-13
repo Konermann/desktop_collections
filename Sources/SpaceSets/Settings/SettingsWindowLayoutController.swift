@@ -70,7 +70,10 @@ final class SettingsWindowLayoutController {
         let contentWidth = max(contentView.bounds.width, minimumContentSize.width)
         resizeSettingsTabItemViewsToContentRect()
         let tabContentHeight = simulatedSettingsTabContentHeight()
-        var desiredContentHeight = max(minimumContentSize.height, ceil(tabContentHeight + 120))
+        var desiredContentHeight = min(
+            max(minimumContentSize.height, ceil(tabContentHeight + 120)),
+            SettingsWindowMetrics.preferredContentSize.height
+        )
 
         let screenVisibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
         let minimumFrameHeight = window.frameRect(forContentRect: NSRect(

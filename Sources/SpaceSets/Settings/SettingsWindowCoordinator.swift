@@ -12,7 +12,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
 
     func buildWindow() {
         app.window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
+            contentRect: NSRect(origin: .zero, size: SettingsWindowMetrics.preferredContentSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false

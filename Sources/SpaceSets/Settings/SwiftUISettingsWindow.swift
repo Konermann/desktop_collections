@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsWindowMetrics {
+    static let preferredContentSize = NSSize(width: 980, height: 720)
     static let minimumContentSize = NSSize(width: 900, height: 700)
     static let minimumTabSize = NSSize(width: 856, height: 560)
 }
