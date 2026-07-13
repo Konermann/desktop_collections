@@ -70,7 +70,7 @@ Turn on **Route Web Links by Collection** in the Settings tab to make SpaceSets 
 
 Each collection has a **Link Browser** menu. Choose a specific app or leave it on Automatic. Automatic routing first prefers the family of the browser that was the default before SpaceSets, then favors an app intentionally assigned to the current collection, followed by Every Collection apps, the previous default browser, and other running browsers. For example, a Firefox variant assigned to the active collection wins over Chrome when Firefox was the original default browser.
 
-Browser references include their exact application path. This keeps separately installed and Parall-created Firefox variants distinct when a link is opened. If the selected app is missing or cannot open the URL, SpaceSets falls back to the remembered browser.
+Browser references include their exact application path. This keeps separately installed and Parall-created Firefox variants distinct when a link is opened. A stopped variant is launched from that path; a running variant receives the URL through its exact process without a second launch. If the selected app is missing or cannot open the URL, SpaceSets falls back to the remembered browser.
 
 Use Option+Tab to open the SpaceSets app switcher. It shows apps grouped by desktop collection: the active collection is centered, the previous collection is dimmed above it, and the next collection is dimmed below it. Unknown apps appear in Collection 1 by default, manually assigned apps may appear in multiple collections, and Every Collection apps can be hidden, merged into all rows, or shown as a separate top row.
 
@@ -86,6 +86,8 @@ App switcher controls:
 - Esc or a click outside the switcher: abort and restore focus.
 
 Optional auto-highlight previews the selected app behind the selector while keeping the selector order stable. Mouse hover selects apps only after recent mouse movement, so a resting pointer does not unexpectedly steer keyboard selection. Hide unwanted apps from the switcher with the Hidden Switcher Apps blocklist in the SpaceSets window.
+
+Selecting Finder for a collection that has no Finder window first applies that collection and then opens the home folder, creating a Finder window on the newly selected desktop.
 
 Use Restart SpaceSets from the menu bar item while developing or testing a fresh build.
 

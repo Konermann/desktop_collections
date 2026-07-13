@@ -102,6 +102,36 @@ final class SwitcherActivationService {
         }
     }
 
+    func openWebURLs(_ urls: [URL], in application: NSRunningApplication) -> Bool {
+        guard !urls.isEmpty,
+              !application.isTerminated,
+              application.isFinishedLaunching else {
+            return false
+        }
+
+        let targetDescriptor = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
+        for url in urls {
+            let event = NSAppleEventDescriptor(
+                eventClass: AEEventClass(kInternetEventClass),
+                eventID: AEEventID(kAEGetURL),
+                targetDescriptor: targetDescriptor,
+                returnID: AEReturnID(kAutoGenerateReturnID),
+                transactionID: AETransactionID(kAnyTransactionID)
+            )
+            event.setParam(
+                NSAppleEventDescriptor(string: url.absoluteString),
+                forKeyword: AEKeyword(keyDirectObject)
+            )
+
+            do {
+                _ = try event.sendEvent(options: [.noReply], timeout: 1)
+            } catch {
+                return false
+            }
+        }
+        return true
+    }
+
     private func visibleWindowInfo() -> [[String: Any]]? {
         CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],

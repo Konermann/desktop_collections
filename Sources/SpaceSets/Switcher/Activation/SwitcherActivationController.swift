@@ -185,15 +185,19 @@ final class SwitcherActivationController {
             targetApplication: nil,
             force: true
         )
-        let reopen = { [weak self, application, item] in
+        let openFolder = { [weak self, application, item] in
             guard let self else {
                 return
             }
 
-            if self.app.switcherCoordinator.activationService.reopenApplication(application) {
+            let homeDirectory = FileManager.default.homeDirectoryForCurrentUser
+            if NSWorkspace.shared.open(homeDirectory) {
                 self.markApplicationUsed(application)
                 self.markSwitcherItemUsed(item)
-                spacesetsDebugLog("opened Finder window in selected collection", category: "Switcher")
+                spacesetsDebugLog(
+                    "requested Finder window for home directory in selected collection",
+                    category: "Switcher"
+                )
             } else {
                 _ = self.activateRunningSwitcherApplication(
                     application,
@@ -204,9 +208,9 @@ final class SwitcherActivationController {
         }
 
         if didApplyCollection {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: reopen)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: openFolder)
         } else {
-            reopen()
+            openFolder()
         }
     }
 

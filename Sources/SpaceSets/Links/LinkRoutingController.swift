@@ -201,6 +201,69 @@ final class LinkRoutingController: NSObject {
         with browser: LinkBrowserResolution,
         allowFallback: Bool
     ) {
+        let runningApplication = resolver.runningApplication(for: browser)
+        switch LinkRoutingPolicy.openStrategy(hasRunningApplication: runningApplication != nil) {
+        case .runningProcess:
+            guard let runningApplication else {
+                return
+            }
+            deliver(
+                urls,
+                to: runningApplication,
+                browser: browser,
+                attemptsRemaining: 24
+            )
+        case .launchApplication:
+            launch(urls, with: browser, allowFallback: allowFallback)
+        }
+    }
+
+    private func deliver(
+        _ urls: [URL],
+        to application: NSRunningApplication,
+        browser: LinkBrowserResolution,
+        attemptsRemaining: Int
+    ) {
+        if application.isTerminated {
+            launch(urls, with: browser, allowFallback: true)
+            return
+        }
+
+        if app.switcherCoordinator.activationService.openWebURLs(urls, in: application) {
+            if application.isHidden {
+                _ = application.unhide()
+            }
+            _ = application.activate(options: [])
+            app.switcherCoordinator.activationController.markApplicationUsed(application)
+            spacesetsDebugLog(
+                "delivered web links to running browser name=\(browser.reference.name) pid=\(application.processIdentifier)",
+                category: "Links"
+            )
+            return
+        }
+
+        guard attemptsRemaining > 0 else {
+            app.setStatus(
+                "Could not send the link to the running \(browser.reference.name) process.",
+                isError: true
+            )
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, application] in
+            self?.deliver(
+                urls,
+                to: application,
+                browser: browser,
+                attemptsRemaining: attemptsRemaining - 1
+            )
+        }
+    }
+
+    private func launch(
+        _ urls: [URL],
+        with browser: LinkBrowserResolution,
+        allowFallback: Bool
+    ) {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         configuration.createsNewApplicationInstance = false

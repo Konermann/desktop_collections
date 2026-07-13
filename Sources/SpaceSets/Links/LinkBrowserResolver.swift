@@ -148,6 +148,40 @@ final class LinkBrowserResolver {
         )
     }
 
+    func runningApplication(for browser: LinkBrowserResolution) -> NSRunningApplication? {
+        let records = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
+        if let record = app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
+            forStoredID: browser.reference.id,
+            runningRecords: records
+        ) {
+            return record.application
+        }
+
+        guard let shortcut = exactParallShortcut(
+            for: browser.reference,
+            launchURL: browser.launchURL
+        ) else {
+            return nil
+        }
+        let exactMatches = records.filter { record in
+            guard !record.application.isTerminated else {
+                return false
+            }
+            return record.iconPathOverride == shortcut.bundlePath ||
+                record.aliases.contains(shortcut.bundleID) ||
+                record.aliases.contains(shortcut.bundlePath)
+        }
+        return exactMatches.sorted { lhs, rhs in
+            if lhs.application.isActive != rhs.application.isActive {
+                return lhs.application.isActive
+            }
+            if lhs.application.isFinishedLaunching != rhs.application.isFinishedLaunching {
+                return lhs.application.isFinishedLaunching
+            }
+            return lhs.application.processIdentifier < rhs.application.processIdentifier
+        }.first?.application
+    }
+
     func isSpaceSets(_ applicationURL: URL) -> Bool {
         let candidateURL = applicationURL.standardizedFileURL
         if candidateURL.path == Bundle.main.bundleURL.standardizedFileURL.path {

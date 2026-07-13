@@ -214,7 +214,7 @@ Unknown running apps that match no globally assigned ID are added to the first c
 
 ## Relaunch and Activation
 
-Collection-aware link routing uses the same launch identity without activating through the switcher. `LinkBrowserResolver` stores an exact app path in `LinkBrowserReference`, resolves Parall metadata only when one shortcut path or bundle ID matches, and classifies the underlying browser family from the target bundle. `LinkRoutingController` opens incoming HTTP/HTTPS URLs with `allowsRunningApplicationSubstitution` disabled so LaunchServices does not replace a selected shortcut with another running copy of the target browser.
+Collection-aware link routing uses the same launch identity without activating through the switcher. `LinkBrowserResolver` stores an exact app path in `LinkBrowserReference`, resolves Parall metadata only when one shortcut path or bundle ID matches, and classifies the underlying browser family from the target bundle. If the exact process is already running, `LinkRoutingController` sends it a PID-targeted Get URL Apple event. Otherwise it launches the exact bundle path with `allowsRunningApplicationSubstitution` disabled so LaunchServices does not replace a selected shortcut with another running copy of the target browser.
 
 For a selected `SwitcherItem`, `SwitcherActivationController.activateSwitcherItem(_:)` first asks `switcherRunningApplication(for:)` for a current process. Matching again requires a direct identity or one unambiguous alias/path match. A matched process is activated; a running app with no visible normal window may receive a reopen Apple event when that setting is enabled.
 

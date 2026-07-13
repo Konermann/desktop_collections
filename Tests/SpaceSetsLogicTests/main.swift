@@ -17,6 +17,7 @@ do {
     try suite.run("link routing prefers assigned family variant", testLinkRoutingPrefersAssignedFamilyVariant)
     try suite.run("link routing fallback is deterministic", testLinkRoutingFallbackIsDeterministic)
     try suite.run("browser family classification", testBrowserFamilyClassification)
+    try suite.run("link routing reuses running process", testLinkRoutingUsesRunningProcessBeforeLaunching)
     try suite.run("switcher row hidden mode", testSwitcherRowsHiddenMode)
     try suite.run("switcher hidden mode keeps everywhere search items", testSwitcherHiddenModeKeepsEverywhereSearchItems)
     try suite.run("switcher search includes everywhere apps", testSwitcherSearchIncludesEverywhereApps)

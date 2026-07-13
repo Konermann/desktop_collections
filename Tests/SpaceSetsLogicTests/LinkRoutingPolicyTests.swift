@@ -49,6 +49,17 @@ func testBrowserFamilyClassification() throws {
     )
 }
 
+func testLinkRoutingUsesRunningProcessBeforeLaunching() throws {
+    try expect(
+        LinkRoutingPolicy.openStrategy(hasRunningApplication: true) == .runningProcess,
+        "an existing browser process should receive the URL without another launch"
+    )
+    try expect(
+        LinkRoutingPolicy.openStrategy(hasRunningApplication: false) == .launchApplication,
+        "a stopped browser should be launched"
+    )
+}
+
 private func browserCandidate(
     _ id: String,
     _ name: String,
