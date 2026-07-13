@@ -173,9 +173,12 @@ final class ShortcutSettingsController {
     private func makeShortcutGrid(
         _ definitions: [(title: String, symbol: String, field: ShortcutField)]
     ) -> NSGridView {
+        let nameColumnWidth: CGFloat = 250
+        let fieldColumnWidth: CGFloat = 220
+        let columnSpacing: CGFloat = 24
         let grid = NSGridView()
         grid.rowSpacing = 12
-        grid.columnSpacing = 24
+        grid.columnSpacing = columnSpacing
         grid.xPlacement = .leading
         grid.yPlacement = .center
 
@@ -187,6 +190,11 @@ final class ShortcutSettingsController {
         }
         grid.column(at: 0).xPlacement = .leading
         grid.column(at: 1).xPlacement = .leading
+        grid.widthAnchor.constraint(
+            equalToConstant: nameColumnWidth + columnSpacing + fieldColumnWidth
+        ).isActive = true
+        grid.setContentHuggingPriority(.required, for: .horizontal)
+        grid.setContentCompressionResistancePriority(.required, for: .horizontal)
         return grid
     }
 

@@ -18,7 +18,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
             defer: false
         )
         app.window.title = "SpaceSets"
-        app.window.minSize = NSSize(width: 900, height: 620)
+        app.window.contentMinSize = SettingsWindowMetrics.minimumContentSize
         app.window.isReleasedWhenClosed = false
         app.window.center()
 

@@ -66,13 +66,18 @@ final class SettingsWindowLayoutController {
 
         contentView.layoutSubtreeIfNeeded()
 
-        let contentWidth = max(contentView.bounds.width, window.minSize.width)
+        let minimumContentSize = window.contentMinSize
+        let contentWidth = max(contentView.bounds.width, minimumContentSize.width)
         resizeSettingsTabItemViewsToContentRect()
         let tabContentHeight = simulatedSettingsTabContentHeight()
-        var desiredContentHeight = max(window.minSize.height, ceil(tabContentHeight + 120))
+        var desiredContentHeight = max(minimumContentSize.height, ceil(tabContentHeight + 120))
 
         let screenVisibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        let maxFrameHeight = max(window.minSize.height, (screenVisibleFrame?.height ?? 900) - 28)
+        let minimumFrameHeight = window.frameRect(forContentRect: NSRect(
+            origin: .zero,
+            size: minimumContentSize
+        )).height
+        let maxFrameHeight = max(minimumFrameHeight, (screenVisibleFrame?.height ?? 900) - 28)
         let desiredFrameHeight = window.frameRect(forContentRect: NSRect(
             x: 0,
             y: 0,
@@ -84,7 +89,7 @@ final class SettingsWindowLayoutController {
             desiredContentHeight -= desiredFrameHeight - maxFrameHeight
         }
 
-        desiredContentHeight = max(window.minSize.height, desiredContentHeight)
+        desiredContentHeight = max(minimumContentSize.height, desiredContentHeight)
         contentView.layoutSubtreeIfNeeded()
 
         var frame = window.frame

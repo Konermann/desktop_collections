@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+enum SettingsWindowMetrics {
+    static let minimumContentSize = NSSize(width: 900, height: 700)
+    static let minimumTabSize = NSSize(width: 856, height: 560)
+}
+
 final class SettingsWindowModel: ObservableObject {
     @Published var selectedTab: SettingsTab = .collections
     @Published var statusMessage = ""
@@ -80,7 +85,10 @@ struct SpaceSetsSettingsRootView: View {
                 tab: model.selectedTab,
                 contentProvider: contentProvider
             )
-            .frame(minWidth: 856, minHeight: 560)
+            .frame(
+                minWidth: SettingsWindowMetrics.minimumTabSize.width,
+                minHeight: SettingsWindowMetrics.minimumTabSize.height
+            )
 
             Text(model.statusMessage.isEmpty ? " " : model.statusMessage)
                 .font(.system(size: 12))
@@ -92,7 +100,10 @@ struct SpaceSetsSettingsRootView: View {
         .padding(.top, 18)
         .padding(.horizontal, 22)
         .padding(.bottom, 16)
-        .frame(minWidth: 900, minHeight: 620)
+        .frame(
+            minWidth: SettingsWindowMetrics.minimumContentSize.width,
+            minHeight: SettingsWindowMetrics.minimumContentSize.height
+        )
     }
 
     private var selectedTabBinding: Binding<SettingsTab> {
