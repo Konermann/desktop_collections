@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 
-final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
+final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSWindowDelegate {
     private unowned let app: AppCoordinator
     lazy var layoutController = SettingsWindowLayoutController(app: app, coordinator: self)
 
@@ -20,6 +20,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
         app.window.title = "SpaceSets"
         app.window.contentMinSize = SettingsWindowMetrics.minimumContentSize
         app.window.isReleasedWhenClosed = false
+        app.window.delegate = self
         app.window.center()
 
         app.settingsUI.settingsWindowController.reset(to: .collections)
@@ -43,6 +44,10 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider {
         DispatchQueue.main.async { [weak self] in
             self?.app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControlsIfNeeded()
         }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
     }
 
     func installSettingsWindowMouseMonitor() {
