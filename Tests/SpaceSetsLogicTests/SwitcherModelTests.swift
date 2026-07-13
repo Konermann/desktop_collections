@@ -346,6 +346,20 @@ func testSwitcherLayoutShrinksBeforeAddingRows() throws {
     try expect(metrics.panelHeight <= 180.01, "panel should fit within the constrained visible height margin")
 }
 
+func testSwitcherDesktopTextIncludesDesktopNames() throws {
+    let configuration = DesktopConfiguration(
+        id: UUID(),
+        name: "Work",
+        assignments: ["m1": 1, "m2": 4]
+    )
+    let text = SwitcherLayoutEngine.desktopText(
+        for: configuration,
+        orderedDisplayIDs: ["m1", "m2"],
+        desktopNames: ["1": "Mail", "4": "Coding"]
+    )
+    try expect(text == "D1 - Mail D4 - Coding", "switcher titles should include desktop names")
+}
+
 func testSwitcherModifiersReturnFromEverywhereRow() throws {
     var stateMachine = SwitcherModifierStateMachine()
     stateMachine.reset(commandDown: false, optionDown: true)

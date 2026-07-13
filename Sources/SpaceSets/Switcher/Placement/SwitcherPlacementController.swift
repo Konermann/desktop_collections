@@ -138,7 +138,10 @@ final class SwitcherPlacementController {
             desktopSpaceIDByDisplayID: app.desktopSpaceIDByDisplayID,
             managedDisplayIDByDisplayID: app.managedDisplayIDByDisplayID,
             monitorLabelForDisplayIndex: { index in
-                monitorLabel(forDisplayAt: index)
+                self.app.workspaceNaming.monitorLabel(forDisplayAt: index)
+            },
+            desktopLabelForNumber: { desktopNumber in
+                self.app.workspaceNaming.desktopLabel(desktopNumber)
             }
         )
     }

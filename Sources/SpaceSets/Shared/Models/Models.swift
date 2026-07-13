@@ -199,6 +199,8 @@ struct AppSettings: Codable {
     var linkRoutingFallbackBrowser: LinkBrowserReference? = nil
     var linkRoutingPreferredBrowserFamily: String? = nil
     var linkRoutingUseAnyAssignedBrowserFallback: Bool? = nil
+    var monitorNames: [String: String]? = nil
+    var desktopNames: [String: String]? = nil
 
 }
 

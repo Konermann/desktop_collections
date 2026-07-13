@@ -214,6 +214,17 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             saveFieldsIntoSelectedConfiguration()
             app.saveSettings()
             reloadCollectionTable()
+            rebuildMonitorRows()
+            return
+        }
+
+        if app.settingsUI.collections.monitorNameFields.contains(where: { $0.value === field }) ||
+            app.settingsUI.collections.desktopNameFields.contains(where: { $0.value === field }) {
+            saveFieldsIntoSelectedConfiguration()
+            app.saveSettings()
+            app.invalidateSwitcherPlacementStatusCache()
+            reloadCollectionTable()
+            rebuildMonitorRows()
         }
     }
 
@@ -264,6 +275,8 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             subview.removeFromSuperview()
         }
         app.settingsUI.collections.desktopFields.removeAll()
+        app.settingsUI.collections.monitorNameFields.removeAll()
+        app.settingsUI.collections.desktopNameFields.removeAll()
         app.settingsUI.collections.assignmentTitleLabel?.stringValue = "Desktop Assignment"
 
         guard let configuration = selectedConfiguration else {
@@ -273,9 +286,27 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             "Desktop Assignment: \(configuration.name)"
 
         for (index, display) in app.displays.enumerated() {
-            let row = horizontalRow()
+            let displayStack = NSStackView()
+            displayStack.orientation = .vertical
+            displayStack.alignment = .leading
+            displayStack.spacing = 5
 
-            let label = monitorLabelView(for: display, index: index)
+            let monitorRow = horizontalRow()
+            let label = monitorIdentifierView(display: display, index: index)
+
+            let monitorNameField = NSTextField(
+                string: app.workspaceNaming.customMonitorName(for: display.id) ?? ""
+            )
+            monitorNameField.placeholderString = display.name
+            monitorNameField.identifier = NSUserInterfaceItemIdentifier("monitor-name:\(display.id)")
+            monitorNameField.target = app.collectionActionsController
+            monitorNameField.action = #selector(CollectionActionsController.saveConfiguration(_:))
+            monitorNameField.delegate = self
+            monitorNameField.toolTip = "Custom monitor name. Leave empty to use the macOS display name: \(display.name)."
+            monitorNameField.widthAnchor.constraint(equalToConstant: 250).isActive = true
+            monitorRow.addArrangedSubview(label)
+            monitorRow.addArrangedSubview(monitorNameField)
+            displayStack.addArrangedSubview(monitorRow)
 
             let desktopField = NSTextField(string: String(configuration.assignments[display.id] ?? index + 1))
             desktopField.identifier = NSUserInterfaceItemIdentifier(display.id)
@@ -302,26 +333,51 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             stepper.action = #selector(changeDesktopAssignment(_:))
             stepper.toolTip = desktopField.toolTip
 
-            row.addArrangedSubview(label)
-            row.addArrangedSubview(copyableLabel("Desktop"))
-            row.addArrangedSubview(desktopField)
-            row.addArrangedSubview(stepper)
+            let desktopNumber = desktopField.integerValue
+            let desktopNameField = NSTextField(
+                string: app.workspaceNaming.customDesktopName(for: desktopNumber) ?? ""
+            )
+            desktopNameField.placeholderString = "Name D\(desktopNumber)"
+            desktopNameField.identifier = NSUserInterfaceItemIdentifier("desktop-name:\(display.id)")
+            desktopNameField.target = app.collectionActionsController
+            desktopNameField.action = #selector(CollectionActionsController.saveConfiguration(_:))
+            desktopNameField.delegate = self
+            desktopNameField.toolTip = "Custom name for Desktop \(desktopNumber). This name is shared wherever D\(desktopNumber) appears."
+            desktopNameField.widthAnchor.constraint(equalToConstant: 150).isActive = true
 
-            app.settingsUI.collections.monitorStack.addArrangedSubview(row)
+            let desktopRow = horizontalRow()
+            let indent = NSView()
+            indent.widthAnchor.constraint(equalToConstant: 92).isActive = true
+            desktopRow.addArrangedSubview(indent)
+            desktopRow.addArrangedSubview(copyableLabel("Desktop"))
+            desktopRow.addArrangedSubview(desktopField)
+            desktopRow.addArrangedSubview(stepper)
+            desktopRow.addArrangedSubview(desktopNameField)
+            displayStack.addArrangedSubview(desktopRow)
+
+            app.settingsUI.collections.monitorStack.addArrangedSubview(displayStack)
             app.settingsUI.collections.desktopFields[display.id] = desktopField
+            app.settingsUI.collections.monitorNameFields[display.id] = monitorNameField
+            app.settingsUI.collections.desktopNameFields[display.id] = desktopNameField
         }
         app.linkRoutingSettingsController.refreshCollectionOverrides()
     }
 
     @objc func changeDesktopAssignment(_ sender: NSStepper) {
         guard let displayID = sender.identifier?.rawValue,
-              let field = app.settingsUI.collections.desktopFields[displayID] else {
+              let field = app.settingsUI.collections.desktopFields[displayID],
+              let configurationIndex = selectedConfigurationIndex else {
             return
         }
         field.integerValue = sender.integerValue
-        saveFieldsIntoSelectedConfiguration()
+        try? app.settingsService.updateDesktopAssignment(
+            configurationIndex: configurationIndex,
+            displayID: displayID,
+            desktopNumber: sender.integerValue
+        )
         app.saveSettings()
         reloadCollectionTable()
+        rebuildMonitorRows()
     }
 
     func reloadDisplays(refreshSpaceCache: Bool = true) {
@@ -329,10 +385,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         if refreshSpaceCache {
             app.refreshDesktopSpaceCache()
         }
-    }
-
-    func displayID(for screen: NSScreen, fallbackIndex: Int) -> String {
-        SpaceService.displayID(for: screen, fallbackIndex: fallbackIndex)
     }
 
     var selectedConfigurationIndex: Int? {
@@ -398,6 +450,8 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             return
         }
 
+        let previousAssignments = app.settings.configurations[index].assignments
+
         for (displayID, field) in app.settingsUI.collections.desktopFields {
             if let value = Int(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 try? app.settingsService.updateDesktopAssignment(
@@ -407,12 +461,27 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
                 )
             }
         }
+
+        for (displayID, field) in app.settingsUI.collections.monitorNameFields {
+            app.settingsService.setMonitorName(field.stringValue, displayID: displayID)
+        }
+
+        guard app.settings.configurations.indices.contains(index) else {
+            return
+        }
+        for (displayID, field) in app.settingsUI.collections.desktopNameFields {
+            guard let desktopNumber = app.settings.configurations[index].assignments[displayID],
+                  previousAssignments[displayID] == desktopNumber else {
+                continue
+            }
+            app.settingsService.setDesktopName(field.stringValue, desktopNumber: desktopNumber)
+        }
     }
 
     func desktopSummary(for configuration: DesktopConfiguration) -> String {
         app.displays
             .compactMap { configuration.assignments[$0.id] }
-            .map(String.init)
+            .map(app.workspaceNaming.desktopLabel)
             .joined(separator: "+")
     }
 
@@ -420,42 +489,10 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         app.displays
             .map { display in
                 let desktopNumber = configuration.assignments[display.id] ?? 1
-                return "\(monitorLabel(for: display)) (\(display.name)): Desktop \(desktopNumber)"
+                return "\(app.workspaceNaming.monitorLabel(for: display, includeSystemNameForCustom: true)): " +
+                    app.workspaceNaming.desktopLabel(desktopNumber)
             }
             .joined(separator: "\n")
     }
 
-    func monitorLabel(for display: DisplayInfo) -> String {
-        guard let index = app.displays.firstIndex(where: { $0.id == display.id }) else {
-            return "M?"
-        }
-        return SpaceSets.monitorLabel(forDisplayAt: index)
-    }
-
-    func monitorLabelView(for display: DisplayInfo, index: Int) -> NSView {
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.toolTip = display.name
-
-        let badge = monitorNumberBadge(index + 1)
-        container.addSubview(badge)
-
-        let label = copyableLabel(SpaceSets.monitorLabel(forDisplayAt: index))
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.toolTip = display.name
-        label.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(label)
-
-        NSLayoutConstraint.activate([
-            container.widthAnchor.constraint(equalToConstant: 92),
-            container.heightAnchor.constraint(equalToConstant: 26),
-            badge.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            badge.topAnchor.constraint(equalTo: container.topAnchor),
-            label.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 7),
-            label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor)
-        ])
-
-        return container
-    }
 }

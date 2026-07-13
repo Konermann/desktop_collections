@@ -89,7 +89,7 @@ final class SwitcherUnexpectedAppsController {
             for (desktopNumber, spaceID) in app.desktopSpaceIDByDisplayID[display.id] ?? [:] {
                 descriptors[spaceID] = SwitcherUnexpectedSpaceDescriptor(
                     displayID: display.id,
-                    label: "\(monitorLabel) D\(desktopNumber)",
+                    label: "\(monitorLabel) \(context.desktopLabelForNumber(desktopNumber))",
                     order: displayIndex * 1_000 + desktopNumber
                 )
             }

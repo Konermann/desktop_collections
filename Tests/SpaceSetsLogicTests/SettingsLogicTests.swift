@@ -173,6 +173,44 @@ func testSettingsServiceCollectionMutations() throws {
     }
 }
 
+func testWorkspaceNamingSettingsAndLabels() throws {
+    let service = SettingsService()
+    service.current = AppSettings(selectedConfigurationID: nil, configurations: [])
+
+    service.setMonitorName("  Desk  ", displayID: "m1")
+    service.setDesktopName("  Coding  ", desktopNumber: 4)
+    try expect(service.current.monitorNames?["m1"] == "Desk", "monitor names should be trimmed")
+    try expect(service.current.desktopNames?["4"] == "Coding", "desktop names should be trimmed")
+
+    try expect(
+        WorkspaceNameFormatter.monitorLabel(
+            index: 0,
+            systemName: "Studio Display",
+            customName: nil,
+            includeSystemNameForCustom: true
+        ) == "M1 - Studio Display",
+        "default monitor labels should include the macOS display name"
+    )
+    try expect(
+        WorkspaceNameFormatter.monitorLabel(
+            index: 0,
+            systemName: "Studio Display",
+            customName: "Desk",
+            includeSystemNameForCustom: true
+        ) == "M1 - Desk (Studio Display)",
+        "detailed custom monitor labels should retain the physical display name"
+    )
+    try expect(
+        WorkspaceNameFormatter.desktopLabel(number: 4, customName: "Coding") == "D4 - Coding",
+        "desktop labels should include their stable number and custom name"
+    )
+
+    service.setMonitorName(" ", displayID: "m1")
+    service.setDesktopName(nil, desktopNumber: 4)
+    try expect(service.current.monitorNames == nil, "empty monitor names should remove the override")
+    try expect(service.current.desktopNames == nil, "empty desktop names should remove the override")
+}
+
 func testSettingsServiceShortcutConflicts() throws {
     let service = SettingsService()
     service.current = AppSettings(selectedConfigurationID: nil, configurations: [])

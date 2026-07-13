@@ -72,6 +72,32 @@ func monitorNumberBadge(_ number: Int) -> NSTextField {
     return badge
 }
 
+func monitorIdentifierView(display: DisplayInfo, index: Int) -> NSView {
+    let container = NSView()
+    container.translatesAutoresizingMaskIntoConstraints = false
+    container.toolTip = display.name
+
+    let badge = monitorNumberBadge(index + 1)
+    container.addSubview(badge)
+
+    let label = copyableLabel(monitorLabel(forDisplayAt: index))
+    label.font = .systemFont(ofSize: 13, weight: .semibold)
+    label.toolTip = display.name
+    label.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(label)
+
+    NSLayoutConstraint.activate([
+        container.widthAnchor.constraint(equalToConstant: 92),
+        container.heightAnchor.constraint(equalToConstant: 26),
+        badge.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+        badge.topAnchor.constraint(equalTo: container.topAnchor),
+        label.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 7),
+        label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        label.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor)
+    ])
+    return container
+}
+
 func copyableLabel(_ title: String) -> NSTextField {
     let label = NSTextField(labelWithString: title)
     label.isSelectable = true

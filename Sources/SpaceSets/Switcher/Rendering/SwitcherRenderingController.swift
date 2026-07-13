@@ -114,7 +114,8 @@ final class SwitcherRenderingController {
     func switcherCollectionTitleText(for row: SwitcherCollectionRow) -> String {
         let title = SwitcherLayoutEngine.collectionTitleText(
             for: row,
-            orderedDisplayIDs: app.displays.map(\.id)
+            orderedDisplayIDs: app.displays.map(\.id),
+            desktopNames: app.settings.desktopNames ?? [:]
         )
         guard isSelectedSwitcherRow(row),
               app.switcherCoordinator.searchController.isActive else {
@@ -185,7 +186,8 @@ final class SwitcherRenderingController {
     func switcherDesktopText(for configuration: DesktopConfiguration) -> String {
         SwitcherLayoutEngine.desktopText(
             for: configuration,
-            orderedDisplayIDs: app.displays.map(\.id)
+            orderedDisplayIDs: app.displays.map(\.id),
+            desktopNames: app.settings.desktopNames ?? [:]
         )
     }
 
@@ -340,6 +342,7 @@ final class SwitcherRenderingController {
                 displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
                 selectedRowID: selectedSwitcherRow()?.configuration.id,
                 orderedDisplayIDs: app.displays.map(\.id),
+                desktopNames: app.settings.desktopNames ?? [:],
                 titleOverridesByRowID: Dictionary(uniqueKeysWithValues: displayedRows.map {
                     ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
                 })

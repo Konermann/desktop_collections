@@ -6,6 +6,8 @@ final class CollectionsTabUIState {
     var assignmentTitleLabel: NSTextField!
     var monitorStack: NSStackView!
     var desktopFields: [String: NSTextField] = [:]
+    var monitorNameFields: [String: NSTextField] = [:]
+    var desktopNameFields: [String: NSTextField] = [:]
 }
 
 final class AppSwitcherSettingsUIState {

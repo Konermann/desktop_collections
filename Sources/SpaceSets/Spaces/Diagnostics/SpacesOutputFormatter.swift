@@ -141,7 +141,7 @@ final class SpacesOutputFormatter {
     func displayTitle(forManagedDisplayIdentifier identifier: String) -> String {
         if identifier == "Main",
            let screen = NSScreen.main {
-            return "\(monitorLabel(for: screen)) [Main]"
+            return "\(monitorDisplayLabel(for: screen)) [Main]"
         }
 
         if let screen = NSScreen.screens.first(where: { screen in
@@ -151,7 +151,7 @@ final class SpacesOutputFormatter {
             }
             return uuid == identifier
         }) {
-            return "\(monitorLabel(for: screen)) [\(identifier)]"
+            return "\(monitorDisplayLabel(for: screen)) [\(identifier)]"
         }
 
         return "Display [\(identifier)]"
@@ -250,7 +250,9 @@ final class SpacesOutputFormatter {
         for (displayIndex, display) in app.displays.enumerated() {
             if let desktopNumber = app.desktopSpaceIDByDisplayID[display.id]?.first(where: { $0.value == spaceID })?.key {
                 let activeSuffix = try app.spacesAPI.activeSpaces().values.contains(spaceID) ? ", active" : ""
-                return "M\(displayIndex + 1) D\(desktopNumber) (Space ID \(spaceID)\(activeSuffix))"
+                return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)) " +
+                    "\(app.workspaceNaming.desktopLabel(desktopNumber)) " +
+                    "(Space ID \(spaceID)\(activeSuffix))"
             }
         }
 
@@ -259,7 +261,8 @@ final class SpacesOutputFormatter {
                 continue
             }
             let activeSuffix = display.currentSpaceID == spaceID ? ", active" : ""
-            return "M\(displayIndex + 1) Space \(spaceIndex + 1) (ID \(spaceID)\(activeSuffix))"
+            return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)) " +
+                "Space \(spaceIndex + 1) (ID \(spaceID)\(activeSuffix))"
         }
         return "Unknown display (Space ID \(spaceID))"
     }
@@ -274,6 +277,17 @@ final class SpacesOutputFormatter {
             return titleComparison == .orderedAscending
         }
         return lhs.id < rhs.id
+    }
+
+    private func monitorDisplayLabel(for screen: NSScreen) -> String {
+        guard let screenIndex = NSScreen.screens.firstIndex(where: { $0 === screen }),
+              app.displays.indices.contains(screenIndex) else {
+            return monitorLabel(for: screen)
+        }
+        return app.workspaceNaming.monitorLabel(
+            forDisplayAt: screenIndex,
+            includeSystemNameForCustom: true
+        )
     }
 
     func screenCGDisplayID(_ screen: NSScreen) -> CGDirectDisplayID? {

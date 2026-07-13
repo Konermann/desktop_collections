@@ -142,15 +142,15 @@ final class CollectionsTabController {
 
         let desktopsColumn = NSTableColumn(identifier: AppCoordinator.collectionDesktopsColumnID)
         desktopsColumn.title = "Desktop Set"
-        desktopsColumn.width = 120
-        desktopsColumn.minWidth = 100
+        desktopsColumn.width = 160
+        desktopsColumn.minWidth = 130
         app.settingsUI.collections.tableView.addTableColumn(desktopsColumn)
 
         let scrollView = NSScrollView()
         scrollView.documentView = app.settingsUI.collections.tableView
         scrollView.hasVerticalScroller = true
         scrollView.borderType = .bezelBorder
-        scrollView.widthAnchor.constraint(equalToConstant: 340).isActive = true
+        scrollView.widthAnchor.constraint(equalToConstant: 390).isActive = true
         scrollView.heightAnchor.constraint(equalToConstant: 360).isActive = true
         return scrollView
     }

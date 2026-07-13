@@ -10,6 +10,7 @@ final class AppCoordinator: NSObject {
 
     let settingsService = SettingsService()
     let spaceService = SpaceService()
+    lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)

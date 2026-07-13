@@ -167,7 +167,12 @@ final class SpacesDiagnosticsController: NSObject {
             let name = screen.localizedName.isEmpty ? "Display \(index + 1)" : screen.localizedName
             let displayID = SpaceService.screenCGDisplayID(screen)
             let uuid = displayID.flatMap { SpaceService.displayUUIDString(for: $0) } ?? "unknown"
-            app.settingsUI.spacesScreenPopup.addItem(withTitle: monitorLabel(forDisplayAt: index))
+            app.settingsUI.spacesScreenPopup.addItem(
+                withTitle: app.workspaceNaming.monitorLabel(
+                    forDisplayAt: index,
+                    includeSystemNameForCustom: true
+                )
+            )
             app.settingsUI.spacesScreenPopup.lastItem?.representedObject = displayID.map { NSNumber(value: $0) }
             app.settingsUI.spacesScreenPopup.lastItem?.toolTip = "\(name) (\(uuid))"
         }

@@ -8,6 +8,7 @@ struct SwitcherPlacementContext {
     var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]]
     var managedDisplayIDByDisplayID: [String: String]
     var monitorLabelForDisplayIndex: (Int) -> String
+    var desktopLabelForNumber: (Int) -> String
 }
 
 final class SwitcherPlacementService {
@@ -334,7 +335,7 @@ final class SwitcherPlacementService {
                     displayIndex: displayIndex,
                     desktopNumber: desktopNumber,
                     spaceID: spaceID,
-                    label: "\(context.monitorLabelForDisplayIndex(displayIndex)) D\(desktopNumber)"
+                    label: "\(context.monitorLabelForDisplayIndex(displayIndex)) \(context.desktopLabelForNumber(desktopNumber))"
                 )
             }
         }

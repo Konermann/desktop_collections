@@ -18,6 +18,7 @@ swiftc \
   -framework ServiceManagement \
   -o "$TEST_BINARY" \
   "$SOURCE_ROOT"/Spaces/SpaceTypes.swift \
+  "$SOURCE_ROOT"/Spaces/WorkspaceNameFormatter.swift \
   "$SOURCE_ROOT"/App/AppEnums.swift \
   "$SOURCE_ROOT"/Spaces/Diagnostics/SpacesCommandCapability.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \

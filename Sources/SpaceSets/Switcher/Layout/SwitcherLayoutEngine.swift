@@ -33,6 +33,7 @@ struct SwitcherLayoutEngine {
     var displayedRows: [SwitcherLayoutRow]
     var selectedRowID: UUID?
     var orderedDisplayIDs: [String]
+    var desktopNames: [String: String] = [:]
     var titleOverridesByRowID: [UUID: String] = [:]
 
     func metrics() -> SwitcherLayoutMetrics {
@@ -161,7 +162,11 @@ struct SwitcherLayoutEngine {
 
     func titleWidth(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> CGFloat {
         let title = titleOverridesByRowID[row.configuration.id] ??
-            Self.collectionTitleText(for: row, orderedDisplayIDs: orderedDisplayIDs)
+            Self.collectionTitleText(
+                for: row,
+                orderedDisplayIDs: orderedDisplayIDs,
+                desktopNames: desktopNames
+            )
         return ceil((title as NSString).size(withAttributes: [.font: appearance.titleFont]).width)
     }
 
@@ -195,20 +200,32 @@ struct SwitcherLayoutEngine {
         )
     }
 
-    static func collectionTitleText(for row: SwitcherCollectionRow, orderedDisplayIDs: [String]) -> String {
+    static func collectionTitleText(
+        for row: SwitcherCollectionRow,
+        orderedDisplayIDs: [String],
+        desktopNames: [String: String] = [:]
+    ) -> String {
         if row.isEverywhereRow {
             return row.configuration.name
         }
 
         let collectionNumber = row.configurationIndex + 1
-        let desktopText = desktopText(for: row.configuration, orderedDisplayIDs: orderedDisplayIDs)
+        let desktopText = desktopText(
+            for: row.configuration,
+            orderedDisplayIDs: orderedDisplayIDs,
+            desktopNames: desktopNames
+        )
         guard !desktopText.isEmpty else {
             return "\(row.configuration.name) – \(collectionNumber)"
         }
         return "\(row.configuration.name) – \(collectionNumber) – \(desktopText)"
     }
 
-    static func desktopText(for configuration: DesktopConfiguration, orderedDisplayIDs: [String]) -> String {
+    static func desktopText(
+        for configuration: DesktopConfiguration,
+        orderedDisplayIDs: [String],
+        desktopNames: [String: String] = [:]
+    ) -> String {
         let desktopNumbers = orderedDisplayIDs
             .compactMap { configuration.assignments[$0] }
 
@@ -217,7 +234,12 @@ struct SwitcherLayoutEngine {
             desktopNumbers
 
         return orderedNumbers
-            .map { "D\($0)" }
+            .map { desktopNumber in
+                WorkspaceNameFormatter.desktopLabel(
+                    number: desktopNumber,
+                    customName: desktopNames[String(desktopNumber)]
+                )
+            }
             .joined(separator: " ")
     }
 

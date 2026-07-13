@@ -155,6 +155,14 @@ final class SettingsService {
         current.configurations[configurationIndex].assignments[displayID] = desktopNumber
     }
 
+    func setMonitorName(_ name: String?, displayID: String) {
+        Self.setOptionalName(name, key: displayID, values: &current.monitorNames)
+    }
+
+    func setDesktopName(_ name: String?, desktopNumber: Int) {
+        Self.setOptionalName(name, key: String(desktopNumber), values: &current.desktopNames)
+    }
+
     func setPreferredBrowser(_ browser: LinkBrowserReference?, configurationIndex: Int) throws {
         guard current.configurations.indices.contains(configurationIndex) else {
             throw SettingsMutationError.invalidCollectionIndex
@@ -240,6 +248,25 @@ final class SettingsService {
     func setSwitcherBlocklist(_ blocklist: [SwitcherBlockedApp]) {
         current.switcherBlocklist = blocklist.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private static func setOptionalName(
+        _ name: String?,
+        key: String,
+        values: inout [String: String]?
+    ) {
+        let normalizedName = WorkspaceNameFormatter.normalizedName(name)
+        if let normalizedName {
+            var updatedValues = values ?? [:]
+            updatedValues[key] = normalizedName
+            values = updatedValues
+            return
+        }
+
+        values?[key] = nil
+        if values?.isEmpty == true {
+            values = nil
         }
     }
 
