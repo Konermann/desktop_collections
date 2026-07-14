@@ -108,6 +108,49 @@ final class SwitcherAssignmentActionsController: NSObject {
             "\(entry.name) now uses normal app activation.")
     }
 
+    func renameSwitcherApplication(_ entry: SwitcherKnownApp) {
+        guard let window = app.window else {
+            return
+        }
+
+        let identityLookup = app.switcherCoordinator.appIdentityLookupController
+        let currentDisplayName = identityLookup.customSwitcherAppName(for: entry.id) ?? entry.name
+        let alert = NSAlert()
+        alert.messageText = "Rename \(currentDisplayName)"
+        alert.informativeText = "Set the name shown by SpaceSets. Leave it empty to restore the app's original name."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+
+        let nameField = NSTextField(string: currentDisplayName)
+        nameField.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+        nameField.placeholderString = entry.name
+        alert.accessoryView = nameField
+        alert.window.initialFirstResponder = nameField
+
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn,
+                  let self else {
+                return
+            }
+
+            let requestedName = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let customName = requestedName.isEmpty || requestedName == entry.name ? nil : requestedName
+            self.app.settingsWindowCoordinator.layoutController.preserveSelectedSettingsTabScrollPosition()
+            self.app.settingsService.setSwitcherAppDisplayName(customName, for: entry.id)
+            self.app.saveSettings()
+            self.app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+            self.app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
+            self.app.settingsWindowCoordinator.layoutController.restorePendingSettingsTabScrollPositionIfNeeded()
+            self.app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterSettingsChange()
+
+            if let customName {
+                self.app.setStatus("Renamed \(entry.name) to \(customName) in SpaceSets.")
+            } else {
+                self.app.setStatus("Restored the original name \(entry.name).")
+            }
+        }
+    }
+
     @objc func addSelectedSwitcherBlockedApp(_ sender: Any?) {
         guard let entry = app.settingsUI.appSwitcher.blocklistPopup.selectedItem?.representedObject as? SwitcherBlockedApp else {
             app.setStatus("No switcher app is available to hide.", isError: true)

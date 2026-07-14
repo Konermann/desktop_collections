@@ -257,6 +257,10 @@ final class SettingsService {
         current.switcherConnectQuickAccessDuplicates = isEnabled
     }
 
+    func setSwitcherAppDisplayName(_ name: String?, for id: String) {
+        Self.setOptionalName(name, key: id, values: &current.switcherAppDisplayNames)
+    }
+
     func recordSwitcherAppUsage(for key: String) {
         current.switcherAppUsageCounts = SwitcherUsageSizingPolicy.recordingUsage(
             for: key,

@@ -32,8 +32,10 @@ final class SwitcherAssignmentRowsController {
         )
         app.switcherCoordinator.discoveryDiagnosticsController.logSwitcherDuplicateAppRecords(records, context: "assignment candidates")
         return records.map { record in
-            (
-                SwitcherKnownApp(id: record.id, name: app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: record)),
+            let name = app.switcherCoordinator.appIdentityLookupController.switcherOriginalName(for: record)
+            return (
+                SwitcherKnownApp(id: record.id, name: record.usesRuntimeIdentifier ?
+                    "\(name) (PID \(record.application.processIdentifier))" : name),
                 record.application
             )
         }
@@ -50,7 +52,9 @@ final class SwitcherAssignmentRowsController {
         for entry in (app.settings.switcherCollectionApps ?? [:]).values.joined() {
             entriesByID[entry.id] = entry
         }
-        return entriesByID.values.sorted(by: SettingsService.sortSwitcherKnownApps)
+        return entriesByID.values.sorted {
+            displayEntry($0).name.localizedStandardCompare(displayEntry($1).name) == .orderedAscending
+        }
     }
 
     func rebuildWindowPerCollectionGrid(runningRecords: [SwitcherRunningAppRecord]) {
@@ -59,20 +63,25 @@ final class SwitcherAssignmentRowsController {
         }
 
         app.settingsUI.appSwitcher.windowPerCollectionGrid.items = allSwitcherAssignedEntries().map { entry in
+            let displayedEntry = displayEntry(entry)
             let isEnabled = app.settingsService.isSwitcherApplicationWindowPerCollection(entry.id)
             return SwitcherAppGridItem(
                 id: entry.id,
-                title: entry.name,
+                title: displayedEntry.name,
                 icon: switcherIcon(for: entry, runningRecords: runningRecords),
                 isHighlighted: isEnabled,
                 isRunning: switcherIsRunning(entry, runningRecords: runningRecords),
                 toolTip: isEnabled ?
-                    "\(entry.name) uses one window per collection. Click to use normal app activation." :
-                    "\(entry.name) uses normal app activation. Click to create one window per collection.",
+                    "\(displayedEntry.name) uses one window per collection. Click to use normal app activation." :
+                    "\(displayedEntry.name) uses normal app activation. Click to create one window per collection.",
                 removeToolTip: nil,
+                renameToolTip: "Rename \(displayedEntry.name) in SpaceSets.",
                 onActivate: { [weak self] in
                     self?.app.switcherCoordinator.assignmentActionsController
                         .toggleWindowPerCollectionApp(entry)
+                },
+                onRename: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController.renameSwitcherApplication(entry)
                 },
                 onRemove: nil
             )
@@ -137,6 +146,9 @@ final class SwitcherAssignmentRowsController {
         runningRecords: [SwitcherRunningAppRecord],
         emptyMessage: String = "No apps assigned."
     ) {
+        let displayedEntryByID = Dictionary(uniqueKeysWithValues: entries.map { entry in
+            (entry.id, displayEntry(entry))
+        })
         let collectionLabel = copyableLabel(title)
         collectionLabel.font = .systemFont(ofSize: 12, weight: .semibold)
         collectionLabel.textColor = .secondaryLabelColor
@@ -146,7 +158,8 @@ final class SwitcherAssignmentRowsController {
         grid.emptyMessage = emptyMessage
         grid.items = entries.map { entry in
             let appID = entry.id
-            let appName = entry.name
+            let displayedEntry = displayedEntryByID[entry.id] ?? entry
+            let appName = displayedEntry.name
             let targetKey = collectionKey
             return SwitcherAppGridItem(
                 id: appID,
@@ -155,7 +168,11 @@ final class SwitcherAssignmentRowsController {
                 isRunning: switcherIsRunning(entry, runningRecords: runningRecords),
                 toolTip: "\(appName)\n\(appID)",
                 removeToolTip: "Remove \(appName) from \(title).",
+                renameToolTip: "Rename \(appName) in SpaceSets.",
                 onActivate: nil,
+                onRename: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController.renameSwitcherApplication(displayedEntry)
+                },
                 onRemove: { [weak self] in
                     self?.app.switcherCoordinator.assignmentActionsController.removeSwitcherAssignedApp(
                         collectionKey: targetKey,
@@ -169,6 +186,13 @@ final class SwitcherAssignmentRowsController {
         grid.widthAnchor.constraint(equalTo: app.settingsUI.appSwitcher.assignmentRootStack.widthAnchor).isActive = true
         app.settingsUI.appSwitcher.assignmentRootStack.setCustomSpacing(5, after: collectionLabel)
         app.settingsUI.appSwitcher.assignmentBucketGrids.append(grid)
+    }
+
+    private func displayEntry(_ entry: SwitcherKnownApp) -> SwitcherKnownApp {
+        SwitcherKnownApp(
+            id: entry.id,
+            name: app.switcherCoordinator.appIdentityLookupController.switcherDisplayName(for: entry)
+        )
     }
 
     private func insertAssignmentRowView(_ view: NSView) {

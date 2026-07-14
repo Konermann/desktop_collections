@@ -12,6 +12,7 @@ final class SwitcherAppGridItemView: NSView {
     private let imageView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let removeButton = NSButton(title: "", target: nil, action: nil)
+    private let renameButton = NSButton(title: "", target: nil, action: nil)
     private let selectedBadge = NSImageView()
     private var isHovered = false
 
@@ -35,6 +36,8 @@ final class SwitcherAppGridItemView: NSView {
         imageView.frame = NSRect(x: (bounds.width - 48) / 2, y: 8, width: 48, height: 48)
         titleField.frame = NSRect(x: 4, y: 60, width: bounds.width - 8, height: 30)
         removeButton.frame = NSRect(x: bounds.width - 24, y: 2, width: 22, height: 22)
+        let renameTrailingOffset: CGFloat = item.onRemove == nil ? 24 : 48
+        renameButton.frame = NSRect(x: bounds.width - renameTrailingOffset, y: 2, width: 22, height: 22)
         selectedBadge.frame = NSRect(x: 3, y: 3, width: 20, height: 20)
         activateButton.frame = bounds
     }
@@ -47,6 +50,11 @@ final class SwitcherAppGridItemView: NSView {
         if !removeButton.isHidden,
            removeButton.frame.contains(point),
            item.onRemove != nil {
+            return self
+        }
+        if !renameButton.isHidden,
+           renameButton.frame.contains(point),
+           item.onRename != nil {
             return self
         }
 
@@ -85,6 +93,12 @@ final class SwitcherAppGridItemView: NSView {
            removeButton.frame.contains(point),
            item.onRemove != nil {
             item.onRemove?()
+            return
+        }
+        if !renameButton.isHidden,
+           renameButton.frame.contains(point),
+           item.onRename != nil {
+            item.onRename?()
             return
         }
 
@@ -141,6 +155,20 @@ final class SwitcherAppGridItemView: NSView {
             ]
         )
         addSubview(removeButton)
+
+        renameButton.bezelStyle = .circular
+        renameButton.isBordered = false
+        renameButton.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: "Rename App")
+        renameButton.contentTintColor = .secondaryLabelColor
+        renameButton.imageScaling = .scaleProportionallyDown
+        renameButton.toolTip = item.renameToolTip
+        renameButton.target = nil
+        renameButton.action = nil
+        renameButton.isHidden = true
+        renameButton.wantsLayer = true
+        renameButton.layer?.cornerRadius = 11
+        renameButton.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.94).cgColor
+        addSubview(renameButton)
         updateAppearance()
     }
 
@@ -165,6 +193,7 @@ final class SwitcherAppGridItemView: NSView {
         }
         selectedBadge.isHidden = !item.isHighlighted
         removeButton.isHidden = !isHovered || item.onRemove == nil
+        renameButton.isHidden = !isHovered || item.onRename == nil
     }
 
     @objc private func activateItem(_ sender: Any?) {

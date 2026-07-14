@@ -49,6 +49,26 @@ func testSwitcherSettingsGridResizesItsDocument() throws {
     )
 }
 
+func testSwitcherSettingsGridRoutesRenameAction() throws {
+    let grid = SwitcherAppGridView()
+    var didActivate = false
+    var didRename = false
+    var didRemove = false
+    grid.items = [SwitcherAppGridItem(
+        id: "app",
+        title: "App",
+        onActivate: { didActivate = true },
+        onRename: { didRename = true },
+        onRemove: { didRemove = true }
+    )]
+    grid.frame = NSRect(x: 0, y: 0, width: 82, height: 96)
+    grid.layoutSubtreeIfNeeded()
+
+    try expect(grid.handleMouseDown(at: NSPoint(x: 45, y: 13)), "rename control should handle the click")
+    try expect(didRename, "rename action should run")
+    try expect(!didActivate && !didRemove, "rename should not activate or remove the app")
+}
+
 private func settingsGrid(itemCount: Int) -> SwitcherAppGridView {
     let grid = SwitcherAppGridView()
     grid.items = (0..<itemCount).map { index in

@@ -8,7 +8,9 @@ struct SwitcherAppGridItem {
     var isRunning = true
     var toolTip: String?
     var removeToolTip: String?
+    var renameToolTip: String?
     var onActivate: (() -> Void)?
+    var onRename: (() -> Void)?
     var onRemove: (() -> Void)?
 }
 
@@ -131,6 +133,11 @@ final class SwitcherAppGridView: NSView {
         if item.onRemove != nil,
            removeButtonFrame.contains(localPoint) {
             item.onRemove?()
+            return true
+        }
+        if item.onRename != nil,
+           renameButtonFrame(for: item).contains(localPoint) {
+            item.onRename?()
             return true
         }
 
@@ -268,6 +275,11 @@ final class SwitcherAppGridView: NSView {
 
     private var removeButtonFrame: NSRect {
         NSRect(x: gridLayout.itemSize.width - 24, y: 2, width: 22, height: 22)
+    }
+
+    private func renameButtonFrame(for item: SwitcherAppGridItem) -> NSRect {
+        let trailingOffset: CGFloat = item.onRemove == nil ? 24 : 48
+        return NSRect(x: gridLayout.itemSize.width - trailingOffset, y: 2, width: 22, height: 22)
     }
 
     private func itemIndex(at point: NSPoint) -> Int? {

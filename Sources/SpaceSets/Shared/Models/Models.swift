@@ -199,6 +199,7 @@ struct AppSettings: Codable {
     var switcherAdaptiveAppSizing: Bool? = nil
     var switcherConnectQuickAccessDuplicates: Bool? = nil
     var switcherAppUsageCounts: [String: Int]? = nil
+    var switcherAppDisplayNames: [String: String]? = nil
     var spacesMissionControlWaitTime: Double? = nil
     var linkRoutingFallbackBrowser: LinkBrowserReference? = nil
     var linkRoutingPreferredBrowserFamily: String? = nil

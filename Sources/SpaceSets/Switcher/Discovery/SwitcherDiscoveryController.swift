@@ -55,7 +55,8 @@ final class SwitcherDiscoveryController {
                     let launchURL = self.app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(for: entry)
                     return SwitcherItem(
                         id: entry.id,
-                        name: entry.name,
+                        name: self.app.switcherCoordinator.appIdentityLookupController
+                            .switcherDisplayName(for: entry),
                         application: nil,
                         launchURL: launchURL,
                         iconPath: launchURL?.path

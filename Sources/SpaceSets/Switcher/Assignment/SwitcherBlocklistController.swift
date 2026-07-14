@@ -20,8 +20,13 @@ final class SwitcherBlocklistController {
         )
         app.switcherCoordinator.discoveryDiagnosticsController.logSwitcherDuplicateAppRecords(records, context: "blocklist candidates")
         return records.map { record in
+            let name = app.switcherCoordinator.appIdentityLookupController.switcherOriginalName(for: record)
             return (
-                SwitcherBlockedApp(id: record.id, name: app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: record)),
+                SwitcherBlockedApp(
+                    id: record.id,
+                    name: record.usesRuntimeIdentifier ?
+                        "\(name) (PID \(record.application.processIdentifier))" : name
+                ),
                 record.application
             )
         }
@@ -49,7 +54,10 @@ final class SwitcherBlocklistController {
         for entry in entries {
             let row = horizontalRow()
 
-            let label = copyableLabel(entry.name)
+            let displayName = app.switcherCoordinator.appIdentityLookupController.switcherDisplayName(
+                for: SwitcherKnownApp(id: entry.id, name: entry.name)
+            )
+            let label = copyableLabel(displayName)
             label.lineBreakMode = .byTruncatingTail
             label.toolTip = entry.id
             label.widthAnchor.constraint(equalToConstant: 250).isActive = true
@@ -61,7 +69,7 @@ final class SwitcherBlocklistController {
             )
             removeButton.bezelStyle = .rounded
             removeButton.identifier = NSUserInterfaceItemIdentifier(entry.id)
-            removeButton.toolTip = "Remove \(entry.name) from the switcher blocklist."
+            removeButton.toolTip = "Remove \(displayName) from the switcher blocklist."
 
             row.addArrangedSubview(label)
             row.addArrangedSubview(removeButton)

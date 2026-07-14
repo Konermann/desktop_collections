@@ -320,7 +320,7 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherAppName(for record: SwitcherRunningAppRecord) -> String {
-        let name = record.displayNameOverride ?? switcherAppName(for: record.application)
+        let name = customSwitcherAppName(for: record.id) ?? switcherOriginalName(for: record)
         guard record.usesRuntimeIdentifier else {
             return name
         }
@@ -328,6 +328,18 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherAppName(for application: NSRunningApplication) -> String {
+        if let id = switcherAppIdentifier(for: application),
+           let customName = customSwitcherAppName(for: id) {
+            return customName
+        }
+        return switcherOriginalName(for: application)
+    }
+
+    func switcherOriginalName(for record: SwitcherRunningAppRecord) -> String {
+        record.displayNameOverride ?? switcherOriginalName(for: record.application)
+    }
+
+    func switcherOriginalName(for application: NSRunningApplication) -> String {
         if let override = app.switcherCoordinator.appIdentityService.displayNameByPID[application.processIdentifier] {
             return override
         }
@@ -337,6 +349,16 @@ final class SwitcherAppIdentityLookupController {
             application.bundleIdentifier ??
             application.executableURL?.lastPathComponent ??
             "Unknown App"
+    }
+
+    func switcherDisplayName(for entry: SwitcherKnownApp) -> String {
+        customSwitcherAppName(for: entry.id) ?? entry.name
+    }
+
+    func customSwitcherAppName(for id: String) -> String? {
+        let normalizedID = stableIDFromSwitcherRuntimeIdentifier(id) ?? id
+        return app.settings.switcherAppDisplayNames?[id] ??
+            app.settings.switcherAppDisplayNames?[normalizedID]
     }
 
     func switcherIcon(for application: NSRunningApplication) -> NSImage? {

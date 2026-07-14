@@ -50,7 +50,10 @@ final class SwitcherAssignmentControlsController: NSObject {
             app.settingsUI.appSwitcher.blocklistAddButton.isEnabled = false
         } else {
             for (entry, application) in candidates {
-                app.settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: entry.name)
+                let displayName = app.switcherCoordinator.appIdentityLookupController.switcherDisplayName(
+                    for: SwitcherKnownApp(id: entry.id, name: entry.name)
+                )
+                app.settingsUI.appSwitcher.blocklistPopup.addItem(withTitle: displayName)
                 let item = app.settingsUI.appSwitcher.blocklistPopup.lastItem
                 item?.representedObject = entry
                 item?.image = app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: application)
@@ -85,15 +88,20 @@ final class SwitcherAssignmentControlsController: NSObject {
 
         app.settingsUI.appSwitcher.assignmentCandidateGrid.items = candidates.map { entry, application in
             let appEntry = entry
+            let displayName = app.switcherCoordinator.appIdentityLookupController.switcherDisplayName(for: appEntry)
             return SwitcherAppGridItem(
                 id: appEntry.id,
-                title: appEntry.name,
+                title: displayName,
                 icon: app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: application),
                 isHighlighted: app.switcherCoordinator.highlightedAssignmentAppIDs.contains(appEntry.id),
-                toolTip: "Click to highlight \(appEntry.name) for batch assignment.",
+                toolTip: "Click to highlight \(displayName) for batch assignment.",
                 removeToolTip: nil,
+                renameToolTip: "Rename \(displayName) in SpaceSets.",
                 onActivate: { [weak self] in
                     self?.app.switcherCoordinator.assignmentActionsController.toggleHighlightedSwitcherAssignmentApp(appEntry)
+                },
+                onRename: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController.renameSwitcherApplication(appEntry)
                 },
                 onRemove: nil
             )

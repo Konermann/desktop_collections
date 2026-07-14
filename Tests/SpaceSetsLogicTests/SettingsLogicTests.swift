@@ -216,6 +216,23 @@ func testWorkspaceNamingSettingsAndLabels() throws {
     try expect(service.current.desktopNames == nil, "empty desktop names should remove the override")
 }
 
+func testSwitcherAppDisplayNameSettings() throws {
+    let service = SettingsService()
+    service.current = AppSettings(selectedConfigurationID: nil, configurations: [])
+
+    service.setSwitcherAppDisplayName("  Codex  ", for: "com.openai.chat")
+    try expect(
+        service.current.switcherAppDisplayNames?["com.openai.chat"] == "Codex",
+        "app display names should be trimmed"
+    )
+
+    service.setSwitcherAppDisplayName(" ", for: "com.openai.chat")
+    try expect(
+        service.current.switcherAppDisplayNames == nil,
+        "empty app display names should remove the override"
+    )
+}
+
 func testSettingsServiceShortcutConflicts() throws {
     let service = SettingsService()
     service.current = AppSettings(selectedConfigurationID: nil, configurations: [])
