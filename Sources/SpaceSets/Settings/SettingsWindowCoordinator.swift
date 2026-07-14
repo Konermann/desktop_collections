@@ -46,10 +46,6 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
         }
     }
 
-    func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
-    }
-
     func installSettingsWindowMouseMonitor() {
         if let settingsWindowMouseMonitor = app.settingsUI.settingsWindowMouseMonitor {
             NSEvent.removeMonitor(settingsWindowMouseMonitor)

@@ -60,7 +60,8 @@ final class AppCoordinator: NSObject {
     var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching() {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.applicationIconImage = SpaceSetsAppIcon.make()
+        NSApp.setActivationPolicy(.regular)
         PlacementDiagnostics.secureExistingLog()
         buildMenu()
         buildStatusItem()
@@ -231,7 +232,6 @@ final class AppCoordinator: NSObject {
 
     func hideSpaceSetsWindow() {
         window?.orderOut(nil)
-        NSApp.setActivationPolicy(.accessory)
     }
 
     func showSpaceSetsWindow() {
@@ -246,7 +246,6 @@ final class AppCoordinator: NSObject {
         settingsWindowCoordinator.refreshSelectedSettingsTabControls()
         settingsWindowCoordinator.layoutController.calculateInitialSettingsWindowSizeIfNeeded()
         SpaceSetsProfiler.measure("SettingsWindow.open", thresholdMs: 10) {
-            NSApp.setActivationPolicy(.regular)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }

@@ -12,6 +12,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows flag: Bool
+    ) -> Bool {
+        if !flag {
+            appCoordinator.showSpaceSetsWindow()
+        }
+        return true
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         appCoordinator.linkRoutingController.handle(urls)
     }
