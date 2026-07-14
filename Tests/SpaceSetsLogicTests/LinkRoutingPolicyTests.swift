@@ -149,32 +149,6 @@ func testCollectionBrowserWindowActions() throws {
     )
 }
 
-func testCollectionBrowserNewWindowArguments() throws {
-    let first = URL(string: "https://example.com/one")!
-    let second = URL(string: "https://example.com/two")!
-    try expect(
-        CollectionBrowserWindowPolicy.newWindowArguments(
-            family: "chrome",
-            urls: [first, second]
-        ) == ["--new-window", first.absoluteString, second.absoluteString],
-        "Chromium browsers should receive URLs in one new-window command"
-    )
-    try expect(
-        CollectionBrowserWindowPolicy.newWindowArguments(
-            family: "firefox",
-            urls: [first, second]
-        ) == ["-new-window", first.absoluteString, "-new-tab", second.absoluteString],
-        "Firefox browsers should create one window and place remaining URLs in tabs"
-    )
-    try expect(
-        CollectionBrowserWindowPolicy.newWindowArguments(
-            family: "safari",
-            urls: [first]
-        ) == nil,
-        "unsupported browser command lines should use the generic new-window fallback"
-    )
-}
-
 private func browserCandidate(
     _ id: String,
     _ name: String,

@@ -171,13 +171,32 @@ final class LinkRoutingController: NSObject {
             hasVisibleWindow: hasVisibleWindow
         )
 
-        if action == .createWindow,
-           windowController.openNewWindow(
-               with: browser,
-               application: runningApplication,
-               urls: urls
-           ) {
-            app.switcherCoordinator.activationController.markApplicationUsed(runningApplication)
+        if action == .createWindow {
+            let requested = windowController.openNewWindow(
+                with: browser,
+                application: runningApplication,
+                configuration: configuration,
+                urls: urls
+            ) { [weak self, runningApplication] succeeded in
+                guard let self else {
+                    return
+                }
+                if succeeded {
+                    self.app.switcherCoordinator.activationController
+                        .markApplicationUsed(runningApplication)
+                } else {
+                    self.app.setStatus(
+                        "Could not create a \(browser.reference.name) window on \(configuration.name).",
+                        isError: true
+                    )
+                }
+            }
+            if !requested {
+                app.setStatus(
+                    "Could not send the new-window command to \(browser.reference.name).",
+                    isError: true
+                )
+            }
             return
         }
 

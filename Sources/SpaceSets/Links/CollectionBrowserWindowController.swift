@@ -53,7 +53,7 @@ final class CollectionBrowserWindowController {
         _ plan: CollectionBrowserSwitcherPlan,
         completion: @escaping (Bool) -> Void
     ) {
-        let timeout = max(0.8, app.spacesAPI.missionControlWaitTime * 3)
+        let timeout = max(1.2, app.spacesAPI.missionControlWaitTime * 4)
         waitForConfiguration(
             plan.configuration,
             deadline: Date().addingTimeInterval(timeout)
@@ -62,7 +62,7 @@ final class CollectionBrowserWindowController {
                 completion(false)
                 return
             }
-            completion(self.perform(plan))
+            self.perform(plan, completion: completion)
         }
     }
 
@@ -86,13 +86,7 @@ final class CollectionBrowserWindowController {
             in: configuration,
             context: context
         )
-        if application.isHidden {
-            _ = application.unhide()
-        }
-        let focused = windowFocusService.focusWindow(
-            processID: application.processIdentifier,
-            matching: windowIDs
-        )
+        let focused = focusWindow(for: application, matching: windowIDs)
         if focused {
             spacesetsDebugLog(
                 "focused collection browser window name=\(configuration.name) pid=\(application.processIdentifier) windows=\(windowIDs.sorted())",
@@ -106,69 +100,73 @@ final class CollectionBrowserWindowController {
     func openNewWindow(
         with browser: LinkBrowserResolution,
         application: NSRunningApplication,
-        urls: [URL]
+        configuration: DesktopConfiguration,
+        urls: [URL],
+        completion: @escaping (Bool) -> Void
     ) -> Bool {
         guard !application.isTerminated else {
             return false
         }
 
-        if !urls.isEmpty,
-           !isParallShortcut(browser.launchURL),
-           let arguments = CollectionBrowserWindowPolicy.newWindowArguments(
-               family: browser.family,
-               urls: urls
-           ),
-           runBrowserCommand(at: browser.launchURL, arguments: arguments) {
-            spacesetsDebugLog(
-                "requested direct browser window name=\(browser.reference.name) urls=\(urls.count)",
-                category: "Links"
-            )
-            return true
-        }
-
-        if application.isHidden {
-            _ = application.unhide()
-        }
-        guard application.activate(options: []) else {
+        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
+        let existingWindowIDs = app.switcherCoordinator.placementService.knownWindowIDs(
+            for: application,
+            context: context
+        )
+        guard postNewWindowShortcut(to: application.processIdentifier) else {
             return false
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self, application] in
-            guard let self else {
-                return
-            }
-            self.postNewWindowShortcut()
-            guard !urls.isEmpty else {
-                return
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, application] in
-                _ = self?.app.switcherCoordinator.activationService.openWebURLs(urls, in: application)
-            }
-        }
+        let timeout = max(1.2, app.spacesAPI.missionControlWaitTime * 4)
+        waitForNewWindow(
+            for: application,
+            browser: browser,
+            configuration: configuration,
+            excluding: existingWindowIDs,
+            urls: urls,
+            deadline: Date().addingTimeInterval(timeout),
+            completion: completion
+        )
         spacesetsDebugLog(
-            "requested browser window with Command+N name=\(browser.reference.name) urls=\(urls.count)",
+            "requested targeted browser window name=\(browser.reference.name) pid=\(application.processIdentifier) urls=\(urls.count)",
             category: "Links"
         )
         return true
     }
 
-    private func perform(_ plan: CollectionBrowserSwitcherPlan) -> Bool {
+    private func perform(
+        _ plan: CollectionBrowserSwitcherPlan,
+        completion: @escaping (Bool) -> Void
+    ) {
         switch plan.action {
         case .standardApplication:
-            return false
+            completion(false)
         case .reuseWindow:
             guard let application = plan.application else {
-                return false
+                completion(false)
+                return
             }
-            return focusExistingWindow(for: application, in: plan.configuration) ||
-                application.activate(options: [])
+            completion(
+                focusExistingWindow(for: application, in: plan.configuration) ||
+                    application.activate(options: [])
+            )
         case .createWindow:
             guard let application = plan.application else {
-                return launch(plan.browser)
+                completion(launch(plan.browser))
+                return
             }
-            return openNewWindow(with: plan.browser, application: application, urls: [])
+            let requested = openNewWindow(
+                with: plan.browser,
+                application: application,
+                configuration: plan.configuration,
+                urls: [],
+                completion: completion
+            )
+            if !requested {
+                completion(false)
+            }
         case .launchApplication:
-            return launch(plan.browser)
+            completion(launch(plan.browser))
         }
     }
 
@@ -222,6 +220,69 @@ final class CollectionBrowserWindowController {
         }
     }
 
+    private func waitForNewWindow(
+        for application: NSRunningApplication,
+        browser: LinkBrowserResolution,
+        configuration: DesktopConfiguration,
+        excluding existingWindowIDs: Set<WindowID>,
+        urls: [URL],
+        deadline: Date,
+        completion: @escaping (Bool) -> Void
+    ) {
+        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
+        let targetWindowIDs = app.switcherCoordinator.placementService.knownWindowIDs(
+            for: application,
+            in: configuration,
+            context: context
+        )
+        let newWindowIDs = targetWindowIDs.subtracting(existingWindowIDs)
+        if !newWindowIDs.isEmpty {
+            let focused = focusWindow(for: application, matching: newWindowIDs)
+            if focused {
+                let delivered = urls.isEmpty || app.switcherCoordinator.activationService.openWebURLs(
+                    urls,
+                    in: application
+                )
+                spacesetsDebugLog(
+                    "created collection browser window name=\(browser.reference.name) collection=\(configuration.name) windows=\(newWindowIDs.sorted()) delivered=\(delivered)",
+                    category: "Links"
+                )
+                completion(delivered)
+                return
+            }
+        }
+
+        guard Date() < deadline, !application.isTerminated else {
+            spacesetsDebugLog(
+                "targeted browser window did not appear name=\(browser.reference.name) collection=\(configuration.name)",
+                category: "Links"
+            )
+            completion(false)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + pollInterval) { [weak self] in
+            self?.waitForNewWindow(
+                for: application,
+                browser: browser,
+                configuration: configuration,
+                excluding: existingWindowIDs,
+                urls: urls,
+                deadline: deadline,
+                completion: completion
+            )
+        }
+    }
+
+    private func focusWindow(
+        for application: NSRunningApplication,
+        matching windowIDs: Set<WindowID>
+    ) -> Bool {
+        windowFocusService.focusWindow(
+            processID: application.processIdentifier,
+            matching: windowIDs
+        )
+    }
+
     private func represents(
         item: SwitcherItem,
         application: NSRunningApplication?,
@@ -234,44 +295,17 @@ final class CollectionBrowserWindowController {
         return item.id.caseInsensitiveCompare(browser.reference.id) == .orderedSame
     }
 
-    private func isParallShortcut(_ applicationURL: URL) -> Bool {
-        let path = applicationURL.standardizedFileURL.path
-        return app.switcherCoordinator.appIdentityCacheController.parallShortcutApps().contains {
-            $0.bundlePath == path
-        }
-    }
-
-    private func runBrowserCommand(at applicationURL: URL, arguments: [String]) -> Bool {
-        guard let executableURL = Bundle(url: applicationURL)?.executableURL else {
-            return false
-        }
-        let process = Process()
-        process.executableURL = executableURL
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-            return true
-        } catch {
-            spacesetsDebugLog(
-                "direct browser window command failed path=\(applicationURL.path) error=\(error.localizedDescription)",
-                category: "Links"
-            )
-            return false
-        }
-    }
-
-    private func postNewWindowShortcut() {
+    private func postNewWindowShortcut(to processID: pid_t) -> Bool {
         let source = CGEventSource(stateID: .combinedSessionState)
         let keyCode = CGKeyCode(45)
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
-            return
+            return false
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+        keyDown.postToPid(processID)
+        keyUp.postToPid(processID)
+        return true
     }
 }

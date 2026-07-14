@@ -133,9 +133,16 @@ final class SwitcherPlacementService {
         for application: NSRunningApplication,
         context: SwitcherPlacementContext
     ) -> Set<SpaceID> {
-        Set(windowIDs(for: application, context: context).flatMap { windowID in
+        Set(knownWindowIDs(for: application, context: context).flatMap { windowID in
             (try? context.spacesAPI.windowSpaces(windowID)) ?? []
         })
+    }
+
+    func knownWindowIDs(
+        for application: NSRunningApplication,
+        context: SwitcherPlacementContext
+    ) -> Set<WindowID> {
+        Set(windowIDs(for: application, context: context))
     }
 
     func knownWindowIDs(
