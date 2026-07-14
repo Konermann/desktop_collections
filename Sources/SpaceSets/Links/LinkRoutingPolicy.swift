@@ -72,6 +72,34 @@ enum LinkRoutingPolicy {
     }
 }
 
+enum BrowserApplicationClassifier {
+    private static let chromiumAppModeKeys: Set<String> = [
+        "CrAppModeShortcutID",
+        "CrAppModeShortcutURL",
+        "CrAppModeUserDataDir"
+    ]
+
+    static func isStandaloneWebApp(
+        bundleIdentifier: String?,
+        infoKeys: Set<String>
+    ) -> Bool {
+        if !infoKeys.isDisjoint(with: chromiumAppModeKeys) {
+            return true
+        }
+        return bundleIdentifier?
+            .lowercased()
+            .hasPrefix("com.apple.safari.webapp.") == true
+    }
+
+    static func isBrowserCandidate(
+        isStandaloneWebApp: Bool,
+        supportsWebLinks: Bool,
+        targetSupportsWebLinks: Bool
+    ) -> Bool {
+        !isStandaloneWebApp && (supportsWebLinks || targetSupportsWebLinks)
+    }
+}
+
 enum BrowserFamilyClassifier {
     private static let knownFamilies: [(family: String, markers: [String])] = [
         ("librewolf", ["librewolf"]),

@@ -63,6 +63,42 @@ func testBrowserFamilyClassification() throws {
     )
 }
 
+func testBrowserApplicationClassifierRejectsChromeWebApps() throws {
+    let isWebApp = BrowserApplicationClassifier.isStandaloneWebApp(
+        bundleIdentifier: "com.google.Chrome.app.cadlkienfkclaiaibeoongdcgmdikeeg",
+        infoKeys: ["CrAppModeShortcutID", "CrAppModeShortcutURL", "CrAppModeUserDataDir"]
+    )
+
+    try expect(isWebApp, "Chrome app-mode shortcuts must be classified as standalone web apps")
+    try expect(
+        !BrowserApplicationClassifier.isBrowserCandidate(
+            isStandaloneWebApp: isWebApp,
+            supportsWebLinks: true,
+            targetSupportsWebLinks: false
+        ),
+        "standalone web apps must never become link-routing browser candidates"
+    )
+}
+
+func testBrowserApplicationClassifierAcceptsFullAndParallBrowsers() throws {
+    try expect(
+        BrowserApplicationClassifier.isBrowserCandidate(
+            isStandaloneWebApp: false,
+            supportsWebLinks: true,
+            targetSupportsWebLinks: false
+        ),
+        "a full browser that handles web links should remain eligible"
+    )
+    try expect(
+        BrowserApplicationClassifier.isBrowserCandidate(
+            isStandaloneWebApp: false,
+            supportsWebLinks: false,
+            targetSupportsWebLinks: true
+        ),
+        "a Parall shortcut targeting a full browser should remain eligible"
+    )
+}
+
 func testLinkRoutingUsesRunningProcessBeforeLaunching() throws {
     try expect(
         LinkRoutingPolicy.openStrategy(hasRunningApplication: true) == .runningProcess,

@@ -155,8 +155,12 @@ final class LinkBrowserResolver {
             }
         }
         let identifiers = [shortcut?.targetBundleID, bundle?.bundleIdentifier, reference.id].compactMap { $0 }
-        let knownFamily = BrowserFamilyClassifier.knownFamily(identifiers: identifiers, name: reference.name)
-        guard knownFamily != nil || supportsWebLinks(bundle) || supportsWebLinks(targetBundle) else {
+        let isStandaloneWebApp = isStandaloneWebApp(bundle) || isStandaloneWebApp(targetBundle)
+        guard BrowserApplicationClassifier.isBrowserCandidate(
+            isStandaloneWebApp: isStandaloneWebApp,
+            supportsWebLinks: supportsWebLinks(bundle),
+            targetSupportsWebLinks: supportsWebLinks(targetBundle)
+        ) else {
             return nil
         }
         guard let family = BrowserFamilyClassifier.family(identifiers: identifiers, name: reference.name) else {
@@ -278,6 +282,13 @@ final class LinkBrowserResolver {
                     scheme.caseInsensitiveCompare("https") == .orderedSame
             }
         }
+    }
+
+    private func isStandaloneWebApp(_ bundle: Bundle?) -> Bool {
+        BrowserApplicationClassifier.isStandaloneWebApp(
+            bundleIdentifier: bundle?.bundleIdentifier,
+            infoKeys: Set(bundle?.infoDictionary?.keys.map { $0 } ?? [])
+        )
     }
 
     private func deduplicated(_ candidates: [LinkBrowserResolution]) -> [LinkBrowserResolution] {
