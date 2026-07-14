@@ -27,8 +27,7 @@ final class SwitcherAppGridView: NSView {
         }
     }
 
-    private let itemSize = NSSize(width: 82, height: 96)
-    private let itemSpacing: CGFloat = 10
+    private let gridLayout = SwitcherAppGridLayout()
     private var itemViews: [SwitcherAppGridItemView] = []
     private var heightConstraint: NSLayoutConstraint?
     private weak var hoveredItemView: SwitcherAppGridItemView?
@@ -118,6 +117,7 @@ final class SwitcherAppGridView: NSView {
 
     @discardableResult
     func handleMouseDown(at point: NSPoint) -> Bool {
+        layoutItems(width: bounds.width)
         guard let index = itemIndex(at: point),
               items.indices.contains(index) else {
             return false
@@ -146,9 +146,8 @@ final class SwitcherAppGridView: NSView {
         }
 
         updateHeight(for: width)
-        let columns = columnCount(for: width)
         for (index, itemView) in itemViews.enumerated() {
-            itemView.frame = itemFrame(at: index, width: width, columns: columns)
+            itemView.frame = itemFrame(at: index, width: width)
             itemView.needsLayout = true
             itemView.layoutSubtreeIfNeeded()
         }
@@ -160,14 +159,13 @@ final class SwitcherAppGridView: NSView {
             return emptyMessage.isEmpty ? 0 : 22
         }
 
-        let rows = Int(ceil(Double(items.count) / Double(columnCount(for: width))))
-        return CGFloat(rows) * itemSize.height + CGFloat(max(0, rows - 1)) * itemSpacing
+        return gridLayout.height(itemCount: items.count, width: width)
     }
 
     private func configure() {
         translatesAutoresizingMaskIntoConstraints = false
         let heightConstraint = heightAnchor.constraint(equalToConstant: calculatedHeight(for: 760))
-        heightConstraint.priority = .defaultHigh
+        heightConstraint.priority = .required
         heightConstraint.isActive = true
         self.heightConstraint = heightConstraint
 
@@ -187,7 +185,7 @@ final class SwitcherAppGridView: NSView {
 
         emptyLabel.isHidden = !items.isEmpty
         for item in items {
-            let itemView = SwitcherAppGridItemView(item: item, size: itemSize)
+            let itemView = SwitcherAppGridItemView(item: item, size: gridLayout.itemSize)
             addSubview(itemView)
             itemViews.append(itemView)
         }
@@ -268,44 +266,16 @@ final class SwitcherAppGridView: NSView {
         setHoveredItemView(itemViews[index])
     }
 
-    private func columnCount(for width: CGFloat) -> Int {
-        let effectiveWidth = max(width, itemSize.width)
-        return max(1, Int((effectiveWidth + itemSpacing) / (itemSize.width + itemSpacing)))
-    }
-
     private var removeButtonFrame: NSRect {
-        NSRect(x: itemSize.width - 24, y: 2, width: 22, height: 22)
+        NSRect(x: gridLayout.itemSize.width - 24, y: 2, width: 22, height: 22)
     }
 
     private func itemIndex(at point: NSPoint) -> Int? {
-        guard !items.isEmpty else {
-            return nil
-        }
-
-        let columns = columnCount(for: bounds.width)
-        let column = Int(point.x / (itemSize.width + itemSpacing))
-        let row = Int(point.y / (itemSize.height + itemSpacing))
-        guard column >= 0,
-              column < columns,
-              row >= 0 else {
-            return nil
-        }
-
-        let index = row * columns + column
-        guard items.indices.contains(index),
-              itemFrame(at: index, width: bounds.width, columns: columns).contains(point) else {
-            return nil
-        }
-        return index
+        itemViews.lastIndex { $0.frame.contains(point) }
     }
 
-    private func itemFrame(at index: Int, width: CGFloat, columns existingColumns: Int? = nil) -> NSRect {
-        let columns = existingColumns ?? columnCount(for: width)
-        let column = index % columns
-        let row = index / columns
-        let x = CGFloat(column) * (itemSize.width + itemSpacing)
-        let y = CGFloat(row) * (itemSize.height + itemSpacing)
-        return NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+    private func itemFrame(at index: Int, width: CGFloat) -> NSRect {
+        gridLayout.itemFrame(at: index, width: width)
     }
 
     private func updateHeight(for width: CGFloat) {
@@ -316,6 +286,8 @@ final class SwitcherAppGridView: NSView {
         }
 
         heightConstraint?.constant = height
+        superview?.needsLayout = true
+        superview?.superview?.needsLayout = true
     }
 
 }

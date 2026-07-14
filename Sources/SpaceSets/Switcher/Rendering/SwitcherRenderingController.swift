@@ -229,7 +229,6 @@ final class SwitcherRenderingController {
             iconFlow.horizontalSpacing = appearance.horizontalSpacing
             iconFlow.verticalSpacing = appearance.verticalSpacing
             iconFlow.preferredWidth = metrics.iconRowWidth
-            iconFlow.alphaValue = isCurrentRow ? 1 : 0.36
             iconFlow.translatesAutoresizingMaskIntoConstraints = false
             iconFlow.widthAnchor.constraint(equalToConstant: metrics.iconRowWidth).isActive = true
             let iconFlowHeight = switcherIconFlowHeight(
@@ -248,10 +247,13 @@ final class SwitcherRenderingController {
                 emptyLabel.font = .systemFont(ofSize: 11)
                 emptyLabel.textColor = .tertiaryLabelColor
                 emptyLabel.alignment = .center
+                emptyLabel.alphaValue = isCurrentRow ? 1 : 0.36
                 emptyLabel.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
                 iconFlow.addSubview(emptyLabel)
             } else {
                 for (index, item) in row.items.enumerated() {
+                    let showsOpenWindowAccent = item.showsEverywhereOpenWindowAccent &&
+                        (row.isEverywhereRow || item.collectionRole == .everywhereMirror)
                     let selectedConfiguration = app.settings.configurations.first {
                         $0.id == app.settings.selectedConfigurationID
                     }
@@ -259,7 +261,7 @@ final class SwitcherRenderingController {
                         app.collectionWindowController.usesWindowPerCollectionBehavior(item) ?
                         selectedConfiguration : nil
                     let basePlacementStatus: SwitcherAppPlacementStatus
-                    if item.showsEverywhereOpenWindowAccent {
+                    if showsOpenWindowAccent {
                         basePlacementStatus = SwitcherAppPlacementStatus(
                             isMisplaced: false,
                             note: "Running",
@@ -289,12 +291,22 @@ final class SwitcherRenderingController {
                         configuration: row.configuration,
                         baseStatus: basePlacementStatus
                     )
+                    let usageScale = app.switcherCoordinator.usageController.scale(
+                        for: item,
+                        among: row.items
+                    )
+                    let quickAccessRunningScale: CGFloat = row.isEverywhereRow && item.isRunning ? 1.10 : 1
+                    let iconScale = min(1.25, max(0.90, usageScale * quickAccessRunningScale))
                     iconFlow.addSubview(iconViewFactory.makeSwitcherIcon(
                         item: item,
                         index: index,
                         rowIndex: rowIndex,
                         placementStatus: placementStatus,
                         isUnexpectedlyPresent: item.collectionRole == .unexpectedlyPresent,
+                        isQuickAccessRow: row.isEverywhereRow,
+                        isCurrentRow: isCurrentRow,
+                        showsOpenWindowAccent: showsOpenWindowAccent,
+                        iconScale: iconScale,
                         appearance: appearance
                     ))
                 }

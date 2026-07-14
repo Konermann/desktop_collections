@@ -19,7 +19,6 @@ enum SwitcherEverywhereWindowPlanner {
         let preparedEverywhereItems = everywhereItems.map { item in
             preparedEverywhereItem(
                 item,
-                windowPerCollectionItemKeys: windowPerCollectionItemKeys,
                 openWindowItemKeys: openWindowItemKeys
             )
         }
@@ -43,7 +42,6 @@ enum SwitcherEverywhereWindowPlanner {
                 }
                 return preparedEverywhereItem(
                     item,
-                    windowPerCollectionItemKeys: windowPerCollectionItemKeys,
                     openWindowItemKeys: openWindowItemKeys
                 )
             }
@@ -74,13 +72,10 @@ enum SwitcherEverywhereWindowPlanner {
 
     private static func preparedEverywhereItem(
         _ item: SwitcherItem,
-        windowPerCollectionItemKeys: Set<String>,
         openWindowItemKeys: Set<String>
     ) -> SwitcherItem {
         var prepared = item
-        prepared.showsEverywhereOpenWindowAccent =
-            !windowPerCollectionItemKeys.contains(item.dedupeKey) &&
-            openWindowItemKeys.contains(item.dedupeKey)
+        prepared.showsEverywhereOpenWindowAccent = openWindowItemKeys.contains(item.dedupeKey)
         return prepared
     }
 }

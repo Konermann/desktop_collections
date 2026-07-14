@@ -24,6 +24,10 @@ final class SettingsService {
         current = AppSettings(selectedConfigurationID: nil, configurations: [])
     }
 
+    var settingsURL: URL {
+        store.settingsURL
+    }
+
     @discardableResult
     func load(displays: [DisplayInfo]) -> AppSettings {
         current = store.load(displays: displays)
@@ -243,6 +247,17 @@ final class SettingsService {
 
     func setSwitcherReopenRunningAppsWithoutWindows(_ isEnabled: Bool) {
         current.switcherReopenRunningAppsWithoutWindows = isEnabled
+    }
+
+    func setSwitcherAdaptiveAppSizing(_ isEnabled: Bool) {
+        current.switcherAdaptiveAppSizing = isEnabled
+    }
+
+    func recordSwitcherAppUsage(for key: String) {
+        current.switcherAppUsageCounts = SwitcherUsageSizingPolicy.recordingUsage(
+            for: key,
+            in: current.switcherAppUsageCounts ?? [:]
+        )
     }
 
     func setSpacesMissionControlWaitTime(_ waitTime: Double) {

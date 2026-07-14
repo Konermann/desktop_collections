@@ -85,6 +85,7 @@ final class AppCoordinator: NSObject {
     }
 
     func applicationWillTerminate() {
+        switcherCoordinator.usageController.flush()
         spacesDiagnosticsController.stopSpacesWatcher()
         if let screenParametersObserver {
             NotificationCenter.default.removeObserver(screenParametersObserver)
@@ -156,6 +157,10 @@ final class AppCoordinator: NSObject {
 
     @objc func activeApplicationChanged(_ notification: Notification) {
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+            return
+        }
+        guard application.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              !switcherCoordinator.isPreviewActivation else {
             return
         }
         switcherCoordinator.activationController.markApplicationUsed(application)

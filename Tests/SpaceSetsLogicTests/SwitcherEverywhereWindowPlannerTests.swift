@@ -31,8 +31,8 @@ func testSwitcherEverywhereMultiWindowAppsFollowWindows() throws {
         "the app should stay out of collections where it has no window"
     )
     try expect(
-        !plan.everywhereItems[0].showsEverywhereOpenWindowAccent,
-        "multi-window apps should not use the shared-window accent"
+        plan.everywhereItems[0].showsEverywhereOpenWindowAccent,
+        "a quick-access app with an open window should use the blue accent"
     )
 }
 
@@ -108,4 +108,8 @@ func testSwitcherExplicitMultiWindowAssignmentsSurviveReconciliation() throws {
 
     try expect(plan.rows[0].items.map(\.name) == ["Shared"], "quick access should keep the launcher")
     try expect(plan.rows[1].items.map(\.name) == ["Shared"], "window reconciliation must preserve explicit collection assignments")
+    try expect(
+        !plan.everywhereItems[0].showsEverywhereOpenWindowAccent,
+        "a running quick-access app without an open window should not use the blue accent"
+    )
 }

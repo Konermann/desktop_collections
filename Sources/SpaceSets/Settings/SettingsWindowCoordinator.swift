@@ -81,10 +81,11 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             return false
         }
 
-        let grids = [
+        let fixedGrids = [
             app.settingsUI.appSwitcher.assignmentCandidateGrid,
             app.settingsUI.appSwitcher.windowPerCollectionGrid
         ].compactMap { $0 }
+        let grids = fixedGrids + app.settingsUI.appSwitcher.assignmentBucketGrids
         for grid in grids where grid.window === event.window {
             let point = grid.convert(event.locationInWindow, from: nil)
             if grid.bounds.contains(point), grid.handleMouseDown(at: point) {

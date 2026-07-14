@@ -3,6 +3,7 @@ import Foundation
 
 final class SwitcherUnexpectedAppsController {
     private unowned let app: AppCoordinator
+    private let windowStateService = ApplicationWindowFocusService()
 
     init(app: AppCoordinator) {
         self.app = app
@@ -40,7 +41,8 @@ final class SwitcherUnexpectedAppsController {
                 )
             windowsByProcessID[processID] = windows
             spaceIDsByItemKey[item.dedupeKey] = windows.spaceIDs
-            if !windows.ids.isEmpty {
+            let hasOpenWindow = windowStateService.hasOpenNormalWindow(processID: processID) ?? !windows.ids.isEmpty
+            if hasOpenWindow {
                 openWindowItemKeys.insert(item.dedupeKey)
             }
         }

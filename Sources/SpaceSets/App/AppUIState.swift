@@ -16,6 +16,7 @@ final class AppSwitcherSettingsUIState {
     var applyCollectionWhileBrowsingSwitch: NSSwitch!
     var everywhereAppsDisplayModePopup: NSPopUpButton!
     var reopenRunningAppsWithoutWindowsSwitch: NSSwitch!
+    var adaptiveAppSizingSwitch: NSSwitch!
     var blocklistPopup: NSPopUpButton!
     var blocklistAddButton: NSButton!
     var blocklistStack: NSStackView!
@@ -25,6 +26,7 @@ final class AppSwitcherSettingsUIState {
     var assignmentAddHighlightedButton: NSButton!
     var assignmentClearHighlightsButton: NSButton!
     var assignmentStack: NSStackView!
+    var assignmentBucketGrids: [SwitcherAppGridView] = []
     var windowPerCollectionGrid: SwitcherAppGridView!
 }
 

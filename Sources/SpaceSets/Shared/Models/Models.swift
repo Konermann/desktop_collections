@@ -196,6 +196,8 @@ struct AppSettings: Codable {
     var switcherHideEveryCollectionAppsInViewer: Bool? = nil
     var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
+    var switcherAdaptiveAppSizing: Bool? = nil
+    var switcherAppUsageCounts: [String: Int]? = nil
     var spacesMissionControlWaitTime: Double? = nil
     var linkRoutingFallbackBrowser: LinkBrowserReference? = nil
     var linkRoutingPreferredBrowserFamily: String? = nil

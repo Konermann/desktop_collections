@@ -330,7 +330,9 @@ final class SwitcherActivationController {
         guard let key = usageKey(for: application) else {
             return
         }
-        app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
+        let now = Date().timeIntervalSinceReferenceDate
+        app.switcherCoordinator.appUsageOrder[key] = now
+        app.switcherCoordinator.usageController.recordUsage(for: key, at: now)
     }
 
     func markSwitcherItemUsed(_ item: SwitcherItem) {
@@ -341,7 +343,9 @@ final class SwitcherActivationController {
         guard let key = usageKey(for: item) else {
             return
         }
-        app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
+        let now = Date().timeIntervalSinceReferenceDate
+        app.switcherCoordinator.appUsageOrder[key] = now
+        app.switcherCoordinator.usageController.recordUsage(for: key, at: now)
     }
 
     func hideWindowSwitcher(restoreFocus: Bool = true) {

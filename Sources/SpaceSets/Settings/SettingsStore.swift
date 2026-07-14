@@ -3,6 +3,10 @@ import Foundation
 final class SettingsStore {
     private let url: URL
 
+    var settingsURL: URL {
+        url
+    }
+
     init(url: URL? = nil) {
         self.url = url ?? Self.defaultURL()
     }

@@ -130,6 +130,12 @@ final class SystemController: NSObject {
         }
     }
 
+    @objc func revealSettingsFile(_ sender: Any?) {
+        app.saveSettings()
+        NSWorkspace.shared.activateFileViewerSelecting([app.settingsService.settingsURL])
+        app.setStatus("Revealed settings.json in Finder.")
+    }
+
     func makeSettingsTab() -> NSView {
         let stack = makeTabStack()
         stack.addArrangedSubview(sectionTitle("Settings"))
@@ -166,6 +172,18 @@ final class SystemController: NSObject {
             "Auto Highlight Selected App",
             switchControl: app.settingsUI.appSwitcher.autoHighlightSwitch,
             toolTip: "When enabled, moving through the tab switcher previews the selected app in the background. Off by default."
+        ))
+
+        app.settingsUI.appSwitcher.adaptiveAppSizingSwitch = settingsSwitch(
+            target: app.switcherCoordinator.optionsController,
+            action: #selector(SwitcherOptionsController.toggleAdaptiveAppSizing(_:))
+        )
+        app.settingsUI.appSwitcher.adaptiveAppSizingSwitch.state =
+            app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled ? .on : .off
+        stack.addArrangedSubview(switchRow(
+            "Adapt App Icon Size to Usage",
+            switchControl: app.settingsUI.appSwitcher.adaptiveAppSizingSwitch,
+            toolTip: "On by default. Frequently used app icons grow and less-used icons shrink within a fixed 0.90x to 1.15x range."
         ))
 
         app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch = settingsSwitch(

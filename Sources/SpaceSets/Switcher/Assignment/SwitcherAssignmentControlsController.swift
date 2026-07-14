@@ -200,6 +200,21 @@ final class SwitcherAssignmentControlsController: NSObject {
         stack.addArrangedSubview(app.settingsUI.appSwitcher.windowPerCollectionGrid)
         app.settingsUI.appSwitcher.windowPerCollectionGrid.widthAnchor
             .constraint(equalTo: stack.widthAnchor).isActive = true
+
+        let revealSettingsButton = NSButton(
+            title: "Reveal Settings File",
+            target: app.systemController,
+            action: #selector(SystemController.revealSettingsFile(_:))
+        )
+        revealSettingsButton.image = NSImage(
+            systemSymbolName: "doc.text.magnifyingglass",
+            accessibilityDescription: "Reveal Settings File"
+        )
+        revealSettingsButton.imagePosition = .imageLeading
+        revealSettingsButton.bezelStyle = .rounded
+        revealSettingsButton.toolTip =
+            "Reveal settings.json in Finder. Quit SpaceSets before editing the file manually."
+        stack.addArrangedSubview(revealSettingsButton)
         return stack
     }
 

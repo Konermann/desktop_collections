@@ -30,6 +30,10 @@ final class SwitcherOptionsController: NSObject {
         app.settings.switcherReopenRunningAppsWithoutWindows ?? true
     }
 
+    var isAdaptiveSizingEnabled: Bool {
+        app.settings.switcherAdaptiveAppSizing ?? true
+    }
+
     @objc func toggleAutoHighlight(_ sender: Any?) {
         let isEnabled = app.settingsUI.appSwitcher.autoHighlightSwitch?.state == .on
         app.settingsService.setSwitcherAutoHighlight(isEnabled)
@@ -61,6 +65,16 @@ final class SwitcherOptionsController: NSObject {
         app.settingsService.setSwitcherReopenRunningAppsWithoutWindows(isEnabled)
         app.saveSettings()
         app.setStatus(isEnabled ? "Running apps without visible windows will be reopened." : "Running apps without visible windows will only be activated.")
+    }
+
+    @objc func toggleAdaptiveAppSizing(_ sender: Any?) {
+        let isEnabled = app.settingsUI.appSwitcher.adaptiveAppSizingSwitch?.state == .on
+        app.settingsService.setSwitcherAdaptiveAppSizing(isEnabled)
+        app.saveSettings()
+        if app.switcherCoordinator.renderer.panel?.isVisible == true {
+            app.switcherCoordinator.renderingController.renderSwitcherItems()
+        }
+        app.setStatus(isEnabled ? "Adaptive app sizing enabled." : "Adaptive app sizing disabled.")
     }
 
     func refreshAutoHighlightControl() {

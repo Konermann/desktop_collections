@@ -88,6 +88,7 @@ final class SwitcherAssignmentRowsController {
             app.settingsUI.appSwitcher.assignmentStack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
         }
+        app.settingsUI.appSwitcher.assignmentBucketGrids.removeAll()
 
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
         let iconRecords = runningRecords ?? app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
@@ -170,6 +171,7 @@ final class SwitcherAssignmentRowsController {
 
         bucket.addArrangedSubview(grid)
         grid.widthAnchor.constraint(equalTo: bucket.widthAnchor).isActive = true
+        app.settingsUI.appSwitcher.assignmentBucketGrids.append(grid)
 
         app.settingsUI.appSwitcher.assignmentStack.addArrangedSubview(bucket)
         bucket.widthAnchor.constraint(equalTo: app.settingsUI.appSwitcher.assignmentStack.widthAnchor).isActive = true

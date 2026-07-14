@@ -49,6 +49,21 @@ final class ApplicationWindowFocusService {
         return focus(applicationElement: applicationElement, windowElement: window)
     }
 
+    func hasOpenNormalWindow(processID: pid_t) -> Bool? {
+        let applicationElement = AXUIElementCreateApplication(processID)
+        guard let windows = windowElements(of: applicationElement) else {
+            return nil
+        }
+        return windows.contains { window in
+            guard booleanAttribute(kAXMinimizedAttribute, from: window) != true,
+                  stringAttribute(kAXRoleAttribute, from: window) == kAXWindowRole,
+                  let size = sizeAttribute(kAXSizeAttribute, from: window) else {
+                return false
+            }
+            return size.width > 32 && size.height > 32
+        }
+    }
+
     func restore(_ token: FocusToken) -> Bool {
         focus(applicationElement: token.applicationElement, windowElement: token.windowElement)
     }
@@ -96,6 +111,10 @@ final class ApplicationWindowFocusService {
     }
 
     private func windows(of applicationElement: AXUIElement) -> [AXUIElement] {
+        windowElements(of: applicationElement) ?? []
+    }
+
+    private func windowElements(of applicationElement: AXUIElement) -> [AXUIElement]? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
             applicationElement,
@@ -103,9 +122,25 @@ final class ApplicationWindowFocusService {
             &value
         ) == .success,
               let windows = value as? [AXUIElement] else {
-            return []
+            return nil
         }
         return windows
+    }
+
+    private func booleanAttribute(_ attribute: String, from element: AXUIElement) -> Bool? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+            return nil
+        }
+        return (value as? NSNumber)?.boolValue
+    }
+
+    private func stringAttribute(_ attribute: String, from element: AXUIElement) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+            return nil
+        }
+        return value as? String
     }
 
     private func windowID(for window: AXUIElement) -> WindowID? {

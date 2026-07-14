@@ -14,6 +14,10 @@ final class SwitcherIconViewFactory {
         rowIndex: Int,
         placementStatus: SwitcherAppPlacementStatus,
         isUnexpectedlyPresent: Bool,
+        isQuickAccessRow: Bool,
+        isCurrentRow: Bool,
+        showsOpenWindowAccent: Bool,
+        iconScale: CGFloat,
         appearance: SwitcherRowAppearance
     ) -> NSView {
         let tile = SwitcherIconView()
@@ -21,7 +25,12 @@ final class SwitcherIconViewFactory {
             index == app.switcherCoordinator.selectedIndex
         tile.isMisplaced = placementStatus.isMisplaced
         tile.isUnexpectedlyPresent = isUnexpectedlyPresent
-        tile.showsEverywhereOpenWindowAccent = item.showsEverywhereOpenWindowAccent
+        tile.showsEverywhereOpenWindowAccent = showsOpenWindowAccent
+        if !isCurrentRow {
+            tile.alphaValue = isQuickAccessRow ?
+                (showsOpenWindowAccent ? 1 : (item.isRunning ? 0.72 : 0.46)) :
+                0.36
+        }
         tile.onClick = { [weak self] in
             guard let self,
                   self.app.switcherCoordinator.rows.indices.contains(rowIndex) else {
@@ -64,9 +73,10 @@ final class SwitcherIconViewFactory {
         let imageView = NSImageView()
         imageView.image = app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: item)
         imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.alphaValue = item.isRunning ? 1 : 0.55
-        imageView.widthAnchor.constraint(equalToConstant: appearance.imageSize).isActive = true
-        imageView.heightAnchor.constraint(equalToConstant: appearance.imageSize).isActive = true
+        imageView.alphaValue = showsOpenWindowAccent || item.isRunning ? 1 : 0.55
+        let imageSize = appearance.imageSize * iconScale
+        imageView.widthAnchor.constraint(equalToConstant: imageSize).isActive = true
+        imageView.heightAnchor.constraint(equalToConstant: imageSize).isActive = true
         content.addArrangedSubview(imageView)
 
         let nameLabel = NSTextField(labelWithString: item.name)
@@ -88,7 +98,7 @@ final class SwitcherIconViewFactory {
             placementLabel.textColor = .systemRed
         } else if isUnexpectedlyPresent {
             placementLabel.textColor = .systemGreen
-        } else if item.showsEverywhereOpenWindowAccent {
+        } else if showsOpenWindowAccent {
             placementLabel.textColor = SwitcherIconView.everywhereOpenWindowColor
         } else {
             placementLabel.textColor = .secondaryLabelColor
