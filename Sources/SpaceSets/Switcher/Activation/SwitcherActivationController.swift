@@ -98,9 +98,6 @@ final class SwitcherActivationController {
                 configuration: app.switcherCoordinator.rows[index].configuration
             )
         }
-        let finderCollectionIndex = targetApplication.flatMap {
-            finderCollectionIndexIfNewWindowIsNeeded(for: $0, selectedCollectionIndex: collectionIndex)
-        }
         app.switcherCoordinator.transitionController.cancel()
         hideWindowSwitcher(restoreFocus: false)
 
@@ -110,16 +107,6 @@ final class SwitcherActivationController {
                 collectionWindowPlan,
                 item: item,
                 collectionIndex: effectiveCollectionIndex
-            )
-            return
-        }
-
-        if let targetApplication,
-           let finderCollectionIndex {
-            openFinderWindow(
-                for: targetApplication,
-                item: item,
-                collectionIndex: finderCollectionIndex
             )
             return
         }
@@ -180,28 +167,6 @@ final class SwitcherActivationController {
         }
     }
 
-    private func finderCollectionIndexIfNewWindowIsNeeded(
-        for application: NSRunningApplication,
-        selectedCollectionIndex: Int
-    ) -> Int? {
-        guard application.bundleIdentifier == "com.apple.finder",
-              let collectionIndex = effectiveCollectionIndex(at: selectedCollectionIndex),
-              app.switcherCoordinator.rows.indices.contains(collectionIndex) else {
-            return nil
-        }
-
-        let configuration = app.switcherCoordinator.rows[collectionIndex].configuration
-        let presence = app.switcherCoordinator.placementController.switcherWindowPresence(
-            for: application,
-            in: configuration
-        )
-        spacesetsDebugLog(
-            "Finder collection window presence=\(String(describing: presence)) collection=\(configuration.name)",
-            category: "Switcher"
-        )
-        return presence == .absent ? collectionIndex : nil
-    }
-
     private func effectiveCollectionIndex(at selectedIndex: Int) -> Int? {
         guard app.switcherCoordinator.rows.indices.contains(selectedIndex) else {
             return nil
@@ -214,44 +179,6 @@ final class SwitcherActivationController {
 
         return app.switcherCoordinator.rows.firstIndex { row in
             !row.isEverywhereRow && row.configuration.id == app.settings.selectedConfigurationID
-        }
-    }
-
-    private func openFinderWindow(
-        for application: NSRunningApplication,
-        item: SwitcherItem,
-        collectionIndex: Int
-    ) {
-        let didApplyCollection = applySwitcherCollectionIfNeeded(
-            at: collectionIndex,
-            force: true
-        )
-        let openFolder = { [weak self, application, item] in
-            guard let self else {
-                return
-            }
-
-            let homeDirectory = FileManager.default.homeDirectoryForCurrentUser
-            if NSWorkspace.shared.open(homeDirectory) {
-                self.markApplicationUsed(application)
-                self.markSwitcherItemUsed(item)
-                spacesetsDebugLog(
-                    "requested Finder window for home directory in selected collection",
-                    category: "Switcher"
-                )
-            } else {
-                _ = self.activateRunningSwitcherApplication(
-                    application,
-                    item: item,
-                    updateStatusOnFailure: true
-                )
-            }
-        }
-
-        if didApplyCollection {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: openFolder)
-        } else {
-            openFolder()
         }
     }
 

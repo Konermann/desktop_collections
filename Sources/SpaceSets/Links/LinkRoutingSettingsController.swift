@@ -219,28 +219,6 @@ final class LinkRoutingSettingsController: NSObject {
         browserRow.addArrangedSubview(popup)
         block.addArrangedSubview(browserRow)
 
-        let modeRow = horizontalRow()
-        let modeLabel = copyableLabel("Opening")
-        modeLabel.alignment = .right
-        modeLabel.widthAnchor.constraint(equalToConstant: 90).isActive = true
-        modeLabel.toolTip = "Choose whether this collection uses a separate browser app or a window in one shared browser process."
-        let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        modePopup.identifier = NSUserInterfaceItemIdentifier(configuration.id.uuidString)
-        modePopup.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        modePopup.target = self
-        modePopup.action = #selector(changeCollectionBrowserOpeningMode(_:))
-        modePopup.toolTip = modeLabel.toolTip
-        for mode in BrowserOpeningMode.allCases {
-            modePopup.addItem(withTitle: mode.title)
-            modePopup.lastItem?.representedObject = mode.rawValue
-        }
-        selectPopupItem(
-            representedBy: configuration.effectiveBrowserOpeningMode.rawValue,
-            in: modePopup
-        )
-        modeRow.addArrangedSubview(modeLabel)
-        modeRow.addArrangedSubview(modePopup)
-        block.addArrangedSubview(modeRow)
         return block
     }
 
@@ -291,24 +269,6 @@ final class LinkRoutingSettingsController: NSObject {
             } ?? "\(collectionName) now uses automatic browser routing.")
         } catch {
             app.setStatus("Could not update the collection browser.", isError: true)
-        }
-    }
-
-    @objc private func changeCollectionBrowserOpeningMode(_ sender: NSPopUpButton) {
-        guard let identifier = sender.identifier?.rawValue,
-              let configurationID = UUID(uuidString: identifier),
-              let index = app.settings.configurations.firstIndex(where: { $0.id == configurationID }),
-              let rawValue = sender.selectedItem?.representedObject as? String,
-              let mode = BrowserOpeningMode(rawValue: rawValue) else {
-            return
-        }
-
-        do {
-            try app.settingsService.setBrowserOpeningMode(mode, configurationIndex: index)
-            app.saveSettings()
-            app.setStatus(mode.statusText)
-        } catch {
-            app.setStatus("Could not update the browser opening mode.", isError: true)
         }
     }
 

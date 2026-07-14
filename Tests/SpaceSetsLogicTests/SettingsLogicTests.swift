@@ -95,10 +95,6 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.restoreShortcut == .defaultRestore, "restore shortcut should be backfilled")
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
     try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
-    try expect(
-        settings.configurations[0].effectiveBrowserOpeningMode == .separateApplications,
-        "legacy collections should keep the existing app-per-collection browser behavior"
-    )
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
     try expect(settings.automaticallyManageSpacesForCollections == false, "automatic Space management should be off by default")
 }
@@ -247,7 +243,6 @@ func testSettingsServiceBrowserPreference() throws {
     )
 
     try service.setPreferredBrowser(browser, configurationIndex: 0)
-    try service.setBrowserOpeningMode(.collectionWindows, configurationIndex: 0)
     let windowPerCollectionApp = SwitcherKnownApp(id: browser.id, name: browser.name)
     service.setSwitcherApplicationWindowPerCollection(windowPerCollectionApp, enabled: true)
     service.setLinkRoutingFallbackBrowser(browser)
@@ -255,10 +250,6 @@ func testSettingsServiceBrowserPreference() throws {
     service.setLinkRoutingUseAnyAssignedBrowserFallback(false)
 
     try expect(service.current.configurations[0].preferredBrowser == browser, "collection browser preference should persist")
-    try expect(
-        service.current.configurations[0].effectiveBrowserOpeningMode == .collectionWindows,
-        "collection browser opening mode should persist"
-    )
     try expect(
         service.isSwitcherApplicationWindowPerCollection(browser.id),
         "window-per-collection behavior should persist independently from assignments"

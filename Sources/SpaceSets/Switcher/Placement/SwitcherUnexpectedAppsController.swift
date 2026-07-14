@@ -20,24 +20,29 @@ final class SwitcherUnexpectedAppsController {
             .flatMap(\.items)
             .filter { $0.collectionRole == .assigned && $0.application != nil }
         let everywhereItems = app.switcherCoordinator.everywhereItems
+        let runningEverywhereItems = everywhereItems
             .filter { $0.application != nil }
-        let candidates = deduplicatedItems(baseItems + everywhereItems)
+        let candidates = deduplicatedItems(baseItems + runningEverywhereItems)
         let context = app.switcherCoordinator.placementController.switcherPlacementContext()
 
-        var spaceIDsByProcessID: [pid_t: Set<SpaceID>] = [:]
+        var windowsByProcessID: [pid_t: SwitcherKnownWindows] = [:]
         var spaceIDsByItemKey: [String: Set<SpaceID>] = [:]
+        var openWindowItemKeys = Set<String>()
         for item in candidates {
             guard let application = item.application else {
                 continue
             }
             let processID = application.processIdentifier
-            let spaceIDs = spaceIDsByProcessID[processID] ??
-                app.switcherCoordinator.placementService.knownWindowSpaceIDs(
+            let windows = windowsByProcessID[processID] ??
+                app.switcherCoordinator.placementService.knownWindows(
                     for: application,
                     context: context
                 )
-            spaceIDsByProcessID[processID] = spaceIDs
-            spaceIDsByItemKey[item.dedupeKey] = spaceIDs
+            windowsByProcessID[processID] = windows
+            spaceIDsByItemKey[item.dedupeKey] = windows.spaceIDs
+            if !windows.ids.isEmpty {
+                openWindowItemKeys.insert(item.dedupeKey)
+            }
         }
 
         let targetSpaceIDsByConfigurationID = Dictionary(uniqueKeysWithValues:
@@ -53,8 +58,22 @@ final class SwitcherUnexpectedAppsController {
                     )
                 }
         )
+        let windowPerCollectionItemKeys = Set(everywhereItems.compactMap { item in
+            app.collectionWindowController.usesWindowPerCollectionBehavior(item) ? item.dedupeKey : nil
+        })
+        let everywherePlan = SwitcherEverywhereWindowPlanner.plan(
+            rows: app.switcherCoordinator.rows,
+            everywhereItems: everywhereItems,
+            windowPerCollectionItemKeys: windowPerCollectionItemKeys,
+            openWindowItemKeys: openWindowItemKeys,
+            windowSpaceIDsByItemKey: spaceIDsByItemKey,
+            targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+            sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
+        )
+        app.switcherCoordinator.rows = everywherePlan.rows
+        app.switcherCoordinator.everywhereItems = everywherePlan.everywhereItems
         let spaceDescriptorsBySpaceID = switcherSpaceDescriptors()
-        let everywhereItemKeys = Set(everywhereItems.map(\.dedupeKey))
+        let everywhereItemKeys = Set(everywherePlan.everywhereItems.map(\.dedupeKey))
         app.switcherCoordinator.rows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
             to: app.switcherCoordinator.rows,
             candidates: candidates,

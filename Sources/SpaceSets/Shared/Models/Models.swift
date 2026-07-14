@@ -13,34 +13,6 @@ struct DesktopConfiguration: Codable, Equatable {
     var name: String
     var assignments: [String: Int]
     var preferredBrowser: LinkBrowserReference? = nil
-    var browserOpeningMode: BrowserOpeningMode? = nil
-
-    var effectiveBrowserOpeningMode: BrowserOpeningMode {
-        browserOpeningMode ?? .separateApplications
-    }
-}
-
-enum BrowserOpeningMode: String, Codable, CaseIterable {
-    case separateApplications
-    case collectionWindows
-
-    var title: String {
-        switch self {
-        case .separateApplications:
-            return "App per Collection"
-        case .collectionWindows:
-            return "Shared App, Window per Collection"
-        }
-    }
-
-    var statusText: String {
-        switch self {
-        case .separateApplications:
-            return "This collection uses its selected browser app normally."
-        case .collectionWindows:
-            return "This collection reuses the selected browser process and keeps a browser window on this collection."
-        }
-    }
 }
 
 struct KeyboardShortcut: Codable, Equatable {
@@ -280,6 +252,7 @@ struct SwitcherItem {
     var iconPath: String?
     var collectionRole: SwitcherItemCollectionRole = .assigned
     var unexpectedTargetLabels: [String] = []
+    var showsEverywhereOpenWindowAccent = false
 
     var isRunning: Bool {
         application != nil
@@ -295,6 +268,7 @@ struct SwitcherItem {
 
 enum SwitcherItemCollectionRole: Equatable {
     case assigned
+    case everywhereWindow
     case unexpectedlyPresent
 }
 

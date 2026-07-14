@@ -107,11 +107,10 @@ final class LinkRoutingController: NSObject {
         allowFallback: Bool
     ) {
         let runningApplication = resolver.runningApplication(for: browser)
-        let usesCollectionWindows = configuration.effectiveBrowserOpeningMode == .collectionWindows ||
-            app.collectionWindowController.usesWindowPerCollectionBehavior(
-                id: browser.reference.id,
-                launchURL: browser.launchURL
-            )
+        let usesCollectionWindows = app.collectionWindowController.usesWindowPerCollectionBehavior(
+            id: browser.reference.id,
+            launchURL: browser.launchURL
+        )
         if usesCollectionWindows {
             openInCollectionWindow(
                 urls,

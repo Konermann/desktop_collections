@@ -176,6 +176,13 @@ final class SwitcherIconFlowView: NSView {
 }
 
 final class SwitcherIconView: NSView {
+    static let everywhereOpenWindowColor = NSColor(
+        calibratedRed: 0.08,
+        green: 0.24,
+        blue: 0.52,
+        alpha: 1
+    )
+
     var isSelected = false {
         didSet {
             needsDisplay = true
@@ -187,6 +194,11 @@ final class SwitcherIconView: NSView {
         }
     }
     var isUnexpectedlyPresent = false {
+        didSet {
+            needsDisplay = true
+        }
+    }
+    var showsEverywhereOpenWindowAccent = false {
         didSet {
             needsDisplay = true
         }
@@ -217,6 +229,15 @@ final class SwitcherIconView: NSView {
         super.draw(dirtyRect)
 
         let highlightRect = bounds.insetBy(dx: 3, dy: 3)
+        if showsEverywhereOpenWindowAccent {
+            Self.everywhereOpenWindowColor.withAlphaComponent(isSelected ? 0.24 : 0.16).setFill()
+            roundedPath(for: highlightRect, radius: 12).fill()
+            Self.everywhereOpenWindowColor.withAlphaComponent(0.82).setStroke()
+            let strokePath = roundedPath(for: highlightRect, radius: 12)
+            strokePath.lineWidth = 1
+            strokePath.stroke()
+        }
+
         if isSelected {
             NSColor.controlAccentColor.withAlphaComponent(isMisplaced ? 0.18 : 0.22).setFill()
             roundedPath(for: highlightRect, radius: 12).fill()

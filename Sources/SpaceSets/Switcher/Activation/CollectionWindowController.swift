@@ -26,12 +26,7 @@ final class CollectionWindowController {
         application: NSRunningApplication?,
         configuration: DesktopConfiguration
     ) -> CollectionWindowSwitcherPlan? {
-        let browser = configuration.effectiveBrowserOpeningMode == .collectionWindows ?
-            app.linkRoutingController.resolver.preferredBrowser(for: configuration) : nil
-        let usesConfiguredBrowser = browser.map {
-            represents(item: item, application: application, browser: $0)
-        } ?? false
-        guard usesWindowPerCollectionBehavior(item) || usesConfiguredBrowser else {
+        guard usesWindowPerCollectionBehavior(item) else {
             return nil
         }
 
@@ -51,7 +46,7 @@ final class CollectionWindowController {
             action: action,
             appID: item.id,
             appName: item.name,
-            launchURL: item.launchURL ?? browser?.launchURL,
+            launchURL: item.launchURL,
             configuration: configuration,
             application: application
         )
@@ -346,18 +341,6 @@ final class CollectionWindowController {
                 )
             )
         }
-    }
-
-    private func represents(
-        item: SwitcherItem,
-        application: NSRunningApplication?,
-        browser: LinkBrowserResolution
-    ) -> Bool {
-        let itemURL = item.launchURL ?? application?.bundleURL
-        if let itemURL {
-            return itemURL.standardizedFileURL.path == browser.launchURL.standardizedFileURL.path
-        }
-        return item.id.caseInsensitiveCompare(browser.reference.id) == .orderedSame
     }
 
     private func postNewWindowShortcut(

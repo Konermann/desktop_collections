@@ -60,7 +60,7 @@ enum CollectionWindowPolicy {
         let currentLocations = status.note.components(separatedBy: "\n").first ?? "Desktop unknown"
         return SwitcherAppPlacementStatus(
             isMisplaced: false,
-            note: "Running - \(currentLocations)",
+            note: "Running",
             detail: "\(appName) already has a window on \(currentLocations), but not in \(collectionName). Activating it creates a window in this collection."
         )
     }

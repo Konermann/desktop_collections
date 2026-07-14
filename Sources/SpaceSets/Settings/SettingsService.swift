@@ -174,13 +174,6 @@ final class SettingsService {
         current.configurations[configurationIndex].preferredBrowser = browser
     }
 
-    func setBrowserOpeningMode(_ mode: BrowserOpeningMode, configurationIndex: Int) throws {
-        guard current.configurations.indices.contains(configurationIndex) else {
-            throw SettingsMutationError.invalidCollectionIndex
-        }
-        current.configurations[configurationIndex].browserOpeningMode = mode
-    }
-
     func setLinkRoutingFallbackBrowser(_ browser: LinkBrowserReference?) {
         current.linkRoutingFallbackBrowser = browser
     }

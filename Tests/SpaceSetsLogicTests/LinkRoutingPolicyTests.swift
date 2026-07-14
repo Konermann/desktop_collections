@@ -186,7 +186,8 @@ func testCollectionWindowPlacementIsInformational() throws {
     )
 
     try expect(!status.isMisplaced, "window-per-collection apps on another desktop should not be marked red")
-    try expect(status.note == "Running - M1 D1", "the note should retain the current desktop without a move suggestion")
+    try expect(status.note == "Running", "the note should stay compact")
+    try expect(status.detail.contains("M1 D1"), "the tooltip detail should retain the current desktop")
     try expect(status.detail.contains("not in Work"), "the detail should explain that the current collection has no window")
 }
 

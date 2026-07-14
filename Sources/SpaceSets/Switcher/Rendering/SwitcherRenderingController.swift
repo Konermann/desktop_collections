@@ -259,7 +259,13 @@ final class SwitcherRenderingController {
                         app.collectionWindowController.usesWindowPerCollectionBehavior(item) ?
                         selectedConfiguration : nil
                     let basePlacementStatus: SwitcherAppPlacementStatus
-                    if let collectionWindowConfiguration {
+                    if item.showsEverywhereOpenWindowAccent {
+                        basePlacementStatus = SwitcherAppPlacementStatus(
+                            isMisplaced: false,
+                            note: "Running",
+                            detail: "\(item.name) is assigned to every collection and has an open shared window."
+                        )
+                    } else if let collectionWindowConfiguration {
                         basePlacementStatus = app.switcherCoordinator.placementController
                             .switcherPlacementStatusForRendering(
                                 item: item,

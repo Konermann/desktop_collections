@@ -21,6 +21,7 @@ final class SwitcherIconViewFactory {
             index == app.switcherCoordinator.selectedIndex
         tile.isMisplaced = placementStatus.isMisplaced
         tile.isUnexpectedlyPresent = isUnexpectedlyPresent
+        tile.showsEverywhereOpenWindowAccent = item.showsEverywhereOpenWindowAccent
         tile.onClick = { [weak self] in
             guard let self,
                   self.app.switcherCoordinator.rows.indices.contains(rowIndex) else {
@@ -86,6 +87,8 @@ final class SwitcherIconViewFactory {
             placementLabel.textColor = .systemRed
         } else if isUnexpectedlyPresent {
             placementLabel.textColor = .systemGreen
+        } else if item.showsEverywhereOpenWindowAccent {
+            placementLabel.textColor = SwitcherIconView.everywhereOpenWindowColor
         } else {
             placementLabel.textColor = .secondaryLabelColor
         }

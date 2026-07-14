@@ -11,6 +11,11 @@ struct SwitcherPlacementContext {
     var desktopLabelForNumber: (Int) -> String
 }
 
+struct SwitcherKnownWindows {
+    var ids: Set<WindowID>
+    var spaceIDs: Set<SpaceID>
+}
+
 final class SwitcherPlacementService {
     private struct WindowDiscovery {
         var ids: [WindowID]
@@ -133,16 +138,25 @@ final class SwitcherPlacementService {
         for application: NSRunningApplication,
         context: SwitcherPlacementContext
     ) -> Set<SpaceID> {
-        Set(knownWindowIDs(for: application, context: context).flatMap { windowID in
-            (try? context.spacesAPI.windowSpaces(windowID)) ?? []
-        })
+        knownWindows(for: application, context: context).spaceIDs
     }
 
     func knownWindowIDs(
         for application: NSRunningApplication,
         context: SwitcherPlacementContext
     ) -> Set<WindowID> {
-        Set(windowIDs(for: application, context: context))
+        knownWindows(for: application, context: context).ids
+    }
+
+    func knownWindows(
+        for application: NSRunningApplication,
+        context: SwitcherPlacementContext
+    ) -> SwitcherKnownWindows {
+        let ids = Set(windowIDs(for: application, context: context))
+        let spaceIDs = Set(ids.flatMap { windowID in
+            (try? context.spacesAPI.windowSpaces(windowID)) ?? []
+        })
+        return SwitcherKnownWindows(ids: ids, spaceIDs: spaceIDs)
     }
 
     func knownWindowIDs(
