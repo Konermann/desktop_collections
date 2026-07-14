@@ -135,10 +135,7 @@ final class SwitcherAssignmentRowsController {
         runningRecords: [SwitcherRunningAppRecord],
         emptyMessage: String = "No apps assigned."
     ) {
-        let bucket = NSStackView()
-        bucket.orientation = .vertical
-        bucket.alignment = .leading
-        bucket.spacing = 5
+        let bucket = intrinsicHeightVerticalStack(spacing: 5)
         bucket.translatesAutoresizingMaskIntoConstraints = false
 
         let collectionLabel = copyableLabel(title)

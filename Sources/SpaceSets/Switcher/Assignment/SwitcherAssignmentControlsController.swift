@@ -188,10 +188,7 @@ final class SwitcherAssignmentControlsController: NSObject {
     }
 
     func makeWindowPerCollectionSection() -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 7
+        let stack = intrinsicHeightVerticalStack(spacing: 7)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         stack.addArrangedSubview(sectionTitle("Window per Collection"))
@@ -219,10 +216,7 @@ final class SwitcherAssignmentControlsController: NSObject {
     }
 
     func makeSwitcherBlocklistSection() -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 7
+        let stack = intrinsicHeightVerticalStack(spacing: 7)
 
         stack.addArrangedSubview(sectionTitle("Hidden Switcher Apps"))
 
@@ -253,20 +247,14 @@ final class SwitcherAssignmentControlsController: NSObject {
         pickerRow.addArrangedSubview(refreshButton)
         stack.addArrangedSubview(pickerRow)
 
-        app.settingsUI.appSwitcher.blocklistStack = NSStackView()
-        app.settingsUI.appSwitcher.blocklistStack.orientation = .vertical
-        app.settingsUI.appSwitcher.blocklistStack.alignment = .leading
-        app.settingsUI.appSwitcher.blocklistStack.spacing = 4
+        app.settingsUI.appSwitcher.blocklistStack = intrinsicHeightVerticalStack(spacing: 4)
         stack.addArrangedSubview(app.settingsUI.appSwitcher.blocklistStack)
 
         return stack
     }
 
     func makeSwitcherAssignmentSection() -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 7
+        let stack = intrinsicHeightVerticalStack(spacing: 7)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         stack.addArrangedSubview(sectionTitle("Switcher App Collections"))
@@ -324,10 +312,7 @@ final class SwitcherAssignmentControlsController: NSObject {
         stack.addArrangedSubview(app.settingsUI.appSwitcher.assignmentCandidateGrid)
         app.settingsUI.appSwitcher.assignmentCandidateGrid.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
-        app.settingsUI.appSwitcher.assignmentStack = NSStackView()
-        app.settingsUI.appSwitcher.assignmentStack.orientation = .vertical
-        app.settingsUI.appSwitcher.assignmentStack.alignment = .leading
-        app.settingsUI.appSwitcher.assignmentStack.spacing = 12
+        app.settingsUI.appSwitcher.assignmentStack = intrinsicHeightVerticalStack(spacing: 12)
         stack.addArrangedSubview(app.settingsUI.appSwitcher.assignmentStack)
         app.settingsUI.appSwitcher.assignmentStack.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 

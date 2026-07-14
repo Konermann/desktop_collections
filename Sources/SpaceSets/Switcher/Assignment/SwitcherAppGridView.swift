@@ -288,6 +288,7 @@ final class SwitcherAppGridView: NSView {
         heightConstraint?.constant = height
         var ancestor = superview
         while let view = ancestor {
+            view.invalidateIntrinsicContentSize()
             view.needsLayout = true
             ancestor = view.superview
         }

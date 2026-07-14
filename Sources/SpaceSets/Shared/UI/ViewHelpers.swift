@@ -16,7 +16,9 @@ final class TabDocumentView: NSView {
 
     func preferredHeight(for width: CGFloat) -> CGFloat {
         let availableWidth = max(width - 32, 1)
+        contentStack?.invalidateIntrinsicContentSize()
         contentStack?.frame.size.width = availableWidth
+        contentStack?.needsLayout = true
         contentStack?.layoutSubtreeIfNeeded()
         return ceil((contentStack?.fittingSize.height ?? 0) + 32)
     }
@@ -153,10 +155,7 @@ func sectionTitle(_ title: String) -> NSTextField {
 }
 
 func makeTabStack() -> NSStackView {
-    let stack = NSStackView()
-    stack.orientation = .vertical
-    stack.alignment = .leading
-    stack.spacing = 12
+    let stack = intrinsicHeightVerticalStack(spacing: 12)
     stack.translatesAutoresizingMaskIntoConstraints = false
     return stack
 }
