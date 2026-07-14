@@ -138,6 +138,24 @@ final class SwitcherPlacementService {
         })
     }
 
+    func knownWindowIDs(
+        for application: NSRunningApplication,
+        in configuration: DesktopConfiguration,
+        context: SwitcherPlacementContext
+    ) -> Set<WindowID> {
+        let expectedSpaceIDs = targetSpaceIDs(for: configuration, context: context)
+        guard !expectedSpaceIDs.isEmpty else {
+            return []
+        }
+
+        return Set(windowIDs(for: application, context: context).filter { windowID in
+            guard let spaceIDs = try? context.spacesAPI.windowSpaces(windowID) else {
+                return false
+            }
+            return !Set(spaceIDs).isDisjoint(with: expectedSpaceIDs)
+        })
+    }
+
     private func cacheKey(
         application: NSRunningApplication,
         configuration: DesktopConfiguration

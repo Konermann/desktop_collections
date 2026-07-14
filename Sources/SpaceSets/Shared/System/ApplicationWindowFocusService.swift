@@ -1,30 +1,32 @@
 import ApplicationServices
 import CoreGraphics
+import Darwin
 import Foundation
 
-final class SwitcherWindowFocusService {
+final class ApplicationWindowFocusService {
     struct FocusToken {
         fileprivate let applicationElement: AXUIElement
         fileprivate let windowElement: AXUIElement?
         let displayID: String?
     }
 
+    private typealias AXUIElementGetWindowFunction = @convention(c) (
+        AXUIElement,
+        UnsafeMutablePointer<CGWindowID>
+    ) -> AXError
+
+    private let getWindowID: AXUIElementGetWindowFunction?
+
+    init() {
+        let processHandle = UnsafeMutableRawPointer(bitPattern: -2)
+        getWindowID = dlsym(processHandle, "_AXUIElementGetWindow").map {
+            unsafeBitCast($0, to: AXUIElementGetWindowFunction.self)
+        }
+    }
+
     func capture(processID: pid_t, displays: [DisplayInfo]) -> FocusToken {
         let applicationElement = AXUIElementCreateApplication(processID)
-        var value: CFTypeRef?
-        let result = AXUIElementCopyAttributeValue(
-            applicationElement,
-            kAXFocusedWindowAttribute as CFString,
-            &value
-        )
-        let windowElement: AXUIElement?
-        if result == .success,
-           let value,
-           CFGetTypeID(value) == AXUIElementGetTypeID() {
-            windowElement = (value as! AXUIElement)
-        } else {
-            windowElement = nil
-        }
+        let windowElement = focusedWindow(of: applicationElement)
         return FocusToken(
             applicationElement: applicationElement,
             windowElement: windowElement,
@@ -32,11 +34,30 @@ final class SwitcherWindowFocusService {
         )
     }
 
+    func focusWindow(processID: pid_t, matching windowIDs: Set<WindowID>) -> Bool {
+        guard !windowIDs.isEmpty else {
+            return false
+        }
+
+        let applicationElement = AXUIElementCreateApplication(processID)
+        guard let window = windows(of: applicationElement).first(where: { element in
+            windowID(for: element).map(windowIDs.contains) == true
+        }) else {
+            return false
+        }
+
+        return focus(applicationElement: applicationElement, windowElement: window)
+    }
+
     func restore(_ token: FocusToken) -> Bool {
+        focus(applicationElement: token.applicationElement, windowElement: token.windowElement)
+    }
+
+    private func focus(applicationElement: AXUIElement, windowElement: AXUIElement?) -> Bool {
         var restoredWindow = false
-        if let windowElement = token.windowElement {
+        if let windowElement {
             let selectedWindow = AXUIElementSetAttributeValue(
-                token.applicationElement,
+                applicationElement,
                 kAXFocusedWindowAttribute as CFString,
                 windowElement
             ) == .success
@@ -53,11 +74,52 @@ final class SwitcherWindowFocusService {
         }
 
         let focusedApplication = AXUIElementSetAttributeValue(
-            token.applicationElement,
+            applicationElement,
             kAXFrontmostAttribute as CFString,
             kCFBooleanTrue
         ) == .success
         return restoredWindow || focusedApplication
+    }
+
+    private func focusedWindow(of applicationElement: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            applicationElement,
+            kAXFocusedWindowAttribute as CFString,
+            &value
+        ) == .success,
+              let value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        return (value as! AXUIElement)
+    }
+
+    private func windows(of applicationElement: AXUIElement) -> [AXUIElement] {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            applicationElement,
+            kAXWindowsAttribute as CFString,
+            &value
+        ) == .success,
+              let windows = value as? [AXUIElement] else {
+            return []
+        }
+        return windows
+    }
+
+    private func windowID(for window: AXUIElement) -> WindowID? {
+        var value: CFTypeRef?
+        if AXUIElementCopyAttributeValue(window, "AXWindowNumber" as CFString, &value) == .success,
+           let number = value as? NSNumber {
+            return number.uint32Value
+        }
+
+        guard let getWindowID else {
+            return nil
+        }
+        var windowID = CGWindowID(0)
+        return getWindowID(window, &windowID) == .success ? windowID : nil
     }
 
     private func displayID(for window: AXUIElement, displays: [DisplayInfo]) -> String? {

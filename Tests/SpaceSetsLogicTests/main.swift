@@ -27,6 +27,8 @@ do {
     try suite.run("browser classifier rejects Chrome web apps", testBrowserApplicationClassifierRejectsChromeWebApps)
     try suite.run("browser classifier accepts full and Parall browsers", testBrowserApplicationClassifierAcceptsFullAndParallBrowsers)
     try suite.run("link routing reuses running process", testLinkRoutingUsesRunningProcessBeforeLaunching)
+    try suite.run("collection browser window actions", testCollectionBrowserWindowActions)
+    try suite.run("collection browser new-window arguments", testCollectionBrowserNewWindowArguments)
     try suite.run("switcher transition repairs only mismatched displays", testSwitcherTransitionRepairsOnlyMismatchedDisplays)
     try suite.run("switcher transition repairs displays with missing maps", testSwitcherTransitionRepairsDisplaysWithMissingMaps)
     try suite.run("switcher transition preserves selected window display", testSwitcherTransitionPreservesSelectedWindowDisplay)

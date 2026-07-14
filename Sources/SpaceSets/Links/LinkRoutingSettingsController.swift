@@ -162,18 +162,28 @@ final class LinkRoutingSettingsController: NSObject {
         _ configuration: DesktopConfiguration,
         browsers: [LinkBrowserResolution]
     ) -> NSView {
-        let row = horizontalRow()
-        let label = copyableLabel(configuration.name)
-        label.lineBreakMode = .byTruncatingTail
-        label.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        label.toolTip = "Choose an exact browser app for this collection or keep the global automatic behavior."
+        let block = NSStackView()
+        block.orientation = .vertical
+        block.alignment = .leading
+        block.spacing = 5
+
+        let collectionLabel = copyableLabel(configuration.name)
+        collectionLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        collectionLabel.lineBreakMode = .byTruncatingTail
+        block.addArrangedSubview(collectionLabel)
+
+        let browserRow = horizontalRow()
+        let browserLabel = copyableLabel("Browser")
+        browserLabel.alignment = .right
+        browserLabel.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        browserLabel.toolTip = "Choose an exact browser app for this collection or keep the global automatic behavior."
 
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)
         popup.identifier = NSUserInterfaceItemIdentifier(configuration.id.uuidString)
         popup.widthAnchor.constraint(equalToConstant: 360).isActive = true
         popup.target = self
         popup.action = #selector(changeCollectionBrowser(_:))
-        popup.toolTip = label.toolTip
+        popup.toolTip = browserLabel.toolTip
 
         let automaticBrowser = app.linkRoutingController.resolver.automaticBrowser(for: configuration)
         let automaticTitle = automaticBrowser.map { "Automatic (\($0.reference.name))" } ?? "Automatic"
@@ -205,9 +215,33 @@ final class LinkRoutingSettingsController: NSObject {
         }
         popupReferencesByCollection[configuration.id] = referencesByKey
 
-        row.addArrangedSubview(label)
-        row.addArrangedSubview(popup)
-        return row
+        browserRow.addArrangedSubview(browserLabel)
+        browserRow.addArrangedSubview(popup)
+        block.addArrangedSubview(browserRow)
+
+        let modeRow = horizontalRow()
+        let modeLabel = copyableLabel("Opening")
+        modeLabel.alignment = .right
+        modeLabel.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        modeLabel.toolTip = "Choose whether this collection uses a separate browser app or a window in one shared browser process."
+        let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        modePopup.identifier = NSUserInterfaceItemIdentifier(configuration.id.uuidString)
+        modePopup.widthAnchor.constraint(equalToConstant: 360).isActive = true
+        modePopup.target = self
+        modePopup.action = #selector(changeCollectionBrowserOpeningMode(_:))
+        modePopup.toolTip = modeLabel.toolTip
+        for mode in BrowserOpeningMode.allCases {
+            modePopup.addItem(withTitle: mode.title)
+            modePopup.lastItem?.representedObject = mode.rawValue
+        }
+        selectPopupItem(
+            representedBy: configuration.effectiveBrowserOpeningMode.rawValue,
+            in: modePopup
+        )
+        modeRow.addArrangedSubview(modeLabel)
+        modeRow.addArrangedSubview(modePopup)
+        block.addArrangedSubview(modeRow)
+        return block
     }
 
     @objc private func toggleLinkRouting(_ sender: NSSwitch) {
@@ -257,6 +291,24 @@ final class LinkRoutingSettingsController: NSObject {
             } ?? "\(collectionName) now uses automatic browser routing.")
         } catch {
             app.setStatus("Could not update the collection browser.", isError: true)
+        }
+    }
+
+    @objc private func changeCollectionBrowserOpeningMode(_ sender: NSPopUpButton) {
+        guard let identifier = sender.identifier?.rawValue,
+              let configurationID = UUID(uuidString: identifier),
+              let index = app.settings.configurations.firstIndex(where: { $0.id == configurationID }),
+              let rawValue = sender.selectedItem?.representedObject as? String,
+              let mode = BrowserOpeningMode(rawValue: rawValue) else {
+            return
+        }
+
+        do {
+            try app.settingsService.setBrowserOpeningMode(mode, configurationIndex: index)
+            app.saveSettings()
+            app.setStatus(mode.statusText)
+        } catch {
+            app.setStatus("Could not update the browser opening mode.", isError: true)
         }
     }
 

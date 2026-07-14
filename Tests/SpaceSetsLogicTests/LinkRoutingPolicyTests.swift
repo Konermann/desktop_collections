@@ -110,6 +110,71 @@ func testLinkRoutingUsesRunningProcessBeforeLaunching() throws {
     )
 }
 
+func testCollectionBrowserWindowActions() throws {
+    try expect(
+        CollectionBrowserWindowPolicy.action(
+            mode: .separateApplications,
+            hasRunningApplication: true,
+            windowPresence: .absent,
+            hasVisibleWindow: true
+        ) == .standardApplication,
+        "the existing browser mode should keep normal app activation"
+    )
+    try expect(
+        CollectionBrowserWindowPolicy.action(
+            mode: .collectionWindows,
+            hasRunningApplication: false,
+            windowPresence: .absent,
+            hasVisibleWindow: false
+        ) == .launchApplication,
+        "a stopped shared browser should launch once"
+    )
+    try expect(
+        CollectionBrowserWindowPolicy.action(
+            mode: .collectionWindows,
+            hasRunningApplication: true,
+            windowPresence: .absent,
+            hasVisibleWindow: true
+        ) == .createWindow,
+        "a running shared browser without a collection window should create one"
+    )
+    try expect(
+        CollectionBrowserWindowPolicy.action(
+            mode: .collectionWindows,
+            hasRunningApplication: true,
+            windowPresence: .present,
+            hasVisibleWindow: true
+        ) == .reuseWindow,
+        "a browser window already on the collection should be reused"
+    )
+}
+
+func testCollectionBrowserNewWindowArguments() throws {
+    let first = URL(string: "https://example.com/one")!
+    let second = URL(string: "https://example.com/two")!
+    try expect(
+        CollectionBrowserWindowPolicy.newWindowArguments(
+            family: "chrome",
+            urls: [first, second]
+        ) == ["--new-window", first.absoluteString, second.absoluteString],
+        "Chromium browsers should receive URLs in one new-window command"
+    )
+    try expect(
+        CollectionBrowserWindowPolicy.newWindowArguments(
+            family: "firefox",
+            urls: [first, second]
+        ) == ["-new-window", first.absoluteString, "-new-tab", second.absoluteString],
+        "Firefox browsers should create one window and place remaining URLs in tabs"
+    )
+    try expect(
+        CollectionBrowserWindowPolicy.newWindowArguments(
+            family: "safari",
+            urls: [first]
+        ) == nil,
+        "unsupported browser command lines should use the generic new-window fallback"
+    )
+}
+
 private func browserCandidate(
     _ id: String,
     _ name: String,

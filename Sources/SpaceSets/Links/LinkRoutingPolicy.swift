@@ -72,6 +72,60 @@ enum LinkRoutingPolicy {
     }
 }
 
+enum CollectionBrowserWindowAction: Equatable {
+    case standardApplication
+    case launchApplication
+    case createWindow
+    case reuseWindow
+}
+
+enum CollectionBrowserWindowPolicy {
+    static func action(
+        mode: BrowserOpeningMode,
+        hasRunningApplication: Bool,
+        windowPresence: SwitcherCollectionWindowPresence,
+        hasVisibleWindow: Bool
+    ) -> CollectionBrowserWindowAction {
+        guard mode == .collectionWindows else {
+            return .standardApplication
+        }
+        guard hasRunningApplication else {
+            return .launchApplication
+        }
+
+        switch windowPresence {
+        case .present:
+            return .reuseWindow
+        case .absent:
+            return .createWindow
+        case .unknown:
+            return hasVisibleWindow ? .reuseWindow : .createWindow
+        }
+    }
+
+    static func newWindowArguments(family: String, urls: [URL]) -> [String]? {
+        guard let firstURL = urls.first?.absoluteString else {
+            return nil
+        }
+
+        let chromiumFamilies: Set<String> = ["brave", "chrome", "edge", "opera", "vivaldi"]
+        if chromiumFamilies.contains(family) {
+            return ["--new-window"] + urls.map(\.absoluteString)
+        }
+
+        let firefoxFamilies: Set<String> = ["firefox", "librewolf", "waterfox", "zen"]
+        if firefoxFamilies.contains(family) {
+            var arguments = ["-new-window", firstURL]
+            for url in urls.dropFirst() {
+                arguments.append(contentsOf: ["-new-tab", url.absoluteString])
+            }
+            return arguments
+        }
+
+        return nil
+    }
+}
+
 enum BrowserApplicationClassifier {
     private static let chromiumAppModeKeys: Set<String> = [
         "CrAppModeShortcutID",

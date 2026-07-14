@@ -3,7 +3,7 @@ import Foundation
 
 final class SwitcherTransitionController {
     private unowned let app: AppCoordinator
-    private let windowFocusService = SwitcherWindowFocusService()
+    private let windowFocusService = ApplicationWindowFocusService()
     private var generation = 0
     private let pollInterval: TimeInterval = 0.04
 
@@ -246,7 +246,7 @@ final class SwitcherTransitionController {
         configuration: DesktopConfiguration,
         targets: [SwitcherDisplaySpaceTarget],
         plan: SwitcherSpaceTransitionPlan,
-        focusToken: SwitcherWindowFocusService.FocusToken,
+        focusToken: ApplicationWindowFocusService.FocusToken,
         token: Int,
         settleNotBefore: Date,
         deadline: Date
@@ -291,7 +291,7 @@ final class SwitcherTransitionController {
         configuration: DesktopConfiguration,
         targets: [SwitcherDisplaySpaceTarget],
         plan: SwitcherSpaceTransitionPlan,
-        focusToken: SwitcherWindowFocusService.FocusToken,
+        focusToken: ApplicationWindowFocusService.FocusToken,
         switchError: Error?,
         token: Int
     ) {
