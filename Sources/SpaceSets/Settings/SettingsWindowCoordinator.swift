@@ -46,6 +46,16 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
         }
     }
 
+    func windowDidResize(_ notification: Notification) {
+        guard app.window?.isVisible == true,
+              !app.settingsUI.isCalculatingSettingsWindowSize else {
+            return
+        }
+
+        layoutController.preserveSelectedSettingsTabScrollPosition(restorePasses: 2)
+        scheduleSettingsTabLayout()
+    }
+
     func installSettingsWindowMouseMonitor() {
         if let settingsWindowMouseMonitor = app.settingsUI.settingsWindowMouseMonitor {
             NSEvent.removeMonitor(settingsWindowMouseMonitor)

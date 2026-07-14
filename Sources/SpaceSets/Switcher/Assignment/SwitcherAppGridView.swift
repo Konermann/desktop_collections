@@ -286,8 +286,12 @@ final class SwitcherAppGridView: NSView {
         }
 
         heightConstraint?.constant = height
-        superview?.needsLayout = true
-        superview?.superview?.needsLayout = true
+        var ancestor = superview
+        while let view = ancestor {
+            view.needsLayout = true
+            ancestor = view.superview
+        }
+        (enclosingScrollView as? TabScrollView)?.scheduleDocumentRelayout()
     }
 
 }

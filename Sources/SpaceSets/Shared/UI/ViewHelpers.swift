@@ -23,9 +23,26 @@ final class TabDocumentView: NSView {
 }
 
 final class TabScrollView: NSScrollView {
+    private var isDocumentRelayoutScheduled = false
+
     override func layout() {
         super.layout()
         relayoutDocument()
+    }
+
+    func scheduleDocumentRelayout() {
+        guard !isDocumentRelayoutScheduled else {
+            return
+        }
+
+        isDocumentRelayoutScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            self.isDocumentRelayoutScheduled = false
+            self.relayoutDocument()
+        }
     }
 
     func relayoutDocument() {
@@ -34,9 +51,26 @@ final class TabScrollView: NSScrollView {
         }
 
         let width = max(contentView.bounds.width, 1)
-        let height = max(contentView.bounds.height, document.preferredHeight(for: width))
-        document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let provisionalHeight = max(document.frame.height, contentView.bounds.height)
+        if abs(document.frame.width - width) > 0.5 {
+            document.frame = NSRect(x: 0, y: 0, width: width, height: provisionalHeight)
+        }
+        document.needsLayout = true
         document.layoutSubtreeIfNeeded()
+
+        var height = max(contentView.bounds.height, document.preferredHeight(for: width))
+        document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        document.needsLayout = true
+        document.layoutSubtreeIfNeeded()
+
+        let settledHeight = max(contentView.bounds.height, document.preferredHeight(for: width))
+        if abs(settledHeight - height) > 0.5 {
+            height = settledHeight
+            document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+            document.layoutSubtreeIfNeeded()
+        }
+
+        reflectScrolledClipView(contentView)
         document.needsDisplay = true
         contentView.needsDisplay = true
         needsDisplay = true
