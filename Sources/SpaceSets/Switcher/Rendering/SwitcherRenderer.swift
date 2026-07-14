@@ -4,7 +4,7 @@ import Foundation
 final class SwitcherRenderer {
     var panel: SwitcherPanel?
     var stack: NSStackView?
-    var titleOverlayView: NSView?
+    var titleOverlayView: SwitcherPassThroughOverlayView?
     var containerWidthConstraint: NSLayoutConstraint?
     var containerHeightConstraint: NSLayoutConstraint?
 

@@ -117,8 +117,75 @@ final class SwitcherLabelField: NSTextField {
 }
 
 final class SwitcherPassThroughOverlayView: NSView {
+    struct Connection {
+        var source: NSView
+        var destination: NSView
+    }
+
+    var connections: [Connection] = [] {
+        didSet {
+            needsDisplay = true
+        }
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
+    }
+
+    override func layout() {
+        super.layout()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+
+        SwitcherIconView.everywhereOpenWindowColor.withAlphaComponent(0.72).setStroke()
+        for connection in connections {
+            guard connection.source.window === window,
+                  connection.destination.window === window else {
+                continue
+            }
+
+            let sourceRect = convert(connection.source.bounds, from: connection.source)
+            let destinationRect = convert(connection.destination.bounds, from: connection.destination)
+            let endpoints = closestVerticalEndpoints(sourceRect, destinationRect)
+            let verticalDistance = endpoints.destination.y - endpoints.source.y
+            let path = NSBezierPath()
+            path.move(to: endpoints.source)
+            path.curve(
+                to: endpoints.destination,
+                controlPoint1: NSPoint(
+                    x: endpoints.source.x,
+                    y: endpoints.source.y + verticalDistance * 0.42
+                ),
+                controlPoint2: NSPoint(
+                    x: endpoints.destination.x,
+                    y: endpoints.destination.y - verticalDistance * 0.42
+                )
+            )
+            path.lineWidth = 2.5
+            path.lineCapStyle = .round
+            path.stroke()
+        }
+    }
+
+    private func closestVerticalEndpoints(
+        _ sourceRect: NSRect,
+        _ destinationRect: NSRect
+    ) -> (source: NSPoint, destination: NSPoint) {
+        let sourceAboveDestination = abs(sourceRect.minY - destinationRect.maxY) <
+            abs(sourceRect.maxY - destinationRect.minY)
+        if sourceAboveDestination {
+            return (
+                NSPoint(x: sourceRect.midX, y: sourceRect.minY),
+                NSPoint(x: destinationRect.midX, y: destinationRect.maxY)
+            )
+        }
+        return (
+            NSPoint(x: sourceRect.midX, y: sourceRect.maxY),
+            NSPoint(x: destinationRect.midX, y: destinationRect.minY)
+        )
     }
 }
 

@@ -2,12 +2,20 @@ import AppKit
 import Foundation
 
 final class SwitcherRenderingController {
+    private struct RenderedSwitcherIcon {
+        var key: String
+        var view: NSView
+        var usesWindowPerCollection: Bool
+    }
+
     private struct RenderedSwitcherRow {
         var view: NSView
         var titlePlaceholder: NSTextField
         var titleText: String
         var title: NSAttributedString
         var isCurrent: Bool
+        var isQuickAccess: Bool
+        var icons: [RenderedSwitcherIcon]
     }
 
     private unowned let app: AppCoordinator
@@ -61,6 +69,7 @@ final class SwitcherRenderingController {
         for renderedRow in renderedRows {
             addSwitcherTitleOverlay(for: renderedRow)
         }
+        updateSwitcherConnectionLines(for: renderedRows)
     }
 
     func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
@@ -214,6 +223,7 @@ final class SwitcherRenderingController {
             rowStack.spacing = 5
 
             let appearance = isCurrentRow ? metrics.currentAppearance : metrics.neighborAppearance
+            var renderedIcons: [RenderedSwitcherIcon] = []
             let titleText = switcherCollectionTitleText(for: row)
             let titleValue = switcherCollectionTitle(for: row, appearance: appearance)
             let title = SwitcherLabelField(labelWithString: titleText)
@@ -296,8 +306,14 @@ final class SwitcherRenderingController {
                         among: row.items
                     )
                     let quickAccessRunningScale: CGFloat = row.isEverywhereRow && item.isRunning ? 1.10 : 1
-                    let iconScale = min(1.25, max(0.90, usageScale * quickAccessRunningScale))
-                    iconFlow.addSubview(iconViewFactory.makeSwitcherIcon(
+                    let iconScale = min(
+                        SwitcherUsageSizingPolicy.maximumScale,
+                        max(
+                            SwitcherUsageSizingPolicy.minimumScale,
+                            usageScale * quickAccessRunningScale
+                        )
+                    )
+                    let iconView = iconViewFactory.makeSwitcherIcon(
                         item: item,
                         index: index,
                         rowIndex: rowIndex,
@@ -308,6 +324,13 @@ final class SwitcherRenderingController {
                         showsOpenWindowAccent: showsOpenWindowAccent,
                         iconScale: iconScale,
                         appearance: appearance
+                    )
+                    iconFlow.addSubview(iconView)
+                    renderedIcons.append(RenderedSwitcherIcon(
+                        key: item.dedupeKey,
+                        view: iconView,
+                        usesWindowPerCollection: app.collectionWindowController
+                            .usesWindowPerCollectionBehavior(item)
                     ))
                 }
             }
@@ -317,8 +340,33 @@ final class SwitcherRenderingController {
                 titlePlaceholder: title,
                 titleText: titleText,
                 title: titleValue,
-                isCurrent: isCurrentRow
+                isCurrent: isCurrentRow,
+                isQuickAccess: row.isEverywhereRow,
+                icons: renderedIcons
             )
+        }
+    }
+
+    private func updateSwitcherConnectionLines(for rows: [RenderedSwitcherRow]) {
+        guard let overlay = app.switcherCoordinator.renderer.titleOverlayView else {
+            return
+        }
+
+        let quickAccessIcons = rows
+            .filter(\.isQuickAccess)
+            .flatMap(\.icons)
+            .filter(\.usesWindowPerCollection)
+        let collectionIconsByKey = Dictionary(grouping: rows
+            .filter { !$0.isQuickAccess }
+            .flatMap(\.icons), by: \.key)
+
+        overlay.connections = quickAccessIcons.flatMap { quickAccessIcon in
+            (collectionIconsByKey[quickAccessIcon.key] ?? []).map { collectionIcon in
+                SwitcherPassThroughOverlayView.Connection(
+                    source: quickAccessIcon.view,
+                    destination: collectionIcon.view
+                )
+            }
         }
     }
 

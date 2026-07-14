@@ -1,6 +1,8 @@
 import Foundation
 
 func testSwitcherUsageSizingStaysBounded() throws {
+    try expect(SwitcherUsageSizingPolicy.minimumScale == 0.70, "usage sizing should shrink to 0.70x")
+    try expect(SwitcherUsageSizingPolicy.maximumScale == 1.30, "usage sizing should grow to 1.30x")
     try expect(
         SwitcherUsageSizingPolicy.scale(usageCount: 0, maximumUsageCount: 0) == 1,
         "icons should keep their normal size before usage has been recorded"

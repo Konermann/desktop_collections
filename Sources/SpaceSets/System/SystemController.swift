@@ -183,7 +183,7 @@ final class SystemController: NSObject {
         stack.addArrangedSubview(switchRow(
             "Adapt App Icon Size to Usage",
             switchControl: app.settingsUI.appSwitcher.adaptiveAppSizingSwitch,
-            toolTip: "On by default. Frequently used app icons grow and less-used icons shrink within a fixed 0.90x to 1.15x range."
+            toolTip: "On by default. Frequently used app icons grow and less-used icons shrink within a fixed 0.70x to 1.30x range."
         ))
 
         app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch = settingsSwitch(

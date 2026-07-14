@@ -1,8 +1,8 @@
 import Foundation
 
 enum SwitcherUsageSizingPolicy {
-    static let minimumScale: CGFloat = 0.90
-    static let maximumScale: CGFloat = 1.15
+    static let minimumScale: CGFloat = 0.70
+    static let maximumScale: CGFloat = 1.30
     static let maximumTrackedApps = 256
     static let countDecayThreshold = 1_000
 
