@@ -107,6 +107,7 @@ final class SwitcherAppGridItemView: NSView {
 
         imageView.image = item.icon
         imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.alphaValue = item.isRunning ? 1 : 0.55
         addSubview(imageView)
 
         titleField.stringValue = item.title

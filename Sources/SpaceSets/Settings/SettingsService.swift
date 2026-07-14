@@ -274,10 +274,6 @@ final class SettingsService {
         }
     }
 
-    func isSwitcherApplicationAssignedToEveryCollection(_ id: String, everyCollectionKey: String) -> Bool {
-        (current.switcherCollectionApps?[everyCollectionKey] ?? []).contains { $0.id == id }
-    }
-
     func isSwitcherApplicationWindowPerCollection(_ id: String) -> Bool {
         (current.switcherWindowPerCollectionApps ?? []).contains { $0.id == id }
     }
@@ -303,10 +299,10 @@ final class SettingsService {
     func addSwitcherApplication(
         _ entry: SwitcherKnownApp,
         toCollectionKey collectionKey: String,
-        everyCollectionKey: String
+        quickAccessKey: String
     ) throws -> Bool {
         let validCollectionIDs = Set(current.configurations.map { $0.id.uuidString })
-        guard collectionKey == everyCollectionKey || validCollectionIDs.contains(collectionKey) else {
+        guard collectionKey == quickAccessKey || validCollectionIDs.contains(collectionKey) else {
             throw SettingsMutationError.invalidCollectionKey
         }
 
@@ -322,19 +318,6 @@ final class SettingsService {
 
         knownByID[entry.id] = entry
         collectionApps[collectionKey] = knownByID.values.sorted(by: Self.sortSwitcherKnownApps)
-        if collectionKey == everyCollectionKey {
-            for key in validCollectionIDs {
-                guard var entries = collectionApps[key] else {
-                    continue
-                }
-                entries.removeAll { $0.id == entry.id }
-                if entries.isEmpty {
-                    collectionApps.removeValue(forKey: key)
-                } else {
-                    collectionApps[key] = entries.sorted(by: Self.sortSwitcherKnownApps)
-                }
-            }
-        }
         current.switcherCollectionApps = collectionApps
         return true
     }
@@ -342,10 +325,10 @@ final class SettingsService {
     func removeSwitcherApplication(
         id: String,
         fromCollectionKey collectionKey: String,
-        everyCollectionKey: String
+        quickAccessKey: String
     ) throws -> SwitcherKnownApp? {
         let validCollectionIDs = Set(current.configurations.map { $0.id.uuidString })
-        guard collectionKey == everyCollectionKey || validCollectionIDs.contains(collectionKey) else {
+        guard collectionKey == quickAccessKey || validCollectionIDs.contains(collectionKey) else {
             throw SettingsMutationError.invalidCollectionKey
         }
 

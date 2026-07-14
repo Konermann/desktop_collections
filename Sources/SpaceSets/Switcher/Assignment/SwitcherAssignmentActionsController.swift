@@ -14,38 +14,25 @@ final class SwitcherAssignmentActionsController: NSObject {
             return
         }
 
-        var collectionKeys = app.switcherCoordinator.assignmentRowsController.selectedSwitcherAssignmentCollectionKeys()
+        let collectionKeys = app.switcherCoordinator.assignmentRowsController.selectedSwitcherAssignmentCollectionKeys()
         guard !collectionKeys.isEmpty else {
             app.setStatus("Check at least one collection target first.", isError: true)
             return
         }
 
-        if collectionKeys.contains(AppCoordinator.switcherEveryCollectionKey) {
-            collectionKeys = [AppCoordinator.switcherEveryCollectionKey]
-        }
         let targetNames = collectionKeys
             .map(app.switcherCoordinator.assignmentRowsController.switcherAssignmentTargetName)
             .joined(separator: ", ")
 
         var addedCount = 0
         var duplicateCount = 0
-        var skippedSharedNames: [String] = []
         for entry in entries {
-            if collectionKeys != [AppCoordinator.switcherEveryCollectionKey],
-               app.settingsService.isSwitcherApplicationAssignedToEveryCollection(
-                   entry.id,
-                   everyCollectionKey: AppCoordinator.switcherEveryCollectionKey
-               ) {
-                skippedSharedNames.append(entry.name)
-                continue
-            }
-
             for collectionKey in collectionKeys {
                 do {
                     if try app.settingsService.addSwitcherApplication(
                         entry,
                         toCollectionKey: collectionKey,
-                        everyCollectionKey: AppCoordinator.switcherEveryCollectionKey
+                        quickAccessKey: AppCoordinator.switcherQuickAccessKey
                     ) {
                         addedCount += 1
                     } else {
@@ -68,8 +55,6 @@ final class SwitcherAssignmentActionsController: NSObject {
 
         if addedCount > 0 {
             app.setStatus("Added \(entries.count) highlighted app\(entries.count == 1 ? "" : "s") to \(targetNames).")
-        } else if !skippedSharedNames.isEmpty {
-            app.setStatus("\(skippedSharedNames.joined(separator: ", ")) already \(skippedSharedNames.count == 1 ? "is" : "are") assigned to Every Collection.", isError: true)
         } else if duplicateCount > 0 {
             app.setStatus("Highlighted app\(entries.count == 1 ? "" : "s") already assigned to the selected target\(collectionKeys.count == 1 ? "" : "s").")
         } else {
@@ -192,7 +177,7 @@ final class SwitcherAssignmentActionsController: NSObject {
             removedEntry = try app.settingsService.removeSwitcherApplication(
                 id: appID,
                 fromCollectionKey: collectionKey,
-                everyCollectionKey: AppCoordinator.switcherEveryCollectionKey
+                quickAccessKey: AppCoordinator.switcherQuickAccessKey
             )
         } catch {
             removedEntry = nil

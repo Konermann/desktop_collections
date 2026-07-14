@@ -259,7 +259,7 @@ func testSettingsServiceBrowserPreference() throws {
     try expect(service.current.linkRoutingUseAnyAssignedBrowserFallback == false, "assigned browser fallback choice should persist")
 }
 
-func testSettingsServiceEveryCollectionAssignmentWins() throws {
+func testSettingsQuickAccessAndCollectionAssignmentsCoexist() throws {
     let firstID = UUID(uuidString: "77777777-7777-7777-7777-777777777777")!
     let secondID = UUID(uuidString: "88888888-8888-8888-8888-888888888888")!
     let service = SettingsService()
@@ -275,17 +275,16 @@ func testSettingsServiceEveryCollectionAssignmentWins() throws {
     let didAddNormal = try service.addSwitcherApplication(
         app,
         toCollectionKey: firstID.uuidString,
-        everyCollectionKey: "__every__"
+        quickAccessKey: "__every__"
     )
     let didAddEverywhere = try service.addSwitcherApplication(
         app,
         toCollectionKey: "__every__",
-        everyCollectionKey: "__every__"
+        quickAccessKey: "__every__"
     )
     try expect(didAddNormal, "app should be added to a normal collection")
-    try expect(didAddEverywhere, "app should then be movable to every collection")
+    try expect(didAddEverywhere, "app should also be added to quick access")
 
-    try expect(service.current.switcherCollectionApps?[firstID.uuidString]?.isEmpty != false, "every collection assignment should remove normal assignment")
-    try expect(service.current.switcherCollectionApps?["__every__"] == [app], "every collection assignment should store the app once")
-    try expect(service.isSwitcherApplicationAssignedToEveryCollection("code", everyCollectionKey: "__every__"), "service should detect every collection assignments")
+    try expect(service.current.switcherCollectionApps?[firstID.uuidString] == [app], "quick access should preserve the normal collection assignment")
+    try expect(service.current.switcherCollectionApps?["__every__"] == [app], "quick access should store its own membership")
 }

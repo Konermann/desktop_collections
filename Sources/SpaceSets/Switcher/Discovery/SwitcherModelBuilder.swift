@@ -18,7 +18,7 @@ struct SwitcherModelBuilder {
     var includeBlocked: Bool
     var runningItems: [SwitcherModelRunningItem]
     var everywhereMode: SwitcherEverywhereAppsDisplayMode
-    var everyCollectionKey: String
+    var quickAccessKey: String
     var everywhereConfiguration: DesktopConfiguration
     var itemForStoredApp: (SwitcherKnownApp, SwitcherModelRunningItem?) -> SwitcherItem
     var sortItems: (SwitcherItem, SwitcherItem) -> Bool
@@ -28,12 +28,11 @@ struct SwitcherModelBuilder {
 
     func buildModel() -> SwitcherCollectionModel {
         let validCollectionIDs = Set(configurations.map { $0.id.uuidString })
-        let sharedEntries = (collectionApps[everyCollectionKey] ?? [])
+        let sharedEntries = (collectionApps[quickAccessKey] ?? [])
             .filter(shouldIncludeStoredApp)
         let sharedItems = storedItems(for: sharedEntries)
-        let sharedIDs = Set(sharedEntries.map(\.id))
         let globallyAssignedIDs = Set(collectionApps.flatMap { item in
-            item.key == everyCollectionKey || validCollectionIDs.contains(item.key) ?
+            item.key == quickAccessKey || validCollectionIDs.contains(item.key) ?
                 item.value.map(\.id) :
                 []
         })
@@ -55,11 +54,11 @@ struct SwitcherModelBuilder {
 
         for (configurationIndex, configuration) in configurations.enumerated() {
             let collectionEntries = (collectionApps[configuration.id.uuidString] ?? [])
-                .filter { !sharedIDs.contains($0.id) }
                 .filter(shouldIncludeStoredApp)
-            let mergedSharedEntries = everywhereMode == .mergedIntoCollections ? sharedEntries : []
-            let assignedEntries = collectionEntries + mergedSharedEntries
-            var itemsByKey = itemsByDedupeKey(for: assignedEntries)
+            var itemsByKey = itemsByDedupeKey(for: collectionEntries)
+            if everywhereMode == .mergedIntoCollections {
+                insertEverywhereMirrors(sharedEntries, into: &itemsByKey)
+            }
 
             if configurationIndex == 0 {
                 for runningItem in unknownItems {
@@ -88,10 +87,27 @@ struct SwitcherModelBuilder {
     private func itemsByDedupeKey(for entries: [SwitcherKnownApp]) -> [String: SwitcherItem] {
         var itemsByKey: [String: SwitcherItem] = [:]
         for entry in entries {
-            let runningItem = runningItem(forStoredID: entry.id)
-            insertItem(itemForStoredApp(entry, runningItem), into: &itemsByKey)
+            insertItem(storedItem(for: entry), into: &itemsByKey)
         }
         return itemsByKey
+    }
+
+    private func insertEverywhereMirrors(
+        _ entries: [SwitcherKnownApp],
+        into itemsByKey: inout [String: SwitcherItem]
+    ) {
+        for entry in entries {
+            var item = storedItem(for: entry)
+            guard itemsByKey[item.dedupeKey] == nil else {
+                continue
+            }
+            item.collectionRole = .everywhereMirror
+            itemsByKey[item.dedupeKey] = item
+        }
+    }
+
+    private func storedItem(for entry: SwitcherKnownApp) -> SwitcherItem {
+        itemForStoredApp(entry, runningItem(forStoredID: entry.id))
     }
 
     private func insertItem(_ item: SwitcherItem, into itemsByKey: inout [String: SwitcherItem]) {

@@ -69,6 +69,22 @@ func testSwitcherRowsTopMode() throws {
     try expect(itemNames(rows[2]) == ["Beta"], "collection 2 should not duplicate shared apps")
 }
 
+func testSwitcherQuickAccessAndCollectionRowsCoexist() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(
+        mode: .separateTopRow,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("shared", "Shared")],
+            "__every__": [known("shared", "Shared")]
+        ],
+        runningItems: [runningItem(id: "shared", name: "Shared")]
+    )
+
+    try expect(rows[0].items.map(\.name) == ["Shared"], "quick access should contain the app")
+    try expect(rows[1].items.map(\.name) == ["Shared"], "the explicit collection should independently contain the app")
+    try expect(rows[2].items.isEmpty, "other collections should not inherit quick-access membership")
+}
+
 func testSwitcherRowsBlocklistFiltering() throws {
     let context = switcherBuilderContext()
     let rows = makeRows(

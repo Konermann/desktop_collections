@@ -102,7 +102,7 @@ func makeModel(
         includeBlocked: false,
         runningItems: runningItems ?? context.runningItems,
         everywhereMode: mode,
-        everyCollectionKey: "__every__",
+        quickAccessKey: "__every__",
         everywhereConfiguration: context.everywhereConfiguration,
         itemForStoredApp: { entry, runningItem in
             runningItem?.item ?? item(entry.id, entry.name)
@@ -135,7 +135,7 @@ func switcherBuilderContext() -> (
     ]
     return (
         configurations,
-        DesktopConfiguration(id: everywhereID, name: "Everywhere Apps", assignments: [:]),
+        DesktopConfiguration(id: everywhereID, name: "Quick Access", assignments: [:]),
         [
             firstID.uuidString: [known("alpha", "Alpha")],
             secondID.uuidString: [known("beta", "Beta")],

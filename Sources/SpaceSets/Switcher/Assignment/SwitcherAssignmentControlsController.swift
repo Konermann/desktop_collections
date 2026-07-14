@@ -130,10 +130,10 @@ final class SwitcherAssignmentControlsController: NSObject {
         }
 
         app.settingsUI.appSwitcher.assignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
-            title: "Every Collection",
-            identifier: AppCoordinator.switcherEveryCollectionKey,
-            isOn: checkedCollectionIDs.contains(AppCoordinator.switcherEveryCollectionKey),
-            toolTip: "Apps assigned here appear in every switcher collection and are hidden from the individual collection sections."
+            title: "Every Collection (Quick Access)",
+            identifier: AppCoordinator.switcherQuickAccessKey,
+            isOn: checkedCollectionIDs.contains(AppCoordinator.switcherQuickAccessKey),
+            toolTip: "Add the app to the quick-access row. This is independent from its individual collection assignments."
         ))
 
         for configuration in app.settings.configurations {
@@ -264,7 +264,7 @@ final class SwitcherAssignmentControlsController: NSObject {
         )
         app.settingsUI.appSwitcher.assignmentToggleAllButton.bezelStyle = .rounded
         app.settingsUI.appSwitcher.assignmentToggleAllButton.toolTip =
-            "Toggle all collection targets for the next app you add. If Every Collection is checked, it takes precedence."
+            "Toggle all independent quick-access and collection targets for the next app you add."
 
         app.settingsUI.appSwitcher.assignmentAddHighlightedButton = NSButton(
             title: "Add Highlighted",

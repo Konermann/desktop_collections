@@ -5,7 +5,7 @@ final class AppCoordinator: NSObject {
     static let collectionPasteboardType = NSPasteboard.PasteboardType("local.spacesets.collection-row")
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
-    static let switcherEveryCollectionKey = "__spacesets_every_collection__"
+    static let switcherQuickAccessKey = "__spacesets_every_collection__"
     static let switcherEverywhereRowID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
 
     let settingsService = SettingsService()

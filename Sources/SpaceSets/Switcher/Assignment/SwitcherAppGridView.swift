@@ -5,6 +5,7 @@ struct SwitcherAppGridItem {
     var title: String
     var icon: NSImage?
     var isHighlighted = false
+    var isRunning = true
     var toolTip: String?
     var removeToolTip: String?
     var onActivate: (() -> Void)?

@@ -263,7 +263,7 @@ final class SwitcherRenderingController {
                         basePlacementStatus = SwitcherAppPlacementStatus(
                             isMisplaced: false,
                             note: "Running",
-                            detail: "\(item.name) is assigned to every collection and has an open shared window."
+                            detail: "\(item.name) is in Quick Access and has an open shared window."
                         )
                     } else if let collectionWindowConfiguration {
                         basePlacementStatus = app.switcherCoordinator.placementController
@@ -274,8 +274,8 @@ final class SwitcherRenderingController {
                     } else if row.isEverywhereRow {
                         basePlacementStatus = SwitcherAppPlacementStatus(
                             isMisplaced: false,
-                            note: "Everywhere",
-                            detail: "\(item.name) is assigned to every collection."
+                            note: "Quick Access",
+                            detail: "\(item.name) is available from Quick Access."
                         )
                     } else {
                         basePlacementStatus = app.switcherCoordinator.placementController

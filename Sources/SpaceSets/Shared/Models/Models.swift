@@ -214,22 +214,22 @@ enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
     var title: String {
         switch self {
         case .hidden:
-            return "Hide in App Viewer"
+            return "Hide Quick Access"
         case .mergedIntoCollections:
-            return "Show in Every Collection"
+            return "Merge into Collection Rows"
         case .separateTopRow:
-            return "Show as Top Row"
+            return "Show Quick Access Row"
         }
     }
 
     var statusText: String {
         switch self {
         case .hidden:
-            return "Every Collection apps are hidden in the app viewer."
+            return "Quick-access apps are hidden in the app viewer."
         case .mergedIntoCollections:
-            return "Every Collection apps are shown inside each collection row."
+            return "Quick-access apps are shown inside each collection row."
         case .separateTopRow:
-            return "Every Collection apps are shown as a separate top row."
+            return "Quick-access apps are shown as a separate top row."
         }
     }
 }
@@ -268,6 +268,7 @@ struct SwitcherItem {
 
 enum SwitcherItemCollectionRole: Equatable {
     case assigned
+    case everywhereMirror
     case everywhereWindow
     case unexpectedlyPresent
 }

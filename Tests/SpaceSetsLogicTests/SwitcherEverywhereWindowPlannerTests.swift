@@ -84,3 +84,28 @@ func testSwitcherMergedMultiWindowAppsFollowWindows() throws {
         "window-based membership should override merged mode where no window exists"
     )
 }
+
+func testSwitcherExplicitMultiWindowAssignmentsSurviveReconciliation() throws {
+    let context = switcherBuilderContext()
+    let model = makeModel(
+        mode: .separateTopRow,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("shared", "Shared")],
+            "__every__": [known("shared", "Shared")]
+        ],
+        runningItems: [runningItem(id: "shared", name: "Shared")]
+    )
+    let privateRowID = model.rows[1].configuration.id
+    let plan = SwitcherEverywhereWindowPlanner.plan(
+        rows: model.rows,
+        everywhereItems: model.everywhereItems,
+        windowPerCollectionItemKeys: ["id:shared"],
+        openWindowItemKeys: [],
+        windowSpaceIDsByItemKey: [:],
+        targetSpaceIDsByConfigurationID: [privateRowID: [10]],
+        sortItems: { $0.name < $1.name }
+    )
+
+    try expect(plan.rows[0].items.map(\.name) == ["Shared"], "quick access should keep the launcher")
+    try expect(plan.rows[1].items.map(\.name) == ["Shared"], "window reconciliation must preserve explicit collection assignments")
+}

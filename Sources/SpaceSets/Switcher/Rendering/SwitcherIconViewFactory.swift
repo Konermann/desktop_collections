@@ -64,6 +64,7 @@ final class SwitcherIconViewFactory {
         let imageView = NSImageView()
         imageView.image = app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: item)
         imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.alphaValue = item.isRunning ? 1 : 0.55
         imageView.widthAnchor.constraint(equalToConstant: appearance.imageSize).isActive = true
         imageView.heightAnchor.constraint(equalToConstant: appearance.imageSize).isActive = true
         content.addArrangedSubview(imageView)

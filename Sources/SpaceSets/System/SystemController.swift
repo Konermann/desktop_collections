@@ -181,7 +181,7 @@ final class SystemController: NSObject {
         ))
 
         let everywhereRow = horizontalRow()
-        let everywhereLabel = copyableLabel("Everywhere Apps")
+        let everywhereLabel = copyableLabel("Quick Access Apps")
         everywhereLabel.widthAnchor.constraint(equalToConstant: 150).isActive = true
         app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup = NSPopUpButton(frame: .zero, pullsDown: false)
         app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.widthAnchor.constraint(equalToConstant: 230).isActive = true
@@ -196,7 +196,7 @@ final class SystemController: NSObject {
             withTitle: app.switcherCoordinator.optionsController.currentEverywhereAppsDisplayMode.title
         )
         app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.toolTip =
-            "Choose whether apps assigned to Every Collection are hidden, repeated in normal rows, or shown as a separate top row in the tab switcher."
+            "Choose whether quick-access apps are hidden, repeated in normal rows, or shown as a separate top row in the tab switcher."
         everywhereRow.addArrangedSubview(everywhereLabel)
         everywhereRow.addArrangedSubview(app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup)
         stack.addArrangedSubview(everywhereRow)

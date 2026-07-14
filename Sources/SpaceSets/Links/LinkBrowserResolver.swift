@@ -224,9 +224,6 @@ final class LinkBrowserResolver {
         var candidates = (collectionApps[configuration.id.uuidString] ?? []).compactMap {
             resolve($0, source: .assignedCollection)
         }
-        candidates.append(contentsOf: (collectionApps[AppCoordinator.switcherEveryCollectionKey] ?? []).compactMap {
-            resolve($0, source: .everyCollection)
-        })
         if let baseline = baselineBrowser() {
             candidates.append(baseline)
         }

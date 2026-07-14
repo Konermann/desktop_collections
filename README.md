@@ -74,16 +74,16 @@ The **Collection Browsers** section provides an exact override for every collect
 
 Browser references include their exact application path. This keeps separately installed and Parall-created Firefox variants distinct when a link is opened. A stopped variant is launched from that path; a running variant receives the URL through its exact process without a second launch. If the selected app is missing or cannot open the URL, SpaceSets falls back to the remembered browser.
 
-Use Option+Tab to open the SpaceSets app switcher. It shows apps grouped by desktop collection: the active collection is centered, the previous collection is dimmed above it, and the next collection is dimmed below it. Unknown apps appear in Collection 1 by default, manually assigned apps may appear in multiple collections, and Every Collection apps can be hidden, merged into all rows, or shown as a separate top row.
+Use Option+Tab to open the SpaceSets app switcher. It shows apps grouped by desktop collection: the active collection is centered, the previous collection is dimmed above it, and the next collection is dimmed below it. Unknown apps appear in Collection 1 by default, and manually assigned apps may appear in multiple collections. Quick Access is an independent membership: an app can appear there and in one or more normal collection rows at the same time. Quick Access can be hidden, merged into collection rows, or shown as a separate top row.
 
 App switcher controls:
 
 - Tab, Left, Right, or the mouse wheel: move within the selected row.
 - Up and Down: select another collection row.
-- Command: jump into the Everywhere Apps row when that row is enabled.
-- Option: return from the Everywhere Apps row to the previous collection row.
+- Command: jump into the Quick Access row when that row is enabled.
+- Option: return from the Quick Access row to the previous collection row.
 - Number keys 1 through 9 and 0: quick-select app positions 1 through 10, without activating yet.
-- Command+number: jump to the Everywhere Apps row and quick-select that app.
+- Command+number: jump to the Quick Access row and quick-select that app.
 - Return or icon click: activate the selected app.
 - Esc or a click outside the switcher: abort and restore focus.
 

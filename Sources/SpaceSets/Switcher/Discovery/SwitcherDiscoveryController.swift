@@ -45,7 +45,7 @@ final class SwitcherDiscoveryController {
                 includeBlocked: includeBlocked,
                 runningItems: runningItems,
                 everywhereMode: app.switcherCoordinator.optionsController.currentEverywhereAppsDisplayMode,
-                everyCollectionKey: AppCoordinator.switcherEveryCollectionKey,
+                quickAccessKey: AppCoordinator.switcherQuickAccessKey,
                 everywhereConfiguration: everywhereSwitcherConfiguration(),
                 itemForStoredApp: { entry, runningItem in
                     if let runningItem {
@@ -86,7 +86,7 @@ final class SwitcherDiscoveryController {
     func everywhereSwitcherConfiguration() -> DesktopConfiguration {
         DesktopConfiguration(
             id: AppCoordinator.switcherEverywhereRowID,
-            name: "Everywhere Apps",
+            name: "Quick Access",
             assignments: [:]
         )
     }

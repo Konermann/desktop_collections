@@ -286,8 +286,8 @@ final class LinkRoutingSettingsController: NSObject {
         if (collectionApps[configuration.id.uuidString] ?? []).contains(where: { $0.id == browser.id }) {
             return "\(browser.name) - This Collection"
         }
-        if (collectionApps[AppCoordinator.switcherEveryCollectionKey] ?? []).contains(where: { $0.id == browser.id }) {
-            return "\(browser.name) - Every Collection"
+        if (collectionApps[AppCoordinator.switcherQuickAccessKey] ?? []).contains(where: { $0.id == browser.id }) {
+            return "\(browser.name) - Quick Access"
         }
         if collectionApps.values.joined().contains(where: { $0.id == browser.id }) {
             return "\(browser.name) - Other Collection"

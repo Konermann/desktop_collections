@@ -24,12 +24,11 @@ func testLinkRoutingPrefersAssignedFamilyVariant() throws {
 func testLinkRoutingFallbackIsDeterministic() throws {
     let candidates = [
         browserCandidate("z-browser", "Zulu", family: "zulu", source: .available),
-        browserCandidate("a-browser", "Alpha", family: "alpha", source: .available),
-        browserCandidate("shared", "Shared", family: "shared", source: .everyCollection)
+        browserCandidate("a-browser", "Alpha", family: "alpha", source: .available)
     ]
 
     let selected = LinkRoutingPolicy.preferredCandidate(from: candidates, preferredFamily: nil)
-    try expect(selected?.reference.id == "shared", "intentional Every Collection assignment should beat other available browsers")
+    try expect(selected?.reference.id == "a-browser", "equally available browsers should use deterministic name ordering")
 }
 
 func testLinkRoutingCanRequirePreferredBrowserFamily() throws {

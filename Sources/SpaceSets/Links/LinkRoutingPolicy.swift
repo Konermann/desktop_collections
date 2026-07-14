@@ -3,7 +3,6 @@ import Foundation
 enum LinkBrowserCandidateSource: Int {
     case available = 100
     case fallback = 200
-    case everyCollection = 300
     case assignedCollection = 400
 }
 
@@ -28,7 +27,7 @@ enum LinkRoutingPolicy {
         preferredFamily: String?,
         useAnyAssignedBrowserFallback: Bool = true
     ) -> LinkBrowserCandidate? {
-        let assignedSources: Set<LinkBrowserCandidateSource> = [.assignedCollection, .everyCollection]
+        let assignedSources: Set<LinkBrowserCandidateSource> = [.assignedCollection]
         if let preferredFamily,
            let assignedFamilyCandidate = bestCandidate(in: candidates, where: { candidate in
                candidate.family == preferredFamily && assignedSources.contains(candidate.source)

@@ -33,7 +33,8 @@ enum SwitcherEverywhereWindowPlanner {
 
             row.items.removeAll { item in
                 item.collectionRole == .everywhereWindow ||
-                    (everywhereKeys.contains(item.dedupeKey) &&
+                    (item.collectionRole == .everywhereMirror &&
+                        everywhereKeys.contains(item.dedupeKey) &&
                         windowPerCollectionItemKeys.contains(item.dedupeKey))
             }
             row.items = row.items.map { item in
@@ -51,6 +52,7 @@ enum SwitcherEverywhereWindowPlanner {
             let additions = preparedEverywhereItems.compactMap { item -> SwitcherItem? in
                 let key = item.dedupeKey
                 guard windowPerCollectionItemKeys.contains(key),
+                      !row.items.contains(where: { $0.dedupeKey == key }),
                       let windowSpaceIDs = windowSpaceIDsByItemKey[key],
                       !windowSpaceIDs.isDisjoint(with: targetSpaceIDs) else {
                     return nil

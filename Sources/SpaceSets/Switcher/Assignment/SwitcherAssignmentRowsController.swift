@@ -65,6 +65,7 @@ final class SwitcherAssignmentRowsController {
                 title: entry.name,
                 icon: switcherIcon(for: entry, runningRecords: runningRecords),
                 isHighlighted: isEnabled,
+                isRunning: switcherIsRunning(entry, runningRecords: runningRecords),
                 toolTip: isEnabled ?
                     "\(entry.name) uses one window per collection. Click to use normal app activation." :
                     "\(entry.name) uses normal app activation. Click to create one window per collection.",
@@ -90,22 +91,20 @@ final class SwitcherAssignmentRowsController {
 
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
         let iconRecords = runningRecords ?? app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
-        let sharedEntries = (collectionApps[AppCoordinator.switcherEveryCollectionKey] ?? [])
+        let sharedEntries = (collectionApps[AppCoordinator.switcherQuickAccessKey] ?? [])
             .sorted(by: SettingsService.sortSwitcherKnownApps)
-        let sharedIDs = Set(sharedEntries.map(\.id))
         var didAddAssignedApp = !sharedEntries.isEmpty
 
         addSwitcherAssignmentBucket(
-            title: "Every Collection",
+            title: "Every Collection (Quick Access)",
             entries: sharedEntries,
-            collectionKey: AppCoordinator.switcherEveryCollectionKey,
+            collectionKey: AppCoordinator.switcherQuickAccessKey,
             runningRecords: iconRecords,
-            emptyMessage: "No shared apps."
+            emptyMessage: "No quick-access apps."
         )
 
         for configuration in app.settings.configurations {
             let entries = (collectionApps[configuration.id.uuidString] ?? [])
-                .filter { !sharedIDs.contains($0.id) }
                 .sorted(by: SettingsService.sortSwitcherKnownApps)
             guard !entries.isEmpty else {
                 continue
@@ -156,6 +155,7 @@ final class SwitcherAssignmentRowsController {
                 id: appID,
                 title: appName,
                 icon: switcherIcon(for: entry, runningRecords: runningRecords),
+                isRunning: switcherIsRunning(entry, runningRecords: runningRecords),
                 toolTip: "\(appName)\n\(appID)",
                 removeToolTip: "Remove \(appName) from \(title).",
                 onActivate: nil,
@@ -176,8 +176,8 @@ final class SwitcherAssignmentRowsController {
     }
 
     func switcherAssignmentTargetName(for collectionKey: String) -> String {
-        if collectionKey == AppCoordinator.switcherEveryCollectionKey {
-            return "Every Collection"
+        if collectionKey == AppCoordinator.switcherQuickAccessKey {
+            return "Every Collection (Quick Access)"
         }
 
         return app.settings.configurations.first { $0.id.uuidString == collectionKey }?.name ?? "this collection"
@@ -216,5 +216,15 @@ final class SwitcherAssignmentRowsController {
         }
 
         return NSImage(named: NSImage.applicationIconName) ?? NSImage(size: NSSize(width: 48, height: 48))
+    }
+
+    private func switcherIsRunning(
+        _ entry: SwitcherKnownApp,
+        runningRecords: [SwitcherRunningAppRecord]
+    ) -> Bool {
+        app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
+            forStoredID: entry.id,
+            runningRecords: runningRecords
+        ) != nil
     }
 }
