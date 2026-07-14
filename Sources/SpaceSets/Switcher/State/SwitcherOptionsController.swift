@@ -34,6 +34,10 @@ final class SwitcherOptionsController: NSObject {
         app.settings.switcherAdaptiveAppSizing ?? true
     }
 
+    var shouldConnectQuickAccessDuplicates: Bool {
+        app.settings.switcherConnectQuickAccessDuplicates ?? true
+    }
+
     @objc func toggleAutoHighlight(_ sender: Any?) {
         let isEnabled = app.settingsUI.appSwitcher.autoHighlightSwitch?.state == .on
         app.settingsService.setSwitcherAutoHighlight(isEnabled)
@@ -77,6 +81,16 @@ final class SwitcherOptionsController: NSObject {
         app.setStatus(isEnabled ? "Adaptive app sizing enabled." : "Adaptive app sizing disabled.")
     }
 
+    @objc func toggleQuickAccessDuplicateConnections(_ sender: Any?) {
+        let isEnabled = app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch?.state == .on
+        app.settingsService.setSwitcherConnectQuickAccessDuplicates(isEnabled)
+        app.saveSettings()
+        if app.switcherCoordinator.renderer.panel?.isVisible == true {
+            app.switcherCoordinator.renderingController.renderSwitcherItems()
+        }
+        app.setStatus(isEnabled ? "Quick Access connections enabled." : "Quick Access connections disabled.")
+    }
+
     func refreshAutoHighlightControl() {
         guard app.settingsUI.appSwitcher.autoHighlightSwitch != nil else {
             return
@@ -105,6 +119,14 @@ final class SwitcherOptionsController: NSObject {
         }
         app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch.state =
             shouldReopenRunningAppsWithoutWindows ? .on : .off
+    }
+
+    func refreshQuickAccessDuplicateConnectionsControl() {
+        guard app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch != nil else {
+            return
+        }
+        app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch.state =
+            shouldConnectQuickAccessDuplicates ? .on : .off
     }
 
     @objc func refreshBlocklistOptions(_ sender: Any?) {

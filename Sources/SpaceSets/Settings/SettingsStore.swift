@@ -92,6 +92,9 @@ final class SettingsStore {
         if settings.automaticallyManageSpacesForCollections == nil {
             settings.automaticallyManageSpacesForCollections = false
         }
+        if settings.switcherConnectQuickAccessDuplicates == nil {
+            settings.switcherConnectQuickAccessDuplicates = true
+        }
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {

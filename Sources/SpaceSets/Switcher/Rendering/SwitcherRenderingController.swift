@@ -15,6 +15,7 @@ final class SwitcherRenderingController {
         var title: NSAttributedString
         var isCurrent: Bool
         var isQuickAccess: Bool
+        var rowIndex: Int
         var icons: [RenderedSwitcherIcon]
     }
 
@@ -342,6 +343,7 @@ final class SwitcherRenderingController {
                 title: titleValue,
                 isCurrent: isCurrentRow,
                 isQuickAccess: row.isEverywhereRow,
+                rowIndex: rowIndex,
                 icons: renderedIcons
             )
         }
@@ -351,13 +353,19 @@ final class SwitcherRenderingController {
         guard let overlay = app.switcherCoordinator.renderer.titleOverlayView else {
             return
         }
+        guard app.switcherCoordinator.optionsController.shouldConnectQuickAccessDuplicates else {
+            overlay.connections = []
+            return
+        }
 
         let quickAccessIcons = rows
             .filter(\.isQuickAccess)
             .flatMap(\.icons)
             .filter(\.usesWindowPerCollection)
+        let selectedCollectionIndex = validSwitcherReturnIndexFromEverywhere() ??
+            app.switcherCoordinator.selectedCollectionIndex
         let collectionIconsByKey = Dictionary(grouping: rows
-            .filter { !$0.isQuickAccess }
+            .filter { !$0.isQuickAccess && $0.rowIndex == selectedCollectionIndex }
             .flatMap(\.icons), by: \.key)
 
         overlay.connections = quickAccessIcons.flatMap { quickAccessIcon in

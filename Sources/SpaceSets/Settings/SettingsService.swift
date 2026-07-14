@@ -253,6 +253,10 @@ final class SettingsService {
         current.switcherAdaptiveAppSizing = isEnabled
     }
 
+    func setSwitcherConnectQuickAccessDuplicates(_ isEnabled: Bool) {
+        current.switcherConnectQuickAccessDuplicates = isEnabled
+    }
+
     func recordSwitcherAppUsage(for key: String) {
         current.switcherAppUsageCounts = SwitcherUsageSizingPolicy.recordingUsage(
             for: key,

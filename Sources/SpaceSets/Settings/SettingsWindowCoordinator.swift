@@ -186,6 +186,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             app.systemController.refreshAutomaticSpaceManagementSwitch()
             app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
             app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
+            app.switcherCoordinator.optionsController.refreshQuickAccessDuplicateConnectionsControl()
         case .spaces:
             break
         }

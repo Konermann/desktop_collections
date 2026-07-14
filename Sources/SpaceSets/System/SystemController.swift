@@ -186,6 +186,18 @@ final class SystemController: NSObject {
             toolTip: "On by default. Frequently used app icons grow and less-used icons shrink within a fixed 0.70x to 1.30x range."
         ))
 
+        app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch = settingsSwitch(
+            target: app.switcherCoordinator.optionsController,
+            action: #selector(SwitcherOptionsController.toggleQuickAccessDuplicateConnections(_:))
+        )
+        app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch.state =
+            app.switcherCoordinator.optionsController.shouldConnectQuickAccessDuplicates ? .on : .off
+        stack.addArrangedSubview(switchRow(
+            "Connect Quick Access Window Copies",
+            switchControl: app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch,
+            toolTip: "On by default. Draw a blue line between a Window-per-Collection app in Quick Access and its copy in the currently selected collection."
+        ))
+
         app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch = settingsSwitch(
             target: app.switcherCoordinator.optionsController,
             action: #selector(SwitcherOptionsController.toggleApplyCollectionWhileBrowsing(_:))

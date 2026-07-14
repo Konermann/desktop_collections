@@ -97,6 +97,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
     try expect(settings.automaticallyManageSpacesForCollections == false, "automatic Space management should be off by default")
+    try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
 }
 
 func testSettingsResetDesktopAssignments() throws {
