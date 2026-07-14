@@ -80,14 +80,16 @@ final class SwitcherAssignmentRowsController {
     }
 
     func rebuildSwitcherAssignmentRows(runningRecords: [SwitcherRunningAppRecord]? = nil) {
-        guard app.settingsUI.appSwitcher.assignmentStack != nil else {
+        guard let rootStack = app.settingsUI.appSwitcher.assignmentRootStack,
+              app.settingsUI.appSwitcher.assignmentRowsAnchor != nil else {
             return
         }
 
-        for subview in app.settingsUI.appSwitcher.assignmentStack.arrangedSubviews {
-            app.settingsUI.appSwitcher.assignmentStack.removeArrangedSubview(subview)
+        for subview in app.settingsUI.appSwitcher.assignmentRowViews {
+            rootStack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
         }
+        app.settingsUI.appSwitcher.assignmentRowViews.removeAll()
         app.settingsUI.appSwitcher.assignmentBucketGrids.removeAll()
 
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
@@ -124,7 +126,7 @@ final class SwitcherAssignmentRowsController {
             let emptyLabel = copyableLabel("No apps assigned. Unknown running apps appear in Collection 1.")
             emptyLabel.textColor = .secondaryLabelColor
             emptyLabel.font = .systemFont(ofSize: 12)
-            app.settingsUI.appSwitcher.assignmentStack.addArrangedSubview(emptyLabel)
+            insertAssignmentRowView(emptyLabel)
         }
     }
 
@@ -135,13 +137,10 @@ final class SwitcherAssignmentRowsController {
         runningRecords: [SwitcherRunningAppRecord],
         emptyMessage: String = "No apps assigned."
     ) {
-        let bucket = intrinsicHeightVerticalStack(spacing: 5)
-        bucket.translatesAutoresizingMaskIntoConstraints = false
-
         let collectionLabel = copyableLabel(title)
         collectionLabel.font = .systemFont(ofSize: 12, weight: .semibold)
         collectionLabel.textColor = .secondaryLabelColor
-        bucket.addArrangedSubview(collectionLabel)
+        insertAssignmentRowView(collectionLabel)
 
         let grid = SwitcherAppGridView()
         grid.emptyMessage = emptyMessage
@@ -166,12 +165,20 @@ final class SwitcherAssignmentRowsController {
             )
         }
 
-        bucket.addArrangedSubview(grid)
-        grid.widthAnchor.constraint(equalTo: bucket.widthAnchor).isActive = true
+        insertAssignmentRowView(grid)
+        grid.widthAnchor.constraint(equalTo: app.settingsUI.appSwitcher.assignmentRootStack.widthAnchor).isActive = true
+        app.settingsUI.appSwitcher.assignmentRootStack.setCustomSpacing(5, after: collectionLabel)
         app.settingsUI.appSwitcher.assignmentBucketGrids.append(grid)
+    }
 
-        app.settingsUI.appSwitcher.assignmentStack.addArrangedSubview(bucket)
-        bucket.widthAnchor.constraint(equalTo: app.settingsUI.appSwitcher.assignmentStack.widthAnchor).isActive = true
+    private func insertAssignmentRowView(_ view: NSView) {
+        guard let rootStack = app.settingsUI.appSwitcher.assignmentRootStack,
+              let anchor = app.settingsUI.appSwitcher.assignmentRowsAnchor,
+              let anchorIndex = rootStack.arrangedSubviews.firstIndex(of: anchor) else {
+            return
+        }
+        rootStack.insertArrangedSubview(view, at: anchorIndex)
+        app.settingsUI.appSwitcher.assignmentRowViews.append(view)
     }
 
     func switcherAssignmentTargetName(for collectionKey: String) -> String {

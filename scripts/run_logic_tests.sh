@@ -24,8 +24,10 @@ swiftc \
   "$SOURCE_ROOT"/Spaces/Diagnostics/SpacesCommandCapability.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \
   "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \
+  "$SOURCE_ROOT"/Shared/UI/ViewHelpers.swift \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
   "$SOURCE_ROOT"/Settings/SettingsService.swift \
+  "$SOURCE_ROOT"/Settings/Shortcuts/ShortcutField.swift \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
   "$SOURCE_ROOT"/Links/LinkRoutingPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
@@ -38,6 +40,8 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherEverywhereWindowPlanner.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherUnexpectedItemPlanner.swift \
   "$SOURCE_ROOT"/Switcher/Assignment/SwitcherAppGridLayout.swift \
+  "$SOURCE_ROOT"/Switcher/Assignment/SwitcherAppGridItemView.swift \
+  "$SOURCE_ROOT"/Switcher/Assignment/SwitcherAppGridView.swift \
   "$SOURCE_ROOT"/Switcher/Identity/SwitcherIdentityMatcher.swift \
   "$SOURCE_ROOT"/Switcher/Identity/SwitcherIconSourceResolver.swift \
   "$SOURCE_ROOT"/Switcher/Search/SwitcherSearchEngine.swift \

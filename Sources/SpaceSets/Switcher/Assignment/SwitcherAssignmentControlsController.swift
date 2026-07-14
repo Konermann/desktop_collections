@@ -68,7 +68,8 @@ final class SwitcherAssignmentControlsController: NSObject {
               app.settingsUI.appSwitcher.assignmentToggleAllButton != nil,
               app.settingsUI.appSwitcher.assignmentAddHighlightedButton != nil,
               app.settingsUI.appSwitcher.assignmentClearHighlightsButton != nil,
-              app.settingsUI.appSwitcher.assignmentStack != nil,
+              app.settingsUI.appSwitcher.assignmentRootStack != nil,
+              app.settingsUI.appSwitcher.assignmentRowsAnchor != nil,
               app.settingsUI.appSwitcher.windowPerCollectionGrid != nil else {
             return
         }
@@ -172,26 +173,18 @@ final class SwitcherAssignmentControlsController: NSObject {
 
     func makeAppSwitcherTab() -> NSView {
         let stack = makeTabStack()
+        app.settingsUI.appSwitcher.assignmentRootStack = stack
         stack.addArrangedSubview(sectionTitle("App Switcher"))
-
-        let assignmentSection = makeSwitcherAssignmentSection()
-        stack.addArrangedSubview(assignmentSection)
-        assignmentSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        let windowBehaviorSection = makeWindowPerCollectionSection()
-        stack.addArrangedSubview(windowBehaviorSection)
-        windowBehaviorSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        let blocklistSection = makeSwitcherBlocklistSection()
-        stack.addArrangedSubview(blocklistSection)
+        addSwitcherAssignmentSection(to: stack)
+        addWindowPerCollectionSection(to: stack)
+        addSwitcherBlocklistSection(to: stack)
         return makeTabContainer(stack)
     }
 
-    func makeWindowPerCollectionSection() -> NSView {
-        let stack = intrinsicHeightVerticalStack(spacing: 7)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        stack.addArrangedSubview(sectionTitle("Window per Collection"))
+    func addWindowPerCollectionSection(to stack: NSStackView) {
+        let title = sectionTitle("Window per Collection")
+        app.settingsUI.appSwitcher.assignmentRowsAnchor = title
+        stack.addArrangedSubview(title)
         app.settingsUI.appSwitcher.windowPerCollectionGrid = SwitcherAppGridView()
         app.settingsUI.appSwitcher.windowPerCollectionGrid.emptyMessage = "No assigned apps."
         stack.addArrangedSubview(app.settingsUI.appSwitcher.windowPerCollectionGrid)
@@ -212,12 +205,9 @@ final class SwitcherAssignmentControlsController: NSObject {
         revealSettingsButton.toolTip =
             "Reveal settings.json in Finder. Quit SpaceSets before editing the file manually."
         stack.addArrangedSubview(revealSettingsButton)
-        return stack
     }
 
-    func makeSwitcherBlocklistSection() -> NSView {
-        let stack = intrinsicHeightVerticalStack(spacing: 7)
-
+    func addSwitcherBlocklistSection(to stack: NSStackView) {
         stack.addArrangedSubview(sectionTitle("Hidden Switcher Apps"))
 
         let pickerRow = horizontalRow()
@@ -249,14 +239,9 @@ final class SwitcherAssignmentControlsController: NSObject {
 
         app.settingsUI.appSwitcher.blocklistStack = intrinsicHeightVerticalStack(spacing: 4)
         stack.addArrangedSubview(app.settingsUI.appSwitcher.blocklistStack)
-
-        return stack
     }
 
-    func makeSwitcherAssignmentSection() -> NSView {
-        let stack = intrinsicHeightVerticalStack(spacing: 7)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
+    func addSwitcherAssignmentSection(to stack: NSStackView) {
         stack.addArrangedSubview(sectionTitle("Switcher App Collections"))
 
         let controlsRow = horizontalRow()
@@ -311,11 +296,5 @@ final class SwitcherAssignmentControlsController: NSObject {
         app.settingsUI.appSwitcher.assignmentCandidateGrid.emptyMessage = "No running apps available."
         stack.addArrangedSubview(app.settingsUI.appSwitcher.assignmentCandidateGrid)
         app.settingsUI.appSwitcher.assignmentCandidateGrid.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        app.settingsUI.appSwitcher.assignmentStack = intrinsicHeightVerticalStack(spacing: 12)
-        stack.addArrangedSubview(app.settingsUI.appSwitcher.assignmentStack)
-        app.settingsUI.appSwitcher.assignmentStack.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        return stack
     }
 }

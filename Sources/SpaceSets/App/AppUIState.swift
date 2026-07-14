@@ -26,7 +26,9 @@ final class AppSwitcherSettingsUIState {
     var assignmentToggleAllButton: NSButton!
     var assignmentAddHighlightedButton: NSButton!
     var assignmentClearHighlightsButton: NSButton!
-    var assignmentStack: NSStackView!
+    var assignmentRootStack: NSStackView!
+    var assignmentRowsAnchor: NSView!
+    var assignmentRowViews: [NSView] = []
     var assignmentBucketGrids: [SwitcherAppGridView] = []
     var windowPerCollectionGrid: SwitcherAppGridView!
 }

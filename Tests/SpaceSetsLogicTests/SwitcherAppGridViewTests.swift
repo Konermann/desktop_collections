@@ -1,0 +1,65 @@
+import AppKit
+
+func testSwitcherSettingsGridResizesItsDocument() throws {
+    let root = makeTabStack()
+    let candidateGrid = settingsGrid(itemCount: 9)
+    let quickAccessLabel = NSTextField(labelWithString: "Every Collection (Quick Access)")
+    let quickAccessGrid = settingsGrid(itemCount: 10)
+    let workLabel = NSTextField(labelWithString: "Work")
+    let workGrid = settingsGrid(itemCount: 4)
+
+    for view in [candidateGrid, quickAccessLabel, quickAccessGrid, workLabel, workGrid] {
+        root.addArrangedSubview(view)
+    }
+    for grid in [candidateGrid, quickAccessGrid, workGrid] {
+        grid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+    }
+
+    guard let scrollView = makeTabContainer(root) as? TabScrollView,
+          let document = scrollView.documentView else {
+        throw TestFailure(description: "expected a settings tab scroll view")
+    }
+
+    resizeSettingsScrollView(scrollView, width: 856)
+    let narrowDocumentHeight = document.frame.height
+    try expect(candidateGrid.frame.height == 96, "nine apps should fit in one narrow row")
+    try expect(quickAccessGrid.frame.height == 202, "ten apps should wrap to two narrow rows")
+    try expect(
+        !workLabel.frame.intersects(quickAccessGrid.frame),
+        "the next collection label must not overlap both wrapped rows: label=\(workLabel.frame) grid=\(quickAccessGrid.frame) root=\(root.frame)"
+    )
+
+    resizeSettingsScrollView(scrollView, width: 1_200)
+    let wideDocumentHeight = document.frame.height
+    try expect(quickAccessGrid.frame.height == 96, "the wrapped row should collapse after widening")
+    try expect(
+        !workLabel.frame.intersects(quickAccessGrid.frame),
+        "the next collection label must not overlap the collapsed grid: label=\(workLabel.frame) grid=\(quickAccessGrid.frame)"
+    )
+    try expect(
+        wideDocumentHeight < narrowDocumentHeight,
+        "the scroll document should shrink when a grid loses a row: narrow=\(narrowDocumentHeight) wide=\(wideDocumentHeight) root=\(root.fittingSize.height)"
+    )
+
+    resizeSettingsScrollView(scrollView, width: 856)
+    try expect(quickAccessGrid.frame.height == 202, "the second row should return after narrowing")
+    try expect(
+        document.frame.height > wideDocumentHeight,
+        "the scroll document should grow when a grid gains a row"
+    )
+}
+
+private func settingsGrid(itemCount: Int) -> SwitcherAppGridView {
+    let grid = SwitcherAppGridView()
+    grid.items = (0..<itemCount).map { index in
+        SwitcherAppGridItem(id: "app-\(index)", title: "App \(index)")
+    }
+    return grid
+}
+
+private func resizeSettingsScrollView(_ scrollView: TabScrollView, width: CGFloat) {
+    scrollView.frame = NSRect(x: 0, y: 0, width: width, height: 240)
+    scrollView.layoutSubtreeIfNeeded()
+    scrollView.relayoutDocument()
+    scrollView.documentView?.layoutSubtreeIfNeeded()
+}
