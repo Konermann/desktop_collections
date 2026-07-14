@@ -239,15 +239,16 @@ final class CollectionBrowserWindowController {
         if !newWindowIDs.isEmpty {
             let focused = focusWindow(for: application, matching: newWindowIDs)
             if focused {
-                let delivered = urls.isEmpty || app.switcherCoordinator.activationService.openWebURLs(
+                deliver(
                     urls,
-                    in: application
-                )
-                spacesetsDebugLog(
-                    "created collection browser window name=\(browser.reference.name) collection=\(configuration.name) windows=\(newWindowIDs.sorted()) delivered=\(delivered)",
-                    category: "Links"
-                )
-                completion(delivered)
+                    toNewWindowOf: application
+                ) { delivered in
+                    spacesetsDebugLog(
+                        "created collection browser window name=\(browser.reference.name) collection=\(configuration.name) windows=\(newWindowIDs.sorted()) delivered=\(delivered)",
+                        category: "Links"
+                    )
+                    completion(delivered)
+                }
                 return
             }
         }
@@ -283,6 +284,39 @@ final class CollectionBrowserWindowController {
         )
     }
 
+    private func deliver(
+        _ urls: [URL],
+        toNewWindowOf application: NSRunningApplication,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let firstURL = urls.first else {
+            completion(true)
+            return
+        }
+        guard postURLInCurrentTab(firstURL, to: application.processIdentifier) else {
+            completion(false)
+            return
+        }
+
+        let remainingURLs = Array(urls.dropFirst())
+        guard !remainingURLs.isEmpty else {
+            completion(true)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self, application] in
+            guard let self else {
+                completion(false)
+                return
+            }
+            completion(
+                self.app.switcherCoordinator.activationService.openWebURLs(
+                    remainingURLs,
+                    in: application
+                )
+            )
+        }
+    }
+
     private func represents(
         item: SwitcherItem,
         application: NSRunningApplication?,
@@ -296,16 +330,54 @@ final class CollectionBrowserWindowController {
     }
 
     private func postNewWindowShortcut(to processID: pid_t) -> Bool {
+        postKey(CGKeyCode(45), flags: .maskCommand, to: processID)
+    }
+
+    private func postURLInCurrentTab(_ url: URL, to processID: pid_t) -> Bool {
+        guard postKey(CGKeyCode(37), flags: .maskCommand, to: processID),
+              postText(url.absoluteString, to: processID) else {
+            return false
+        }
+        return postKey(CGKeyCode(36), flags: [], to: processID)
+    }
+
+    private func postKey(
+        _ keyCode: CGKeyCode,
+        flags: CGEventFlags,
+        to processID: pid_t
+    ) -> Bool {
         let source = CGEventSource(stateID: .combinedSessionState)
-        let keyCode = CGKeyCode(45)
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
             return false
         }
-        keyDown.flags = .maskCommand
-        keyUp.flags = .maskCommand
+        keyDown.flags = flags
+        keyUp.flags = flags
         keyDown.postToPid(processID)
         keyUp.postToPid(processID)
+        return true
+    }
+
+    private func postText(_ text: String, to processID: pid_t) -> Bool {
+        let characters = Array(text.utf16)
+        guard !characters.isEmpty,
+              let event = CGEvent(
+                  keyboardEventSource: CGEventSource(stateID: .combinedSessionState),
+                  virtualKey: CGKeyCode(0),
+                  keyDown: true
+              ) else {
+            return false
+        }
+        characters.withUnsafeBufferPointer { buffer in
+            guard let baseAddress = buffer.baseAddress else {
+                return
+            }
+            event.keyboardSetUnicodeString(
+                stringLength: buffer.count,
+                unicodeString: baseAddress
+            )
+        }
+        event.postToPid(processID)
         return true
     }
 }
