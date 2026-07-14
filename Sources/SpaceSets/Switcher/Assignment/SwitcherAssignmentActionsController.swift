@@ -109,6 +109,20 @@ final class SwitcherAssignmentActionsController: NSObject {
         app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
     }
 
+    func toggleWindowPerCollectionApp(_ entry: SwitcherKnownApp) {
+        app.settingsWindowCoordinator.layoutController.preserveSelectedSettingsTabScrollPosition()
+        let enabled = !app.settingsService.isSwitcherApplicationWindowPerCollection(entry.id)
+        app.settingsService.setSwitcherApplicationWindowPerCollection(entry, enabled: enabled)
+        app.saveSettings()
+        app.invalidateSwitcherPlacementStatusCache()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.settingsWindowCoordinator.layoutController.restorePendingSettingsTabScrollPositionIfNeeded()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterSettingsChange()
+        app.setStatus(enabled ?
+            "\(entry.name) now uses one window per collection." :
+            "\(entry.name) now uses normal app activation.")
+    }
+
     @objc func addSelectedSwitcherBlockedApp(_ sender: Any?) {
         guard let entry = app.settingsUI.appSwitcher.blocklistPopup.selectedItem?.representedObject as? SwitcherBlockedApp else {
             app.setStatus("No switcher app is available to hide.", isError: true)

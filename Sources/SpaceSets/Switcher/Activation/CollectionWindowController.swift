@@ -2,14 +2,17 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-struct CollectionBrowserSwitcherPlan {
-    var action: CollectionBrowserWindowAction
-    var browser: LinkBrowserResolution
+struct CollectionWindowSwitcherPlan {
+    var action: CollectionWindowAction
+    var appID: String
+    var appName: String
+    var launchURL: URL?
     var configuration: DesktopConfiguration
     var application: NSRunningApplication?
 }
 
-final class CollectionBrowserWindowController {
+final class CollectionWindowController {
+    private static let newWindowKeyCode = CGKeyCode(45)
     private unowned let app: AppCoordinator
     private let windowFocusService = ApplicationWindowFocusService()
     private let pollInterval: TimeInterval = 0.04
@@ -22,10 +25,13 @@ final class CollectionBrowserWindowController {
         for item: SwitcherItem,
         application: NSRunningApplication?,
         configuration: DesktopConfiguration
-    ) -> CollectionBrowserSwitcherPlan? {
-        guard configuration.effectiveBrowserOpeningMode == .collectionWindows,
-              let browser = app.linkRoutingController.resolver.preferredBrowser(for: configuration),
-              represents(item: item, application: application, browser: browser) else {
+    ) -> CollectionWindowSwitcherPlan? {
+        let browser = configuration.effectiveBrowserOpeningMode == .collectionWindows ?
+            app.linkRoutingController.resolver.preferredBrowser(for: configuration) : nil
+        let usesConfiguredBrowser = browser.map {
+            represents(item: item, application: application, browser: $0)
+        } ?? false
+        guard usesWindowPerCollectionBehavior(item) || usesConfiguredBrowser else {
             return nil
         }
 
@@ -35,22 +41,42 @@ final class CollectionBrowserWindowController {
         let hasVisibleWindow = application.map {
             app.switcherCoordinator.activationService.applicationHasVisibleNormalWindow($0)
         } ?? false
-        let action = CollectionBrowserWindowPolicy.action(
-            mode: configuration.effectiveBrowserOpeningMode,
+        let action = CollectionWindowPolicy.action(
+            isEnabled: true,
             hasRunningApplication: application != nil,
             windowPresence: presence,
             hasVisibleWindow: hasVisibleWindow
         )
-        return CollectionBrowserSwitcherPlan(
+        return CollectionWindowSwitcherPlan(
             action: action,
-            browser: browser,
+            appID: item.id,
+            appName: item.name,
+            launchURL: item.launchURL ?? browser?.launchURL,
             configuration: configuration,
             application: application
         )
     }
 
+    func usesWindowPerCollectionBehavior(_ item: SwitcherItem) -> Bool {
+        usesWindowPerCollectionBehavior(id: item.id, launchURL: item.launchURL)
+    }
+
+    func usesWindowPerCollectionBehavior(id: String, launchURL: URL?) -> Bool {
+        let configuredEntries = app.settings.switcherWindowPerCollectionApps ?? []
+        if configuredEntries.contains(where: { $0.id == id }) {
+            return true
+        }
+        guard let launchPath = launchURL?.standardizedFileURL.path else {
+            return false
+        }
+        return configuredEntries.contains { entry in
+            app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(for: entry)?
+                .standardizedFileURL.path == launchPath
+        }
+    }
+
     func performSwitcherPlan(
-        _ plan: CollectionBrowserSwitcherPlan,
+        _ plan: CollectionWindowSwitcherPlan,
         completion: @escaping (Bool) -> Void
     ) {
         let timeout = max(1.2, app.spacesAPI.missionControlWaitTime * 4)
@@ -89,8 +115,8 @@ final class CollectionBrowserWindowController {
         let focused = focusWindow(for: application, matching: windowIDs)
         if focused {
             spacesetsDebugLog(
-                "focused collection browser window name=\(configuration.name) pid=\(application.processIdentifier) windows=\(windowIDs.sorted())",
-                category: "Links"
+                "focused collection app window collection=\(configuration.name) pid=\(application.processIdentifier) windows=\(windowIDs.sorted())",
+                category: "CollectionWindows"
             )
         }
         return focused
@@ -98,7 +124,7 @@ final class CollectionBrowserWindowController {
 
     @discardableResult
     func openNewWindow(
-        with browser: LinkBrowserResolution,
+        appName: String,
         application: NSRunningApplication,
         configuration: DesktopConfiguration,
         urls: [URL],
@@ -113,14 +139,14 @@ final class CollectionBrowserWindowController {
             for: application,
             context: context
         )
-        guard postNewWindowShortcut(to: application.processIdentifier) else {
+        guard postNewWindowShortcut(for: application, appName: appName) else {
             return false
         }
 
         let timeout = max(1.2, app.spacesAPI.missionControlWaitTime * 4)
         waitForNewWindow(
             for: application,
-            browser: browser,
+            appName: appName,
             configuration: configuration,
             excluding: existingWindowIDs,
             urls: urls,
@@ -128,14 +154,14 @@ final class CollectionBrowserWindowController {
             completion: completion
         )
         spacesetsDebugLog(
-            "requested targeted browser window name=\(browser.reference.name) pid=\(application.processIdentifier) urls=\(urls.count)",
-            category: "Links"
+            "requested targeted app window name=\(appName) pid=\(application.processIdentifier) urls=\(urls.count)",
+            category: "CollectionWindows"
         )
         return true
     }
 
     private func perform(
-        _ plan: CollectionBrowserSwitcherPlan,
+        _ plan: CollectionWindowSwitcherPlan,
         completion: @escaping (Bool) -> Void
     ) {
         switch plan.action {
@@ -152,11 +178,11 @@ final class CollectionBrowserWindowController {
             )
         case .createWindow:
             guard let application = plan.application else {
-                completion(launch(plan.browser))
+                completion(launch(plan))
                 return
             }
             let requested = openNewWindow(
-                with: plan.browser,
+                appName: plan.appName,
                 application: application,
                 configuration: plan.configuration,
                 urls: [],
@@ -166,17 +192,22 @@ final class CollectionBrowserWindowController {
                 completion(false)
             }
         case .launchApplication:
-            completion(launch(plan.browser))
+            completion(launch(plan))
         }
     }
 
-    private func launch(_ browser: LinkBrowserResolution) -> Bool {
+    private func launch(_ plan: CollectionWindowSwitcherPlan) -> Bool {
+        guard let launchURL = plan.launchURL else {
+            return false
+        }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
-        configuration.createsNewApplicationInstance = false
+        configuration.createsNewApplicationInstance = app.switcherCoordinator
+            .appIdentityLookupController.switcherIdentityQuery(forStoredID: plan.appID)
+            .requiresExactApplicationInstance
         configuration.allowsRunningApplicationSubstitution = false
         NSWorkspace.shared.openApplication(
-            at: browser.launchURL,
+            at: launchURL,
             configuration: configuration
         ) { [weak self] _, error in
             guard let error else {
@@ -184,7 +215,7 @@ final class CollectionBrowserWindowController {
             }
             DispatchQueue.main.async {
                 self?.app.setStatus(
-                    "Could not launch \(browser.reference.name): \(error.localizedDescription)",
+                    "Could not launch \(plan.appName): \(error.localizedDescription)",
                     isError: true
                 )
             }
@@ -222,7 +253,7 @@ final class CollectionBrowserWindowController {
 
     private func waitForNewWindow(
         for application: NSRunningApplication,
-        browser: LinkBrowserResolution,
+        appName: String,
         configuration: DesktopConfiguration,
         excluding existingWindowIDs: Set<WindowID>,
         urls: [URL],
@@ -244,8 +275,8 @@ final class CollectionBrowserWindowController {
                     toNewWindowOf: application
                 ) { delivered in
                     spacesetsDebugLog(
-                        "created collection browser window name=\(browser.reference.name) collection=\(configuration.name) windows=\(newWindowIDs.sorted()) delivered=\(delivered)",
-                        category: "Links"
+                        "created collection app window name=\(appName) collection=\(configuration.name) windows=\(newWindowIDs.sorted()) delivered=\(delivered)",
+                        category: "CollectionWindows"
                     )
                     completion(delivered)
                 }
@@ -255,8 +286,8 @@ final class CollectionBrowserWindowController {
 
         guard Date() < deadline, !application.isTerminated else {
             spacesetsDebugLog(
-                "targeted browser window did not appear name=\(browser.reference.name) collection=\(configuration.name)",
-                category: "Links"
+                "targeted app window did not appear name=\(appName) collection=\(configuration.name)",
+                category: "CollectionWindows"
             )
             completion(false)
             return
@@ -264,7 +295,7 @@ final class CollectionBrowserWindowController {
         DispatchQueue.main.asyncAfter(deadline: .now() + pollInterval) { [weak self] in
             self?.waitForNewWindow(
                 for: application,
-                browser: browser,
+                appName: appName,
                 configuration: configuration,
                 excluding: existingWindowIDs,
                 urls: urls,
@@ -329,8 +360,17 @@ final class CollectionBrowserWindowController {
         return item.id.caseInsensitiveCompare(browser.reference.id) == .orderedSame
     }
 
-    private func postNewWindowShortcut(to processID: pid_t) -> Bool {
-        postKey(CGKeyCode(45), flags: .maskCommand, to: processID)
+    private func postNewWindowShortcut(
+        for application: NSRunningApplication,
+        appName: String
+    ) -> Bool {
+        let shortcut = CollectionWindowPolicy.newWindowShortcut(
+            bundleIdentifier: application.bundleIdentifier,
+            appName: appName
+        )
+        let flags: CGEventFlags = shortcut == .commandShiftN ?
+            [.maskCommand, .maskShift] : .maskCommand
+        return postKey(Self.newWindowKeyCode, flags: flags, to: application.processIdentifier)
     }
 
     private func postURLInCurrentTab(_ url: URL, to processID: pid_t) -> Bool {

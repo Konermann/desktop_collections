@@ -285,6 +285,27 @@ final class SettingsService {
         (current.switcherCollectionApps?[everyCollectionKey] ?? []).contains { $0.id == id }
     }
 
+    func isSwitcherApplicationWindowPerCollection(_ id: String) -> Bool {
+        (current.switcherWindowPerCollectionApps ?? []).contains { $0.id == id }
+    }
+
+    func setSwitcherApplicationWindowPerCollection(
+        _ entry: SwitcherKnownApp,
+        enabled: Bool
+    ) {
+        var entriesByID: [String: SwitcherKnownApp] = [:]
+        for existingEntry in current.switcherWindowPerCollectionApps ?? [] {
+            entriesByID[existingEntry.id] = existingEntry
+        }
+        if enabled {
+            entriesByID[entry.id] = entry
+        } else {
+            entriesByID.removeValue(forKey: entry.id)
+        }
+        let entries = entriesByID.values.sorted(by: Self.sortSwitcherKnownApps)
+        current.switcherWindowPerCollectionApps = entries.isEmpty ? nil : entries
+    }
+
     @discardableResult
     func addSwitcherApplication(
         _ entry: SwitcherKnownApp,

@@ -72,39 +72,6 @@ enum LinkRoutingPolicy {
     }
 }
 
-enum CollectionBrowserWindowAction: Equatable {
-    case standardApplication
-    case launchApplication
-    case createWindow
-    case reuseWindow
-}
-
-enum CollectionBrowserWindowPolicy {
-    static func action(
-        mode: BrowserOpeningMode,
-        hasRunningApplication: Bool,
-        windowPresence: SwitcherCollectionWindowPresence,
-        hasVisibleWindow: Bool
-    ) -> CollectionBrowserWindowAction {
-        guard mode == .collectionWindows else {
-            return .standardApplication
-        }
-        guard hasRunningApplication else {
-            return .launchApplication
-        }
-
-        switch windowPresence {
-        case .present:
-            return .reuseWindow
-        case .absent:
-            return .createWindow
-        case .unknown:
-            return hasVisibleWindow ? .reuseWindow : .createWindow
-        }
-    }
-
-}
-
 enum BrowserApplicationClassifier {
     private static let chromiumAppModeKeys: Set<String> = [
         "CrAppModeShortcutID",

@@ -107,7 +107,12 @@ final class LinkRoutingController: NSObject {
         allowFallback: Bool
     ) {
         let runningApplication = resolver.runningApplication(for: browser)
-        if configuration.effectiveBrowserOpeningMode == .collectionWindows {
+        let usesCollectionWindows = configuration.effectiveBrowserOpeningMode == .collectionWindows ||
+            app.collectionWindowController.usesWindowPerCollectionBehavior(
+                id: browser.reference.id,
+                launchURL: browser.launchURL
+            )
+        if usesCollectionWindows {
             openInCollectionWindow(
                 urls,
                 with: browser,
@@ -157,15 +162,15 @@ final class LinkRoutingController: NSObject {
             return
         }
 
-        let windowController = app.collectionBrowserWindowController
+        let windowController = app.collectionWindowController
         let presence = windowController.windowPresence(
             for: runningApplication,
             in: configuration
         )
         let hasVisibleWindow = app.switcherCoordinator.activationService
             .applicationHasVisibleNormalWindow(runningApplication)
-        let action = CollectionBrowserWindowPolicy.action(
-            mode: configuration.effectiveBrowserOpeningMode,
+        let action = CollectionWindowPolicy.action(
+            isEnabled: true,
             hasRunningApplication: true,
             windowPresence: presence,
             hasVisibleWindow: hasVisibleWindow
@@ -173,7 +178,7 @@ final class LinkRoutingController: NSObject {
 
         if action == .createWindow {
             let requested = windowController.openNewWindow(
-                with: browser,
+                appName: browser.reference.name,
                 application: runningApplication,
                 configuration: configuration,
                 urls: urls

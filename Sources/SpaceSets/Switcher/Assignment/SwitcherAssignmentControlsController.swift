@@ -68,7 +68,8 @@ final class SwitcherAssignmentControlsController: NSObject {
               app.settingsUI.appSwitcher.assignmentToggleAllButton != nil,
               app.settingsUI.appSwitcher.assignmentAddHighlightedButton != nil,
               app.settingsUI.appSwitcher.assignmentClearHighlightsButton != nil,
-              app.settingsUI.appSwitcher.assignmentStack != nil else {
+              app.settingsUI.appSwitcher.assignmentStack != nil,
+              app.settingsUI.appSwitcher.windowPerCollectionGrid != nil else {
             return
         }
 
@@ -106,6 +107,7 @@ final class SwitcherAssignmentControlsController: NSObject {
             !app.switcherCoordinator.highlightedAssignmentAppIDs.isEmpty
 
         app.switcherCoordinator.assignmentRowsController.rebuildSwitcherAssignmentRows(runningRecords: records)
+        app.switcherCoordinator.assignmentRowsController.rebuildWindowPerCollectionGrid(runningRecords: records)
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
     }
 
@@ -176,9 +178,29 @@ final class SwitcherAssignmentControlsController: NSObject {
         stack.addArrangedSubview(assignmentSection)
         assignmentSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
+        let windowBehaviorSection = makeWindowPerCollectionSection()
+        stack.addArrangedSubview(windowBehaviorSection)
+        windowBehaviorSection.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
         let blocklistSection = makeSwitcherBlocklistSection()
         stack.addArrangedSubview(blocklistSection)
         return makeTabContainer(stack)
+    }
+
+    func makeWindowPerCollectionSection() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 7
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        stack.addArrangedSubview(sectionTitle("Window per Collection"))
+        app.settingsUI.appSwitcher.windowPerCollectionGrid = SwitcherAppGridView()
+        app.settingsUI.appSwitcher.windowPerCollectionGrid.emptyMessage = "No assigned apps."
+        stack.addArrangedSubview(app.settingsUI.appSwitcher.windowPerCollectionGrid)
+        app.settingsUI.appSwitcher.windowPerCollectionGrid.widthAnchor
+            .constraint(equalTo: stack.widthAnchor).isActive = true
+        return stack
     }
 
     func makeSwitcherBlocklistSection() -> NSView {

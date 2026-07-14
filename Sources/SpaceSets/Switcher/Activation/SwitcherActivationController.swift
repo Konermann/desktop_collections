@@ -91,8 +91,8 @@ final class SwitcherActivationController {
         let collectionIndex = app.switcherCoordinator.selectedCollectionIndex
         let targetApplication = switcherRunningApplication(for: item)
         let effectiveCollectionIndex = effectiveCollectionIndex(at: collectionIndex)
-        let browserPlan = effectiveCollectionIndex.flatMap { index in
-            app.collectionBrowserWindowController.switcherPlan(
+        let collectionWindowPlan = effectiveCollectionIndex.flatMap { index in
+            app.collectionWindowController.switcherPlan(
                 for: item,
                 application: targetApplication,
                 configuration: app.switcherCoordinator.rows[index].configuration
@@ -104,10 +104,10 @@ final class SwitcherActivationController {
         app.switcherCoordinator.transitionController.cancel()
         hideWindowSwitcher(restoreFocus: false)
 
-        if let browserPlan,
+        if let collectionWindowPlan,
            let effectiveCollectionIndex {
-            activateCollectionBrowser(
-                browserPlan,
+            activateCollectionWindowApp(
+                collectionWindowPlan,
                 item: item,
                 collectionIndex: effectiveCollectionIndex
             )
@@ -152,19 +152,19 @@ final class SwitcherActivationController {
         }
     }
 
-    private func activateCollectionBrowser(
-        _ plan: CollectionBrowserSwitcherPlan,
+    private func activateCollectionWindowApp(
+        _ plan: CollectionWindowSwitcherPlan,
         item: SwitcherItem,
         collectionIndex: Int
     ) {
         _ = applySwitcherCollectionIfNeeded(at: collectionIndex, force: true)
-        app.collectionBrowserWindowController.performSwitcherPlan(plan) { [weak self, item] succeeded in
+        app.collectionWindowController.performSwitcherPlan(plan) { [weak self, item] succeeded in
             guard let self else {
                 return
             }
             guard succeeded else {
                 self.app.setStatus(
-                    "Could not open \(plan.browser.reference.name) for \(plan.configuration.name).",
+                    "Could not open \(plan.appName) for \(plan.configuration.name).",
                     isError: true
                 )
                 return
@@ -175,7 +175,7 @@ final class SwitcherActivationController {
             self.markSwitcherItemUsed(item)
             let verb = plan.action == .reuseWindow ? "Focused" : "Opened"
             self.app.setStatus(
-                "\(verb) \(plan.browser.reference.name) for \(plan.configuration.name)."
+                "\(verb) \(plan.appName) for \(plan.configuration.name)."
             )
         }
     }

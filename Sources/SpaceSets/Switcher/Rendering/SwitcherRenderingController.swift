@@ -252,16 +252,32 @@ final class SwitcherRenderingController {
                 iconFlow.addSubview(emptyLabel)
             } else {
                 for (index, item) in row.items.enumerated() {
-                    let basePlacementStatus = row.isEverywhereRow ?
-                        SwitcherAppPlacementStatus(
+                    let selectedConfiguration = app.settings.configurations.first {
+                        $0.id == app.settings.selectedConfigurationID
+                    }
+                    let collectionWindowConfiguration = row.isEverywhereRow &&
+                        app.collectionWindowController.usesWindowPerCollectionBehavior(item) ?
+                        selectedConfiguration : nil
+                    let basePlacementStatus: SwitcherAppPlacementStatus
+                    if let collectionWindowConfiguration {
+                        basePlacementStatus = app.switcherCoordinator.placementController
+                            .switcherPlacementStatusForRendering(
+                                item: item,
+                                configuration: collectionWindowConfiguration
+                            )
+                    } else if row.isEverywhereRow {
+                        basePlacementStatus = SwitcherAppPlacementStatus(
                             isMisplaced: false,
                             note: "Everywhere",
                             detail: "\(item.name) is assigned to every collection."
-                        ) :
-                        app.switcherCoordinator.placementController.switcherPlacementStatusForRendering(
-                            item: item,
-                            configuration: row.configuration
                         )
+                    } else {
+                        basePlacementStatus = app.switcherCoordinator.placementController
+                            .switcherPlacementStatusForRendering(
+                                item: item,
+                                configuration: row.configuration
+                            )
+                    }
                     let placementStatus = SwitcherUnexpectedPlacementFormatter.status(
                         for: item,
                         configuration: row.configuration,

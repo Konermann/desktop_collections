@@ -45,6 +45,39 @@ final class SwitcherAssignmentRowsController {
             .filter { app.switcherCoordinator.highlightedAssignmentAppIDs.contains($0.id) }
     }
 
+    func allSwitcherAssignedEntries() -> [SwitcherKnownApp] {
+        var entriesByID: [String: SwitcherKnownApp] = [:]
+        for entry in (app.settings.switcherCollectionApps ?? [:]).values.joined() {
+            entriesByID[entry.id] = entry
+        }
+        return entriesByID.values.sorted(by: SettingsService.sortSwitcherKnownApps)
+    }
+
+    func rebuildWindowPerCollectionGrid(runningRecords: [SwitcherRunningAppRecord]) {
+        guard app.settingsUI.appSwitcher.windowPerCollectionGrid != nil else {
+            return
+        }
+
+        app.settingsUI.appSwitcher.windowPerCollectionGrid.items = allSwitcherAssignedEntries().map { entry in
+            let isEnabled = app.settingsService.isSwitcherApplicationWindowPerCollection(entry.id)
+            return SwitcherAppGridItem(
+                id: entry.id,
+                title: entry.name,
+                icon: switcherIcon(for: entry, runningRecords: runningRecords),
+                isHighlighted: isEnabled,
+                toolTip: isEnabled ?
+                    "\(entry.name) uses one window per collection. Click to use normal app activation." :
+                    "\(entry.name) uses normal app activation. Click to create one window per collection.",
+                removeToolTip: nil,
+                onActivate: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController
+                        .toggleWindowPerCollectionApp(entry)
+                },
+                onRemove: nil
+            )
+        }
+    }
+
     func rebuildSwitcherAssignmentRows(runningRecords: [SwitcherRunningAppRecord]? = nil) {
         guard app.settingsUI.appSwitcher.assignmentStack != nil else {
             return

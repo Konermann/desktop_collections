@@ -81,17 +81,21 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
 
     func routeSwitcherAssignmentClick(_ event: NSEvent) -> Bool {
         guard selectedSettingsTab() == .appSwitcher,
-              app.settingsUI.appSwitcher.assignmentCandidateGrid != nil,
-              app.settingsUI.appSwitcher.assignmentCandidateGrid.window === event.window else {
+              app.settingsUI.appSwitcher.assignmentCandidateGrid != nil else {
             return false
         }
 
-        let point = app.settingsUI.appSwitcher.assignmentCandidateGrid.convert(event.locationInWindow, from: nil)
-        guard app.settingsUI.appSwitcher.assignmentCandidateGrid.bounds.contains(point) else {
-            return false
+        let grids = [
+            app.settingsUI.appSwitcher.assignmentCandidateGrid,
+            app.settingsUI.appSwitcher.windowPerCollectionGrid
+        ].compactMap { $0 }
+        for grid in grids where grid.window === event.window {
+            let point = grid.convert(event.locationInWindow, from: nil)
+            if grid.bounds.contains(point), grid.handleMouseDown(at: point) {
+                return true
+            }
         }
-
-        return app.settingsUI.appSwitcher.assignmentCandidateGrid.handleMouseDown(at: point)
+        return false
     }
 
     func routeCollectionNameClick(_ event: NSEvent) -> Bool {
@@ -206,6 +210,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
                 self.refreshSelectedSettingsTabControls()
                 self.app.settingsUI.appSwitcher.assignmentCandidateGrid?.layoutSubtreeIfNeeded()
                 self.app.settingsUI.appSwitcher.assignmentCandidateGrid?.needsDisplay = true
+                self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.layoutSubtreeIfNeeded()
+                self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.needsDisplay = true
                 self.layoutController.repairSettingsTabLayout(reason: "app switcher selected")
             }
         }

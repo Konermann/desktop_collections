@@ -48,8 +48,13 @@ final class SwitcherPlacementController {
             )
         }
 
-        return switcherPlacementStatusForRendering(
+        let status = switcherPlacementStatusForRendering(
             application: application,
+            configuration: configuration
+        )
+        return placementStatusForWindowPerCollectionApp(
+            status,
+            item: item,
             configuration: configuration
         )
     }
@@ -143,6 +148,23 @@ final class SwitcherPlacementController {
             desktopLabelForNumber: { desktopNumber in
                 self.app.workspaceNaming.desktopLabel(desktopNumber)
             }
+        )
+    }
+
+    private func placementStatusForWindowPerCollectionApp(
+        _ status: SwitcherAppPlacementStatus,
+        item: SwitcherItem,
+        configuration: DesktopConfiguration
+    ) -> SwitcherAppPlacementStatus {
+        guard status.isMisplaced,
+              app.collectionWindowController.usesWindowPerCollectionBehavior(item) else {
+            return status
+        }
+
+        return CollectionWindowPolicy.placementStatus(
+            from: status,
+            appName: item.name,
+            collectionName: configuration.name
         )
     }
 }

@@ -218,6 +218,7 @@ struct AppSettings: Codable {
     var windowSwitcherShortcut: KeyboardShortcut? = nil
     var switcherBlocklist: [SwitcherBlockedApp]? = nil
     var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
+    var switcherWindowPerCollectionApps: [SwitcherKnownApp]? = nil
     var switcherAutoHighlight: Bool? = nil
     var switcherApplyCollectionWhileBrowsing: Bool? = nil
     var switcherHideEveryCollectionAppsInViewer: Bool? = nil

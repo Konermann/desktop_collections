@@ -110,10 +110,10 @@ func testLinkRoutingUsesRunningProcessBeforeLaunching() throws {
     )
 }
 
-func testCollectionBrowserWindowActions() throws {
+func testCollectionWindowActions() throws {
     try expect(
-        CollectionBrowserWindowPolicy.action(
-            mode: .separateApplications,
+        CollectionWindowPolicy.action(
+            isEnabled: false,
             hasRunningApplication: true,
             windowPresence: .absent,
             hasVisibleWindow: true
@@ -121,8 +121,8 @@ func testCollectionBrowserWindowActions() throws {
         "the existing browser mode should keep normal app activation"
     )
     try expect(
-        CollectionBrowserWindowPolicy.action(
-            mode: .collectionWindows,
+        CollectionWindowPolicy.action(
+            isEnabled: true,
             hasRunningApplication: false,
             windowPresence: .absent,
             hasVisibleWindow: false
@@ -130,8 +130,8 @@ func testCollectionBrowserWindowActions() throws {
         "a stopped shared browser should launch once"
     )
     try expect(
-        CollectionBrowserWindowPolicy.action(
-            mode: .collectionWindows,
+        CollectionWindowPolicy.action(
+            isEnabled: true,
             hasRunningApplication: true,
             windowPresence: .absent,
             hasVisibleWindow: true
@@ -139,14 +139,55 @@ func testCollectionBrowserWindowActions() throws {
         "a running shared browser without a collection window should create one"
     )
     try expect(
-        CollectionBrowserWindowPolicy.action(
-            mode: .collectionWindows,
+        CollectionWindowPolicy.action(
+            isEnabled: true,
             hasRunningApplication: true,
             windowPresence: .present,
             hasVisibleWindow: true
         ) == .reuseWindow,
         "a browser window already on the collection should be reused"
     )
+}
+
+func testCollectionWindowShortcuts() throws {
+    try expect(
+        CollectionWindowPolicy.newWindowShortcut(
+            bundleIdentifier: "com.microsoft.VSCode",
+            appName: "Visual Studio Code"
+        ) == .commandShiftN,
+        "Visual Studio Code should use Command+Shift+N for a new window"
+    )
+    try expect(
+        CollectionWindowPolicy.newWindowShortcut(
+            bundleIdentifier: "org.mozilla.firefox",
+            appName: "Firefox"
+        ) == .commandN,
+        "Firefox should use Command+N for a new window"
+    )
+    try expect(
+        CollectionWindowPolicy.newWindowShortcut(
+            bundleIdentifier: "com.apple.finder",
+            appName: "Finder"
+        ) == .commandN,
+        "Finder should use Command+N for a new window"
+    )
+}
+
+func testCollectionWindowPlacementIsInformational() throws {
+    let misplaced = SwitcherAppPlacementStatus(
+        isMisplaced: true,
+        note: "M1 D1\n-> M1 D2",
+        detail: "Firefox is on M1 D1; expected M1 D2."
+    )
+    let status = CollectionWindowPolicy.placementStatus(
+        from: misplaced,
+        appName: "Firefox",
+        collectionName: "Work"
+    )
+
+    try expect(!status.isMisplaced, "window-per-collection apps on another desktop should not be marked red")
+    try expect(status.note == "Running - M1 D1", "the note should retain the current desktop without a move suggestion")
+    try expect(status.detail.contains("not in Work"), "the detail should explain that the current collection has no window")
 }
 
 private func browserCandidate(

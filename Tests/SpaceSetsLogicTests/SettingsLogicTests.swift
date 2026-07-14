@@ -248,6 +248,8 @@ func testSettingsServiceBrowserPreference() throws {
 
     try service.setPreferredBrowser(browser, configurationIndex: 0)
     try service.setBrowserOpeningMode(.collectionWindows, configurationIndex: 0)
+    let windowPerCollectionApp = SwitcherKnownApp(id: browser.id, name: browser.name)
+    service.setSwitcherApplicationWindowPerCollection(windowPerCollectionApp, enabled: true)
     service.setLinkRoutingFallbackBrowser(browser)
     service.setLinkRoutingPreferredBrowserFamily("firefox")
     service.setLinkRoutingUseAnyAssignedBrowserFallback(false)
@@ -256,6 +258,10 @@ func testSettingsServiceBrowserPreference() throws {
     try expect(
         service.current.configurations[0].effectiveBrowserOpeningMode == .collectionWindows,
         "collection browser opening mode should persist"
+    )
+    try expect(
+        service.isSwitcherApplicationWindowPerCollection(browser.id),
+        "window-per-collection behavior should persist independently from assignments"
     )
     try expect(service.current.linkRoutingFallbackBrowser == browser, "fallback browser should persist")
     try expect(service.current.linkRoutingPreferredBrowserFamily == "firefox", "preferred browser family should persist")
