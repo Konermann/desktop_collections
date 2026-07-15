@@ -50,12 +50,10 @@ final class SwitcherSearchController {
 
     func results(for row: SwitcherCollectionRow) -> [SwitcherItem] {
         let additionalItems = app.switcherCoordinator.optionsController.shouldSearchAllCollections ?
-            app.switcherCoordinator.rows
-                .filter { candidateRow in
-                    !candidateRow.isEverywhereRow &&
-                        candidateRow.configuration.id != row.configuration.id
-                }
-                .flatMap(\.items) :
+            SwitcherSearchEngine.additionalItems(
+                from: app.switcherCoordinator.rows,
+                excluding: row.configuration.id
+            ) :
             []
         return SwitcherSearchEngine.results(
             query: query,

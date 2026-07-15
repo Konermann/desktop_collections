@@ -257,6 +257,7 @@ struct SwitcherItem {
     var launchURL: URL?
     var iconPath: String?
     var collectionRole: SwitcherItemCollectionRole = .assigned
+    var searchTargetConfigurationID: UUID?
     var unexpectedTargetLabels: [String] = []
     var showsEverywhereOpenWindowAccent = false
 

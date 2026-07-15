@@ -99,7 +99,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.automaticallyManageSpacesForCollections == true, "automatic Space management should be on by default")
     try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
     try expect(settings.switcherUsageTrackingEnabled == true, "legacy adaptive sizing should keep local usage tracking enabled")
-    try expect(settings.switcherSearchAllCollections == false, "switcher search should stay collection-local by default")
+    try expect(settings.switcherSearchAllCollections == true, "switcher search should include every collection by default")
 
     settings.automaticallyManageSpacesForCollections = false
     SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
@@ -119,7 +119,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     settings.switcherAppDisplayNames = [configuredApp.id: "Editor"]
     settings.switcherAutoHighlight = true
     settings.switcherApplyCollectionWhileBrowsing = true
-    settings.switcherSearchAllCollections = true
+    settings.switcherSearchAllCollections = false
     settings.switcherAdaptiveAppSizing = false
     settings.switcherUsageTrackingEnabled = false
     settings.automaticallyManageSpacesForCollections = true
@@ -132,7 +132,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherAppDisplayNames?[configuredApp.id] == "Editor", "settings reset should preserve app aliases")
     try expect(settings.switcherAutoHighlight == false, "settings reset should restore manual highlighting")
     try expect(settings.switcherApplyCollectionWhileBrowsing == false, "settings reset should defer collection changes")
-    try expect(settings.switcherSearchAllCollections == false, "settings reset should restore collection-local search")
+    try expect(settings.switcherSearchAllCollections == true, "settings reset should restore global search")
     try expect(settings.switcherAdaptiveAppSizing == true, "settings reset should restore adaptive sizing")
     try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
     try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
@@ -142,7 +142,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
     try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")
     try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")
-    try expect(factorySettings.switcherSearchAllCollections == false, "factory reset should use local search by default")
+    try expect(factorySettings.switcherSearchAllCollections == true, "factory reset should use global search by default")
     try expect(factorySettings.automaticallyManageSpacesForCollections == true, "factory reset should enable automatic Space management")
 }
 

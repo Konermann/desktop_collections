@@ -14,7 +14,7 @@ enum SettingsReset {
         settings.switcherReopenRunningAppsWithoutWindows = true
         settings.switcherAdaptiveAppSizing = true
         settings.switcherConnectQuickAccessDuplicates = true
-        settings.switcherSearchAllCollections = false
+        settings.switcherSearchAllCollections = true
         settings.spacesMissionControlWaitTime = nil
         settings.linkRoutingPreferredBrowserFamily = nil
         settings.linkRoutingUseAnyAssignedBrowserFallback = true

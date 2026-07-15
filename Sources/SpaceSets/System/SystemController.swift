@@ -278,11 +278,11 @@ final class SystemController: NSObject {
             action: #selector(SwitcherOptionsController.toggleSearchAllCollections(_:))
         )
         app.settingsUI.appSwitcher.searchAllCollectionsSwitch.state =
-            app.switcherCoordinator.optionsController.shouldSearchAllCollections ? .off : .on
+            app.switcherCoordinator.optionsController.shouldSearchAllCollections ? .on : .off
         stack.addArrangedSubview(switchRow(
-            "Limit Search to the Current Collection",
+            "Search All Collections",
             switchControl: app.settingsUI.appSwitcher.searchAllCollectionsSwitch,
-            toolTip: "On by default. Turn this off to search every collection while typing in Option+Tab. Current-collection matches remain preferred."
+            toolTip: "On by default. Search every collection while typing in Option+Tab. Current-collection and Quick Access matches remain preferred."
         ))
     }
 

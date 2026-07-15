@@ -99,7 +99,7 @@ final class SettingsStore {
             settings.switcherUsageTrackingEnabled = settings.switcherAdaptiveAppSizing ?? true
         }
         if settings.switcherSearchAllCollections == nil {
-            settings.switcherSearchAllCollections = false
+            settings.switcherSearchAllCollections = true
         }
     }
 

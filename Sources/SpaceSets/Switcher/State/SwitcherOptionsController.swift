@@ -39,7 +39,7 @@ final class SwitcherOptionsController: NSObject {
     }
 
     var shouldSearchAllCollections: Bool {
-        app.settings.switcherSearchAllCollections ?? false
+        app.settings.switcherSearchAllCollections ?? true
     }
 
     @objc func toggleAutoHighlight(_ sender: Any?) {
@@ -96,7 +96,7 @@ final class SwitcherOptionsController: NSObject {
     }
 
     @objc func toggleSearchAllCollections(_ sender: Any?) {
-        let isEnabled = app.settingsUI.appSwitcher.searchAllCollectionsSwitch?.state != .on
+        let isEnabled = app.settingsUI.appSwitcher.searchAllCollectionsSwitch?.state == .on
         app.settingsService.setSwitcherSearchAllCollections(isEnabled)
         app.saveSettings()
         if app.switcherCoordinator.searchController.isActive {
@@ -161,7 +161,7 @@ final class SwitcherOptionsController: NSObject {
             return
         }
         app.settingsUI.appSwitcher.searchAllCollectionsSwitch.state =
-            shouldSearchAllCollections ? .off : .on
+            shouldSearchAllCollections ? .on : .off
     }
 
     @objc func refreshBlocklistOptions(_ sender: Any?) {

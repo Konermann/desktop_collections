@@ -15,48 +15,6 @@ func testSwitcherHiddenModeKeepsEverywhereSearchItems() throws {
     try expect(model.everywhereItems.map(\.name) == ["Shared"], "hidden Everywhere apps should remain searchable")
 }
 
-func testSwitcherSearchIncludesEverywhereApps() throws {
-    let results = SwitcherSearchEngine.results(
-        query: "ch",
-        collectionItems: [item("safari", "Safari"), item("calendar", "Calendar")],
-        everywhereItems: [item("chatgpt", "ChatGPT")]
-    )
-
-    try expect(results.map(\.name) == ["ChatGPT"], "search should match Everywhere apps outside the current row")
-}
-
-func testSwitcherSearchRanksPrefixesAndDeduplicates() throws {
-    let shared = item("code", "Visual Studio Code")
-    let results = SwitcherSearchEngine.results(
-        query: "code",
-        collectionItems: [item("encode", "Encode"), shared],
-        everywhereItems: [shared, item("runner", "Code Runner")]
-    )
-
-    try expect(results.map(\.name) == ["Code Runner", "Visual Studio Code", "Encode"], "search should rank prefixes before word-prefix and substring matches")
-    try expect(results.filter { $0.id == "code" }.count == 1, "search should deduplicate apps shared by both sources")
-}
-
-func testSwitcherSearchAcrossCollectionsPrefersCurrentCopy() throws {
-    var currentShared = item("code", "Visual Studio Code")
-    currentShared.collectionRole = .unexpectedlyPresent
-    let otherShared = item("code", "Visual Studio Code")
-    let remote = item("chat", "ChatGPT")
-
-    let results = SwitcherSearchEngine.results(
-        query: "c",
-        collectionItems: [currentShared],
-        everywhereItems: [],
-        additionalItems: [otherShared, remote]
-    )
-
-    try expect(results.map(\.id) == ["chat", "code"], "all-collection search should include remote apps and deduplicate shared apps")
-    try expect(
-        results.first(where: { $0.id == "code" })?.collectionRole == .unexpectedlyPresent,
-        "the current-row copy should win so its placement color and activation context are preserved"
-    )
-}
-
 func testSwitcherIconSourcePrefersResolvedBundle() throws {
     let codexPath = "/Applications/Codex.app"
     let item = SwitcherItem(

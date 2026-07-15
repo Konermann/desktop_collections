@@ -39,6 +39,37 @@ enum SwitcherSearchEngine {
             .map(\.item)
     }
 
+    static func additionalItems(
+        from rows: [SwitcherCollectionRow],
+        excluding configurationID: UUID
+    ) -> [SwitcherItem] {
+        rows
+            .filter { row in
+                !row.isEverywhereRow && row.configuration.id != configurationID
+            }
+            .flatMap { row in
+                row.items.map { item in
+                    var targetedItem = item
+                    targetedItem.searchTargetConfigurationID = row.configuration.id
+                    return targetedItem
+                }
+            }
+    }
+
+    static func activationCollectionIndex(
+        for item: SwitcherItem,
+        rows: [SwitcherCollectionRow],
+        fallback: Int
+    ) -> Int {
+        guard let targetID = item.searchTargetConfigurationID,
+              let index = rows.firstIndex(where: { row in
+                  !row.isEverywhereRow && row.configuration.id == targetID
+              }) else {
+            return fallback
+        }
+        return index
+    }
+
     private static func matchRank(name: String, query: String) -> Int? {
         let normalizedName = normalized(name)
         if normalizedName.hasPrefix(query) {

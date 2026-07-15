@@ -88,7 +88,11 @@ final class SwitcherActivationController {
 
         app.switcherCoordinator.selectedIndex = index
         let item = app.switcherCoordinator.items[app.switcherCoordinator.selectedIndex]
-        let collectionIndex = app.switcherCoordinator.selectedCollectionIndex
+        let collectionIndex = SwitcherSearchEngine.activationCollectionIndex(
+            for: item,
+            rows: app.switcherCoordinator.rows,
+            fallback: app.switcherCoordinator.selectedCollectionIndex
+        )
         let targetApplication = switcherRunningApplication(for: item)
         let effectiveCollectionIndex = effectiveCollectionIndex(at: collectionIndex)
         let collectionWindowPlan = effectiveCollectionIndex.flatMap { index in
