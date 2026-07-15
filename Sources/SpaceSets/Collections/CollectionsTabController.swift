@@ -59,6 +59,13 @@ final class CollectionsTabController {
             target: app.collectionActionsController,
             action: #selector(CollectionActionsController.resetCollectionDesktopNumbers(_:))
         )
+        let equalizeButton = toolbarButton(
+            symbol: "rectangle.3.group",
+            toolTip: "Use Mission Control Accessibility to create or remove normal Spaces until every connected display has exactly one Space per collection, then reset desktop assignments. " +
+                "Fullscreen Spaces are ignored; removing a Space may relocate its windows.",
+            target: app.collectionActionsController,
+            action: #selector(CollectionActionsController.equalizeCollectionSpaces(_:))
+        )
 
         controls.addArrangedSubview(addButton)
         controls.addArrangedSubview(removeButton)
@@ -66,6 +73,7 @@ final class CollectionsTabController {
         controls.addArrangedSubview(separator)
         controls.addArrangedSubview(refreshButton)
         controls.addArrangedSubview(resetButton)
+        controls.addArrangedSubview(equalizeButton)
         collectionStack.addArrangedSubview(controls)
 
         collectionStack.addArrangedSubview(makeCollectionTable())

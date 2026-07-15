@@ -74,6 +74,15 @@ final class CollectionActionsController: NSObject {
         app.setStatus("Reset desktop numbers for \(collectionCount) collections.")
     }
 
+    @objc func equalizeCollectionSpaces(_ sender: Any?) {
+        app.collectionsController.commitEditing()
+        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+        app.saveSettings()
+        app.collectionsController.reloadDisplays(refreshSpaceCache: false)
+        app.collectionsController.refreshAll()
+        app.collectionSpaceReconciler.equalizeCurrentDisplayLayout()
+    }
+
     @objc func saveConfiguration(_ sender: Any?) {
         app.collectionsController.commitEditing()
         app.collectionsController.saveFieldsIntoSelectedConfiguration()

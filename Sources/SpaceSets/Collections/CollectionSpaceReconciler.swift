@@ -16,6 +16,7 @@ final class CollectionSpaceReconciler {
 
     private unowned let app: AppCoordinator
     private let queue = DispatchQueue(label: "local.spacesets.collection-space-reconciler")
+    private var isReconciling = false
 
     init(app: AppCoordinator) {
         self.app = app
@@ -26,6 +27,36 @@ final class CollectionSpaceReconciler {
             return
         }
 
+        startReconciliation(
+            preferredRemovalIndex: preferredRemovalIndex,
+            resetAssignmentsOnSuccess: false
+        )
+    }
+
+    func equalizeCurrentDisplayLayout() {
+        guard app.spacesAPI.screensHaveSeparateSpaces() else {
+            app.setStatus(
+                "Equalizing each display requires 'Displays have separate Spaces' in macOS System Settings.",
+                isError: true
+            )
+            return
+        }
+
+        startReconciliation(
+            preferredRemovalIndex: nil,
+            resetAssignmentsOnSuccess: true
+        )
+    }
+
+    private func startReconciliation(
+        preferredRemovalIndex: Int?,
+        resetAssignmentsOnSuccess: Bool
+    ) {
+        guard !isReconciling else {
+            app.setStatus("Space equalization is already running.")
+            return
+        }
+
         let targetCount = max(app.settings.configurations.count, 1)
         let targets = displayTargets()
         guard !targets.isEmpty else {
@@ -33,7 +64,8 @@ final class CollectionSpaceReconciler {
             return
         }
 
-        app.setStatus("Matching native Spaces to \(targetCount) collections...")
+        isReconciling = true
+        app.setStatus("Equalizing native Spaces across \(targets.count) display(s)...")
         queue.async { [weak self] in
             guard let self else {
                 return
@@ -44,7 +76,12 @@ final class CollectionSpaceReconciler {
                 preferredRemovalIndex: preferredRemovalIndex
             )
             DispatchQueue.main.async { [weak self] in
-                self?.finish(summary: summary, targetCount: targetCount, displayCount: targets.count)
+                self?.finish(
+                    summary: summary,
+                    targetCount: targetCount,
+                    displayCount: targets.count,
+                    resetAssignmentsOnSuccess: resetAssignmentsOnSuccess
+                )
             }
         }
     }
@@ -143,13 +180,32 @@ final class CollectionSpaceReconciler {
         return latestSpaceIDs
     }
 
-    private func finish(summary: Summary, targetCount: Int, displayCount: Int) {
+    private func finish(
+        summary: Summary,
+        targetCount: Int,
+        displayCount: Int,
+        resetAssignmentsOnSuccess: Bool
+    ) {
+        isReconciling = false
+
+        if summary.failures.isEmpty && resetAssignmentsOnSuccess {
+            app.collectionsController.reloadDisplays(refreshSpaceCache: false)
+            app.settingsService.resetDesktopAssignments(displays: app.displays)
+            app.saveSettings()
+            app.collectionsController.refreshAll()
+        }
+
         app.refreshDesktopSpaceCache()
         let result = "Added \(summary.added), removed \(summary.removed) across \(displayCount) display(s)."
         if summary.failures.isEmpty {
-            app.setStatus("Native Spaces matched to \(targetCount) collections. \(result)")
+            let assignmentResult = resetAssignmentsOnSuccess ?
+                " Desktop assignments were reset for the current display order." : ""
+            app.setStatus("Native Spaces matched to \(targetCount) collections.\(assignmentResult) \(result)")
         } else {
-            app.setStatus("Collection updated. \(result) \(summary.failures.joined(separator: " | "))", isError: true)
+            app.setStatus(
+                "Could not fully equalize native Spaces. \(result) \(summary.failures.joined(separator: " | "))",
+                isError: true
+            )
         }
         spacesetsDebugLog(
             "target=\(targetCount) added=\(summary.added) removed=\(summary.removed) failures=\(summary.failures)",
