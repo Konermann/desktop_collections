@@ -13,4 +13,8 @@ func testSettingsNavigationGroupsCoverEveryTabOnce() throws {
     )
     try expect(SettingsTab.settings.title == "General", "the generic Settings tab should be named General")
     try expect(SettingsTab.spaces.title == "Space Diagnostics", "Spaces API tools should be presented as diagnostics")
+    try expect(
+        SettingsTab.allCases.allSatisfy { !$0.helpText.isEmpty && $0.helpText != $0.title },
+        "every settings category should provide descriptive hover help"
+    )
 }

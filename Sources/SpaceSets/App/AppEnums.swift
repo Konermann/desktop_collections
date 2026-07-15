@@ -54,6 +54,25 @@ enum SettingsTab: String, CaseIterable, Hashable {
             return "wrench.and.screwdriver"
         }
     }
+
+    var helpText: String {
+        switch self {
+        case .collections:
+            return "Create, rename, reorder, assign, and apply desktop collections."
+        case .shortcuts:
+            return "Customize global shortcuts for collections, SpaceSets, app switching, and window actions."
+        case .appSwitcher:
+            return "Choose which apps appear in each collection and configure app-switching behavior."
+        case .links:
+            return "Choose how links select browsers and browser windows for each collection."
+        case .statistics:
+            return "Review app-switcher usage and manage tracked activity data."
+        case .settings:
+            return "Configure startup, switcher behavior, display automation, and maintenance actions."
+        case .spaces:
+            return "Inspect native Spaces, display mappings, windows, and advanced diagnostics."
+        }
+    }
 }
 
 enum SettingsTabGroup: String, CaseIterable {

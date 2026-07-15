@@ -151,7 +151,8 @@ private struct SettingsNavigationBar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(tab.title)
+        .help(tab.helpText)
+        .accessibilityHint(Text(tab.helpText))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
