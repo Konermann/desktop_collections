@@ -199,8 +199,8 @@ func testSwitcherIdentityMatcherRejectsAmbiguousParallAliases() throws {
 }
 
 func testSwitcherIdentityQueryKeepsBundlePathsExact() throws {
-    let chatGPT1 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 1.app"
-    let chatGPT5 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 5.app"
+    let chatGPT1 = "/TestHome/Applications/Chrome Apps.localized/ChatGPT 1.app"
+    let chatGPT5 = "/TestHome/Applications/Chrome Apps.localized/ChatGPT 5.app"
     let sharedBundleID = "com.google.Chrome.app.shared-web-app"
     let query = SwitcherIdentityQuery.storedApp(
         storedID: chatGPT1,
@@ -234,8 +234,8 @@ func testSwitcherIdentityQueryAllowsAliasBasedReuse() throws {
 
 func testSwitcherRowsKeepChromeShortcutVariantsDistinct() throws {
     let context = switcherBuilderContext()
-    let chatGPT1 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 1.app"
-    let chatGPT5 = "/Users/test/Applications/Chrome Apps.localized/ChatGPT 5.app"
+    let chatGPT1 = "/TestHome/Applications/Chrome Apps.localized/ChatGPT 1.app"
+    let chatGPT5 = "/TestHome/Applications/Chrome Apps.localized/ChatGPT 5.app"
     let sharedBundleID = "com.google.Chrome.app.shared-web-app"
     let rows = makeRows(
         mode: .hidden,

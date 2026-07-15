@@ -34,6 +34,9 @@ if [ -n "$tracked_disk_images" ]; then
   exit 1
 fi
 
+echo "==> Checking tracked sensitive data"
+sh scripts/check_sensitive_data.sh
+
 echo "==> Running logic tests"
 sh scripts/run_logic_tests.sh
 

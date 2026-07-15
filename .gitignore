@@ -1,5 +1,36 @@
 build/
 .DS_Store
-.spacesets-codesign-identity
+.spacesets-*
 docs/plans/
 *.dmg
+
+# Local configuration and runtime data
+.env
+.env.*
+settings.json
+usage-statistics.json
+debug.log
+*.log
+*.sqlite
+*.sqlite3
+*.db
+
+# Signing identities and provisioning material
+*.cer
+*.crt
+*.der
+*.key
+*.mobileprovision
+*.p12
+*.pem
+*.pfx
+*.provisionprofile
+
+# Local Xcode and Swift build state
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcarchive
+*.app

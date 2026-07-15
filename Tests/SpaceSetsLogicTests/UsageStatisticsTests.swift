@@ -1,7 +1,7 @@
 import Foundation
 
 func testUsageStatisticsUsePseudonymousBoundedKeys() throws {
-    let rawKey = "/Users/example/Applications/Private Browser.app"
+    let rawKey = "/ExampleHome/Applications/Private Browser.app"
     guard let fingerprint = UsageAppKey.fingerprint(for: rawKey) else {
         throw TestFailure(description: "expected a valid app fingerprint")
     }
