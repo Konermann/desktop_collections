@@ -18,6 +18,7 @@ swiftc \
   -framework ServiceManagement \
   -o "$TEST_BINARY" \
   "$SOURCE_ROOT"/Spaces/SpaceTypes.swift \
+  "$SOURCE_ROOT"/Spaces/NativeDesktopOrder.swift \
   "$SOURCE_ROOT"/Spaces/WorkspaceNameFormatter.swift \
   "$SOURCE_ROOT"/Collections/CollectionSpaceReconciliationPlan.swift \
   "$SOURCE_ROOT"/App/AppEnums.swift \

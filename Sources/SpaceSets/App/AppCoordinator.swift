@@ -54,6 +54,7 @@ final class AppCoordinator: NSObject {
     }
 
     var screenParametersObserver: NSObjectProtocol?
+    var screenParametersRefreshWorkItem: DispatchWorkItem?
     var isCyclingCollection = false
     let settingsUI = AppUIState()
 
@@ -67,7 +68,9 @@ final class AppCoordinator: NSObject {
         buildMenu()
         buildStatusItem()
         collectionsController.reloadDisplays(refreshSpaceCache: false)
-        settingsService.load(displays: displays)
+        let nativeOrderedDisplays = spaceService.nativeSpaceOrderedDisplays()
+        settingsService.load(displays: nativeOrderedDisplays)
+        _ = realignGeneratedDesktopAssignments(to: nativeOrderedDisplays)
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
         saveSettings()
@@ -79,8 +82,15 @@ final class AppCoordinator: NSObject {
         installScreenParametersObserver()
         systemController.ensureStartAtLoginEnabled()
         SpaceSwitcher.requestAccessibilityPrompt()
-        DispatchQueue.main.async { [weak self] in
-            self?.refreshDesktopSpaceCache()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else {
+                return
+            }
+            if self.realignGeneratedDesktopAssignments() {
+                self.saveSettings()
+                self.collectionsController.refreshAll()
+            }
+            self.refreshDesktopSpaceCache()
         }
         spacesetsDebugLog("application did finish launching", category: "Lifecycle")
     }
@@ -92,6 +102,8 @@ final class AppCoordinator: NSObject {
             NotificationCenter.default.removeObserver(screenParametersObserver)
             self.screenParametersObserver = nil
         }
+        screenParametersRefreshWorkItem?.cancel()
+        screenParametersRefreshWorkItem = nil
         if let settingsWindowMouseMonitor = settingsUI.settingsWindowMouseMonitor {
             NSEvent.removeMonitor(settingsWindowMouseMonitor)
             settingsUI.settingsWindowMouseMonitor = nil
@@ -191,9 +203,28 @@ final class AppCoordinator: NSObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.collectionsController.reloadDisplays()
-            self?.collectionsController.refreshAll()
+            self?.scheduleScreenParametersRefresh()
         }
+    }
+
+    private func scheduleScreenParametersRefresh() {
+        screenParametersRefreshWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else {
+                return
+            }
+            self.collectionsController.reloadDisplays(refreshSpaceCache: false)
+            let nativeOrderedDisplays = self.spaceService.nativeSpaceOrderedDisplays()
+            if !self.realignGeneratedDesktopAssignments(to: nativeOrderedDisplays) {
+                self.settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
+            }
+            self.saveSettings()
+            self.refreshDesktopSpaceCache()
+            self.collectionsController.refreshAll()
+            spacesetsDebugLog("refreshed native display mapping after screen change", category: "Spaces")
+        }
+        screenParametersRefreshWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
     }
 
     func refreshDesktopSpaceCache() {
@@ -204,6 +235,27 @@ final class AppCoordinator: NSObject {
         } catch {
             NSLog("SpaceSets could not refresh desktop/space cache: \(error.localizedDescription)")
         }
+    }
+
+    @discardableResult
+    private func realignGeneratedDesktopAssignments(
+        to nativeOrderedDisplays: [DisplayInfo]? = nil
+    ) -> Bool {
+        guard settings.automaticallyManageSpacesForCollections == true else {
+            return false
+        }
+        let nativeOrderedDisplays = nativeOrderedDisplays ?? spaceService.nativeSpaceOrderedDisplays()
+        guard NativeDesktopOrder.realignGeneratedAssignments(
+            &settingsService.current,
+            to: nativeOrderedDisplays
+        ) else {
+            return false
+        }
+        spacesetsDebugLog(
+            "realigned generated desktop assignments to native display order",
+            category: "Spaces"
+        )
+        return true
     }
 
     func invalidateSwitcherPlacementStatusCache() {

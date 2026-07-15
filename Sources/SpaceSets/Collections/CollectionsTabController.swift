@@ -55,7 +55,7 @@ final class CollectionsTabController {
         )
         let resetButton = toolbarButton(
             symbol: "arrow.triangle.2.circlepath",
-            toolTip: "Reset all desktop assignments from the current collection and display counts.",
+            toolTip: "Reset all desktop assignments from the current collection count and macOS native Desktop order.",
             target: app.collectionActionsController,
             action: #selector(CollectionActionsController.resetCollectionDesktopNumbers(_:))
         )

@@ -182,7 +182,7 @@ final class SystemController: NSObject {
     private func performReset(factoryReset: Bool) {
         app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: true)
         if factoryReset {
-            app.settingsService.factoryReset(displays: app.displays)
+            app.settingsService.factoryReset(displays: app.spaceService.nativeSpaceOrderedDisplays())
             app.switcherCoordinator.usageController.clearStatistics()
             app.switcherCoordinator.appUsageOrder.removeAll()
         } else {

@@ -33,21 +33,50 @@ final class SpaceService {
 
         for (displayIndex, display) in displays.enumerated() {
             guard let rawManagedIdentifier = rawManagedDisplayIdentifier(for: display, displayIndex: displayIndex),
-                  let managedDisplay = managedDisplays.first(where: { $0.displayIdentifier == rawManagedIdentifier }) else {
+                  let nativeDisplayIndex = managedDisplays.firstIndex(where: {
+                      $0.displayIdentifier == rawManagedIdentifier
+                  }) else {
                 continue
             }
 
+            let managedDisplay = managedDisplays[nativeDisplayIndex]
             managedDisplayIDByDisplayID[display.id] = normalizedManagedDisplayIdentifier(rawManagedIdentifier)
             let userSpaces = managedDisplay.spaces.filter { $0.kind == .user }
             desktopSpaceIDByDisplayID[display.id] = Dictionary(uniqueKeysWithValues: userSpaces.enumerated().map { spaceIndex, space in
                 let desktopNumber = SettingsStore.defaultDesktopNumber(
-                    displayIndex: displayIndex,
+                    displayIndex: nativeDisplayIndex,
                     collectionIndex: spaceIndex,
                     collectionCount: collectionCount
                 )
                 return (desktopNumber, space.id)
             })
         }
+    }
+
+    func nativeSpaceOrderedDisplays() -> [DisplayInfo] {
+        guard spacesAPI.screensHaveSeparateSpaces(),
+              let managedDisplays = try? spacesAPI.managedDisplaySpaces() else {
+            return displays
+        }
+
+        var managedIdentifierByDisplayID: [String: String] = [:]
+        for (displayIndex, display) in displays.enumerated() {
+            if let identifier = rawManagedDisplayIdentifier(for: display, displayIndex: displayIndex) {
+                managedIdentifierByDisplayID[display.id] = identifier
+            }
+        }
+        let orderedDisplays = NativeDesktopOrder.displays(
+            displays,
+            managedIdentifierByDisplayID: managedIdentifierByDisplayID,
+            orderedManagedIdentifiers: managedDisplays.map(\.displayIdentifier)
+        )
+        if orderedDisplays.map(\.id) != displays.map(\.id) {
+            spacesetsDebugLog(
+                "native desktop display order=\(orderedDisplays.map(\.id).joined(separator: ",")) screen order=\(displays.map(\.id).joined(separator: ","))",
+                category: "Spaces"
+            )
+        }
+        return orderedDisplays
     }
 
     func rawManagedDisplayIdentifier(for display: DisplayInfo, displayIndex: Int) -> String? {

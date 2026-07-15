@@ -13,11 +13,11 @@ final class CollectionActionsController: NSObject {
         app.collectionsController.saveFieldsIntoSelectedConfiguration()
 
         _ = app.settingsService.addConfiguration(
-            displays: app.displays,
+            displays: assignmentDisplays,
             selectedConfiguration: app.collectionsController.selectedConfiguration
         )
         if app.settings.automaticallyManageSpacesForCollections == true {
-            app.settingsService.resetDesktopAssignments(displays: app.displays)
+            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
         }
         app.saveSettings()
         app.refreshDesktopSpaceCache()
@@ -43,7 +43,7 @@ final class CollectionActionsController: NSObject {
         }
 
         if app.settings.automaticallyManageSpacesForCollections == true {
-            app.settingsService.resetDesktopAssignments(displays: app.displays)
+            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
         }
         app.saveSettings()
         app.refreshDesktopSpaceCache()
@@ -55,7 +55,7 @@ final class CollectionActionsController: NSObject {
         app.collectionsController.commitEditing()
         app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.collectionsController.reloadDisplays()
-        app.settingsService.addMissingDisplayAssignments(displays: app.displays)
+        app.settingsService.addMissingDisplayAssignments(displays: assignmentDisplays)
         app.saveSettings()
         app.refreshDesktopSpaceCache()
         app.collectionsController.refreshAll()
@@ -66,7 +66,7 @@ final class CollectionActionsController: NSObject {
         app.collectionsController.commitEditing()
         app.collectionsController.reloadDisplays()
 
-        let collectionCount = app.settingsService.resetDesktopAssignments(displays: app.displays)
+        let collectionCount = app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
 
         app.saveSettings()
         app.refreshDesktopSpaceCache()
@@ -124,6 +124,10 @@ final class CollectionActionsController: NSObject {
             category: "Collections"
         )
         apply(configuration: configuration)
+    }
+
+    private var assignmentDisplays: [DisplayInfo] {
+        app.spaceService.nativeSpaceOrderedDisplays()
     }
 
     @objc func cyclePreviousCollection(_ sender: Any?) {

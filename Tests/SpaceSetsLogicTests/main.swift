@@ -10,6 +10,8 @@ do {
     try suite.run("invalid settings are preserved", testInvalidSettingsArePreserved)
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
+    try suite.run("native Desktop display order", testNativeDesktopOrderUsesManagedSpaceOrder)
+    try suite.run("native Desktop assignment migration", testNativeDesktopOrderMigratesOnlyGeneratedAssignments)
     try suite.run("collection Space reconciliation planning", testCollectionSpaceReconciliationPlanning)
     try suite.run("settings defaults are backfilled", testSettingsDefaultsAreBackfilled)
     try suite.run("settings navigation groups", testSettingsNavigationGroupsCoverEveryTabOnce)

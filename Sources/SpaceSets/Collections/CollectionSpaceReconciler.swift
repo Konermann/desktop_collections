@@ -190,7 +190,9 @@ final class CollectionSpaceReconciler {
 
         if summary.failures.isEmpty && resetAssignmentsOnSuccess {
             app.collectionsController.reloadDisplays(refreshSpaceCache: false)
-            app.settingsService.resetDesktopAssignments(displays: app.displays)
+            app.settingsService.resetDesktopAssignments(
+                displays: app.spaceService.nativeSpaceOrderedDisplays()
+            )
             app.saveSettings()
             app.collectionsController.refreshAll()
         }
@@ -199,7 +201,7 @@ final class CollectionSpaceReconciler {
         let result = "Added \(summary.added), removed \(summary.removed) across \(displayCount) display(s)."
         if summary.failures.isEmpty {
             let assignmentResult = resetAssignmentsOnSuccess ?
-                " Desktop assignments were reset for the current display order." : ""
+                " Desktop assignments were reset for the native Desktop order." : ""
             app.setStatus("Native Spaces matched to \(targetCount) collections.\(assignmentResult) \(result)")
         } else {
             app.setStatus(
