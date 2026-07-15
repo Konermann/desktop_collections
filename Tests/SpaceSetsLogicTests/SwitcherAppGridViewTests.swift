@@ -250,6 +250,8 @@ func testSwitcherSettingsWidthAwareGroupsKeepNaturalSpacing() throws {
 func testSwitcherSettingsWidthAwareGroupPreservesGridHitTesting() throws {
     let root = makeTabStack()
     var grid: SwitcherAppGridView!
+    var activatedIndex: Int?
+    var renamedIndex: Int?
     addSettingsGroup(
         title: "Switcher App Collections",
         description: "Interactive responsive section",
@@ -257,12 +259,14 @@ func testSwitcherSettingsWidthAwareGroupPreservesGridHitTesting() throws {
         usesWidthAwareLayout: true
     ) { group in
         grid = SwitcherAppGridView()
-        grid.items = [SwitcherAppGridItem(
-            id: "app",
-            title: "App",
-            onActivate: {},
-            onRename: {}
-        )]
+        grid.items = (0..<12).map { (index: Int) -> SwitcherAppGridItem in
+            SwitcherAppGridItem(
+                id: "app-\(index)",
+                title: "App \(index)",
+                onActivate: { activatedIndex = index },
+                onRename: { renamedIndex = index }
+            )
+        }
         group.addArrangedSubview(grid)
         grid.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
     }
@@ -280,20 +284,39 @@ func testSwitcherSettingsWidthAwareGroupPreservesGridHitTesting() throws {
     resizeSettingsScrollView(scrollView, width: 690)
     window.contentView?.layoutSubtreeIfNeeded()
 
-    let iconPoint = grid.convert(NSPoint(x: 20, y: 20), to: scrollView)
-    let renamePoint = grid.convert(NSPoint(x: 45, y: 13), to: scrollView)
+    let layout = SwitcherAppGridLayout()
+    let secondRowIndex = layout.columnCount(for: grid.bounds.width) + 1
+    let secondRowFrame = layout.itemFrame(at: secondRowIndex, width: grid.bounds.width)
+    let secondRowIconPoint = NSPoint(x: secondRowFrame.minX + 20, y: secondRowFrame.minY + 20)
+    let secondRowRenamePoint = NSPoint(
+        x: secondRowFrame.maxX - 13,
+        y: secondRowFrame.minY + 13
+    )
+    let hitTestContainer = scrollView.superview ?? scrollView
+    let iconPoint = grid.convert(secondRowIconPoint, to: hitTestContainer)
+    let renamePoint = grid.convert(secondRowRenamePoint, to: hitTestContainer)
     guard let iconHit = scrollView.hitTest(iconPoint),
           let renameHit = scrollView.hitTest(renamePoint) else {
         throw TestFailure(description: "responsive settings grid should remain hit-testable")
     }
     try expect(
         iconHit === grid || iconHit.isDescendant(of: grid),
-        "the icon hit should resolve inside its grid, got \(type(of: iconHit))"
+        "the second-row icon hit should resolve inside its grid, got \(type(of: iconHit))"
     )
     try expect(
         renameHit === grid || renameHit.isDescendant(of: grid),
         "the rename hit should resolve inside its grid, got \(type(of: renameHit))"
     )
+    try expect(
+        grid.handleVisibleMouseDown(at: secondRowIconPoint),
+        "a visible second-row icon should be routed"
+    )
+    try expect(activatedIndex == secondRowIndex, "the routed second-row icon should activate its own item")
+    try expect(
+        grid.handleVisibleMouseDown(at: secondRowRenamePoint),
+        "a visible second-row rename control should be routed"
+    )
+    try expect(renamedIndex == secondRowIndex, "the routed second-row pencil should rename its own item")
 }
 
 private func settingsGrid(itemCount: Int) -> SwitcherAppGridView {

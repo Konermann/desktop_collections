@@ -109,8 +109,10 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
         let grids = fixedGrids + app.settingsUI.appSwitcher.assignmentBucketGrids
         let windowGrids = grids.filter { $0.window === event.window }
         let hitGrid: SwitcherAppGridView? = event.window?.contentView.flatMap { contentView in
-            let contentPoint = contentView.convert(event.locationInWindow, from: nil)
-            guard let hitView = contentView.hitTest(contentPoint) else {
+            let hitTestPoint = contentView.superview.map {
+                $0.convert(event.locationInWindow, from: nil)
+            } ?? contentView.convert(event.locationInWindow, from: nil)
+            guard let hitView = contentView.hitTest(hitTestPoint) else {
                 return nil
             }
             return windowGrids.first { grid in

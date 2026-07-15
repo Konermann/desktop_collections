@@ -91,20 +91,20 @@ final class SwitcherAppGridView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard bounds.contains(point) else {
+        let localPoint = superview.map { convert(point, from: $0) } ?? point
+        guard bounds.contains(localPoint) else {
             return nil
         }
 
         layoutSubtreeIfNeeded()
         for itemView in itemViews.reversed() {
-            if itemView.frame.contains(point) {
+            if itemView.frame.contains(localPoint) {
                 return self
             }
         }
 
         if items.isEmpty {
-            let labelPoint = convert(point, to: emptyLabel)
-            return emptyLabel.hitTest(labelPoint)
+            return emptyLabel.hitTest(localPoint)
         }
 
         return nil

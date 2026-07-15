@@ -43,17 +43,18 @@ final class SwitcherAppGridItemView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard bounds.contains(point) else {
+        let localPoint = superview.map { convert(point, from: $0) } ?? point
+        guard bounds.contains(localPoint) else {
             return nil
         }
 
         if !removeButton.isHidden,
-           removeButton.frame.contains(point),
+           removeButton.frame.contains(localPoint),
            item.onRemove != nil {
             return self
         }
         if !renameButton.isHidden,
-           renameButton.frame.contains(point),
+           renameButton.frame.contains(localPoint),
            item.onRename != nil {
             return self
         }
