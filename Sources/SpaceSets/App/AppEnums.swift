@@ -26,13 +26,60 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .appSwitcher:
             return "App Switcher"
         case .links:
-            return "Links"
+            return "Link Routing"
         case .statistics:
-            return "Statistics"
+            return "Activity"
         case .settings:
-            return "Settings"
+            return "General"
         case .spaces:
-            return "Spaces API"
+            return "Space Diagnostics"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .collections:
+            return "square.grid.2x2"
+        case .shortcuts:
+            return "keyboard"
+        case .appSwitcher:
+            return "rectangle.stack"
+        case .links:
+            return "link"
+        case .statistics:
+            return "chart.bar.xaxis"
+        case .settings:
+            return "gearshape"
+        case .spaces:
+            return "wrench.and.screwdriver"
+        }
+    }
+}
+
+enum SettingsTabGroup: String, CaseIterable {
+    case workspace
+    case preferences
+    case advanced
+
+    var title: String {
+        switch self {
+        case .workspace:
+            return "Workspace"
+        case .preferences:
+            return "Preferences"
+        case .advanced:
+            return "Advanced"
+        }
+    }
+
+    var tabs: [SettingsTab] {
+        switch self {
+        case .workspace:
+            return [.collections, .appSwitcher, .statistics]
+        case .preferences:
+            return [.settings, .shortcuts, .links]
+        case .advanced:
+            return [.spaces]
         }
     }
 }

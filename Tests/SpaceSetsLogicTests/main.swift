@@ -12,6 +12,7 @@ do {
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
     try suite.run("collection Space reconciliation planning", testCollectionSpaceReconciliationPlanning)
     try suite.run("settings defaults are backfilled", testSettingsDefaultsAreBackfilled)
+    try suite.run("settings navigation groups", testSettingsNavigationGroupsCoverEveryTabOnce)
     try suite.run("settings reset levels", testSettingsResetLevelsPreserveTheExpectedData)
     try suite.run("settings reset desktop assignments", testSettingsResetDesktopAssignments)
     try suite.run("settings add missing display assignments", testSettingsAddMissingDisplayAssignments)

@@ -19,7 +19,7 @@ final class LinkRoutingSettingsController: NSObject {
 
     func makeLinksTab() -> NSView {
         let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Web Links"))
+        stack.addArrangedSubview(sectionTitle("Link Routing"))
 
         let enabledSwitch = settingsSwitch(target: self, action: #selector(toggleLinkRouting(_:)))
         self.enabledSwitch = enabledSwitch

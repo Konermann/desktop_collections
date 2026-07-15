@@ -74,13 +74,7 @@ struct SpaceSetsSettingsRootView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("Settings Section", selection: selectedTabBinding) {
-                ForEach(SettingsTab.allCases, id: \.self) { tab in
-                    Text(tab.title).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            SettingsNavigationBar(model: model)
 
             SettingsTabContentHost(
                 tab: model.selectedTab,
@@ -106,12 +100,59 @@ struct SpaceSetsSettingsRootView: View {
             minHeight: SettingsWindowMetrics.minimumContentSize.height
         )
     }
+}
 
-    private var selectedTabBinding: Binding<SettingsTab> {
-        Binding(
-            get: { model.selectedTab },
-            set: { model.selectTab($0) }
-        )
+private struct SettingsNavigationBar: View {
+    @ObservedObject var model: SettingsWindowModel
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 14) {
+            ForEach(Array(SettingsTabGroup.allCases.enumerated()), id: \.element) { index, group in
+                if index > 0 {
+                    Divider()
+                        .frame(height: 42)
+                        .padding(.bottom, 1)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(group.title.uppercased())
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 2) {
+                        ForEach(group.tabs, id: \.self) { tab in
+                            navigationButton(for: tab)
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Settings Sections")
+    }
+
+    private func navigationButton(for tab: SettingsTab) -> some View {
+        let isSelected = model.selectedTab == tab
+        return Button {
+            model.selectTab(tab)
+        } label: {
+            Label(tab.title, systemImage: tab.symbolName)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                .lineLimit(1)
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(isSelected ? Color.accentColor : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

@@ -205,7 +205,7 @@ final class SystemController: NSObject {
 
     func makeSettingsTab() -> NSView {
         let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Settings"))
+        stack.addArrangedSubview(sectionTitle("General"))
         addSettingsGroup(
             title: "System",
             description: "Controls how SpaceSets participates in your macOS session.",

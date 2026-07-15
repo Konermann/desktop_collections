@@ -14,7 +14,7 @@ final class SpacesDiagnosticsController: NSObject {
     func makeSpacesTab() -> NSView {
         commandButtons.removeAll()
         let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Hammerspoon Spaces API"))
+        stack.addArrangedSubview(sectionTitle("Space Diagnostics"))
 
         app.settingsUI.spacesScreenPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         app.settingsUI.spacesScreenPopup.widthAnchor.constraint(equalToConstant: 520).isActive = true
