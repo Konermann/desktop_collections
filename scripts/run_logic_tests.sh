@@ -35,6 +35,9 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherSpaceTransitionPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherLayoutEngine.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherUsageSizingPolicy.swift \
+  "$SOURCE_ROOT"/Statistics/UsageStatisticsModels.swift \
+  "$SOURCE_ROOT"/Statistics/UsageStatisticsStore.swift \
+  "$SOURCE_ROOT"/Statistics/UsageStatisticsLedger.swift \
   "$SOURCE_ROOT"/Switcher/Input/SwitcherModifierStateMachine.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherModelBuilder.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherEverywhereWindowPlanner.swift \

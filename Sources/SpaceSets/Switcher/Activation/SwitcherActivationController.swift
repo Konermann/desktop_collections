@@ -128,9 +128,7 @@ final class SwitcherActivationController {
             guard let self else {
                 return
             }
-            if self.activateSwitcherItem(item, updateStatusOnFailure: true) {
-                self.markSwitcherItemUsed(item)
-            }
+            _ = self.activateSwitcherItem(item, updateStatusOnFailure: true)
         }
         if didApplyCollection {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: activate)
@@ -156,10 +154,9 @@ final class SwitcherActivationController {
                 )
                 return
             }
-            if let application = plan.application {
-                self.markApplicationUsed(application)
+            if plan.action != .launchApplication {
+                self.markSwitcherItemUsed(item, applicationOverride: plan.application)
             }
-            self.markSwitcherItemUsed(item)
             let verb = plan.action == .reuseWindow ? "Focused" : "Opened"
             self.app.setStatus(
                 "\(verb) \(plan.appName) for \(plan.configuration.name)."
@@ -223,11 +220,15 @@ final class SwitcherActivationController {
                     category: "Switcher"
                 )
             }
-            return activateRunningSwitcherApplication(
+            let activated = activateRunningSwitcherApplication(
                 application,
                 item: item,
                 updateStatusOnFailure: updateStatusOnFailure
             )
+            if activated {
+                markSwitcherItemUsed(item, applicationOverride: application)
+            }
+            return activated
         }
 
         return openSwitcherItem(item, updateStatusOnFailure: updateStatusOnFailure)
@@ -287,8 +288,7 @@ final class SwitcherActivationController {
             NSWorkspace.shared.openApplication(at: launchURL, configuration: configuration) { [weak self, item] application, error in
                 DispatchQueue.main.async {
                     if let application {
-                        self?.markApplicationUsed(application)
-                        self?.markSwitcherItemUsed(item)
+                        self?.markSwitcherItemUsed(item, applicationOverride: application)
                     } else if let error {
                         self?.app.setStatus("Could not launch \(item.name): \(error.localizedDescription)", isError: true)
                     }
@@ -298,6 +298,9 @@ final class SwitcherActivationController {
         }
 
         let opened = NSWorkspace.shared.open(launchURL)
+        if opened {
+            markSwitcherItemUsed(item)
+        }
         if !opened && updateStatusOnFailure {
             app.setStatus("Could not launch \(item.name).", isError: true)
         }
@@ -327,25 +330,48 @@ final class SwitcherActivationController {
     }
 
     func markApplicationUsed(_ application: NSRunningApplication) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self, application] in
+                self?.markApplicationUsed(application)
+            }
+            return
+        }
         guard let key = usageKey(for: application) else {
             return
         }
         let now = Date().timeIntervalSinceReferenceDate
         app.switcherCoordinator.appUsageOrder[key] = now
-        app.switcherCoordinator.usageController.recordUsage(for: key, at: now)
+        let displayName = app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application)
+        app.switcherCoordinator.usageController.recordUsage(for: key, displayName: displayName)
     }
 
-    func markSwitcherItemUsed(_ item: SwitcherItem) {
-        if let application = item.application {
-            markApplicationUsed(application)
+    func markSwitcherItemUsed(
+        _ item: SwitcherItem,
+        applicationOverride: NSRunningApplication? = nil
+    ) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self, item, applicationOverride] in
+                self?.markSwitcherItemUsed(item, applicationOverride: applicationOverride)
+            }
+            return
         }
 
-        guard let key = usageKey(for: item) else {
+        let application = applicationOverride ?? item.application
+        let applicationKey = application.flatMap(usageKey(for:))
+        let primaryKey = item.id.isEmpty ? applicationKey : item.id
+        guard let primaryKey else {
             return
         }
         let now = Date().timeIntervalSinceReferenceDate
-        app.switcherCoordinator.appUsageOrder[key] = now
-        app.switcherCoordinator.usageController.recordUsage(for: key, at: now)
+        app.switcherCoordinator.appUsageOrder[primaryKey] = now
+        if let applicationKey {
+            app.switcherCoordinator.appUsageOrder[applicationKey] = now
+        }
+        app.switcherCoordinator.usageController.recordUsage(
+            for: primaryKey,
+            displayName: item.name,
+            relatedKeys: applicationKey.map { [$0] } ?? []
+        )
     }
 
     func hideWindowSwitcher(restoreFocus: Bool = true) {

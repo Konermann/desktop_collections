@@ -98,6 +98,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
     try expect(settings.automaticallyManageSpacesForCollections == false, "automatic Space management should be off by default")
     try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
+    try expect(settings.switcherUsageTrackingEnabled == true, "legacy adaptive sizing should keep local usage tracking enabled")
 }
 
 func testSettingsResetDesktopAssignments() throws {

@@ -62,6 +62,7 @@ final class SwitcherCoordinator {
         }
 
         _ = optionsController.currentEverywhereAppsDisplayMode
+        _ = usageController
         renderingController.buildSwitcherPanelIfNeeded()
         isRuntimePrepared = true
         spacesetsDebugLog("switcher runtime prepared", category: "Lifecycle")

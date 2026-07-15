@@ -157,6 +157,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             return app.switcherCoordinator.assignmentControlsController.makeAppSwitcherTab()
         case .links:
             return app.linkRoutingSettingsController.makeLinksTab()
+        case .statistics:
+            return app.usageStatisticsController.makeStatisticsTab()
         case .settings:
             return app.systemController.makeSettingsTab()
         case .spaces:
@@ -191,6 +193,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControlsIfNeeded()
         case .links:
             app.linkRoutingSettingsController.refreshControls()
+        case .statistics:
+            app.usageStatisticsController.refreshControls()
         case .settings:
             app.systemController.refreshStartAtLoginMenuItem()
             app.systemController.refreshAutomaticSpaceManagementSwitch()
@@ -221,6 +225,11 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
                 self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.layoutSubtreeIfNeeded()
                 self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.needsDisplay = true
                 self.layoutController.repairSettingsTabLayout(reason: "app switcher selected")
+            }
+        } else if selectedTab == .statistics {
+            DispatchQueue.main.async { [weak self] in
+                self?.app.usageStatisticsController.refreshControls()
+                self?.layoutController.repairSettingsTabLayout(reason: "statistics selected")
             }
         }
     }

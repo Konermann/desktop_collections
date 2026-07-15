@@ -253,19 +253,20 @@ final class SettingsService {
         current.switcherAdaptiveAppSizing = isEnabled
     }
 
+    func setSwitcherUsageTrackingEnabled(_ isEnabled: Bool) {
+        current.switcherUsageTrackingEnabled = isEnabled
+    }
+
+    func clearLegacySwitcherAppUsageCounts() {
+        current.switcherAppUsageCounts = nil
+    }
+
     func setSwitcherConnectQuickAccessDuplicates(_ isEnabled: Bool) {
         current.switcherConnectQuickAccessDuplicates = isEnabled
     }
 
     func setSwitcherAppDisplayName(_ name: String?, for id: String) {
         Self.setOptionalName(name, key: id, values: &current.switcherAppDisplayNames)
-    }
-
-    func recordSwitcherAppUsage(for key: String) {
-        current.switcherAppUsageCounts = SwitcherUsageSizingPolicy.recordingUsage(
-            for: key,
-            in: current.switcherAppUsageCounts ?? [:]
-        )
     }
 
     func setSpacesMissionControlWaitTime(_ waitTime: Double) {

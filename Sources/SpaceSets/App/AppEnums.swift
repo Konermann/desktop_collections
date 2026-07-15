@@ -13,6 +13,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case shortcuts
     case appSwitcher
     case links
+    case statistics
     case settings
     case spaces
 
@@ -26,6 +27,8 @@ enum SettingsTab: String, CaseIterable, Hashable {
             return "App Switcher"
         case .links:
             return "Links"
+        case .statistics:
+            return "Statistics"
         case .settings:
             return "Settings"
         case .spaces:

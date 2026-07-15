@@ -35,7 +35,10 @@ final class SwitcherTransitionController {
         ) else {
             return
         }
-        app.switcherCoordinator.activationController.markSwitcherItemUsed(item)
+        app.switcherCoordinator.activationController.markSwitcherItemUsed(
+            item,
+            applicationOverride: application
+        )
 
         guard let configuration else {
             return

@@ -95,6 +95,9 @@ final class SettingsStore {
         if settings.switcherConnectQuickAccessDuplicates == nil {
             settings.switcherConnectQuickAccessDuplicates = true
         }
+        if settings.switcherUsageTrackingEnabled == nil {
+            settings.switcherUsageTrackingEnabled = settings.switcherAdaptiveAppSizing ?? true
+        }
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
