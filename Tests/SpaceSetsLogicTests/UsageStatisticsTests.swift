@@ -108,3 +108,28 @@ func testUsageStatisticsLedgerThrottlesAndClearsDeterministically() throws {
         "clearing statistics should synchronously remove all records"
     )
 }
+
+func testUsageStatisticsLedgerRemovesOneAppDeterministically() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("SpaceSetsUsageRemovalTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let url = root.appendingPathComponent("usage-statistics.json")
+    let ledger = UsageStatisticsLedger(store: UsageStatisticsStore(url: url), saveDelay: 60)
+    ledger.recordUsage(for: "com.example.retired", displayName: "Retired", monotonicTime: 1)
+    ledger.recordUsage(for: "com.example.kept", displayName: "Kept", monotonicTime: 1)
+
+    let removedCount = ledger.removeStatistics(for: ["com.example.retired"])
+    let snapshot = ledger.snapshot()
+
+    try expect(removedCount == 1, "per-app removal should report the deleted statistics row")
+    try expect(snapshot.trackedAppCount == 1, "per-app removal should retain only unrelated tracked apps")
+    try expect(snapshot.topApps.map(\.displayName) == ["Kept"], "per-app removal should preserve unrelated app data")
+    try expect(snapshot.totalActivationCount == 2, "aggregate lifetime activity should remain historical")
+
+    let reloaded = UsageStatisticsLedger(store: UsageStatisticsStore(url: url), saveDelay: 60)
+    let reloadedSnapshot = reloaded.snapshot()
+    try expect(reloadedSnapshot.trackedAppCount == 1, "per-app removal should be persisted synchronously")
+    try expect(reloadedSnapshot.topApps.map(\.displayName) == ["Kept"], "removed app must not return after reload")
+    try expect(reloadedSnapshot.totalActivationCount == 2, "persisted aggregate history should remain intact")
+}

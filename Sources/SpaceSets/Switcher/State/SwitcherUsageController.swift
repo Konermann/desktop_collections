@@ -46,6 +46,11 @@ final class SwitcherUsageController {
         ledger.clear()
     }
 
+    @discardableResult
+    func removeStatistics(forAppIDs appIDs: [String]) -> Int {
+        ledger.removeStatistics(for: appIDs)
+    }
+
     func flush() {
         ledger.flush()
     }

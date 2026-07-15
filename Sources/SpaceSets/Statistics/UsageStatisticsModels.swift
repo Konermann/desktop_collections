@@ -141,6 +141,16 @@ struct UsageStatisticsArchive: Codable, Equatable {
         return true
     }
 
+    @discardableResult
+    mutating func removeRecords(fingerprints: Set<String>) -> Int {
+        let validFingerprints = fingerprints.filter(UsageAppKey.isValidFingerprint)
+        var removedCount = 0
+        for fingerprint in validFingerprints where recordsByFingerprint.removeValue(forKey: fingerprint) != nil {
+            removedCount += 1
+        }
+        return removedCount
+    }
+
     mutating func record(fingerprint: String, displayName: String, at date: Date) {
         guard UsageAppKey.isValidFingerprint(fingerprint) else {
             return

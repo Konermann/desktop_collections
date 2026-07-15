@@ -15,6 +15,20 @@ enum ShortcutKind {
     case windowSwitcher
 }
 
+struct SwitcherAppRemovalResult: Equatable {
+    var collectionAssignments = 0
+    var windowPolicies = 0
+    var hiddenEntries = 0
+    var displayNames = 0
+    var browserOverrides = 0
+    var legacyUsageEntries = 0
+
+    var removedReferenceCount: Int {
+        collectionAssignments + windowPolicies + hiddenEntries + displayNames +
+            browserOverrides + legacyUsageEntries
+    }
+}
+
 final class SettingsService {
     private let store: SettingsStore
     var current: AppSettings
@@ -370,6 +384,74 @@ final class SettingsService {
         }
         current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
         return removedEntry
+    }
+
+    @discardableResult
+    func forgetSwitcherApplication(id: String) -> SwitcherAppRemovalResult {
+        guard !id.isEmpty else {
+            return SwitcherAppRemovalResult()
+        }
+
+        var result = SwitcherAppRemovalResult()
+        var collectionApps = current.switcherCollectionApps ?? [:]
+        for collectionKey in Array(collectionApps.keys) {
+            guard let entries = collectionApps[collectionKey] else {
+                continue
+            }
+            let retainedEntries = entries.filter { $0.id != id }
+            result.collectionAssignments += entries.count - retainedEntries.count
+            if retainedEntries.isEmpty {
+                collectionApps.removeValue(forKey: collectionKey)
+            } else {
+                collectionApps[collectionKey] = retainedEntries
+            }
+        }
+        current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
+
+        let windowPolicies = current.switcherWindowPerCollectionApps ?? []
+        let retainedWindowPolicies = windowPolicies.filter { $0.id != id }
+        result.windowPolicies = windowPolicies.count - retainedWindowPolicies.count
+        current.switcherWindowPerCollectionApps = retainedWindowPolicies.isEmpty ? nil : retainedWindowPolicies
+
+        let hiddenEntries = current.switcherBlocklist ?? []
+        let retainedHiddenEntries = hiddenEntries.filter { $0.id != id }
+        result.hiddenEntries = hiddenEntries.count - retainedHiddenEntries.count
+        current.switcherBlocklist = retainedHiddenEntries.isEmpty ? nil : retainedHiddenEntries
+
+        if current.switcherAppDisplayNames?.removeValue(forKey: id) != nil {
+            result.displayNames = 1
+        }
+        if current.switcherAppDisplayNames?.isEmpty == true {
+            current.switcherAppDisplayNames = nil
+        }
+
+        if current.switcherAppUsageCounts?.removeValue(forKey: id) != nil {
+            result.legacyUsageEntries = 1
+        }
+        if current.switcherAppUsageCounts?.isEmpty == true {
+            current.switcherAppUsageCounts = nil
+        }
+
+        for index in current.configurations.indices where Self.browserReference(
+            current.configurations[index].preferredBrowser,
+            matches: id
+        ) {
+            current.configurations[index].preferredBrowser = nil
+            result.browserOverrides += 1
+        }
+        if Self.browserReference(current.linkRoutingFallbackBrowser, matches: id) {
+            current.linkRoutingFallbackBrowser = nil
+            result.browserOverrides += 1
+        }
+
+        return result
+    }
+
+    private static func browserReference(_ reference: LinkBrowserReference?, matches id: String) -> Bool {
+        guard let reference else {
+            return false
+        }
+        return reference.id == id || reference.bundlePath == id
     }
 
     static func sortSwitcherKnownApps(_ lhs: SwitcherKnownApp, _ rhs: SwitcherKnownApp) -> Bool {

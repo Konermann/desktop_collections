@@ -240,4 +240,46 @@ final class SwitcherAssignmentActionsController: NSObject {
         )
     }
 
+    func confirmForgetSwitcherApplication(_ entry: SwitcherKnownApp) {
+        guard let window = app.window else {
+            return
+        }
+
+        let displayName = app.switcherCoordinator.appIdentityLookupController.switcherDisplayName(for: entry)
+        let alert = NSAlert()
+        alert.messageText = "Forget \(displayName) from SpaceSets?"
+        alert.informativeText = "This removes the app from every collection, Quick Access, Window per Collection, Hidden Apps, custom names, browser overrides, and its per-app usage statistics. It does not quit or uninstall the app."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Forget App")
+        alert.addButton(withTitle: "Cancel")
+
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn,
+                  let self else {
+                return
+            }
+            self.forgetSwitcherApplication(entry, displayName: displayName)
+        }
+    }
+
+    private func forgetSwitcherApplication(_ entry: SwitcherKnownApp, displayName: String) {
+        app.settingsWindowCoordinator.layoutController.preserveSelectedSettingsTabScrollPosition()
+        let result = app.settingsService.forgetSwitcherApplication(id: entry.id)
+        let removedStatistics = app.switcherCoordinator.usageController.removeStatistics(forAppIDs: [entry.id])
+        app.switcherCoordinator.highlightedAssignmentAppIDs.remove(entry.id)
+        app.switcherCoordinator.appUsageOrder.removeValue(forKey: entry.id)
+        app.saveSettings()
+        app.invalidateSwitcherPlacementStatusCache()
+        app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControls()
+        app.settingsWindowCoordinator.layoutController.restorePendingSettingsTabScrollPositionIfNeeded()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterSettingsChange(
+            closeWhenSelectionIsEmpty: true
+        )
+        app.linkRoutingSettingsController.refreshControls()
+        app.usageStatisticsController.refreshControls()
+
+        let removedCount = result.removedReferenceCount + removedStatistics
+        app.setStatus("Forgot \(displayName) from SpaceSets (\(removedCount) saved reference\(removedCount == 1 ? "" : "s") removed).")
+    }
+
 }

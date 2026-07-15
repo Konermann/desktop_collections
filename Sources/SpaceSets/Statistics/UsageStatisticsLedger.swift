@@ -114,6 +114,29 @@ final class UsageStatisticsLedger {
         }
     }
 
+    @discardableResult
+    func removeStatistics(for rawKeys: [String]) -> Int {
+        let fingerprints = Set(rawKeys.compactMap(UsageAppKey.fingerprint))
+        guard !fingerprints.isEmpty else {
+            return 0
+        }
+
+        return synchronized {
+            let removedCount = archive.removeRecords(fingerprints: fingerprints)
+            guard removedCount > 0 else {
+                return 0
+            }
+            for fingerprint in fingerprints {
+                lastRecordedUptimeByFingerprint.removeValue(forKey: fingerprint)
+            }
+            pendingSave?.cancel()
+            pendingSave = nil
+            isDirty = true
+            _ = persistIfNeeded()
+            return removedCount
+        }
+    }
+
     func flush() {
         synchronized {
             pendingSave?.cancel()

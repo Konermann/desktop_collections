@@ -57,6 +57,36 @@ final class SwitcherAssignmentRowsController {
         }
     }
 
+    func allConfiguredSwitcherEntries() -> [SwitcherKnownApp] {
+        var entriesByID: [String: SwitcherKnownApp] = [:]
+        func include(_ entry: SwitcherKnownApp) {
+            entriesByID[entry.id] = entriesByID[entry.id] ?? entry
+        }
+
+        for entry in (app.settings.switcherCollectionApps ?? [:]).values.joined() {
+            include(entry)
+        }
+        for entry in app.settings.switcherWindowPerCollectionApps ?? [] {
+            include(entry)
+        }
+        for entry in app.settings.switcherBlocklist ?? [] {
+            include(SwitcherKnownApp(id: entry.id, name: entry.name))
+        }
+        for (id, name) in app.settings.switcherAppDisplayNames ?? [:] {
+            include(SwitcherKnownApp(id: id, name: name))
+        }
+        for browser in app.settings.configurations.compactMap(\.preferredBrowser) {
+            include(SwitcherKnownApp(id: browser.id, name: browser.name))
+        }
+        if let browser = app.settings.linkRoutingFallbackBrowser {
+            include(SwitcherKnownApp(id: browser.id, name: browser.name))
+        }
+
+        return entriesByID.values.sorted {
+            displayEntry($0).name.localizedStandardCompare(displayEntry($1).name) == .orderedAscending
+        }
+    }
+
     func rebuildWindowPerCollectionGrid(runningRecords: [SwitcherRunningAppRecord]) {
         guard app.settingsUI.appSwitcher.windowPerCollectionGrid != nil else {
             return
@@ -88,14 +118,40 @@ final class SwitcherAssignmentRowsController {
         }
     }
 
+    func rebuildConfiguredAppsGrid(runningRecords: [SwitcherRunningAppRecord]) {
+        guard app.settingsUI.appSwitcher.configuredAppsGrid != nil else {
+            return
+        }
+
+        app.settingsUI.appSwitcher.configuredAppsGrid.items = allConfiguredSwitcherEntries().map { entry in
+            let displayedEntry = displayEntry(entry)
+            return SwitcherAppGridItem(
+                id: entry.id,
+                title: displayedEntry.name,
+                icon: switcherIcon(for: entry, runningRecords: runningRecords),
+                isRunning: switcherIsRunning(entry, runningRecords: runningRecords),
+                toolTip: "\(displayedEntry.name)\n\(entry.id)",
+                removeToolTip: "Forget \(displayedEntry.name) everywhere in SpaceSets.",
+                renameToolTip: "Rename \(displayedEntry.name) in SpaceSets.",
+                onActivate: nil,
+                onRename: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController.renameSwitcherApplication(entry)
+                },
+                onRemove: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController
+                        .confirmForgetSwitcherApplication(entry)
+                }
+            )
+        }
+    }
+
     func rebuildSwitcherAssignmentRows(runningRecords: [SwitcherRunningAppRecord]? = nil) {
-        guard let rootStack = app.settingsUI.appSwitcher.assignmentRootStack,
-              app.settingsUI.appSwitcher.assignmentRowsAnchor != nil else {
+        guard let rowsStack = app.settingsUI.appSwitcher.assignmentRowsStack else {
             return
         }
 
         for subview in app.settingsUI.appSwitcher.assignmentRowViews {
-            rootStack.removeArrangedSubview(subview)
+            rowsStack.removeArrangedSubview(subview)
             subview.removeFromSuperview()
         }
         app.settingsUI.appSwitcher.assignmentRowViews.removeAll()
@@ -183,8 +239,8 @@ final class SwitcherAssignmentRowsController {
         }
 
         insertAssignmentRowView(grid)
-        grid.widthAnchor.constraint(equalTo: app.settingsUI.appSwitcher.assignmentRootStack.widthAnchor).isActive = true
-        app.settingsUI.appSwitcher.assignmentRootStack.setCustomSpacing(5, after: collectionLabel)
+        grid.widthAnchor.constraint(equalTo: app.settingsUI.appSwitcher.assignmentRowsStack.widthAnchor).isActive = true
+        app.settingsUI.appSwitcher.assignmentRowsStack.setCustomSpacing(5, after: collectionLabel)
         app.settingsUI.appSwitcher.assignmentBucketGrids.append(grid)
     }
 
@@ -196,12 +252,10 @@ final class SwitcherAssignmentRowsController {
     }
 
     private func insertAssignmentRowView(_ view: NSView) {
-        guard let rootStack = app.settingsUI.appSwitcher.assignmentRootStack,
-              let anchor = app.settingsUI.appSwitcher.assignmentRowsAnchor,
-              let anchorIndex = rootStack.arrangedSubviews.firstIndex(of: anchor) else {
+        guard let rowsStack = app.settingsUI.appSwitcher.assignmentRowsStack else {
             return
         }
-        rootStack.insertArrangedSubview(view, at: anchorIndex)
+        rowsStack.addArrangedSubview(view)
         app.settingsUI.appSwitcher.assignmentRowViews.append(view)
     }
 

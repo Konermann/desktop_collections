@@ -93,7 +93,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
 
         let fixedGrids = [
             app.settingsUI.appSwitcher.assignmentCandidateGrid,
-            app.settingsUI.appSwitcher.windowPerCollectionGrid
+            app.settingsUI.appSwitcher.windowPerCollectionGrid,
+            app.settingsUI.appSwitcher.configuredAppsGrid
         ].compactMap { $0 }
         let grids = fixedGrids + app.settingsUI.appSwitcher.assignmentBucketGrids
         for grid in grids where grid.window === event.window {
@@ -224,6 +225,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
                 self.app.settingsUI.appSwitcher.assignmentCandidateGrid?.needsDisplay = true
                 self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.layoutSubtreeIfNeeded()
                 self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.needsDisplay = true
+                self.app.settingsUI.appSwitcher.configuredAppsGrid?.layoutSubtreeIfNeeded()
+                self.app.settingsUI.appSwitcher.configuredAppsGrid?.needsDisplay = true
                 self.layoutController.repairSettingsTabLayout(reason: "app switcher selected")
             }
         } else if selectedTab == .statistics {

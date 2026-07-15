@@ -27,10 +27,11 @@ final class AppSwitcherSettingsUIState {
     var assignmentAddHighlightedButton: NSButton!
     var assignmentClearHighlightsButton: NSButton!
     var assignmentRootStack: NSStackView!
-    var assignmentRowsAnchor: NSView!
+    var assignmentRowsStack: NSStackView!
     var assignmentRowViews: [NSView] = []
     var assignmentBucketGrids: [SwitcherAppGridView] = []
     var windowPerCollectionGrid: SwitcherAppGridView!
+    var configuredAppsGrid: SwitcherAppGridView!
 }
 
 final class AppUIState {

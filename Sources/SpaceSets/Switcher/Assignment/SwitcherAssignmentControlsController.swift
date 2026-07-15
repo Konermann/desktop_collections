@@ -72,8 +72,9 @@ final class SwitcherAssignmentControlsController: NSObject {
               app.settingsUI.appSwitcher.assignmentAddHighlightedButton != nil,
               app.settingsUI.appSwitcher.assignmentClearHighlightsButton != nil,
               app.settingsUI.appSwitcher.assignmentRootStack != nil,
-              app.settingsUI.appSwitcher.assignmentRowsAnchor != nil,
-              app.settingsUI.appSwitcher.windowPerCollectionGrid != nil else {
+              app.settingsUI.appSwitcher.assignmentRowsStack != nil,
+              app.settingsUI.appSwitcher.windowPerCollectionGrid != nil,
+              app.settingsUI.appSwitcher.configuredAppsGrid != nil else {
             return
         }
 
@@ -117,6 +118,7 @@ final class SwitcherAssignmentControlsController: NSObject {
 
         app.switcherCoordinator.assignmentRowsController.rebuildSwitcherAssignmentRows(runningRecords: records)
         app.switcherCoordinator.assignmentRowsController.rebuildWindowPerCollectionGrid(runningRecords: records)
+        app.switcherCoordinator.assignmentRowsController.rebuildConfiguredAppsGrid(runningRecords: records)
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
     }
 
@@ -181,22 +183,47 @@ final class SwitcherAssignmentControlsController: NSObject {
 
     func makeAppSwitcherTab() -> NSView {
         let stack = makeTabStack()
-        app.settingsUI.appSwitcher.assignmentRootStack = stack
         stack.addArrangedSubview(sectionTitle("App Switcher"))
-        addSwitcherAssignmentSection(to: stack)
-        addWindowPerCollectionSection(to: stack)
-        addSwitcherBlocklistSection(to: stack)
+        addSettingsGroup(
+            title: "Switcher App Collections",
+            description: "Choose running apps, then assign them to Quick Access or one or more desktop collections.",
+            to: stack,
+            content: addSwitcherAssignmentSection
+        )
+        addSettingsGroup(
+            title: "Window per Collection",
+            description: "These apps open or select a separate window for the active collection instead of sharing one window everywhere.",
+            to: stack,
+            content: addWindowPerCollectionSection
+        )
+        addSettingsGroup(
+            title: "Configured Apps",
+            description: "Every app identity saved by SpaceSets. Use the red x to permanently forget an app from all SpaceSets configuration.",
+            to: stack,
+            content: addConfiguredAppsSection
+        )
+        addSettingsGroup(
+            title: "Hidden Switcher Apps",
+            description: "Hide apps from Option+Tab without removing their other SpaceSets configuration.",
+            to: stack,
+            content: addSwitcherBlocklistSection
+        )
         return makeTabContainer(stack)
     }
 
     func addWindowPerCollectionSection(to stack: NSStackView) {
-        let title = sectionTitle("Window per Collection")
-        app.settingsUI.appSwitcher.assignmentRowsAnchor = title
-        stack.addArrangedSubview(title)
         app.settingsUI.appSwitcher.windowPerCollectionGrid = SwitcherAppGridView()
         app.settingsUI.appSwitcher.windowPerCollectionGrid.emptyMessage = "No assigned apps."
         stack.addArrangedSubview(app.settingsUI.appSwitcher.windowPerCollectionGrid)
         app.settingsUI.appSwitcher.windowPerCollectionGrid.widthAnchor
+            .constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    func addConfiguredAppsSection(to stack: NSStackView) {
+        app.settingsUI.appSwitcher.configuredAppsGrid = SwitcherAppGridView()
+        app.settingsUI.appSwitcher.configuredAppsGrid.emptyMessage = "No apps are currently saved in SpaceSets."
+        stack.addArrangedSubview(app.settingsUI.appSwitcher.configuredAppsGrid)
+        app.settingsUI.appSwitcher.configuredAppsGrid.widthAnchor
             .constraint(equalTo: stack.widthAnchor).isActive = true
 
         let revealSettingsButton = NSButton(
@@ -216,8 +243,6 @@ final class SwitcherAssignmentControlsController: NSObject {
     }
 
     func addSwitcherBlocklistSection(to stack: NSStackView) {
-        stack.addArrangedSubview(sectionTitle("Hidden Switcher Apps"))
-
         let pickerRow = horizontalRow()
         app.settingsUI.appSwitcher.blocklistPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         app.settingsUI.appSwitcher.blocklistPopup.widthAnchor.constraint(equalToConstant: 250).isActive = true
@@ -250,7 +275,7 @@ final class SwitcherAssignmentControlsController: NSObject {
     }
 
     func addSwitcherAssignmentSection(to stack: NSStackView) {
-        stack.addArrangedSubview(sectionTitle("Switcher App Collections"))
+        app.settingsUI.appSwitcher.assignmentRootStack = stack
 
         let controlsRow = horizontalRow()
         app.settingsUI.appSwitcher.assignmentToggleAllButton = NSButton(
@@ -304,5 +329,41 @@ final class SwitcherAssignmentControlsController: NSObject {
         app.settingsUI.appSwitcher.assignmentCandidateGrid.emptyMessage = "No running apps available."
         stack.addArrangedSubview(app.settingsUI.appSwitcher.assignmentCandidateGrid)
         app.settingsUI.appSwitcher.assignmentCandidateGrid.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+        app.settingsUI.appSwitcher.assignmentRowsStack = intrinsicHeightVerticalStack(spacing: 10)
+        stack.addArrangedSubview(app.settingsUI.appSwitcher.assignmentRowsStack)
+        app.settingsUI.appSwitcher.assignmentRowsStack.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    private func addSettingsGroup(
+        title: String,
+        description: String,
+        to rootStack: NSStackView,
+        content: (NSStackView) -> Void
+    ) {
+        let contentStack = intrinsicHeightVerticalStack(spacing: 10)
+
+        let descriptionLabel = copyableLabel(description)
+        descriptionLabel.font = .systemFont(ofSize: 12)
+        descriptionLabel.textColor = .secondaryLabelColor
+        descriptionLabel.maximumNumberOfLines = 0
+        descriptionLabel.lineBreakMode = .byWordWrapping
+        contentStack.addArrangedSubview(descriptionLabel)
+        descriptionLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        content(contentStack)
+
+        let box = NSBox()
+        box.boxType = .custom
+        box.title = title
+        box.titlePosition = .atTop
+        box.titleFont = .systemFont(ofSize: 13, weight: .semibold)
+        box.borderColor = .separatorColor
+        box.cornerRadius = 6
+        box.fillColor = NSColor.controlBackgroundColor.withAlphaComponent(0.35)
+        box.contentViewMargins = NSSize(width: 14, height: 12)
+        box.contentView = contentStack
+        box.setContentHuggingPriority(.required, for: .vertical)
+        rootStack.addArrangedSubview(box)
+        box.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
     }
 }
