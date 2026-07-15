@@ -18,7 +18,7 @@ enum SettingsReset {
         settings.spacesMissionControlWaitTime = nil
         settings.linkRoutingPreferredBrowserFamily = nil
         settings.linkRoutingUseAnyAssignedBrowserFallback = true
-        settings.automaticallyManageSpacesForCollections = false
+        settings.automaticallyManageSpacesForCollections = true
     }
 
     static func factorySettings(displays: [DisplayInfo]) -> AppSettings {

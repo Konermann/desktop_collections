@@ -90,7 +90,7 @@ final class SettingsStore {
             settings.linkRoutingUseAnyAssignedBrowserFallback = true
         }
         if settings.automaticallyManageSpacesForCollections == nil {
-            settings.automaticallyManageSpacesForCollections = false
+            settings.automaticallyManageSpacesForCollections = true
         }
         if settings.switcherConnectQuickAccessDuplicates == nil {
             settings.switcherConnectQuickAccessDuplicates = true

@@ -102,7 +102,7 @@ final class SystemController: NSObject {
     }
 
     @objc func toggleAutomaticSpaceManagement(_ sender: NSSwitch) {
-        let isAutomatic = sender.state != .on
+        let isAutomatic = sender.state == .on
         app.settingsService.setAutomaticSpaceManagementEnabled(isAutomatic)
         app.saveSettings()
         app.setStatus(isAutomatic
@@ -115,7 +115,7 @@ final class SystemController: NSObject {
             return
         }
         app.settingsUI.automaticSpaceManagementSwitch.state =
-            app.settings.automaticallyManageSpacesForCollections == true ? .off : .on
+            app.settings.automaticallyManageSpacesForCollections == true ? .on : .off
     }
 
     @objc func restartSpaceSets(_ sender: Any?) {
@@ -214,7 +214,7 @@ final class SystemController: NSObject {
         )
         addSettingsGroup(
             title: "Desktop Collections",
-            description: "Automatic Mission Control editing remains opt-in; the default leaves native Spaces under manual control.",
+            description: "SpaceSets keeps the number of normal Spaces on every display aligned with your collection count by default.",
             to: stack,
             content: addDesktopSettings
         )
@@ -256,9 +256,9 @@ final class SystemController: NSObject {
         )
         refreshAutomaticSpaceManagementSwitch()
         stack.addArrangedSubview(switchRow(
-            "Manage Native Spaces Manually",
+            "Automatically Manage Native Spaces",
             switchControl: app.settingsUI.automaticSpaceManagementSwitch,
-            toolTip: "On by default. Turn this off to let SpaceSets keep each display's normal Space count matched to the collection count. Fullscreen Spaces are ignored."
+            toolTip: "On by default. Keep each display's normal Space count matched to the collection count. Fullscreen Spaces are ignored."
         ))
     }
 
