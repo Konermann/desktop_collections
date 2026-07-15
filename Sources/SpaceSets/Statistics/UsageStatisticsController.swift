@@ -48,18 +48,18 @@ final class UsageStatisticsController: NSObject {
         clearButton.imagePosition = .imageLeading
         clearButton.toolTip = "Permanently delete all locally stored app usage statistics."
         controls.addArrangedSubview(clearButton)
-        controls.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         stack.addArrangedSubview(controls)
+        controls.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         let separator = NSBox()
         separator.boxType = .separator
-        separator.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         stack.addArrangedSubview(separator)
+        separator.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         let visualizationStack = intrinsicHeightVerticalStack(spacing: 12)
-        visualizationStack.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         self.visualizationStack = visualizationStack
         stack.addArrangedSubview(visualizationStack)
+        visualizationStack.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         refreshControls()
         return makeTabContainer(stack)
