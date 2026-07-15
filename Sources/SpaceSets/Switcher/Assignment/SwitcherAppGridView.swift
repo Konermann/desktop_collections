@@ -32,6 +32,8 @@ final class SwitcherAppGridView: NSView {
     private let gridLayout = SwitcherAppGridLayout()
     private var itemViews: [SwitcherAppGridItemView] = []
     private var heightConstraint: NSLayoutConstraint?
+    private var lastLayoutWidth: CGFloat = -1
+    private var lastLayoutItemCount = -1
     private weak var hoveredItemView: SwitcherAppGridItemView?
     private weak var observedClipView: NSClipView?
     private var scrollBoundsObserver: NSObjectProtocol?
@@ -72,10 +74,14 @@ final class SwitcherAppGridView: NSView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = abs(newSize.width - frame.width) > 0.5
         super.setFrameSize(newSize)
+        guard widthChanged else {
+            return
+        }
         invalidateIntrinsicContentSize()
         updateHeight(for: newSize.width)
-        layoutItems(width: newSize.width)
+        needsLayout = true
     }
 
     override func layout() {
@@ -89,7 +95,7 @@ final class SwitcherAppGridView: NSView {
             return nil
         }
 
-        layoutItems(width: bounds.width)
+        layoutSubtreeIfNeeded()
         for itemView in itemViews.reversed() {
             if itemView.frame.contains(point) {
                 return self
@@ -119,7 +125,7 @@ final class SwitcherAppGridView: NSView {
 
     @discardableResult
     func handleMouseDown(at point: NSPoint) -> Bool {
-        layoutItems(width: bounds.width)
+        layoutSubtreeIfNeeded()
         guard let index = itemIndex(at: point),
               items.indices.contains(index) else {
             return false
@@ -146,18 +152,27 @@ final class SwitcherAppGridView: NSView {
     }
 
     private func layoutItems(width: CGFloat) {
+        let effectiveWidth = width > 0 ? width : 760
+        let shouldUpdateFrames = abs(effectiveWidth - lastLayoutWidth) > 0.5 ||
+            itemViews.count != lastLayoutItemCount
         if items.isEmpty {
-            emptyLabel.frame = NSRect(x: 0, y: 0, width: width, height: 22)
-            updateHeight(for: width)
+            emptyLabel.frame = NSRect(x: 0, y: 0, width: effectiveWidth, height: 22)
+            updateHeight(for: effectiveWidth)
+            lastLayoutWidth = effectiveWidth
+            lastLayoutItemCount = 0
             return
         }
 
-        updateHeight(for: width)
-        for (index, itemView) in itemViews.enumerated() {
-            itemView.frame = itemFrame(at: index, width: width)
-            itemView.needsLayout = true
-            itemView.layoutSubtreeIfNeeded()
+        updateHeight(for: effectiveWidth)
+        guard shouldUpdateFrames else {
+            return
         }
+        for (index, itemView) in itemViews.enumerated() {
+            itemView.frame = itemFrame(at: index, width: effectiveWidth)
+            itemView.needsLayout = true
+        }
+        lastLayoutWidth = effectiveWidth
+        lastLayoutItemCount = itemViews.count
         syncHoverWithMouseLocation()
     }
 
@@ -189,6 +204,8 @@ final class SwitcherAppGridView: NSView {
         }
         itemViews.removeAll()
         hoveredItemView = nil
+        lastLayoutWidth = -1
+        lastLayoutItemCount = -1
 
         emptyLabel.isHidden = !items.isEmpty
         for item in items {
@@ -298,12 +315,8 @@ final class SwitcherAppGridView: NSView {
         }
 
         heightConstraint?.constant = height
-        var ancestor = superview
-        while let view = ancestor {
-            view.invalidateIntrinsicContentSize()
-            view.needsLayout = true
-            ancestor = view.superview
-        }
+        invalidateIntrinsicContentSize()
+        superview?.needsLayout = true
         (enclosingScrollView as? TabScrollView)?.scheduleDocumentRelayout()
     }
 

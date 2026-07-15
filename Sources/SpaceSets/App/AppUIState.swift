@@ -62,7 +62,6 @@ final class AppUIState {
     var settingsWindowDidCalculateInitialSize = false
     var isCalculatingSettingsWindowSize = false
     let settingsWindowController = SpaceSetsSettingsWindowController()
-    var isSettingsTabLayoutScheduled = false
     var settingsWindowMouseMonitor: Any?
     var pendingSettingsScrollTabIdentifier: String?
     var pendingSettingsScrollOrigin: NSPoint?

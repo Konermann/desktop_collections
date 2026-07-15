@@ -49,6 +49,40 @@ func testSwitcherSettingsGridResizesItsDocument() throws {
     )
 }
 
+func testSwitcherSettingsGridRapidResizeUsesFinalWidth() throws {
+    let root = makeTabStack()
+    let grid = settingsGrid(itemCount: 20)
+    let followingLabel = NSTextField(labelWithString: "Following Section")
+    root.addArrangedSubview(grid)
+    root.addArrangedSubview(followingLabel)
+    grid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+
+    guard let scrollView = makeTabContainer(root) as? TabScrollView,
+          let document = scrollView.documentView else {
+        throw TestFailure(description: "expected a settings tab scroll view")
+    }
+
+    for width in [856.0, 1_500.0, 940.0, 1_240.0] {
+        scrollView.frame = NSRect(x: 0, y: 0, width: width, height: 240)
+        scrollView.layoutSubtreeIfNeeded()
+    }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.12))
+    document.layoutSubtreeIfNeeded()
+
+    try expect(
+        abs(document.frame.width - scrollView.contentView.bounds.width) < 0.5,
+        "the scroll document should settle on the latest viewport width"
+    )
+    try expect(
+        abs(grid.frame.height - grid.calculatedHeight(for: grid.bounds.width)) < 0.5,
+        "the grid height should match the final wrapped layout"
+    )
+    try expect(
+        !followingLabel.frame.intersects(grid.frame),
+        "the section after a rapidly resized grid must not overlap it"
+    )
+}
+
 func testSwitcherSettingsGridRoutesRenameAction() throws {
     let grid = SwitcherAppGridView()
     var didActivate = false

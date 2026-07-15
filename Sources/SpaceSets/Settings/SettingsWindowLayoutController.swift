@@ -10,26 +10,22 @@ final class SettingsWindowLayoutController {
         self.coordinator = coordinator
     }
 
-    func repairSettingsTabLayout(reason: String) {
+    func repairSettingsTabLayout(reason: String, scrollToTop: Bool = false) {
         SpaceSetsProfiler.measure(
             "SettingsWindow.repairLayout",
             thresholdMs: 8,
             metadata: "reason=\"\(reason)\" selectedTab=\(coordinator.selectedSettingsTab()?.rawValue ?? "<none>")"
         ) {
             app.window?.contentView?.layoutSubtreeIfNeeded()
-            resizeSettingsTabItemViewsToContentRect()
-            relayoutSettingsTabScrollViews()
-            if !restorePendingSettingsTabScrollPositionIfNeeded() {
+            relayoutSelectedSettingsTabScrollView()
+            if !restorePendingSettingsTabScrollPositionIfNeeded(), scrollToTop {
                 scrollSelectedSettingsTabToTop()
             }
-            app.window?.displayIfNeeded()
         }
     }
 
-    func relayoutSettingsTabScrollViews() {
-        for view in app.settingsUI.settingsWindowController.contentViews.values {
-            (view as? TabScrollView)?.relayoutDocument()
-        }
+    func relayoutSelectedSettingsTabScrollView() {
+        (selectedSettingsTabScrollView() as? TabScrollView)?.relayoutDocument()
     }
 
     func resizeSettingsTabItemViewsToContentRect() {
@@ -145,7 +141,10 @@ final class SettingsWindowLayoutController {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
-    func preserveSelectedSettingsTabScrollPosition(restorePasses: Int = 3) {
+    func preserveSelectedSettingsTabScrollPosition() {
+        guard app.settingsUI.pendingSettingsScrollOrigin == nil else {
+            return
+        }
         guard let tabIdentifier = coordinator.selectedSettingsTab()?.rawValue,
               let scrollView = selectedSettingsTabScrollView() else {
             return
@@ -153,7 +152,7 @@ final class SettingsWindowLayoutController {
 
         app.settingsUI.pendingSettingsScrollTabIdentifier = tabIdentifier
         app.settingsUI.pendingSettingsScrollOrigin = scrollView.contentView.bounds.origin
-        app.settingsUI.pendingSettingsScrollRestorePasses = restorePasses
+        app.settingsUI.pendingSettingsScrollRestorePasses = 1
     }
 
     @discardableResult

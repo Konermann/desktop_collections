@@ -78,6 +78,7 @@ do {
     try suite.run("switcher settings grid wraps deterministically", testSwitcherSettingsGridWrapsDeterministically)
     try suite.run("switcher settings grid hits every row", testSwitcherSettingsGridHitsEveryRow)
     try suite.run("switcher settings grid resizes its document", testSwitcherSettingsGridResizesItsDocument)
+    try suite.run("switcher settings grid rapid resize uses final width", testSwitcherSettingsGridRapidResizeUsesFinalWidth)
     try suite.run("switcher settings grid routes rename actions", testSwitcherSettingsGridRoutesRenameAction)
     try suite.run("switcher desktop text includes names", testSwitcherDesktopTextIncludesDesktopNames)
     try suite.run("switcher modifiers return from everywhere row", testSwitcherModifiersReturnFromEverywhereRow)

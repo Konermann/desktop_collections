@@ -25,34 +25,46 @@ final class TabDocumentView: NSView {
 }
 
 final class TabScrollView: NSScrollView {
-    private var isDocumentRelayoutScheduled = false
+    private var documentRelayoutGeneration = 0
+    private var lastViewportWidth: CGFloat = 0
 
     override func layout() {
         super.layout()
-        relayoutDocument()
-    }
-
-    func scheduleDocumentRelayout() {
-        guard !isDocumentRelayoutScheduled else {
+        let width = max(contentView.bounds.width, 1)
+        guard abs(width - lastViewportWidth) > 0.5 else {
             return
         }
 
-        isDocumentRelayoutScheduled = true
-        DispatchQueue.main.async { [weak self] in
+        lastViewportWidth = width
+        if let document = documentView as? TabDocumentView {
+            document.frame.size.width = width
+            document.needsLayout = true
+        }
+        scheduleDocumentRelayout(delay: window?.inLiveResize == true ? 0.08 : 0.04)
+    }
+
+    func scheduleDocumentRelayout(delay: TimeInterval = 0) {
+        documentRelayoutGeneration &+= 1
+        let generation = documentRelayoutGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else {
                 return
             }
-            self.isDocumentRelayoutScheduled = false
+            guard generation == self.documentRelayoutGeneration else {
+                return
+            }
             self.relayoutDocument()
         }
     }
 
     func relayoutDocument() {
+        documentRelayoutGeneration &+= 1
         guard let document = documentView as? TabDocumentView else {
             return
         }
 
         let width = max(contentView.bounds.width, 1)
+        lastViewportWidth = width
         let provisionalHeight = max(document.frame.height, contentView.bounds.height)
         if abs(document.frame.width - width) > 0.5 {
             document.frame = NSRect(x: 0, y: 0, width: width, height: provisionalHeight)
@@ -60,22 +72,13 @@ final class TabScrollView: NSScrollView {
         document.needsLayout = true
         document.layoutSubtreeIfNeeded()
 
-        var height = max(contentView.bounds.height, document.preferredHeight(for: width))
+        let height = max(contentView.bounds.height, document.preferredHeight(for: width))
         document.frame = NSRect(x: 0, y: 0, width: width, height: height)
         document.needsLayout = true
         document.layoutSubtreeIfNeeded()
 
-        let settledHeight = max(contentView.bounds.height, document.preferredHeight(for: width))
-        if abs(settledHeight - height) > 0.5 {
-            height = settledHeight
-            document.frame = NSRect(x: 0, y: 0, width: width, height: height)
-            document.layoutSubtreeIfNeeded()
-        }
-
         reflectScrolledClipView(contentView)
         document.needsDisplay = true
-        contentView.needsDisplay = true
-        needsDisplay = true
     }
 }
 

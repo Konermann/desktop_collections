@@ -4,6 +4,7 @@ import SwiftUI
 
 final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSWindowDelegate {
     private unowned let app: AppCoordinator
+    private var layoutRequestGeneration = 0
     lazy var layoutController = SettingsWindowLayoutController(app: app, coordinator: self)
 
     init(app: AppCoordinator) {
@@ -52,8 +53,16 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             return
         }
 
-        layoutController.preserveSelectedSettingsTabScrollPosition(restorePasses: 2)
-        scheduleSettingsTabLayout()
+        layoutController.preserveSelectedSettingsTabScrollPosition()
+        scheduleSettingsTabLayout(reason: "window resized", delay: 0.08)
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        scheduleSettingsTabLayout(reason: "live resize ended")
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        scheduleSettingsTabLayout(reason: "window screen changed")
     }
 
     func installSettingsWindowMouseMonitor() {
@@ -218,7 +227,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
 
         _ = ensureSettingsTabContent(for: selectedTab)
         spacesetsDebugLog("selected settings tab \(selectedTab.title)", category: "Window")
-        scheduleSettingsTabLayout()
+        layoutController.clearPendingSettingsTabScrollPosition()
+        scheduleSettingsTabLayout(reason: "tab selected", scrollToTop: true)
         if selectedTab == .appSwitcher {
             DispatchQueue.main.async { [weak self] in
                 guard let self else {
@@ -231,34 +241,31 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
                 self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.needsDisplay = true
                 self.app.settingsUI.appSwitcher.configuredAppsGrid?.layoutSubtreeIfNeeded()
                 self.app.settingsUI.appSwitcher.configuredAppsGrid?.needsDisplay = true
-                self.layoutController.repairSettingsTabLayout(reason: "app switcher selected")
+                self.scheduleSettingsTabLayout(reason: "app switcher selected", scrollToTop: true)
             }
         } else if selectedTab == .statistics {
             DispatchQueue.main.async { [weak self] in
                 self?.app.usageStatisticsController.refreshControls()
-                self?.layoutController.repairSettingsTabLayout(reason: "statistics selected")
+                self?.scheduleSettingsTabLayout(reason: "statistics selected", scrollToTop: true)
             }
         }
     }
 
-    func scheduleSettingsTabLayout() {
-        guard !app.settingsUI.isSettingsTabLayoutScheduled else {
-            return
-        }
-
-        app.settingsUI.isSettingsTabLayoutScheduled = true
-        DispatchQueue.main.async { [weak self] in
+    func scheduleSettingsTabLayout(
+        reason: String = "scheduled",
+        delay: TimeInterval = 0,
+        scrollToTop: Bool = false
+    ) {
+        layoutRequestGeneration &+= 1
+        let generation = layoutRequestGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else {
                 return
             }
-            self.layoutController.repairSettingsTabLayout(reason: "scheduled")
-            DispatchQueue.main.async { [weak self] in
-                guard let self else {
-                    return
-                }
-                self.layoutController.repairSettingsTabLayout(reason: "scheduled second pass")
-                self.app.settingsUI.isSettingsTabLayoutScheduled = false
+            guard generation == self.layoutRequestGeneration else {
+                return
             }
+            self.layoutController.repairSettingsTabLayout(reason: reason, scrollToTop: scrollToTop)
         }
     }
 }

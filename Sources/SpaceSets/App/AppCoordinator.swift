@@ -255,10 +255,7 @@ final class AppCoordinator: NSObject {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
-        settingsWindowCoordinator.scheduleSettingsTabLayout()
-        DispatchQueue.main.async { [weak self] in
-            self?.settingsWindowCoordinator.layoutController.repairSettingsTabLayout(reason: "window shown")
-        }
+        settingsWindowCoordinator.scheduleSettingsTabLayout(reason: "window shown")
         spacesetsDebugLog(
             "show SpaceSets window selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.title ?? "<none>")",
             category: "Window"
