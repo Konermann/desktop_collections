@@ -154,6 +154,37 @@ func sectionTitle(_ title: String) -> NSTextField {
     return label
 }
 
+func addSettingsGroup(
+    title: String,
+    description: String,
+    to rootStack: NSStackView,
+    content: (NSStackView) -> Void
+) {
+    let contentStack = intrinsicHeightVerticalStack(spacing: 10)
+    let descriptionLabel = copyableLabel(description)
+    descriptionLabel.font = .systemFont(ofSize: 12)
+    descriptionLabel.textColor = .secondaryLabelColor
+    descriptionLabel.maximumNumberOfLines = 0
+    descriptionLabel.lineBreakMode = .byWordWrapping
+    contentStack.addArrangedSubview(descriptionLabel)
+    descriptionLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+    content(contentStack)
+
+    let box = NSBox()
+    box.boxType = .custom
+    box.title = title
+    box.titlePosition = .atTop
+    box.titleFont = .systemFont(ofSize: 13, weight: .semibold)
+    box.borderColor = .separatorColor
+    box.cornerRadius = 6
+    box.fillColor = NSColor.controlBackgroundColor.withAlphaComponent(0.35)
+    box.contentViewMargins = NSSize(width: 14, height: 12)
+    box.contentView = contentStack
+    box.setContentHuggingPriority(.required, for: .vertical)
+    rootStack.addArrangedSubview(box)
+    box.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+}
+
 func makeTabStack() -> NSStackView {
     let stack = intrinsicHeightVerticalStack(spacing: 12)
     stack.translatesAutoresizingMaskIntoConstraints = false

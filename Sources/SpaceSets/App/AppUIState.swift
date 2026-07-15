@@ -18,6 +18,7 @@ final class AppSwitcherSettingsUIState {
     var reopenRunningAppsWithoutWindowsSwitch: NSSwitch!
     var adaptiveAppSizingSwitch: NSSwitch!
     var connectQuickAccessDuplicatesSwitch: NSSwitch!
+    var searchAllCollectionsSwitch: NSSwitch!
     var blocklistPopup: NSPopUpButton!
     var blocklistAddButton: NSButton!
     var blocklistStack: NSStackView!

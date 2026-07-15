@@ -37,6 +37,26 @@ func testSwitcherSearchRanksPrefixesAndDeduplicates() throws {
     try expect(results.filter { $0.id == "code" }.count == 1, "search should deduplicate apps shared by both sources")
 }
 
+func testSwitcherSearchAcrossCollectionsPrefersCurrentCopy() throws {
+    var currentShared = item("code", "Visual Studio Code")
+    currentShared.collectionRole = .unexpectedlyPresent
+    let otherShared = item("code", "Visual Studio Code")
+    let remote = item("chat", "ChatGPT")
+
+    let results = SwitcherSearchEngine.results(
+        query: "c",
+        collectionItems: [currentShared],
+        everywhereItems: [],
+        additionalItems: [otherShared, remote]
+    )
+
+    try expect(results.map(\.id) == ["chat", "code"], "all-collection search should include remote apps and deduplicate shared apps")
+    try expect(
+        results.first(where: { $0.id == "code" })?.collectionRole == .unexpectedlyPresent,
+        "the current-row copy should win so its placement color and activation context are preserved"
+    )
+}
+
 func testSwitcherIconSourcePrefersResolvedBundle() throws {
     let codexPath = "/Applications/Codex.app"
     let item = SwitcherItem(

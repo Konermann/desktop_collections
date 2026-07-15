@@ -11,6 +11,11 @@ struct CollectionWindowSwitcherPlan {
     var application: NSRunningApplication?
 }
 
+struct CollectionVisibleWindowFocusResult {
+    var hasVisibleWindow: Bool?
+    var didFocus: Bool
+}
+
 final class CollectionWindowController {
     private static let newWindowKeyCode = CGKeyCode(45)
     private unowned let app: AppCoordinator
@@ -115,6 +120,36 @@ final class CollectionWindowController {
             )
         }
         return focused
+    }
+
+    func focusPreferredVisibleWindow(
+        for application: NSRunningApplication,
+        in configuration: DesktopConfiguration
+    ) -> CollectionVisibleWindowFocusResult {
+        guard let visibleWindowIDs = app.switcherCoordinator.activationService
+            .visibleNormalWindowIDs(application) else {
+            return CollectionVisibleWindowFocusResult(hasVisibleWindow: nil, didFocus: false)
+        }
+        guard !visibleWindowIDs.isEmpty else {
+            return CollectionVisibleWindowFocusResult(hasVisibleWindow: false, didFocus: false)
+        }
+
+        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
+        let collectionWindowIDs = app.switcherCoordinator.placementService.knownWindowIDs(
+            for: application,
+            in: configuration,
+            context: context
+        )
+        let preferredWindowIDs = CollectionWindowPolicy.preferredVisibleWindowIDs(
+            visibleWindowIDs: visibleWindowIDs,
+            collectionWindowIDs: collectionWindowIDs
+        )
+        let focused = focusWindow(for: application, matching: preferredWindowIDs)
+        spacesetsDebugLog(
+            "visible collection window selection collection=\(configuration.name) pid=\(application.processIdentifier) visible=\(visibleWindowIDs.sorted()) collectionMatches=\(collectionWindowIDs.sorted()) preferred=\(preferredWindowIDs.sorted()) focused=\(focused)",
+            category: "CollectionWindows"
+        )
+        return CollectionVisibleWindowFocusResult(hasVisibleWindow: true, didFocus: focused)
     }
 
     @discardableResult

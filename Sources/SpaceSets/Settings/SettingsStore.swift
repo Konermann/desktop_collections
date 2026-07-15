@@ -98,6 +98,9 @@ final class SettingsStore {
         if settings.switcherUsageTrackingEnabled == nil {
             settings.switcherUsageTrackingEnabled = settings.switcherAdaptiveAppSizing ?? true
         }
+        if settings.switcherSearchAllCollections == nil {
+            settings.switcherSearchAllCollections = false
+        }
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {

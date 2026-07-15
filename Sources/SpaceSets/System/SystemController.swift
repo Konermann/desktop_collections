@@ -102,9 +102,10 @@ final class SystemController: NSObject {
     }
 
     @objc func toggleAutomaticSpaceManagement(_ sender: NSSwitch) {
-        app.settingsService.setAutomaticSpaceManagementEnabled(sender.state == .on)
+        let isAutomatic = sender.state != .on
+        app.settingsService.setAutomaticSpaceManagementEnabled(isAutomatic)
         app.saveSettings()
-        app.setStatus(sender.state == .on
+        app.setStatus(isAutomatic
             ? "Automatic native Space management enabled."
             : "Automatic native Space management disabled.")
     }
@@ -114,7 +115,7 @@ final class SystemController: NSObject {
             return
         }
         app.settingsUI.automaticSpaceManagementSwitch.state =
-            app.settings.automaticallyManageSpacesForCollections == true ? .on : .off
+            app.settings.automaticallyManageSpacesForCollections == true ? .off : .on
     }
 
     @objc func restartSpaceSets(_ sender: Any?) {
@@ -136,44 +137,170 @@ final class SystemController: NSObject {
         app.setStatus("Revealed settings.json in Finder.")
     }
 
+    @objc func confirmResetSettings(_ sender: Any?) {
+        confirmReset(
+            title: "Reset Settings?",
+            message: "Restore shortcuts and behavior preferences to their defaults. Collections, configured apps, names, and browser assignments are preserved.",
+            buttonTitle: "Reset Settings",
+            factoryReset: false
+        )
+    }
+
+    @objc func confirmFactoryReset(_ sender: Any?) {
+        confirmReset(
+            title: "Factory Reset SpaceSets?",
+            message: "Remove all SpaceSets collections, configured apps, names, browser assignments, and usage statistics. Login Item and macOS default-browser registrations are not changed.",
+            buttonTitle: "Factory Reset",
+            factoryReset: true
+        )
+    }
+
+    private func confirmReset(
+        title: String,
+        message: String,
+        buttonTitle: String,
+        factoryReset: Bool
+    ) {
+        guard let window = app.window else {
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: buttonTitle)
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn,
+                  let self else {
+                return
+            }
+            self.performReset(factoryReset: factoryReset)
+        }
+    }
+
+    private func performReset(factoryReset: Bool) {
+        app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: true)
+        if factoryReset {
+            app.settingsService.factoryReset(displays: app.displays)
+            app.switcherCoordinator.usageController.clearStatistics()
+            app.switcherCoordinator.appUsageOrder.removeAll()
+        } else {
+            app.settingsService.resetPreferences()
+        }
+        app.saveSettings()
+        app.spacesAPI.missionControlWaitTime = app.settings.spacesMissionControlWaitTime ?? 0.3
+        app.hotKeyCoordinator.unregisterHotKeys()
+        app.hotKeyCoordinator.registerHotKeys()
+        app.invalidateSwitcherPlacementStatusCache()
+        app.refreshDesktopSpaceCache()
+        app.collectionsController.refreshAll()
+        app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControls()
+        app.linkRoutingSettingsController.refreshControls()
+        app.usageStatisticsController.refreshControls()
+        app.settingsWindowCoordinator.refreshSelectedSettingsTabControls()
+        app.settingsWindowCoordinator.scheduleSettingsTabLayout()
+        app.setStatus(factoryReset ? "SpaceSets was restored to factory defaults." : "Settings restored to defaults.")
+    }
+
     func makeSettingsTab() -> NSView {
         let stack = makeTabStack()
         stack.addArrangedSubview(sectionTitle("Settings"))
-
-        app.settingsUI.startAtLoginCheckbox = settingsSwitch(
-            target: self,
-            action: #selector(toggleStartAtLogin(_:))
+        addSettingsGroup(
+            title: "System",
+            description: "Controls how SpaceSets participates in your macOS session.",
+            to: stack,
+            content: addSystemSettings
         )
+        addSettingsGroup(
+            title: "Desktop Collections",
+            description: "Automatic Mission Control editing remains opt-in; the default leaves native Spaces under manual control.",
+            to: stack,
+            content: addDesktopSettings
+        )
+        addSettingsGroup(
+            title: "App Switcher",
+            description: "Option+Tab behavior. Enabled switches represent the default SpaceSets behavior.",
+            to: stack,
+            content: addAppSwitcherSettings
+        )
+        addSettingsGroup(
+            title: "Maintenance",
+            description: "Restart SpaceSets or restore part or all of its local configuration.",
+            to: stack,
+            content: addMaintenanceSettings
+        )
+        addSettingsGroup(
+            title: "Diagnostics",
+            description: "Inspect or clear the local development log.",
+            to: stack,
+            content: addDiagnosticsSettings
+        )
+        return makeTabContainer(stack)
+    }
+
+    private func addSystemSettings(to stack: NSStackView) {
+        app.settingsUI.startAtLoginCheckbox = settingsSwitch(target: self, action: #selector(toggleStartAtLogin(_:)))
         stack.addArrangedSubview(switchRow(
             "Start SpaceSets at Login",
             switchControl: app.settingsUI.startAtLoginCheckbox,
-            toolTip: "Add or remove SpaceSets from macOS Login Items."
+            toolTip: "On by default. Add or remove SpaceSets from macOS Login Items."
         ))
+        refreshStartAtLoginMenuItem()
+    }
 
-        stack.addArrangedSubview(sectionTitle("Desktop Collections"))
+    private func addDesktopSettings(to stack: NSStackView) {
         app.settingsUI.automaticSpaceManagementSwitch = settingsSwitch(
             target: self,
             action: #selector(toggleAutomaticSpaceManagement(_:))
         )
         refreshAutomaticSpaceManagementSwitch()
         stack.addArrangedSubview(switchRow(
-            "Keep Native Spaces Matched to Collections (Experimental)",
+            "Manage Native Spaces Manually",
             switchControl: app.settingsUI.automaticSpaceManagementSwitch,
-            toolTip: "Off by default. When collections are added or deleted, use Mission Control Accessibility controls to make every monitor's normal Space count match the collection count. Fullscreen Spaces are ignored."
+            toolTip: "On by default. Turn this off to let SpaceSets keep each display's normal Space count matched to the collection count. Fullscreen Spaces are ignored."
         ))
+    }
 
+    private func addAppSwitcherSettings(to stack: NSStackView) {
+        addSearchScopeSetting(to: stack)
+        addAutoHighlightSetting(to: stack)
+        addAdaptiveSizingSetting(to: stack)
+        addQuickAccessConnectionSetting(to: stack)
+        addCollectionBrowsingSetting(to: stack)
+        addQuickAccessModeSetting(to: stack)
+        addReopenSetting(to: stack)
+    }
+
+    private func addSearchScopeSetting(to stack: NSStackView) {
+        app.settingsUI.appSwitcher.searchAllCollectionsSwitch = settingsSwitch(
+            target: app.switcherCoordinator.optionsController,
+            action: #selector(SwitcherOptionsController.toggleSearchAllCollections(_:))
+        )
+        app.settingsUI.appSwitcher.searchAllCollectionsSwitch.state =
+            app.switcherCoordinator.optionsController.shouldSearchAllCollections ? .off : .on
+        stack.addArrangedSubview(switchRow(
+            "Limit Search to the Current Collection",
+            switchControl: app.settingsUI.appSwitcher.searchAllCollectionsSwitch,
+            toolTip: "On by default. Turn this off to search every collection while typing in Option+Tab. Current-collection matches remain preferred."
+        ))
+    }
+
+    private func addAutoHighlightSetting(to stack: NSStackView) {
         app.settingsUI.appSwitcher.autoHighlightSwitch = settingsSwitch(
             target: app.switcherCoordinator.optionsController,
             action: #selector(SwitcherOptionsController.toggleAutoHighlight(_:))
         )
         app.settingsUI.appSwitcher.autoHighlightSwitch.state =
-            app.switcherCoordinator.optionsController.isAutoHighlightEnabled ? .on : .off
+            app.switcherCoordinator.optionsController.isAutoHighlightEnabled ? .off : .on
         stack.addArrangedSubview(switchRow(
-            "Auto Highlight Selected App",
+            "Highlight Apps Only After Selection",
             switchControl: app.settingsUI.appSwitcher.autoHighlightSwitch,
-            toolTip: "When enabled, moving through the tab switcher previews the selected app in the background. Off by default."
+            toolTip: "On by default. Turn this off to preview apps automatically while moving through Option+Tab."
         ))
+    }
 
+    private func addAdaptiveSizingSetting(to stack: NSStackView) {
         app.settingsUI.appSwitcher.adaptiveAppSizingSwitch = settingsSwitch(
             target: app.switcherCoordinator.optionsController,
             action: #selector(SwitcherOptionsController.toggleAdaptiveAppSizing(_:))
@@ -183,9 +310,11 @@ final class SystemController: NSObject {
         stack.addArrangedSubview(switchRow(
             "Adapt App Icon Size to Usage",
             switchControl: app.settingsUI.appSwitcher.adaptiveAppSizingSwitch,
-            toolTip: "On by default. Frequently used app icons grow and less-used icons shrink within a fixed 0.70x to 1.30x range."
+            toolTip: "On by default. Frequently used app icons grow and less-used icons shrink from 0.70x to 1.30x."
         ))
+    }
 
+    private func addQuickAccessConnectionSetting(to stack: NSStackView) {
         app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch = settingsSwitch(
             target: app.switcherCoordinator.optionsController,
             action: #selector(SwitcherOptionsController.toggleQuickAccessDuplicateConnections(_:))
@@ -195,42 +324,45 @@ final class SystemController: NSObject {
         stack.addArrangedSubview(switchRow(
             "Connect Quick Access Window Copies",
             switchControl: app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch,
-            toolTip: "On by default. Draw a blue line between a Window-per-Collection app in Quick Access and its copy in the currently selected collection."
+            toolTip: "On by default. Draw a blue line between matching Quick Access and current-collection windows."
         ))
+    }
 
+    private func addCollectionBrowsingSetting(to stack: NSStackView) {
         app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch = settingsSwitch(
             target: app.switcherCoordinator.optionsController,
             action: #selector(SwitcherOptionsController.toggleApplyCollectionWhileBrowsing(_:))
         )
         app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch.state =
-            app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing ? .on : .off
+            app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing ? .off : .on
         stack.addArrangedSubview(switchRow(
-            "Apply Collections While Browsing Switcher",
+            "Change Collections Only After App Selection",
             switchControl: app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch,
-            toolTip: "When enabled, Up and Down in the tab switcher immediately switch desktops. Off by default; otherwise Up and Down only choose a collection until you activate an app."
+            toolTip: "On by default. Turn this off to switch desktops immediately while browsing collections with Up and Down."
         ))
+    }
 
-        let everywhereRow = horizontalRow()
-        let everywhereLabel = copyableLabel("Quick Access Apps")
-        everywhereLabel.widthAnchor.constraint(equalToConstant: 150).isActive = true
-        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.widthAnchor.constraint(equalToConstant: 230).isActive = true
+    private func addQuickAccessModeSetting(to stack: NSStackView) {
+        let row = horizontalRow()
+        let label = copyableLabel("Quick Access Apps")
+        label.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup = popup
+        popup.widthAnchor.constraint(equalToConstant: 230).isActive = true
         for mode in SwitcherEverywhereAppsDisplayMode.allCases {
-            app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.addItem(withTitle: mode.title)
-            app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.lastItem?.representedObject = mode.rawValue
+            popup.addItem(withTitle: mode.title)
+            popup.lastItem?.representedObject = mode.rawValue
         }
-        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.target = app.switcherCoordinator.optionsController
-        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.action =
-            #selector(SwitcherOptionsController.changeEverywhereAppsDisplayMode(_:))
-        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.selectItem(
-            withTitle: app.switcherCoordinator.optionsController.currentEverywhereAppsDisplayMode.title
-        )
-        app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup.toolTip =
-            "Choose whether quick-access apps are hidden, repeated in normal rows, or shown as a separate top row in the tab switcher."
-        everywhereRow.addArrangedSubview(everywhereLabel)
-        everywhereRow.addArrangedSubview(app.settingsUI.appSwitcher.everywhereAppsDisplayModePopup)
-        stack.addArrangedSubview(everywhereRow)
+        popup.target = app.switcherCoordinator.optionsController
+        popup.action = #selector(SwitcherOptionsController.changeEverywhereAppsDisplayMode(_:))
+        popup.selectItem(withTitle: app.switcherCoordinator.optionsController.currentEverywhereAppsDisplayMode.title)
+        popup.toolTip = "Choose whether Quick Access is hidden, merged into collections, or shown as a separate row."
+        row.addArrangedSubview(label)
+        row.addArrangedSubview(popup)
+        stack.addArrangedSubview(row)
+    }
 
+    private func addReopenSetting(to stack: NSStackView) {
         app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch = settingsSwitch(
             target: app.switcherCoordinator.optionsController,
             action: #selector(SwitcherOptionsController.toggleReopenRunningAppsWithoutWindows(_:))
@@ -240,19 +372,36 @@ final class SystemController: NSObject {
         stack.addArrangedSubview(switchRow(
             "Reopen Running Apps Without Visible Windows",
             switchControl: app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch,
-            toolTip: "When enabled, selecting a running app with no visible normal window sends an open/reopen request instead of only activating it. On by default."
+            toolTip: "On by default. Selecting a running app without a visible normal window sends a reopen request."
         ))
+    }
 
-        let restartButton = NSButton(
+    private func addMaintenanceSettings(to stack: NSStackView) {
+        let row = horizontalRow()
+        row.addArrangedSubview(settingsButton(
             title: "Restart SpaceSets",
-            target: self,
-            action: #selector(restartSpaceSets(_:))
+            symbol: "arrow.clockwise",
+            action: #selector(restartSpaceSets(_:)),
+            toolTip: "Quit and reopen SpaceSets."
+        ))
+        row.addArrangedSubview(settingsButton(
+            title: "Reset Settings",
+            symbol: "arrow.counterclockwise",
+            action: #selector(confirmResetSettings(_:)),
+            toolTip: "Restore shortcuts and behavior preferences while preserving collections and apps."
+        ))
+        let factoryButton = settingsButton(
+            title: "Factory Reset",
+            symbol: "trash",
+            action: #selector(confirmFactoryReset(_:)),
+            toolTip: "Remove all SpaceSets configuration and usage statistics."
         )
-        restartButton.bezelStyle = .rounded
-        restartButton.toolTip = "Quit and reopen SpaceSets. Useful after local development builds."
-        stack.addArrangedSubview(restartButton)
+        factoryButton.contentTintColor = .systemRed
+        row.addArrangedSubview(factoryButton)
+        stack.addArrangedSubview(row)
+    }
 
-        stack.addArrangedSubview(sectionTitle("Diagnostics"))
+    private func addDiagnosticsSettings(to stack: NSStackView) {
         let logPath = copyableLabel(SpaceSetsDebugLog.shared.url.path)
         logPath.font = .systemFont(ofSize: 11)
         logPath.textColor = .secondaryLabelColor
@@ -260,33 +409,39 @@ final class SystemController: NSObject {
         logPath.maximumNumberOfLines = 2
         stack.addArrangedSubview(logPath)
 
-        let diagnosticsRow = horizontalRow()
-        let copyLogButton = SpaceSetsButton(
+        let row = horizontalRow()
+        row.addArrangedSubview(settingsButton(
             title: "Copy Debug Log",
-            target: self,
-            action: #selector(copyDebugLog(_:))
-        )
-        copyLogButton.bezelStyle = .rounded
-        copyLogButton.toolTip = "Copy SpaceSets debug.log to the clipboard."
-        let revealLogButton = SpaceSetsButton(
+            symbol: "doc.on.doc",
+            action: #selector(copyDebugLog(_:)),
+            toolTip: "Copy debug.log to the clipboard."
+        ))
+        row.addArrangedSubview(settingsButton(
             title: "Reveal Debug Log",
-            target: self,
-            action: #selector(revealDebugLog(_:))
-        )
-        revealLogButton.bezelStyle = .rounded
-        revealLogButton.toolTip = "Open Finder at the SpaceSets debug.log file."
-        let clearLogButton = SpaceSetsButton(
+            symbol: "folder",
+            action: #selector(revealDebugLog(_:)),
+            toolTip: "Reveal debug.log in Finder."
+        ))
+        row.addArrangedSubview(settingsButton(
             title: "Clear Debug Log",
-            target: self,
-            action: #selector(clearDebugLog(_:))
-        )
-        clearLogButton.bezelStyle = .rounded
-        clearLogButton.toolTip = "Clear the SpaceSets debug.log file."
-        diagnosticsRow.addArrangedSubview(copyLogButton)
-        diagnosticsRow.addArrangedSubview(revealLogButton)
-        diagnosticsRow.addArrangedSubview(clearLogButton)
-        stack.addArrangedSubview(diagnosticsRow)
+            symbol: "trash",
+            action: #selector(clearDebugLog(_:)),
+            toolTip: "Clear debug.log."
+        ))
+        stack.addArrangedSubview(row)
+    }
 
-        return makeTabContainer(stack)
+    private func settingsButton(
+        title: String,
+        symbol: String,
+        action: Selector,
+        toolTip: String
+    ) -> NSButton {
+        let button = SpaceSetsButton(title: title, target: self, action: action)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        button.imagePosition = .imageLeading
+        button.bezelStyle = .rounded
+        button.toolTip = toolTip
+        return button
     }
 }

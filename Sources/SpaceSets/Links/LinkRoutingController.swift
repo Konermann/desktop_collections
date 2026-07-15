@@ -162,12 +162,28 @@ final class LinkRoutingController: NSObject {
         }
 
         let windowController = app.collectionWindowController
+        let visibleWindowFocus = windowController.focusPreferredVisibleWindow(
+            for: runningApplication,
+            in: configuration
+        )
+        if visibleWindowFocus.hasVisibleWindow == true {
+            deliver(
+                urls,
+                to: runningApplication,
+                browser: browser,
+                configuration: configuration,
+                shouldActivateApplication: !visibleWindowFocus.didFocus,
+                attemptsRemaining: 24
+            )
+            return
+        }
+
         let presence = windowController.windowPresence(
             for: runningApplication,
             in: configuration
         )
-        let hasVisibleWindow = app.switcherCoordinator.activationService
-            .applicationHasVisibleNormalWindow(runningApplication)
+        let hasVisibleWindow = visibleWindowFocus.hasVisibleWindow ?? app.switcherCoordinator
+            .activationService.applicationHasVisibleNormalWindow(runningApplication)
         let action = CollectionWindowPolicy.action(
             isEnabled: true,
             hasRunningApplication: true,

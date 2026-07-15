@@ -134,8 +134,17 @@ func testCollectionWindowActions() throws {
             hasRunningApplication: true,
             windowPresence: .absent,
             hasVisibleWindow: true
+        ) == .reuseWindow,
+        "a visible browser should be reused even when its desktop is outside the selected collection"
+    )
+    try expect(
+        CollectionWindowPolicy.action(
+            isEnabled: true,
+            hasRunningApplication: true,
+            windowPresence: .absent,
+            hasVisibleWindow: false
         ) == .createWindow,
-        "a running shared browser without a collection window should create one"
+        "a shared browser should create a window only when no browser window is visible"
     )
     try expect(
         CollectionWindowPolicy.action(
@@ -145,6 +154,22 @@ func testCollectionWindowActions() throws {
             hasVisibleWindow: true
         ) == .reuseWindow,
         "a browser window already on the collection should be reused"
+    )
+
+    let visibleWrongCollection: Set<WindowID> = [4]
+    try expect(
+        CollectionWindowPolicy.preferredVisibleWindowIDs(
+            visibleWindowIDs: visibleWrongCollection,
+            collectionWindowIDs: [1, 2, 3]
+        ) == visibleWrongCollection,
+        "a visible window on a mismatched desktop should beat creating a new window"
+    )
+    try expect(
+        CollectionWindowPolicy.preferredVisibleWindowIDs(
+            visibleWindowIDs: [2, 4],
+            collectionWindowIDs: [1, 2, 3]
+        ) == [2],
+        "a visible window in the selected collection should beat another visible browser window"
     )
 }
 

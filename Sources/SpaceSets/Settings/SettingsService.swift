@@ -57,6 +57,14 @@ final class SettingsService {
         save()
     }
 
+    func resetPreferences() {
+        SettingsReset.resetPreferences(&current)
+    }
+
+    func factoryReset(displays: [DisplayInfo]) {
+        current = SettingsReset.factorySettings(displays: displays)
+    }
+
     func addMissingDisplayAssignments(displays: [DisplayInfo]) {
         Self.addMissingDisplayAssignments(&current, displays: displays)
     }
@@ -277,6 +285,10 @@ final class SettingsService {
 
     func setSwitcherConnectQuickAccessDuplicates(_ isEnabled: Bool) {
         current.switcherConnectQuickAccessDuplicates = isEnabled
+    }
+
+    func setSwitcherSearchAllCollections(_ isEnabled: Bool) {
+        current.switcherSearchAllCollections = isEnabled
     }
 
     func setSwitcherAppDisplayName(_ name: String?, for id: String) {

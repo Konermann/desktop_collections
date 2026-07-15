@@ -38,8 +38,12 @@ final class SwitcherOptionsController: NSObject {
         app.settings.switcherConnectQuickAccessDuplicates ?? true
     }
 
+    var shouldSearchAllCollections: Bool {
+        app.settings.switcherSearchAllCollections ?? false
+    }
+
     @objc func toggleAutoHighlight(_ sender: Any?) {
-        let isEnabled = app.settingsUI.appSwitcher.autoHighlightSwitch?.state == .on
+        let isEnabled = app.settingsUI.appSwitcher.autoHighlightSwitch?.state != .on
         app.settingsService.setSwitcherAutoHighlight(isEnabled)
         app.saveSettings()
         if !isEnabled {
@@ -49,7 +53,7 @@ final class SwitcherOptionsController: NSObject {
     }
 
     @objc func toggleApplyCollectionWhileBrowsing(_ sender: Any?) {
-        let isEnabled = app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch?.state == .on
+        let isEnabled = app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch?.state != .on
         app.settingsService.setSwitcherApplyCollectionWhileBrowsing(isEnabled)
         app.saveSettings()
         app.setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
@@ -91,18 +95,33 @@ final class SwitcherOptionsController: NSObject {
         app.setStatus(isEnabled ? "Quick Access connections enabled." : "Quick Access connections disabled.")
     }
 
+    @objc func toggleSearchAllCollections(_ sender: Any?) {
+        let isEnabled = app.settingsUI.appSwitcher.searchAllCollectionsSwitch?.state != .on
+        app.settingsService.setSwitcherSearchAllCollections(isEnabled)
+        app.saveSettings()
+        if app.switcherCoordinator.searchController.isActive {
+            app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+            app.switcherCoordinator.renderingController.renderSwitcherItems()
+            app.switcherCoordinator.renderingController.showSwitcherPanel()
+        }
+        app.setStatus(isEnabled ?
+            "Switcher search now includes every collection." :
+            "Switcher search now stays in the selected collection and Quick Access.")
+    }
+
     func refreshAutoHighlightControl() {
         guard app.settingsUI.appSwitcher.autoHighlightSwitch != nil else {
             return
         }
-        app.settingsUI.appSwitcher.autoHighlightSwitch.state = isAutoHighlightEnabled ? .on : .off
+        app.settingsUI.appSwitcher.autoHighlightSwitch.state = isAutoHighlightEnabled ? .off : .on
     }
 
     func refreshCollectionBrowsingControl() {
         guard app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch != nil else {
             return
         }
-        app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch.state = shouldApplyCollectionWhileBrowsing ? .on : .off
+        app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch.state =
+            shouldApplyCollectionWhileBrowsing ? .off : .on
     }
 
     func refreshViewerSharedAppsControl() {
@@ -127,6 +146,22 @@ final class SwitcherOptionsController: NSObject {
         }
         app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch.state =
             shouldConnectQuickAccessDuplicates ? .on : .off
+    }
+
+    func refreshAdaptiveAppSizingControl() {
+        guard app.settingsUI.appSwitcher.adaptiveAppSizingSwitch != nil else {
+            return
+        }
+        app.settingsUI.appSwitcher.adaptiveAppSizingSwitch.state =
+            isAdaptiveSizingEnabled ? .on : .off
+    }
+
+    func refreshSearchAllCollectionsControl() {
+        guard app.settingsUI.appSwitcher.searchAllCollectionsSwitch != nil else {
+            return
+        }
+        app.settingsUI.appSwitcher.searchAllCollectionsSwitch.state =
+            shouldSearchAllCollections ? .off : .on
     }
 
     @objc func refreshBlocklistOptions(_ sender: Any?) {

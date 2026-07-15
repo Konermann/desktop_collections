@@ -79,6 +79,20 @@ final class SwitcherActivationService {
         ).isVisibleOrUnknown
     }
 
+    func visibleNormalWindowIDs(_ application: NSRunningApplication) -> Set<WindowID>? {
+        guard let windowInfo = visibleWindowInfo() else {
+            return nil
+        }
+        return Set(windowInfo.compactMap { window in
+            guard let details = Self.normalWindowDetails(from: window),
+                  details.processID == application.processIdentifier,
+                  let windowID = Self.windowIDValue(window[kCGWindowNumber as String]) else {
+                return nil
+            }
+            return windowID
+        })
+    }
+
     func reopenApplication(_ application: NSRunningApplication) -> Bool {
         guard !application.isTerminated,
               application.isFinishedLaunching else {
@@ -184,6 +198,18 @@ final class SwitcherActivationService {
             return pid_t(int)
         }
         return nil
+    }
+
+    static func windowIDValue(_ value: Any?) -> WindowID? {
+        if let number = value as? NSNumber {
+            return number.uint32Value
+        }
+        if let int = value as? Int,
+           int >= 0,
+           int <= Int(UInt32.max) {
+            return WindowID(int)
+        }
+        return value as? WindowID
     }
 
     static func cgFloatValue(_ value: Any?) -> CGFloat? {

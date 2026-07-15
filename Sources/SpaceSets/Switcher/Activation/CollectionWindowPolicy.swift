@@ -30,10 +30,18 @@ enum CollectionWindowPolicy {
         case .present:
             return .reuseWindow
         case .absent:
-            return .createWindow
+            return hasVisibleWindow ? .reuseWindow : .createWindow
         case .unknown:
             return hasVisibleWindow ? .reuseWindow : .createWindow
         }
+    }
+
+    static func preferredVisibleWindowIDs(
+        visibleWindowIDs: Set<WindowID>,
+        collectionWindowIDs: Set<WindowID>
+    ) -> Set<WindowID> {
+        let visibleCollectionWindowIDs = visibleWindowIDs.intersection(collectionWindowIDs)
+        return visibleCollectionWindowIDs.isEmpty ? visibleWindowIDs : visibleCollectionWindowIDs
     }
 
     static func newWindowShortcut(

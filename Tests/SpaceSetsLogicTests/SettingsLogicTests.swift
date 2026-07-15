@@ -99,6 +99,46 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.automaticallyManageSpacesForCollections == false, "automatic Space management should be off by default")
     try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
     try expect(settings.switcherUsageTrackingEnabled == true, "legacy adaptive sizing should keep local usage tracking enabled")
+    try expect(settings.switcherSearchAllCollections == false, "switcher search should stay collection-local by default")
+}
+
+func testSettingsResetLevelsPreserveTheExpectedData() throws {
+    let configurationID = UUID()
+    let configuredApp = known("com.example.code", "Code")
+    var settings = AppSettings(
+        selectedConfigurationID: configurationID,
+        configurations: [
+            DesktopConfiguration(id: configurationID, name: "Work", assignments: ["m1": 7])
+        ]
+    )
+    settings.switcherCollectionApps = ["collection": [configuredApp]]
+    settings.switcherAppDisplayNames = [configuredApp.id: "Editor"]
+    settings.switcherAutoHighlight = true
+    settings.switcherApplyCollectionWhileBrowsing = true
+    settings.switcherSearchAllCollections = true
+    settings.switcherAdaptiveAppSizing = false
+    settings.switcherUsageTrackingEnabled = false
+    settings.automaticallyManageSpacesForCollections = true
+    settings.previousShortcut = KeyboardShortcut(keyCode: 0, modifierRawValue: 0, keyName: "A")
+
+    SettingsReset.resetPreferences(&settings)
+
+    try expect(settings.configurations[0].name == "Work", "settings reset should preserve collections")
+    try expect(settings.switcherCollectionApps?["collection"] == [configuredApp], "settings reset should preserve configured apps")
+    try expect(settings.switcherAppDisplayNames?[configuredApp.id] == "Editor", "settings reset should preserve app aliases")
+    try expect(settings.switcherAutoHighlight == false, "settings reset should restore manual highlighting")
+    try expect(settings.switcherApplyCollectionWhileBrowsing == false, "settings reset should defer collection changes")
+    try expect(settings.switcherSearchAllCollections == false, "settings reset should restore collection-local search")
+    try expect(settings.switcherAdaptiveAppSizing == true, "settings reset should restore adaptive sizing")
+    try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
+    try expect(settings.automaticallyManageSpacesForCollections == false, "settings reset should restore manual Space management")
+    try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
+
+    let factorySettings = SettingsReset.factorySettings(displays: [display("m1")])
+    try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
+    try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")
+    try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")
+    try expect(factorySettings.switcherSearchAllCollections == false, "factory reset should use local search by default")
 }
 
 func testSettingsResetDesktopAssignments() throws {

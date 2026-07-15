@@ -26,6 +26,7 @@ swiftc \
   "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \
   "$SOURCE_ROOT"/Shared/UI/ViewHelpers.swift \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
+  "$SOURCE_ROOT"/Settings/SettingsReset.swift \
   "$SOURCE_ROOT"/Settings/SettingsService.swift \
   "$SOURCE_ROOT"/Settings/Shortcuts/ShortcutField.swift \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
