@@ -214,8 +214,12 @@ final class SwitcherTransitionController {
             return
         }
 
+        let displayBatches: [[DisplayInfo]]
         do {
-            try SpaceSwitcher.apply(configuration: configuration, displays: displaysToSwitch)
+            displayBatches = try SpaceSwitcher.modifierSeparatedDisplayBatches(
+                configuration: configuration,
+                displays: displaysToSwitch
+            )
         } catch {
             finishTransition(
                 application,
@@ -230,36 +234,32 @@ final class SwitcherTransitionController {
             return
         }
 
-        waitForOneShotSwitch(
+        applyNextDisplayBatch(
             application,
             item: item,
             configuration: configuration,
             targets: targets,
             plan: plan,
             focusToken: focusToken,
-            token: token,
-            settleNotBefore: Date().addingTimeInterval(spaceSettleDelay),
-            deadline: Date().addingTimeInterval(switchTimeout)
+            remainingBatches: displayBatches,
+            token: token
         )
     }
 
-    private func waitForOneShotSwitch(
+    private func applyNextDisplayBatch(
         _ application: NSRunningApplication,
         item: SwitcherItem,
         configuration: DesktopConfiguration,
         targets: [SwitcherDisplaySpaceTarget],
         plan: SwitcherSpaceTransitionPlan,
         focusToken: ApplicationWindowFocusService.FocusToken,
-        token: Int,
-        settleNotBefore: Date,
-        deadline: Date
+        remainingBatches: [[DisplayInfo]],
+        token: Int
     ) {
         guard token == generation else {
             return
         }
-        let outstanding = mismatchedDisplayIDs(targets: targets)
-            .intersection(plan.displayIDsToSwitch)
-        if (outstanding.isEmpty && Date() >= settleNotBefore) || Date() >= deadline {
+        guard let displayBatch = remainingBatches.first else {
             finishTransition(
                 application,
                 item: item,
@@ -273,6 +273,80 @@ final class SwitcherTransitionController {
             return
         }
 
+        do {
+            try SpaceSwitcher.apply(configuration: configuration, displays: displayBatch)
+        } catch {
+            finishTransition(
+                application,
+                item: item,
+                configuration: configuration,
+                targets: targets,
+                plan: plan,
+                focusToken: focusToken,
+                switchError: error,
+                token: token
+            )
+            return
+        }
+
+        let batchDisplayIDs = Set(displayBatch.map(\.id))
+        spacesetsDebugLog(
+            "one-shot batch app=\(item.name) displays=\(displayList(batchDisplayIDs))",
+            category: "SwitcherTransition"
+        )
+        waitForOneShotSwitch(
+            application,
+            item: item,
+            configuration: configuration,
+            targets: targets,
+            plan: plan,
+            focusToken: focusToken,
+            batchDisplayIDs: batchDisplayIDs,
+            remainingBatches: Array(remainingBatches.dropFirst()),
+            token: token,
+            settleNotBefore: Date().addingTimeInterval(spaceSettleDelay),
+            deadline: Date().addingTimeInterval(switchTimeout)
+        )
+    }
+
+    private func waitForOneShotSwitch(
+        _ application: NSRunningApplication,
+        item: SwitcherItem,
+        configuration: DesktopConfiguration,
+        targets: [SwitcherDisplaySpaceTarget],
+        plan: SwitcherSpaceTransitionPlan,
+        focusToken: ApplicationWindowFocusService.FocusToken,
+        batchDisplayIDs: Set<String>,
+        remainingBatches: [[DisplayInfo]],
+        token: Int,
+        settleNotBefore: Date,
+        deadline: Date
+    ) {
+        guard token == generation else {
+            return
+        }
+        let outstanding = mismatchedDisplayIDs(targets: targets)
+            .intersection(batchDisplayIDs)
+        if (outstanding.isEmpty && Date() >= settleNotBefore) || Date() >= deadline {
+            if !outstanding.isEmpty {
+                spacesetsDebugLog(
+                    "one-shot batch timed out app=\(item.name) displays=\(displayList(outstanding))",
+                    category: "SwitcherTransition"
+                )
+            }
+            applyNextDisplayBatch(
+                application,
+                item: item,
+                configuration: configuration,
+                targets: targets,
+                plan: plan,
+                focusToken: focusToken,
+                remainingBatches: remainingBatches,
+                token: token
+            )
+            return
+        }
+
         schedule { [weak self] in
             self?.waitForOneShotSwitch(
                 application,
@@ -281,6 +355,8 @@ final class SwitcherTransitionController {
                 targets: targets,
                 plan: plan,
                 focusToken: focusToken,
+                batchDisplayIDs: batchDisplayIDs,
+                remainingBatches: remainingBatches,
                 token: token,
                 settleNotBefore: settleNotBefore,
                 deadline: deadline

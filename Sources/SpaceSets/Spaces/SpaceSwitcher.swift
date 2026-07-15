@@ -36,6 +36,28 @@ enum SpaceSwitcher {
         return (shortcut.keyCode, shortcut.usesOption)
     }
 
+    static func modifierSeparatedDisplayBatches(
+        configuration: DesktopConfiguration,
+        displays: [DisplayInfo]
+    ) throws -> [[DisplayInfo]] {
+        var controlDisplays: [DisplayInfo] = []
+        var controlOptionDisplays: [DisplayInfo] = []
+
+        for display in displays {
+            let desktopNumber = configuration.assignments[display.id] ?? 1
+            guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
+                throw SpaceSetsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 20.")
+            }
+            if shortcut.usesOption {
+                controlOptionDisplays.append(display)
+            } else {
+                controlDisplays.append(display)
+            }
+        }
+
+        return [controlDisplays, controlOptionDisplays].filter { !$0.isEmpty }
+    }
+
     static func apply(
         configuration: DesktopConfiguration,
         displays: [DisplayInfo]
@@ -52,25 +74,22 @@ enum SpaceSwitcher {
             throw SpaceSetsError.message("Could not create a keyboard event source.")
         }
 
-        var seenShortcuts = Set<DesktopShortcut>()
-        var shortcutsToPost: [DesktopShortcut] = []
-        guard !displays.isEmpty else {
-            return
-        }
-
-        for display in displays {
-            let desktopNumber = configuration.assignments[display.id] ?? 1
-            guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
-                throw SpaceSetsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 20.")
+        let displayBatches = try modifierSeparatedDisplayBatches(
+            configuration: configuration,
+            displays: displays
+        )
+        for displayBatch in displayBatches {
+            var seenShortcuts = Set<DesktopShortcut>()
+            let shortcutsToPost = displayBatch.compactMap { display -> DesktopShortcut? in
+                let desktopNumber = configuration.assignments[display.id] ?? 1
+                guard let shortcut = shortcut(forDesktopNumber: desktopNumber),
+                      seenShortcuts.insert(shortcut).inserted else {
+                    return nil
+                }
+                return shortcut
             }
-
-            if seenShortcuts.insert(shortcut).inserted {
-                shortcutsToPost.append(shortcut)
-            }
+            postShortcutChord(shortcutsToPost, source: source)
         }
-
-        postShortcutChord(shortcutsToPost.filter { !$0.usesOption }, source: source)
-        postShortcutChord(shortcutsToPost.filter(\.usesOption), source: source)
     }
 
     private static func isAccessibilityTrusted(prompt: Bool) -> Bool {

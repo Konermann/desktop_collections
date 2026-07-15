@@ -62,6 +62,21 @@ func testDesktopShortcutDescriptors() throws {
     try expect(desktop20.keyCode == 29 && desktop20.usesOption, "desktop 20 should use Control+Option+0")
     try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 0) == nil, "desktop 0 should not be supported")
     try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 21) == nil, "desktop 21 should not be supported")
+
+    let displays = [display("1"), display("2"), display("3")]
+    let work = DesktopConfiguration(
+        id: UUID(),
+        name: "Work",
+        assignments: ["1": 2, "2": 7, "3": 12]
+    )
+    let batches = try SpaceSwitcher.modifierSeparatedDisplayBatches(
+        configuration: work,
+        displays: displays
+    )
+    try expect(
+        batches.map { batch in batch.map { $0.id } } == [["1", "2"], ["3"]],
+        "Control and Control+Option desktops should be dispatched as separate batches"
+    )
 }
 
 func requireShortcut(_ desktopNumber: Int) throws -> (keyCode: CGKeyCode, usesOption: Bool) {
