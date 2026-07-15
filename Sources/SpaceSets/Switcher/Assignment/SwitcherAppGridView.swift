@@ -151,6 +151,20 @@ final class SwitcherAppGridView: NSView {
         return true
     }
 
+    @discardableResult
+    func handleVisibleMouseDown(at point: NSPoint) -> Bool {
+        guard visibleRect.contains(point) else {
+            return false
+        }
+        if let clipView = enclosingScrollView?.contentView {
+            let clipPoint = convert(point, to: clipView)
+            guard clipView.bounds.contains(clipPoint) else {
+                return false
+            }
+        }
+        return handleMouseDown(at: point)
+    }
+
     private func layoutItems(width: CGFloat) {
         let effectiveWidth = width > 0 ? width : 760
         let shouldUpdateFrames = abs(effectiveWidth - lastLayoutWidth) > 0.5 ||
@@ -316,8 +330,22 @@ final class SwitcherAppGridView: NSView {
 
         heightConstraint?.constant = height
         invalidateIntrinsicContentSize()
-        superview?.needsLayout = true
+        invalidateContainerLayout()
         (enclosingScrollView as? TabScrollView)?.scheduleDocumentRelayout()
+    }
+
+    private func invalidateContainerLayout() {
+        var ancestor = superview
+        while let view = ancestor {
+            if view is NSStackView || view is NSBox || view is TabDocumentView {
+                view.invalidateIntrinsicContentSize()
+            }
+            view.needsLayout = true
+            if view is TabDocumentView {
+                break
+            }
+            ancestor = view.superview
+        }
     }
 
 }

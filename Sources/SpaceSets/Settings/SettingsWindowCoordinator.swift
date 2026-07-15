@@ -106,9 +106,19 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             app.settingsUI.appSwitcher.configuredAppsGrid
         ].compactMap { $0 }
         let grids = fixedGrids + app.settingsUI.appSwitcher.assignmentBucketGrids
+        guard let contentView = event.window?.contentView else {
+            return false
+        }
+        let contentPoint = contentView.convert(event.locationInWindow, from: nil)
+        guard let hitView = contentView.hitTest(contentPoint) else {
+            return false
+        }
         for grid in grids where grid.window === event.window {
+            guard hitView === grid || hitView.isDescendant(of: grid) else {
+                continue
+            }
             let point = grid.convert(event.locationInWindow, from: nil)
-            if grid.bounds.contains(point), grid.handleMouseDown(at: point) {
+            if grid.handleVisibleMouseDown(at: point) {
                 return true
             }
         }

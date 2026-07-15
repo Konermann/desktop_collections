@@ -103,6 +103,89 @@ func testSwitcherSettingsGridRoutesRenameAction() throws {
     try expect(!didActivate && !didRemove, "rename should not activate or remove the app")
 }
 
+func testSwitcherSettingsGridIgnoresScrolledOutClicks() throws {
+    let root = makeTabStack()
+    let grid = SwitcherAppGridView()
+    var activationCount = 0
+    grid.items = [SwitcherAppGridItem(
+        id: "app",
+        title: "App",
+        onActivate: { activationCount += 1 }
+    )]
+    let spacer = NSView()
+    spacer.translatesAutoresizingMaskIntoConstraints = false
+    spacer.heightAnchor.constraint(equalToConstant: 400).isActive = true
+
+    root.addArrangedSubview(grid)
+    root.addArrangedSubview(spacer)
+    grid.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+    spacer.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+
+    guard let scrollView = makeTabContainer(root) as? TabScrollView else {
+        throw TestFailure(description: "expected a settings tab scroll view")
+    }
+    resizeSettingsScrollView(scrollView, width: 320)
+
+    let itemPoint = NSPoint(x: 20, y: 20)
+    try expect(grid.handleVisibleMouseDown(at: itemPoint), "a visible grid item should receive clicks")
+    try expect(activationCount == 1, "the visible grid item should activate once")
+
+    scrollView.contentView.scroll(to: NSPoint(x: 0, y: 180))
+    scrollView.reflectScrolledClipView(scrollView.contentView)
+    try expect(
+        !grid.handleVisibleMouseDown(at: itemPoint),
+        "a grid item outside the scroll view's visible clip must not consume clicks"
+    )
+    try expect(activationCount == 1, "the scrolled-out grid item must not activate")
+}
+
+func testSwitcherSettingsNestedGridSettlesAfterKeyboardResize() throws {
+    let root = makeTabStack()
+    var wrappedGrid: SwitcherAppGridView!
+    var followingLabel: NSTextField!
+    addSettingsGroup(
+        title: "Switcher App Collections",
+        description: "Test section",
+        to: root
+    ) { group in
+        let rows = intrinsicHeightVerticalStack(spacing: 10)
+        wrappedGrid = settingsGrid(itemCount: 12)
+        followingLabel = NSTextField(labelWithString: "Following Collection")
+        rows.addArrangedSubview(wrappedGrid)
+        rows.addArrangedSubview(followingLabel)
+        wrappedGrid.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        group.addArrangedSubview(rows)
+        rows.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+    }
+    let followingSection = NSTextField(labelWithString: "Window per Collection")
+    root.addArrangedSubview(followingSection)
+
+    guard let scrollView = makeTabContainer(root) as? TabScrollView else {
+        throw TestFailure(description: "expected a settings tab scroll view")
+    }
+    resizeSettingsScrollView(scrollView, width: 1_200)
+    scrollView.frame = NSRect(x: 0, y: 0, width: 620, height: 240)
+    scrollView.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.12))
+    scrollView.documentView?.layoutSubtreeIfNeeded()
+
+    try expect(
+        abs(wrappedGrid.frame.height - wrappedGrid.calculatedHeight(for: wrappedGrid.bounds.width)) < 0.5,
+        "a keyboard-style resize should settle the wrapped grid height"
+    )
+    try expect(
+        !followingLabel.frame.intersects(wrappedGrid.frame),
+        "the next collection label must follow the resized grid"
+    )
+    guard let groupBox = root.arrangedSubviews.first else {
+        throw TestFailure(description: "expected the settings group")
+    }
+    try expect(
+        !followingSection.frame.intersects(groupBox.frame),
+        "the next settings section must follow the resized nested grid"
+    )
+}
+
 private func settingsGrid(itemCount: Int) -> SwitcherAppGridView {
     let grid = SwitcherAppGridView()
     grid.items = (0..<itemCount).map { index in

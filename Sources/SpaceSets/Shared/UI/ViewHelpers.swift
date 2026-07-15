@@ -63,6 +63,7 @@ final class TabScrollView: NSScrollView {
             return
         }
 
+        let requestedScrollOrigin = contentView.bounds.origin
         let width = max(contentView.bounds.width, 1)
         lastViewportWidth = width
         let provisionalHeight = max(document.frame.height, contentView.bounds.height)
@@ -72,11 +73,27 @@ final class TabScrollView: NSScrollView {
         document.needsLayout = true
         document.layoutSubtreeIfNeeded()
 
-        let height = max(contentView.bounds.height, document.preferredHeight(for: width))
+        var height = max(contentView.bounds.height, document.preferredHeight(for: width))
         document.frame = NSRect(x: 0, y: 0, width: width, height: height)
         document.needsLayout = true
         document.layoutSubtreeIfNeeded()
 
+        let settledHeight = max(contentView.bounds.height, document.preferredHeight(for: width))
+        if abs(settledHeight - height) > 0.5 {
+            height = settledHeight
+            document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+            document.needsLayout = true
+            document.layoutSubtreeIfNeeded()
+        }
+
+        let maximumOrigin = NSPoint(
+            x: max(0, document.frame.width - contentView.bounds.width),
+            y: max(0, document.frame.height - contentView.bounds.height)
+        )
+        contentView.scroll(to: NSPoint(
+            x: min(max(requestedScrollOrigin.x, 0), maximumOrigin.x),
+            y: min(max(requestedScrollOrigin.y, 0), maximumOrigin.y)
+        ))
         reflectScrolledClipView(contentView)
         document.needsDisplay = true
     }
@@ -202,6 +219,8 @@ func makeTabContainer(_ stack: NSStackView) -> NSView {
     scrollView.hasVerticalScroller = true
     scrollView.hasHorizontalScroller = false
     scrollView.autohidesScrollers = true
+    scrollView.verticalScrollElasticity = .none
+    scrollView.horizontalScrollElasticity = .none
 
     let container = TabDocumentView()
     container.contentStack = stack
