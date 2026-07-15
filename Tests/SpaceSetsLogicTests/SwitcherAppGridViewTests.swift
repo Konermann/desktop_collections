@@ -247,6 +247,55 @@ func testSwitcherSettingsWidthAwareGroupsKeepNaturalSpacing() throws {
     )
 }
 
+func testSwitcherSettingsWidthAwareGroupPreservesGridHitTesting() throws {
+    let root = makeTabStack()
+    var grid: SwitcherAppGridView!
+    addSettingsGroup(
+        title: "Switcher App Collections",
+        description: "Interactive responsive section",
+        to: root,
+        usesWidthAwareLayout: true
+    ) { group in
+        grid = SwitcherAppGridView()
+        grid.items = [SwitcherAppGridItem(
+            id: "app",
+            title: "App",
+            onActivate: {},
+            onRename: {}
+        )]
+        group.addArrangedSubview(grid)
+        grid.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+    }
+
+    guard let scrollView = makeTabContainer(root) as? TabScrollView else {
+        throw TestFailure(description: "expected a settings tab scroll view")
+    }
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 690, height: 300),
+        styleMask: [.titled, .resizable],
+        backing: .buffered,
+        defer: false
+    )
+    window.contentView = scrollView
+    resizeSettingsScrollView(scrollView, width: 690)
+    window.contentView?.layoutSubtreeIfNeeded()
+
+    let iconPoint = grid.convert(NSPoint(x: 20, y: 20), to: scrollView)
+    let renamePoint = grid.convert(NSPoint(x: 45, y: 13), to: scrollView)
+    guard let iconHit = scrollView.hitTest(iconPoint),
+          let renameHit = scrollView.hitTest(renamePoint) else {
+        throw TestFailure(description: "responsive settings grid should remain hit-testable")
+    }
+    try expect(
+        iconHit === grid || iconHit.isDescendant(of: grid),
+        "the icon hit should resolve inside its grid, got \(type(of: iconHit))"
+    )
+    try expect(
+        renameHit === grid || renameHit.isDescendant(of: grid),
+        "the rename hit should resolve inside its grid, got \(type(of: renameHit))"
+    )
+}
+
 private func settingsGrid(itemCount: Int) -> SwitcherAppGridView {
     let grid = SwitcherAppGridView()
     grid.items = (0..<itemCount).map { index in

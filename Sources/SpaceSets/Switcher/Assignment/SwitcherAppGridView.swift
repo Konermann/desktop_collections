@@ -153,16 +153,27 @@ final class SwitcherAppGridView: NSView {
 
     @discardableResult
     func handleVisibleMouseDown(at point: NSPoint) -> Bool {
-        guard visibleRect.contains(point) else {
+        guard pointIsVisibleThroughAncestors(point) else {
             return false
         }
-        if let clipView = enclosingScrollView?.contentView {
-            let clipPoint = convert(point, to: clipView)
-            guard clipView.bounds.contains(clipPoint) else {
+        return handleMouseDown(at: point)
+    }
+
+    private func pointIsVisibleThroughAncestors(_ point: NSPoint) -> Bool {
+        guard bounds.contains(point), visibleRect.contains(point) else {
+            return false
+        }
+
+        var currentView: NSView = self
+        var currentPoint = point
+        while let parent = currentView.superview {
+            currentPoint = currentView.convert(currentPoint, to: parent)
+            guard parent.bounds.contains(currentPoint) else {
                 return false
             }
+            currentView = parent
         }
-        return handleMouseDown(at: point)
+        return true
     }
 
     private func layoutItems(width: CGFloat) {
