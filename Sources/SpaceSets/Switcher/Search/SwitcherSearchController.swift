@@ -63,6 +63,34 @@ final class SwitcherSearchController {
         )
     }
 
+    func rebaseRemoteResultForActivation(_ item: SwitcherItem) -> Int? {
+        let rows = app.switcherCoordinator.rows
+        let currentIndex = app.switcherCoordinator.selectedCollectionIndex
+        let targetIndex = SwitcherSearchEngine.activationCollectionIndex(
+            for: item,
+            rows: rows,
+            fallback: currentIndex
+        )
+        guard targetIndex != currentIndex,
+              rows.indices.contains(targetIndex) else {
+            return nil
+        }
+
+        app.switcherCoordinator.selectedCollectionIndex = targetIndex
+        app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+        guard let itemIndex = SwitcherSearchEngine.matchingItemIndex(
+            for: item,
+            in: app.switcherCoordinator.items
+        ) else {
+            app.switcherCoordinator.selectedCollectionIndex = currentIndex
+            app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+            return nil
+        }
+
+        app.switcherCoordinator.selectedIndex = itemIndex
+        return itemIndex
+    }
+
     private func refreshSelection() {
         app.switcherCoordinator.selectedIndex = 0
         app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()

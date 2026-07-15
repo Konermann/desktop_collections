@@ -70,6 +70,15 @@ enum SwitcherSearchEngine {
         return index
     }
 
+    static func matchingItemIndex(
+        for item: SwitcherItem,
+        in items: [SwitcherItem]
+    ) -> Int? {
+        items.firstIndex { candidate in
+            candidate.dedupeKey == item.dedupeKey
+        }
+    }
+
     private static func matchRank(name: String, query: String) -> Int? {
         let normalizedName = normalized(name)
         if normalizedName.hasPrefix(query) {

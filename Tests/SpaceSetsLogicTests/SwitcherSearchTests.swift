@@ -72,4 +72,24 @@ func testSwitcherSearchAcrossCollectionsPrefersCurrentCopy() throws {
         SwitcherSearchEngine.activationCollectionIndex(for: remoteResult, rows: rows, fallback: 0) == 1,
         "confirming a remote result should activate its owning collection"
     )
+
+    let rebasedResults = SwitcherSearchEngine.results(
+        query: "c",
+        collectionItems: rows[1].items,
+        everywhereItems: [],
+        additionalItems: SwitcherSearchEngine.additionalItems(
+            from: rows,
+            excluding: remoteConfiguration.id
+        )
+    )
+    guard let rebasedIndex = SwitcherSearchEngine.matchingItemIndex(
+        for: remoteResult,
+        in: rebasedResults
+    ) else {
+        throw TestFailure(description: "expected to find the remote result in its owning collection")
+    }
+    try expect(
+        rebasedResults[rebasedIndex].searchTargetConfigurationID == nil,
+        "rebasing should select the collection's normal item so activation uses the standard path"
+    )
 }
