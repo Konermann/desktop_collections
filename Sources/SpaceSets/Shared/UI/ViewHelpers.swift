@@ -20,7 +20,17 @@ final class TabDocumentView: NSView {
         contentStack?.frame.size.width = availableWidth
         contentStack?.needsLayout = true
         contentStack?.layoutSubtreeIfNeeded()
+        refreshWidthAwareSettingsGroups()
+        contentStack?.invalidateIntrinsicContentSize()
+        contentStack?.needsLayout = true
+        contentStack?.layoutSubtreeIfNeeded()
         return ceil((contentStack?.fittingSize.height ?? 0) + 32)
+    }
+
+    private func refreshWidthAwareSettingsGroups() {
+        contentStack?.arrangedSubviews
+            .compactMap { $0 as? WidthAwareSettingsGroupView }
+            .forEach { $0.refreshLayoutForCurrentWidth() }
     }
 }
 
@@ -40,7 +50,7 @@ final class TabScrollView: NSScrollView {
             document.frame.size.width = width
             document.needsLayout = true
         }
-        scheduleDocumentRelayout(delay: window?.inLiveResize == true ? 0.08 : 0.04)
+        scheduleDocumentRelayout(delay: window?.inLiveResize == true ? 0.08 : 0)
     }
 
     func scheduleDocumentRelayout(delay: TimeInterval = 0) {
@@ -73,18 +83,10 @@ final class TabScrollView: NSScrollView {
         document.needsLayout = true
         document.layoutSubtreeIfNeeded()
 
-        var height = max(contentView.bounds.height, document.preferredHeight(for: width))
+        let height = max(contentView.bounds.height, document.preferredHeight(for: width))
         document.frame = NSRect(x: 0, y: 0, width: width, height: height)
         document.needsLayout = true
         document.layoutSubtreeIfNeeded()
-
-        let settledHeight = max(contentView.bounds.height, document.preferredHeight(for: width))
-        if abs(settledHeight - height) > 0.5 {
-            height = settledHeight
-            document.frame = NSRect(x: 0, y: 0, width: width, height: height)
-            document.needsLayout = true
-            document.layoutSubtreeIfNeeded()
-        }
 
         let maximumOrigin = NSPoint(
             x: max(0, document.frame.width - contentView.bounds.width),
@@ -178,6 +180,7 @@ func addSettingsGroup(
     title: String,
     description: String,
     to rootStack: NSStackView,
+    usesWidthAwareLayout: Bool = false,
     content: (NSStackView) -> Void
 ) {
     let contentStack = intrinsicHeightVerticalStack(spacing: 10)
@@ -189,6 +192,13 @@ func addSettingsGroup(
     contentStack.addArrangedSubview(descriptionLabel)
     descriptionLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
     content(contentStack)
+
+    if usesWidthAwareLayout {
+        let group = WidthAwareSettingsGroupView(title: title, contentStack: contentStack)
+        rootStack.addArrangedSubview(group)
+        group.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        return
+    }
 
     let box = NSBox()
     box.boxType = .custom

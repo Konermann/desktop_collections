@@ -25,6 +25,7 @@ swiftc \
   "$SOURCE_ROOT"/Spaces/Diagnostics/SpacesCommandCapability.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \
   "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \
+  "$SOURCE_ROOT"/Shared/UI/WidthAwareSettingsGroupView.swift \
   "$SOURCE_ROOT"/Shared/UI/ViewHelpers.swift \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
   "$SOURCE_ROOT"/Settings/SettingsReset.swift \

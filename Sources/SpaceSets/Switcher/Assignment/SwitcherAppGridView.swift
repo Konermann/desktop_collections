@@ -337,6 +337,10 @@ final class SwitcherAppGridView: NSView {
     private func invalidateContainerLayout() {
         var ancestor = superview
         while let view = ancestor {
+            if let group = view as? WidthAwareSettingsGroupView {
+                group.refreshLayoutForCurrentWidth()
+                return
+            }
             if view is NSStackView || view is NSBox || view is TabDocumentView {
                 view.invalidateIntrinsicContentSize()
             }

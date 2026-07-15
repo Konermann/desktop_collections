@@ -146,7 +146,8 @@ func testSwitcherSettingsNestedGridSettlesAfterKeyboardResize() throws {
     addSettingsGroup(
         title: "Switcher App Collections",
         description: "Test section",
-        to: root
+        to: root,
+        usesWidthAwareLayout: true
     ) { group in
         let rows = intrinsicHeightVerticalStack(spacing: 10)
         wrappedGrid = settingsGrid(itemCount: 12)
@@ -183,6 +184,66 @@ func testSwitcherSettingsNestedGridSettlesAfterKeyboardResize() throws {
     try expect(
         !followingSection.frame.intersects(groupBox.frame),
         "the next settings section must follow the resized nested grid"
+    )
+}
+
+func testSwitcherSettingsWidthAwareGroupsKeepNaturalSpacing() throws {
+    let root = makeTabStack()
+    var firstGrid: SwitcherAppGridView!
+    var secondGrid: SwitcherAppGridView!
+    addSettingsGroup(
+        title: "Switcher App Collections",
+        description: "First responsive section",
+        to: root,
+        usesWidthAwareLayout: true
+    ) { group in
+        firstGrid = settingsGrid(itemCount: 20)
+        group.addArrangedSubview(firstGrid)
+        firstGrid.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+    }
+    addSettingsGroup(
+        title: "Window per Collection",
+        description: "Second responsive section",
+        to: root,
+        usesWidthAwareLayout: true
+    ) { group in
+        secondGrid = settingsGrid(itemCount: 12)
+        group.addArrangedSubview(secondGrid)
+        secondGrid.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+    }
+
+    guard let scrollView = makeTabContainer(root) as? TabScrollView,
+          let document = scrollView.documentView else {
+        throw TestFailure(description: "expected a settings tab scroll view")
+    }
+    resizeSettingsScrollView(scrollView, width: 1_300)
+    scrollView.frame = NSRect(x: 0, y: 0, width: 690, height: 240)
+    scrollView.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.12))
+    document.layoutSubtreeIfNeeded()
+
+    try expect(firstGrid.frame.height > 96, "the first grid should wrap after a keyboard resize")
+    try expect(secondGrid.frame.height > 96, "the second grid should wrap after a keyboard resize")
+    let groups = root.arrangedSubviews.compactMap { $0 as? WidthAwareSettingsGroupView }
+    try expect(groups.count == 2, "expected two width-aware settings groups")
+    for group in groups {
+        try expect(
+            abs(group.frame.height - group.intrinsicContentSize.height) < 0.5,
+            "each responsive group should use its measured natural height"
+        )
+    }
+
+    let firstFrame = groups[0].frame
+    let secondFrame = groups[1].frame
+    let gap = max(firstFrame.minY, secondFrame.minY) - min(firstFrame.maxY, secondFrame.maxY)
+    try expect(!firstFrame.intersects(secondFrame), "responsive settings groups must not overlap")
+    try expect(
+        abs(gap - root.spacing) < 0.5,
+        "responsive settings groups should retain the stack's fixed spacing: gap=\(gap)"
+    )
+    try expect(
+        document.frame.height < groups.reduce(32) { $0 + $1.frame.height } + root.spacing + 1,
+        "the scroll document must not retain phantom vertical space"
     )
 }
 

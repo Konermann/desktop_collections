@@ -188,24 +188,28 @@ final class SwitcherAssignmentControlsController: NSObject {
             title: "Switcher App Collections",
             description: "Choose running apps, then assign them to Quick Access or one or more desktop collections.",
             to: stack,
+            usesWidthAwareLayout: true,
             content: addSwitcherAssignmentSection
         )
         addSettingsGroup(
             title: "Window per Collection",
             description: "These apps open or select a separate window for the active collection instead of sharing one window everywhere.",
             to: stack,
+            usesWidthAwareLayout: true,
             content: addWindowPerCollectionSection
         )
         addSettingsGroup(
             title: "Configured Apps",
             description: "Every app identity saved by SpaceSets. Use the red x to permanently forget an app from all SpaceSets configuration.",
             to: stack,
+            usesWidthAwareLayout: true,
             content: addConfiguredAppsSection
         )
         addSettingsGroup(
             title: "Hidden Switcher Apps",
             description: "Hide apps from Option+Tab without removing their other SpaceSets configuration.",
             to: stack,
+            usesWidthAwareLayout: true,
             content: addSwitcherBlocklistSection
         )
         return makeTabContainer(stack)

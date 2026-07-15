@@ -54,7 +54,8 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
         }
 
         layoutController.preserveSelectedSettingsTabScrollPosition()
-        scheduleSettingsTabLayout(reason: "window resized", delay: 0.08)
+        let delay = app.window?.inLiveResize == true ? 0.08 : 0
+        scheduleSettingsTabLayout(reason: "window resized", delay: delay)
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {

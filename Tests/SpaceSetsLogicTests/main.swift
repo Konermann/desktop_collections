@@ -84,6 +84,7 @@ do {
     try suite.run("switcher settings grid routes rename actions", testSwitcherSettingsGridRoutesRenameAction)
     try suite.run("switcher settings grid ignores scrolled-out clicks", testSwitcherSettingsGridIgnoresScrolledOutClicks)
     try suite.run("switcher settings nested grid settles after keyboard resize", testSwitcherSettingsNestedGridSettlesAfterKeyboardResize)
+    try suite.run("switcher settings width-aware groups keep natural spacing", testSwitcherSettingsWidthAwareGroupsKeepNaturalSpacing)
     try suite.run("switcher desktop text includes names", testSwitcherDesktopTextIncludesDesktopNames)
     try suite.run("switcher modifiers return from everywhere row", testSwitcherModifiersReturnFromEverywhereRow)
     try suite.run("switcher modifiers option returns from everywhere row", testSwitcherModifiersOptionReturnsFromEverywhereRow)
