@@ -10,26 +10,47 @@ struct LinkBrowserReference: Codable, Equatable {
 
 struct SwitcherIconSizeRange: Codable, Equatable {
     private static let stepsPerUnit = 20.0
-    static let allowedMinimum = 0.60
     static let normalScale = 1.00
-    static let allowedMaximum = 1.40
     static let step = 1.0 / stepsPerUnit
-    static let defaultValue = SwitcherIconSizeRange(minimum: 0.70, maximum: 1.30)
+    static let defaultUsage = SwitcherIconSizeRange(minimum: 0.70, maximum: 1.30)
+    static let defaultFitToSpace = SwitcherIconSizeRange(minimum: 1.00, maximum: 2.00)
 
     var minimum: Double
     var maximum: Double
 
-    var normalized: SwitcherIconSizeRange {
-        let finiteMinimum = minimum.isFinite ? minimum : Self.defaultValue.minimum
-        let finiteMaximum = maximum.isFinite ? maximum : Self.defaultValue.maximum
+    func normalized(for purpose: SwitcherIconSizingPurpose) -> SwitcherIconSizeRange {
+        let fallback = purpose.defaultRange
+        let finiteMinimum = minimum.isFinite ? minimum : fallback.minimum
+        let finiteMaximum = maximum.isFinite ? maximum : fallback.maximum
         return SwitcherIconSizeRange(
-            minimum: Self.quantized(min(max(finiteMinimum, Self.allowedMinimum), Self.normalScale)),
-            maximum: Self.quantized(min(max(finiteMaximum, Self.normalScale), Self.allowedMaximum))
+            minimum: Self.quantized(min(max(finiteMinimum, purpose.allowedMinimum), Self.normalScale)),
+            maximum: Self.quantized(min(max(finiteMaximum, Self.normalScale), purpose.allowedMaximum))
         )
     }
 
     private static func quantized(_ value: Double) -> Double {
         (value * stepsPerUnit).rounded() / stepsPerUnit
+    }
+}
+
+enum SwitcherIconSizingPurpose {
+    case usage
+    case fitToSpace
+
+    var allowedMinimum: Double {
+        switch self {
+        case .usage: 0.10
+        case .fitToSpace: 0.50
+        }
+    }
+
+    var allowedMaximum: Double { 3.00 }
+
+    var defaultRange: SwitcherIconSizeRange {
+        switch self {
+        case .usage: .defaultUsage
+        case .fitToSpace: .defaultFitToSpace
+        }
     }
 }
 
@@ -225,6 +246,7 @@ struct AppSettings: Codable {
     var switcherAdaptiveAppSizing: Bool? = nil
     var switcherFitIconSizesToAvailableSpace: Bool? = nil
     var switcherUsageIconSizeRange: SwitcherIconSizeRange? = nil
+    var switcherFitToSpaceIconSizeRange: SwitcherIconSizeRange? = nil
     var switcherUsageTrackingEnabled: Bool? = nil
     var switcherConnectQuickAccessDuplicates: Bool? = nil
     var switcherSearchAllCollections: Bool? = nil

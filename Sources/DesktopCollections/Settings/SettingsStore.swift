@@ -106,7 +106,9 @@ final class SettingsStore {
             settings.switcherFitIconSizesToAvailableSpace = true
         }
         settings.switcherUsageIconSizeRange =
-            (settings.switcherUsageIconSizeRange ?? .defaultValue).normalized
+            (settings.switcherUsageIconSizeRange ?? .defaultUsage).normalized(for: .usage)
+        settings.switcherFitToSpaceIconSizeRange =
+            (settings.switcherFitToSpaceIconSizeRange ?? .defaultFitToSpace).normalized(for: .fitToSpace)
         if settings.switcherUsageTrackingEnabled == nil {
             settings.switcherUsageTrackingEnabled = settings.switcherAdaptiveAppSizing ?? true
         }

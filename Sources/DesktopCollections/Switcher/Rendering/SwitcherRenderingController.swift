@@ -438,7 +438,12 @@ final class SwitcherRenderingController {
                     ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
                 }),
                 fitsIconSizesToAvailableSpace: app.switcherCoordinator.optionsController
-                    .shouldFitIconSizesToAvailableSpace
+                    .shouldFitIconSizesToAvailableSpace,
+                fitToSpaceIconSizeRange: app.switcherCoordinator.optionsController
+                    .fitToSpaceIconSizeRange,
+                usageIconSizeRange: app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled ?
+                    app.switcherCoordinator.optionsController.usageIconSizeRange :
+                    .defaultUsage
             ).metrics()
         }
     }

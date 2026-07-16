@@ -76,6 +76,8 @@ do {
     try suite.run("switcher layout scales up without wrapping", testSwitcherLayoutScalesUpWithoutWrapping)
     try suite.run("switcher layout supports fixed icon sizes", testSwitcherLayoutCanKeepFixedIconSizes)
     try suite.run("switcher layout shrinks before adding rows", testSwitcherLayoutShrinksBeforeAddingRows)
+    try suite.run("switcher layout uses configured fit range", testSwitcherLayoutUsesConfiguredFitRange)
+    try suite.run("switcher layout expands tiles for large usage icons", testSwitcherLayoutExpandsTilesForLargeUsageIcons)
     try suite.run("switcher usage sizing stays bounded", testSwitcherUsageSizingStaysBounded)
     try suite.run("switcher icon sizing range normalization", testSwitcherIconSizeRangeNormalization)
     try suite.run("switcher usage tracking stays bounded", testSwitcherUsageTrackingStaysBounded)

@@ -7,12 +7,12 @@ enum SwitcherUsageSizingPolicy {
     static func scale(
         usageCount: Int,
         maximumUsageCount: Int,
-        range: SwitcherIconSizeRange = .defaultValue
+        range: SwitcherIconSizeRange = .defaultUsage
     ) -> CGFloat {
         guard maximumUsageCount > 0 else {
             return 1
         }
-        let normalizedRange = range.normalized
+        let normalizedRange = range.normalized(for: .usage)
         let minimumScale = CGFloat(normalizedRange.minimum)
         let maximumScale = CGFloat(normalizedRange.maximum)
         let count = max(0, usageCount)

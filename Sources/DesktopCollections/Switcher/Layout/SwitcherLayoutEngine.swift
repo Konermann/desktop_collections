@@ -36,13 +36,19 @@ struct SwitcherLayoutEngine {
     var desktopNames: [String: String] = [:]
     var titleOverridesByRowID: [UUID: String] = [:]
     var fitsIconSizesToAvailableSpace = true
+    var fitToSpaceIconSizeRange = SwitcherIconSizeRange.defaultFitToSpace
+    var usageIconSizeRange = SwitcherIconSizeRange.defaultUsage
 
     func metrics() -> SwitcherLayoutMetrics {
         let maxAvailableWidth = max(280, visibleFrame.width - 80)
         let maxPanelHeight = max(170, visibleFrame.height - 80)
         let maxContentWidth = max(224, maxAvailableWidth - 56)
         let safetyMargin: CGFloat = 2
-        let baseCurrentAppearance = Self.rowAppearance(isCurrent: true)
+        let maximumUsageScale = CGFloat(usageIconSizeRange.normalized(for: .usage).maximum)
+        let baseCurrentAppearance = Self.rowAppearance(
+            isCurrent: true,
+            maximumIconScale: maximumUsageScale
+        )
         let currentRow = displayedRows.first(where: { isSelectedRow($0.row) })?.row
         let currentItemCount = max(currentRow?.items.count ?? 1, 1)
         let baseColumnsThatFit = Self.iconColumnCount(
@@ -55,8 +61,15 @@ struct SwitcherLayoutEngine {
             maxPanelHeight: maxPanelHeight,
             targetColumns: targetCurrentColumns
         )
-        let currentAppearance = Self.rowAppearance(isCurrent: true, scale: currentScale)
-        let neighborAppearance = Self.rowAppearance(isCurrent: false)
+        let currentAppearance = Self.rowAppearance(
+            isCurrent: true,
+            scale: currentScale,
+            maximumIconScale: maximumUsageScale
+        )
+        let neighborAppearance = Self.rowAppearance(
+            isCurrent: false,
+            maximumIconScale: maximumUsageScale
+        )
 
         let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
             let isCurrentRow = isSelectedRow(rowInfo.row)
@@ -103,11 +116,19 @@ struct SwitcherLayoutEngine {
             return 1
         }
 
-        let neighborAppearance = Self.rowAppearance(isCurrent: false)
+        let maximumUsageScale = CGFloat(usageIconSizeRange.normalized(for: .usage).maximum)
+        let neighborAppearance = Self.rowAppearance(
+            isCurrent: false,
+            maximumIconScale: maximumUsageScale
+        )
         let safetyMargin: CGFloat = 2
 
         func isValidScale(_ scale: CGFloat) -> Bool {
-            let currentAppearance = Self.rowAppearance(isCurrent: true, scale: scale)
+            let currentAppearance = Self.rowAppearance(
+                isCurrent: true,
+                scale: scale,
+                maximumIconScale: maximumUsageScale
+            )
             let currentIconWidth = Self.iconWidth(columns: targetColumns, appearance: currentAppearance)
             guard currentIconWidth + safetyMargin <= maxContentWidth else {
                 return false
@@ -141,12 +162,13 @@ struct SwitcherLayoutEngine {
             return rowsHeight + interRowSpacing + 36 + safetyMargin <= maxPanelHeight
         }
 
-        guard isValidScale(1) else {
-            return 1
+        let normalizedRange = fitToSpaceIconSizeRange.normalized(for: .fitToSpace)
+        var low = CGFloat(normalizedRange.minimum)
+        var high = CGFloat(normalizedRange.maximum)
+        guard isValidScale(low) else {
+            return low
         }
 
-        var low: CGFloat = 1
-        var high: CGFloat = 2
         for _ in 0..<18 {
             let candidate = (low + high) / 2
             if isValidScale(candidate) {
@@ -172,11 +194,21 @@ struct SwitcherLayoutEngine {
         return ceil((title as NSString).size(withAttributes: [.font: appearance.titleFont]).width)
     }
 
-    static func rowAppearance(isCurrent: Bool, scale: CGFloat = 1) -> SwitcherRowAppearance {
+    static func rowAppearance(
+        isCurrent: Bool,
+        scale: CGFloat = 1,
+        maximumIconScale: CGFloat = 1.30
+    ) -> SwitcherRowAppearance {
+        let overflowScale = max(0, maximumIconScale - 1.30)
         if isCurrent {
+            let imageSize = 64 * scale
+            let iconOverflow = imageSize * overflowScale
             return SwitcherRowAppearance(
-                itemSize: NSSize(width: 112 * scale, height: 126 * scale),
-                imageSize: 64 * scale,
+                itemSize: NSSize(
+                    width: 112 * scale + iconOverflow,
+                    height: 126 * scale + iconOverflow
+                ),
+                imageSize: imageSize,
                 titleFont: .systemFont(ofSize: 15 * scale, weight: .semibold),
                 appNameFont: .systemFont(ofSize: 11, weight: .medium),
                 appNameLabelWidth: 104 * scale,
@@ -188,8 +220,12 @@ struct SwitcherLayoutEngine {
             )
         }
 
+        let neighborIconOverflow = 37 * overflowScale
         return SwitcherRowAppearance(
-            itemSize: NSSize(width: 68, height: 78),
+            itemSize: NSSize(
+                width: 68 + neighborIconOverflow,
+                height: 78 + neighborIconOverflow
+            ),
             imageSize: 37,
             titleFont: .systemFont(ofSize: 12, weight: .medium),
             appNameFont: .systemFont(ofSize: 8, weight: .medium),

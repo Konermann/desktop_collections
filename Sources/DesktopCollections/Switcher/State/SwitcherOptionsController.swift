@@ -39,7 +39,12 @@ final class SwitcherOptionsController: NSObject {
     }
 
     var usageIconSizeRange: SwitcherIconSizeRange {
-        (app.settings.switcherUsageIconSizeRange ?? .defaultValue).normalized
+        (app.settings.switcherUsageIconSizeRange ?? .defaultUsage).normalized(for: .usage)
+    }
+
+    var fitToSpaceIconSizeRange: SwitcherIconSizeRange {
+        (app.settings.switcherFitToSpaceIconSizeRange ?? .defaultFitToSpace)
+            .normalized(for: .fitToSpace)
     }
 
     var shouldConnectQuickAccessDuplicates: Bool {
@@ -101,9 +106,25 @@ final class SwitcherOptionsController: NSObject {
         }
         if persist {
             app.saveSettings()
-            let normalizedRange = range.normalized
+            let normalizedRange = range.normalized(for: .usage)
             app.setStatus(String(
                 format: "Usage icon sizing set to %.2fx through %.2fx.",
+                normalizedRange.minimum,
+                normalizedRange.maximum
+            ))
+        }
+    }
+
+    func setFitToSpaceIconSizeRange(_ range: SwitcherIconSizeRange, persist: Bool) {
+        app.settingsService.setSwitcherFitToSpaceIconSizeRange(range)
+        if app.switcherCoordinator.renderer.panel?.isVisible == true {
+            app.switcherCoordinator.renderingController.renderSwitcherItems()
+        }
+        if persist {
+            app.saveSettings()
+            let normalizedRange = range.normalized(for: .fitToSpace)
+            app.setStatus(String(
+                format: "Fit-to-space icon sizing set to %.2fx through %.2fx.",
                 normalizedRange.minimum,
                 normalizedRange.maximum
             ))
@@ -117,6 +138,7 @@ final class SwitcherOptionsController: NSObject {
         if app.switcherCoordinator.renderer.panel?.isVisible == true {
             app.switcherCoordinator.renderingController.renderSwitcherItems()
         }
+        refreshFitIconSizesToAvailableSpaceControl()
         app.setStatus(isEnabled ?
             "Switcher icons now fit the available space." :
             "Switcher icons now use their fixed base size.")
@@ -190,11 +212,14 @@ final class SwitcherOptionsController: NSObject {
             app.settingsUI.appSwitcher.adaptiveAppSizingSwitch.state =
                 isAdaptiveSizingEnabled ? .on : .off
         }
-        app.settingsUI.appSwitcher.usageIconSizeRangeView?.setControlsEnabled(isAdaptiveSizingEnabled)
+        app.settingsUI.appSwitcher.iconSizingSettingsView?
+            .setUsageControlsEnabled(isAdaptiveSizingEnabled)
     }
 
-    func refreshUsageIconSizeRangeControl() {
-        app.settingsUI.appSwitcher.usageIconSizeRangeView?.setRange(usageIconSizeRange)
+    func refreshIconSizeRangeControls() {
+        app.settingsUI.appSwitcher.iconSizingSettingsView?.setUsageRange(usageIconSizeRange)
+        app.settingsUI.appSwitcher.iconSizingSettingsView?
+            .setFitToSpaceRange(fitToSpaceIconSizeRange)
     }
 
     func refreshFitIconSizesToAvailableSpaceControl() {
@@ -203,6 +228,8 @@ final class SwitcherOptionsController: NSObject {
         }
         app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch.state =
             shouldFitIconSizesToAvailableSpace ? .on : .off
+        app.settingsUI.appSwitcher.iconSizingSettingsView?
+            .setFitToSpaceControlsEnabled(shouldFitIconSizesToAvailableSpace)
     }
 
     func refreshSearchAllCollectionsControl() {
@@ -330,12 +357,19 @@ final class SwitcherOptionsController: NSObject {
     }
 
     private func addUsageIconSizeRangeSetting(to stack: NSStackView) {
-        let rangeView = SwitcherIconSizeRangeView(range: usageIconSizeRange)
-        app.settingsUI.appSwitcher.usageIconSizeRangeView = rangeView
-        rangeView.onRangeChanged = { [weak self] range, isFinal in
+        let rangeView = SwitcherIconSizingSettingsView(
+            usageRange: usageIconSizeRange,
+            fitToSpaceRange: fitToSpaceIconSizeRange
+        )
+        app.settingsUI.appSwitcher.iconSizingSettingsView = rangeView
+        rangeView.onUsageRangeChanged = { [weak self] range, isFinal in
             self?.setUsageIconSizeRange(range, persist: isFinal)
         }
-        rangeView.setControlsEnabled(isAdaptiveSizingEnabled)
+        rangeView.onFitToSpaceRangeChanged = { [weak self] range, isFinal in
+            self?.setFitToSpaceIconSizeRange(range, persist: isFinal)
+        }
+        rangeView.setUsageControlsEnabled(isAdaptiveSizingEnabled)
+        rangeView.setFitToSpaceControlsEnabled(shouldFitIconSizesToAvailableSpace)
         stack.addArrangedSubview(rangeView)
     }
 

@@ -390,8 +390,8 @@ func testSwitcherLayoutScalesUpWithoutWrapping() throws {
 
     let metrics = engine.metrics()
 
-    try expect(metrics.currentAppearance.itemSize.width > 112, "few apps should allow current row icons to grow")
-    try expect(metrics.currentAppearance.itemSize.width <= 224.01, "current row icons should stay within the 2x cap")
+    try expect(metrics.currentAppearance.imageSize > 64, "few apps should allow current row icons to grow")
+    try expect(metrics.currentAppearance.imageSize <= 128.01, "current row icons should stay within the default 2x cap")
     try expect(metrics.iconColumns >= 3, "scaling should preserve the base one-row column count")
     try expect(metrics.panelWidth <= 1520, "panel should fit within visible width minus margin")
 }
@@ -409,7 +409,7 @@ func testSwitcherLayoutCanKeepFixedIconSizes() throws {
     let metrics = engine.metrics()
 
     try expect(
-        abs(metrics.currentAppearance.itemSize.width - 112) < 0.01,
+        abs(metrics.currentAppearance.imageSize - 64) < 0.01,
         "disabled dynamic sizing should keep the selected row at its base icon size"
     )
     try expect(metrics.iconColumns >= 3, "fixed sizing should retain normal wrapping behavior")
@@ -426,7 +426,7 @@ func testSwitcherLayoutShrinksBeforeAddingRows() throws {
 
     let metrics = engine.metrics()
 
-    try expect(abs(metrics.currentAppearance.itemSize.width - 112) < 0.01, "narrow layouts should stay at base scale before wrapping")
+    try expect(abs(metrics.currentAppearance.imageSize - 64) < 0.01, "narrow layouts should stay at base scale before wrapping")
     try expect(metrics.iconColumns >= 1, "narrow layouts should still expose at least one column")
     try expect(metrics.panelWidth <= 340.01, "panel should fit within the narrow visible width margin")
     try expect(metrics.panelHeight <= 180.01, "panel should fit within the constrained visible height margin")
