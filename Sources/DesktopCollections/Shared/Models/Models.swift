@@ -2,10 +2,17 @@ import AppKit
 import Carbon
 import Foundation
 
-struct LinkBrowserReference: Codable, Equatable {
+struct RoutedApplicationReference: Codable, Equatable {
     var id: String
     var name: String
     var bundlePath: String?
+}
+
+typealias LinkBrowserReference = RoutedApplicationReference
+
+struct AppLinkTarget: Codable, Equatable, Identifiable {
+    var id: UUID
+    var application: RoutedApplicationReference
 }
 
 struct SwitcherIconSizeRange: Codable, Equatable {
@@ -59,6 +66,7 @@ struct DesktopConfiguration: Codable, Equatable {
     var name: String
     var assignments: [String: Int]
     var preferredBrowser: LinkBrowserReference? = nil
+    var preferredCodeEditor: RoutedApplicationReference? = nil
 }
 
 struct KeyboardShortcut: Codable, Equatable {
@@ -256,6 +264,9 @@ struct AppSettings: Codable {
     var linkRoutingFallbackBrowser: LinkBrowserReference? = nil
     var linkRoutingPreferredBrowserFamily: String? = nil
     var linkRoutingUseAnyAssignedBrowserFallback: Bool? = nil
+    var codeLinkRoutingFallbackEditor: RoutedApplicationReference? = nil
+    var appLinkTargets: [AppLinkTarget]? = nil
+    var sanitizeIncomingAppLinks: Bool? = nil
     var monitorNames: [String: String]? = nil
     var desktopNames: [String: String]? = nil
     var automaticallyManageSpacesForCollections: Bool? = nil

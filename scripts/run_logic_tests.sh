@@ -29,6 +29,7 @@ swiftc \
   "$SOURCE_ROOT"/Shared/UI/WidthAwareSettingsGroupView.swift \
   "$SOURCE_ROOT"/Shared/UI/ViewHelpers.swift \
   "$SOURCE_ROOT"/Settings/SettingsTypes.swift \
+  "$SOURCE_ROOT"/Settings/ApplicationLinkSettingsMutations.swift \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
   "$SOURCE_ROOT"/Settings/SettingsReset.swift \
   "$SOURCE_ROOT"/Settings/SettingsService.swift \
@@ -36,6 +37,7 @@ swiftc \
   "$SOURCE_ROOT"/System/DirectCollectionShortcutPolicy.swift \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
   "$SOURCE_ROOT"/Links/LinkRoutingPolicy.swift \
+  "$SOURCE_ROOT"/Links/IncomingLinkPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
   "$SOURCE_ROOT"/Switcher/Activation/CollectionWindowPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherSpaceTransitionPolicy.swift \

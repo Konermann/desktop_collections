@@ -29,6 +29,25 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
     }
 }
 
+func require<Value>(_ value: Value?, _ message: String) throws -> Value {
+    guard let value else {
+        throw TestFailure(description: message)
+    }
+    return value
+}
+
+func expectThrows<Failure: Error & Equatable>(
+    _ expected: Failure,
+    _ operation: () throws -> Void
+) throws {
+    do {
+        try operation()
+        throw TestFailure(description: "Expected \(expected) to be thrown")
+    } catch let error as Failure {
+        try expect(error == expected, "Expected \(expected), received \(error)")
+    }
+}
+
 func display(_ id: String, name: String = "Display") -> DisplayInfo {
     DisplayInfo(id: id, name: name, frame: .zero)
 }

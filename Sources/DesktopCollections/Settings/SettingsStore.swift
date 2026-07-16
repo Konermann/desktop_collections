@@ -96,6 +96,9 @@ final class SettingsStore {
         if settings.linkRoutingUseAnyAssignedBrowserFallback == nil {
             settings.linkRoutingUseAnyAssignedBrowserFallback = true
         }
+        if settings.sanitizeIncomingAppLinks == nil {
+            settings.sanitizeIncomingAppLinks = true
+        }
         if settings.automaticallyManageSpacesForCollections == nil {
             settings.automaticallyManageSpacesForCollections = true
         }
@@ -140,9 +143,21 @@ final class SettingsStore {
         settings.linkRoutingFallbackBrowser = migrateBrowserReference(
             settings.linkRoutingFallbackBrowser
         )
+        settings.codeLinkRoutingFallbackEditor = migrateBrowserReference(
+            settings.codeLinkRoutingFallbackEditor
+        )
+        settings.appLinkTargets = settings.appLinkTargets?.map { target in
+            AppLinkTarget(
+                id: target.id,
+                application: migrateBrowserReference(target.application) ?? target.application
+            )
+        }
         for index in settings.configurations.indices {
             settings.configurations[index].preferredBrowser = migrateBrowserReference(
                 settings.configurations[index].preferredBrowser
+            )
+            settings.configurations[index].preferredCodeEditor = migrateBrowserReference(
+                settings.configurations[index].preferredCodeEditor
             )
         }
     }

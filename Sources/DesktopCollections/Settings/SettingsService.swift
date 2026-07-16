@@ -441,26 +441,26 @@ final class SettingsService {
             current.switcherAppUsageCounts = nil
         }
 
-        for index in current.configurations.indices where Self.browserReference(
+        for index in current.configurations.indices where ApplicationLinkSettingsMutations.referenceMatches(
             current.configurations[index].preferredBrowser,
-            matches: id
+            id: id
         ) {
             current.configurations[index].preferredBrowser = nil
             result.browserOverrides += 1
         }
-        if Self.browserReference(current.linkRoutingFallbackBrowser, matches: id) {
+        if ApplicationLinkSettingsMutations.referenceMatches(current.linkRoutingFallbackBrowser, id: id) {
             current.linkRoutingFallbackBrowser = nil
             result.browserOverrides += 1
         }
 
-        return result
-    }
+        let linkRemoval = ApplicationLinkSettingsMutations.removeReferences(
+            toAppID: id,
+            settings: &current
+        )
+        result.codeEditorOverrides = linkRemoval.codeEditorOverrides
+        result.appLinkTargets = linkRemoval.appLinkTargets
 
-    private static func browserReference(_ reference: LinkBrowserReference?, matches id: String) -> Bool {
-        guard let reference else {
-            return false
-        }
-        return reference.id == id || reference.bundlePath == id
+        return result
     }
 
     static func sortSwitcherKnownApps(_ lhs: SwitcherKnownApp, _ rhs: SwitcherKnownApp) -> Bool {

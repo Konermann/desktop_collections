@@ -64,7 +64,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .appSwitcher:
             return "Choose which apps appear in each collection and configure app-switching behavior."
         case .links:
-            return "Choose how links select browsers and browser windows for each collection."
+            return "Route web, VS Code, and approved application links through the active desktop collection."
         case .statistics:
             return "Review app-switcher usage and manage tracked activity data."
         case .settings:

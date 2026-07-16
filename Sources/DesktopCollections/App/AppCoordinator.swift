@@ -24,8 +24,26 @@ final class AppCoordinator: NSObject {
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsTabController = CollectionsTabController(app: self)
     lazy var linkRoutingController = LinkRoutingController(app: self)
+    lazy var routedApplicationResolver = RoutedApplicationResolver(app: self)
+    lazy var applicationLinkDeliveryService = ApplicationLinkDeliveryService(
+        app: self,
+        resolver: routedApplicationResolver
+    )
+    lazy var codeLinkRoutingController = CodeLinkRoutingController(
+        app: self,
+        applicationResolver: routedApplicationResolver,
+        deliveryService: applicationLinkDeliveryService
+    )
+    lazy var applicationLinkRoutingController = ApplicationLinkRoutingController(
+        app: self,
+        resolver: routedApplicationResolver,
+        deliveryService: applicationLinkDeliveryService
+    )
+    lazy var incomingURLCoordinator = IncomingURLCoordinator(app: self)
     lazy var collectionWindowController = CollectionWindowController(app: self)
     lazy var linkRoutingSettingsController = LinkRoutingSettingsController(app: self)
+    lazy var codeLinkSettingsController = CodeLinkSettingsController(app: self)
+    lazy var applicationLinkSettingsController = ApplicationLinkSettingsController(app: self)
     lazy var usageStatisticsController = UsageStatisticsController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
 
@@ -77,7 +95,7 @@ final class AppCoordinator: NSObject {
         saveSettings()
         switcherCoordinator.prepareForRuntime()
         switcherCoordinator.settingsAppSnapshotController.schedulePreload()
-        linkRoutingController.prepareForRuntime()
+        incomingURLCoordinator.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
         installApplicationActivationObserver()
         installScreenParametersObserver()

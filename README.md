@@ -78,6 +78,27 @@ The **Collection Browsers** section provides an exact override for every collect
 
 Browser references include their exact application path. This keeps separately installed and Parall-created Firefox variants distinct when a link is opened. A stopped variant is launched from that path; a running variant receives the URL through its exact process without a second launch. If the selected app is missing or cannot open the URL, Desktop Collections falls back to the remembered browser.
 
+## VS Code and Application Links
+
+Turn on **Route VS Code Links by Collection** in the **Link Routing** tab to make Desktop Collections the `vscode://` handler. Each collection can use an exact VS Code or Parall shortcut override. Automatic routing prefers an assigned editor for the active collection, then Quick Access, and finally the previous macOS `vscode://` handler. Turning routing off restores that previous handler.
+
+With sanitization enabled, Desktop Collections accepts the standard VS Code file and settings forms:
+
+```text
+vscode://file/project/File.swift:10:2
+vscode://settings/editor.wordWrap
+```
+
+The **Application Links** section creates an allowlist for the custom `desktop-collections://` scheme. Use the copy button beside an allowed app to get its stable route link:
+
+```text
+desktop-collections://open/<route-uuid>
+desktop-collections://open/<route-uuid>?collection=<collection-uuid>
+desktop-collections://open/<route-uuid>?url=<percent-encoded-absolute-url>
+```
+
+When `collection` is omitted, the current collection is used. When `url` is omitted, the app is only opened or focused. Incoming app links are sanitized by default. Disabling sanitization permits extension-defined or otherwise undeclared URL payloads, but links can never provide shell commands, executable paths, environment variables, or process arguments. App and collection identities must still already exist in Desktop Collections.
+
 Use Option+Tab to open the Desktop Collections app switcher. It shows apps grouped by desktop collection: the active collection is centered, the previous collection is dimmed above it, and the next collection is dimmed below it. Unknown apps appear in Collection 1 by default, and manually assigned apps may appear in multiple collections. Quick Access is an independent membership: an app can appear there and in one or more normal collection rows at the same time. Quick Access can be hidden, merged into collection rows, or shown as a separate top row.
 
 App switcher controls:

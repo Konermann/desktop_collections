@@ -10,7 +10,7 @@ struct LinkRoutingControlState {
 final class LinkRoutingController: NSObject {
     private unowned let app: AppCoordinator
     lazy var resolver = LinkBrowserResolver(app: app)
-    private let defaultHandlerService = DefaultWebHandlerService()
+    private let defaultHandlerService = DefaultURLHandlerService(schemes: ["http", "https"])
     private var pendingURLs: [URL] = []
     private var isPrepared = false
     private var isChangingDefaultHandler = false
@@ -265,7 +265,7 @@ final class LinkRoutingController: NSObject {
             return
         }
 
-        if app.switcherCoordinator.activationService.openWebURLs(urls, in: application) {
+        if app.switcherCoordinator.activationService.openURLs(urls, in: application) {
             if shouldActivateApplication {
                 if application.isHidden {
                     _ = application.unhide()

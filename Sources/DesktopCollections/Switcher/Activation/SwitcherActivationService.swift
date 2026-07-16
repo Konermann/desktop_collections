@@ -116,7 +116,7 @@ final class SwitcherActivationService {
         }
     }
 
-    func openWebURLs(_ urls: [URL], in application: NSRunningApplication) -> Bool {
+    func openURLs(_ urls: [URL], in application: NSRunningApplication) -> Bool {
         guard !urls.isEmpty,
               !application.isTerminated,
               application.isFinishedLaunching else {

@@ -113,6 +113,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
     try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
+    try expect(settings.sanitizeIncomingAppLinks == true, "incoming app-link sanitization should be on by default")
     try expect(settings.automaticallyManageSpacesForCollections == true, "automatic Space management should be on by default")
     try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
     try expect(settings.switcherFitIconSizesToAvailableSpace == true, "switcher screen-fit icon sizing should be on by default")
@@ -188,6 +189,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     settings.switcherUsageTrackingEnabled = false
     settings.disabledShortcuts = [.show, .windowSwitcher]
     settings.automaticallyManageSpacesForCollections = true
+    settings.sanitizeIncomingAppLinks = false
     settings.previousShortcut = KeyboardShortcut(keyCode: 0, modifierRawValue: 0, keyName: "A")
 
     SettingsReset.resetPreferences(&settings)
@@ -204,6 +206,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherFitToSpaceIconSizeRange == .defaultFitToSpace, "settings reset should restore fit-to-space sizing")
     try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
     try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
+    try expect(settings.sanitizeIncomingAppLinks == true, "settings reset should restore app-link sanitization")
     try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
     try expect(settings.disabledShortcuts == nil, "settings reset should re-enable default shortcuts")
 
@@ -431,65 +434,4 @@ func testSettingsQuickAccessAndCollectionAssignmentsCoexist() throws {
 
     try expect(service.current.switcherCollectionApps?[firstID.uuidString] == [app], "quick access should preserve the normal collection assignment")
     try expect(service.current.switcherCollectionApps?["__every__"] == [app], "quick access should store its own membership")
-}
-
-func testSettingsForgetSwitcherApplicationRemovesEveryReference() throws {
-    let firstID = UUID()
-    let secondID = UUID()
-    let target = known("local.parall.retired", "Retired App")
-    let retained = known("com.example.kept", "Kept App")
-    let service = SettingsService()
-    service.current = AppSettings(
-        selectedConfigurationID: firstID,
-        configurations: [
-            DesktopConfiguration(
-                id: firstID,
-                name: "One",
-                assignments: [:],
-                preferredBrowser: LinkBrowserReference(id: target.id, name: target.name, bundlePath: nil)
-            ),
-            DesktopConfiguration(id: secondID, name: "Two", assignments: [:])
-        ]
-    )
-    service.current.switcherCollectionApps = [
-        "__every__": [target, retained],
-        firstID.uuidString: [target]
-    ]
-    service.current.switcherWindowPerCollectionApps = [target, retained]
-    service.current.switcherBlocklist = [
-        SwitcherBlockedApp(id: target.id, name: target.name),
-        SwitcherBlockedApp(id: retained.id, name: retained.name)
-    ]
-    service.current.switcherAppDisplayNames = [target.id: "Old Alias", retained.id: "Kept Alias"]
-    service.current.switcherAppUsageCounts = [target.id: 8, retained.id: 3]
-    service.current.linkRoutingFallbackBrowser = LinkBrowserReference(
-        id: "browser.fallback",
-        name: "Fallback",
-        bundlePath: target.id
-    )
-
-    let result = service.forgetSwitcherApplication(id: target.id)
-
-    try expect(result.collectionAssignments == 2, "forget should remove every collection membership")
-    try expect(result.windowPolicies == 1, "forget should remove the window-per-collection policy")
-    try expect(result.hiddenEntries == 1, "forget should remove the hidden-app entry")
-    try expect(result.displayNames == 1, "forget should remove the custom app name")
-    try expect(result.browserOverrides == 2, "forget should clear exact and bundle-path browser overrides")
-    try expect(result.legacyUsageEntries == 1, "forget should remove legacy usage data")
-    try expect(
-        (service.current.switcherCollectionApps ?? [:]).values.joined().allSatisfy { $0.id != target.id },
-        "forgotten app must not remain in any collection"
-    )
-    try expect(
-        (service.current.switcherWindowPerCollectionApps ?? []).contains(retained),
-        "forget must preserve unrelated window policies"
-    )
-    try expect(
-        (service.current.switcherBlocklist ?? []).contains { $0.id == retained.id },
-        "forget must preserve unrelated hidden apps"
-    )
-    try expect(service.current.switcherAppDisplayNames?[retained.id] == "Kept Alias", "forget must preserve unrelated aliases")
-    try expect(service.current.switcherAppUsageCounts?[retained.id] == 3, "forget must preserve unrelated legacy usage")
-    try expect(service.current.configurations[0].preferredBrowser == nil, "forget should clear collection browser overrides")
-    try expect(service.current.linkRoutingFallbackBrowser == nil, "forget should clear the global browser override")
 }

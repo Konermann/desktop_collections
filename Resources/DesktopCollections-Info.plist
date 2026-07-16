@@ -33,6 +33,26 @@
 				<string>https</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>VS Code URL</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vscode</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>Desktop Collections Application URL</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>desktop-collections</string>
+			</array>
+		</dict>
 	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>

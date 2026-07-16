@@ -8,6 +8,8 @@ struct CollectionWindowSwitcherPlan {
     var launchURL: URL?
     var configuration: DesktopConfiguration
     var application: NSRunningApplication?
+    var payloadURLs: [URL] = []
+    var urlDeliveryMode: CollectionWindowURLDeliveryMode = .applicationOpenEvent
 }
 
 struct CollectionVisibleWindowFocusResult {
@@ -19,6 +21,10 @@ final class CollectionWindowController {
     private unowned let app: AppCoordinator
     private let inputSender = ApplicationInputSender()
     private let windowFocusService = ApplicationWindowFocusService()
+    private lazy var urlDeliveryService = CollectionWindowURLDeliveryService(
+        inputSender: inputSender,
+        activationService: app.switcherCoordinator.activationService
+    )
     private let pollInterval: TimeInterval = 0.04
 
     init(app: AppCoordinator) {
@@ -162,6 +168,7 @@ final class CollectionWindowController {
         application: NSRunningApplication,
         configuration: DesktopConfiguration,
         urls: [URL],
+        deliveryMode: CollectionWindowURLDeliveryMode = .browserCurrentTab,
         completion: @escaping (Bool) -> Void
     ) -> Bool {
         guard !application.isTerminated else {
@@ -184,6 +191,7 @@ final class CollectionWindowController {
             configuration: configuration,
             excluding: existingWindowIDs,
             urls: urls,
+            deliveryMode: deliveryMode,
             deadline: Date().addingTimeInterval(timeout),
             completion: completion
         )
@@ -232,13 +240,18 @@ final class CollectionWindowController {
         completion: @escaping (Bool) -> Void
     ) {
         if focusExistingWindow(for: application, in: plan.configuration) {
-            completion(true)
+            completeAfterDelivering(plan, to: application, succeeded: true, completion: completion)
             return
         }
 
         let presence = windowPresence(for: application, in: plan.configuration)
         if presence == .present {
-            completion(application.activate(options: []))
+            completeAfterDelivering(
+                plan,
+                to: application,
+                succeeded: application.activate(options: []),
+                completion: completion
+            )
             return
         }
         if presence == .absent {
@@ -259,11 +272,16 @@ final class CollectionWindowController {
             in: plan.configuration
         )
         if visibleWindow.didFocus {
-            completion(true)
+            completeAfterDelivering(plan, to: application, succeeded: true, completion: completion)
             return
         }
         if visibleWindow.hasVisibleWindow == true {
-            completion(application.activate(options: []))
+            completeAfterDelivering(
+                plan,
+                to: application,
+                succeeded: application.activate(options: []),
+                completion: completion
+            )
             return
         }
 
@@ -284,7 +302,7 @@ final class CollectionWindowController {
         completion: @escaping (Bool) -> Void
     ) {
         if focusExistingWindow(for: application, in: plan.configuration) {
-            completion(true)
+            completeAfterDelivering(plan, to: application, succeeded: true, completion: completion)
             return
         }
         requestNewWindow(
@@ -303,7 +321,8 @@ final class CollectionWindowController {
             appName: plan.appName,
             application: application,
             configuration: plan.configuration,
-            urls: [],
+            urls: plan.payloadURLs,
+            deliveryMode: plan.urlDeliveryMode,
             completion: completion
         )
         if !requested {
@@ -321,10 +340,7 @@ final class CollectionWindowController {
             .appIdentityLookupController.switcherIdentityQuery(forStoredID: plan.appID)
             .requiresExactApplicationInstance
         configuration.allowsRunningApplicationSubstitution = false
-        NSWorkspace.shared.openApplication(
-            at: launchURL,
-            configuration: configuration
-        ) { [weak self] _, error in
+        let completion: (NSRunningApplication?, Error?) -> Void = { [weak self] _, error in
             guard let error else {
                 return
             }
@@ -334,6 +350,20 @@ final class CollectionWindowController {
                     isError: true
                 )
             }
+        }
+        if plan.payloadURLs.isEmpty {
+            NSWorkspace.shared.openApplication(
+                at: launchURL,
+                configuration: configuration,
+                completionHandler: completion
+            )
+        } else {
+            NSWorkspace.shared.open(
+                plan.payloadURLs,
+                withApplicationAt: launchURL,
+                configuration: configuration,
+                completionHandler: completion
+            )
         }
         return true
     }
@@ -372,6 +402,7 @@ final class CollectionWindowController {
         configuration: DesktopConfiguration,
         excluding existingWindowIDs: Set<WindowID>,
         urls: [URL],
+        deliveryMode: CollectionWindowURLDeliveryMode,
         deadline: Date,
         completion: @escaping (Bool) -> Void
     ) {
@@ -385,9 +416,10 @@ final class CollectionWindowController {
         if !newWindowIDs.isEmpty {
             let focused = focusWindow(for: application, matching: newWindowIDs)
             if focused {
-                deliver(
+                urlDeliveryService.deliver(
                     urls,
-                    toNewWindowOf: application
+                    to: application,
+                    mode: deliveryMode
                 ) { delivered in
                     desktopCollectionsDebugLog(
                         "created collection app window name=\(appName) collection=\(configuration.name) windows=\(newWindowIDs.sorted()) delivered=\(delivered)",
@@ -414,6 +446,7 @@ final class CollectionWindowController {
                 configuration: configuration,
                 excluding: existingWindowIDs,
                 urls: urls,
+                deliveryMode: deliveryMode,
                 deadline: deadline,
                 completion: completion
             )
@@ -430,37 +463,22 @@ final class CollectionWindowController {
         )
     }
 
-    private func deliver(
-        _ urls: [URL],
-        toNewWindowOf application: NSRunningApplication,
+    private func completeAfterDelivering(
+        _ plan: CollectionWindowSwitcherPlan,
+        to application: NSRunningApplication,
+        succeeded: Bool,
         completion: @escaping (Bool) -> Void
     ) {
-        guard let firstURL = urls.first else {
-            completion(true)
-            return
-        }
-        guard inputSender.postURLInCurrentTab(firstURL, to: application.processIdentifier) else {
+        guard succeeded else {
             completion(false)
             return
         }
-
-        let remainingURLs = Array(urls.dropFirst())
-        guard !remainingURLs.isEmpty else {
-            completion(true)
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self, application] in
-            guard let self else {
-                completion(false)
-                return
-            }
-            completion(
-                self.app.switcherCoordinator.activationService.openWebURLs(
-                    remainingURLs,
-                    in: application
-                )
-            )
-        }
+        urlDeliveryService.deliver(
+            plan.payloadURLs,
+            to: application,
+            mode: plan.urlDeliveryMode,
+            completion: completion
+        )
     }
 
 }

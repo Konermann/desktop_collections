@@ -22,6 +22,7 @@ enum SettingsReset {
         settings.spacesMissionControlWaitTime = nil
         settings.linkRoutingPreferredBrowserFamily = nil
         settings.linkRoutingUseAnyAssignedBrowserFallback = true
+        settings.sanitizeIncomingAppLinks = true
         settings.automaticallyManageSpacesForCollections = true
     }
 

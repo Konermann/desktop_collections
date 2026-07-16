@@ -78,8 +78,17 @@ final class SwitcherAssignmentRowsController {
         for browser in app.settings.configurations.compactMap(\.preferredBrowser) {
             include(SwitcherKnownApp(id: browser.id, name: browser.name))
         }
+        for editor in app.settings.configurations.compactMap(\.preferredCodeEditor) {
+            include(SwitcherKnownApp(id: editor.id, name: editor.name))
+        }
         if let browser = app.settings.linkRoutingFallbackBrowser {
             include(SwitcherKnownApp(id: browser.id, name: browser.name))
+        }
+        if let editor = app.settings.codeLinkRoutingFallbackEditor {
+            include(SwitcherKnownApp(id: editor.id, name: editor.name))
+        }
+        for target in app.settings.appLinkTargets ?? [] {
+            include(SwitcherKnownApp(id: target.application.id, name: target.application.name))
         }
 
         return entriesByID.values.sorted {

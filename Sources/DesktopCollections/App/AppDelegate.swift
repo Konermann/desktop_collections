@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        appCoordinator.linkRoutingController.handle(urls)
+        appCoordinator.incomingURLCoordinator.handle(urls)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

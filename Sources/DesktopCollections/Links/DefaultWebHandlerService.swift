@@ -2,9 +2,13 @@ import AppKit
 import CoreServices
 import Foundation
 
-final class DefaultWebHandlerService {
-    private let schemes = ["http", "https"]
+final class DefaultURLHandlerService {
+    private let schemes: [String]
     private let verificationDelay: TimeInterval = 0.2
+
+    init(schemes: [String]) {
+        self.schemes = schemes
+    }
 
     func register(_ applicationURL: URL) {
         let status = LSRegisterURL(applicationURL.standardizedFileURL as CFURL, true)
@@ -47,7 +51,7 @@ final class DefaultWebHandlerService {
     ) {
         let applicationURL = applicationURL.standardizedFileURL
         guard let targetIdentifier = Bundle(url: applicationURL)?.bundleIdentifier else {
-            completion(DefaultWebHandlerError.missingBundleIdentifier(applicationURL))
+            completion(DefaultURLHandlerError.missingBundleIdentifier(applicationURL))
             return
         }
 
@@ -81,7 +85,7 @@ final class DefaultWebHandlerService {
             targetBundleIdentifier: targetIdentifier,
             currentBundleIdentifiers: currentIdentifiers
         ) else {
-            let error = firstError ?? DefaultWebHandlerError.associationDidNotChange(targetIdentifier)
+            let error = firstError ?? DefaultURLHandlerError.associationDidNotChange(targetIdentifier)
             completionOnMain(error, completion: completion)
             return
         }
@@ -146,7 +150,7 @@ final class DefaultWebHandlerService {
     }
 }
 
-private enum DefaultWebHandlerError: LocalizedError {
+private enum DefaultURLHandlerError: LocalizedError {
     case missingBundleIdentifier(URL)
     case associationDidNotChange(String)
 

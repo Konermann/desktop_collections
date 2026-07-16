@@ -5,6 +5,7 @@ final class SwitcherTransitionController {
     private unowned let app: AppCoordinator
     private let windowFocusService = ApplicationWindowFocusService()
     private var generation = 0
+    private var completions: [Int: (Bool) -> Void] = [:]
     private let pollInterval: TimeInterval = 0.04
 
     init(app: AppCoordinator) {
@@ -12,7 +13,10 @@ final class SwitcherTransitionController {
     }
 
     func cancel() {
+        let pendingCompletions = Array(completions.values)
+        completions.removeAll()
         generation &+= 1
+        pendingCompletions.forEach { $0(false) }
     }
 
     func activateExistingApplication(
@@ -20,9 +24,39 @@ final class SwitcherTransitionController {
         item: SwitcherItem,
         collectionIndex: Int
     ) {
+        activateExistingApplication(
+            application,
+            item: item,
+            configuration: switcherConfiguration(at: collectionIndex),
+            completion: nil
+        )
+    }
+
+    func activateExistingApplication(
+        _ application: NSRunningApplication,
+        item: SwitcherItem,
+        configuration: DesktopConfiguration,
+        completion: @escaping (Bool) -> Void
+    ) {
+        activateExistingApplication(
+            application,
+            item: item,
+            configuration: Optional(configuration),
+            completion: completion
+        )
+    }
+
+    private func activateExistingApplication(
+        _ application: NSRunningApplication,
+        item: SwitcherItem,
+        configuration: DesktopConfiguration?,
+        completion: ((Bool) -> Void)?
+    ) {
         cancel()
         let token = generation
-        let configuration = switcherConfiguration(at: collectionIndex)
+        if let completion {
+            completions[token] = completion
+        }
         if let configuration {
             selectConfiguration(configuration)
         }
@@ -33,6 +67,7 @@ final class SwitcherTransitionController {
             item: item,
             updateStatusOnFailure: true
         ) else {
+            finish(token: token, succeeded: false)
             return
         }
         app.switcherCoordinator.activationController.markSwitcherItemUsed(
@@ -41,6 +76,7 @@ final class SwitcherTransitionController {
         )
 
         guard let configuration else {
+            finish(token: token, succeeded: true)
             return
         }
         let targets = displayTargets(for: configuration)
@@ -197,7 +233,7 @@ final class SwitcherTransitionController {
             selectedWindowSpaceIDs: windowSpaceIDs,
             focusedWindowDisplayID: focusToken.displayID
         )
-        log(plan: plan, item: item)
+        logSwitcherTransitionPlan(plan, itemName: item.name)
 
         let displaysToSwitch = app.displays.filter { plan.displayIDsToSwitch.contains($0.id) }
         guard !displaysToSwitch.isEmpty else {
@@ -291,7 +327,7 @@ final class SwitcherTransitionController {
 
         let batchDisplayIDs = Set(displayBatch.map(\.id))
         desktopCollectionsDebugLog(
-            "one-shot batch app=\(item.name) displays=\(displayList(batchDisplayIDs))",
+            "one-shot batch app=\(item.name) displays=\(switcherTransitionDisplayList(batchDisplayIDs))",
             category: "SwitcherTransition"
         )
         waitForOneShotSwitch(
@@ -330,7 +366,7 @@ final class SwitcherTransitionController {
         if (outstanding.isEmpty && Date() >= settleNotBefore) || Date() >= deadline {
             if !outstanding.isEmpty {
                 desktopCollectionsDebugLog(
-                    "one-shot batch timed out app=\(item.name) displays=\(displayList(outstanding))",
+                    "one-shot batch timed out app=\(item.name) displays=\(switcherTransitionDisplayList(outstanding))",
                     category: "SwitcherTransition"
                 )
             }
@@ -405,6 +441,7 @@ final class SwitcherTransitionController {
         }
         if let switchError {
             app.setStatus(switchError.localizedDescription, isError: true)
+            finish(token: token, succeeded: false)
             return
         }
 
@@ -412,15 +449,17 @@ final class SwitcherTransitionController {
         let unexpectedMismatch = mismatch.subtracting(plan.selectedWindowDisplayIDs)
         if !unexpectedMismatch.isEmpty {
             app.setStatus(
-                "Focused \(item.name), but displays \(displayList(unexpectedMismatch)) did not reach \(configuration.name). No retry was made.",
+                "Focused \(item.name), but displays \(switcherTransitionDisplayList(unexpectedMismatch)) did not reach \(configuration.name). No retry was made.",
                 isError: true
             )
+            finish(token: token, succeeded: false)
             return
         }
         let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier ==
             application.processIdentifier
         guard isFrontmost else {
             app.setStatus("Applied \(configuration.name), but could not focus \(item.name).", isError: true)
+            finish(token: token, succeeded: false)
             return
         }
 
@@ -431,6 +470,14 @@ final class SwitcherTransitionController {
                 "Focused \(item.name) and applied \(configuration.name) to the other displays. Move its window manually."
             )
         }
+        finish(token: token, succeeded: true)
+    }
+
+    private func finish(token: Int, succeeded: Bool) {
+        guard let completion = completions.removeValue(forKey: token) else {
+            return
+        }
+        completion(succeeded)
     }
 
     private func mismatchedDisplayIDs(targets: [SwitcherDisplaySpaceTarget]) -> Set<String> {
@@ -441,17 +488,6 @@ final class SwitcherTransitionController {
             targets: targets,
             activeSpaces: activeSpaces
         )
-    }
-
-    private func log(plan: SwitcherSpaceTransitionPlan, item: SwitcherItem) {
-        desktopCollectionsDebugLog(
-            "one-shot plan app=\(item.name) switch=\(displayList(plan.displayIDsToSwitch)) selected=\(displayList(plan.selectedWindowDisplayIDs)) consumed=\(displayList(plan.movementBudgetConsumedDisplayIDs))",
-            category: "SwitcherTransition"
-        )
-    }
-
-    private func displayList(_ displayIDs: Set<String>) -> String {
-        displayIDs.isEmpty ? "none" : displayIDs.sorted().joined(separator: ",")
     }
 
     private func schedule(_ action: @escaping () -> Void) {

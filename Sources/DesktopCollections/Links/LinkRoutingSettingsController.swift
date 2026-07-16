@@ -20,7 +20,20 @@ final class LinkRoutingSettingsController: NSObject {
     func makeLinksTab() -> NSView {
         let stack = makeTabStack()
         stack.addArrangedSubview(sectionTitle("Link Routing"))
+        addSettingsGroup(
+            title: "Web Links",
+            description: "Route HTTP and HTTPS links to a browser selected for the active collection.",
+            to: stack,
+            content: addWebLinkControls
+        )
+        app.codeLinkSettingsController.addCodeSettingsGroup(to: stack)
+        app.applicationLinkSettingsController.addSettingsGroups(to: stack)
 
+        refreshControls()
+        return makeTabContainer(stack)
+    }
+
+    private func addWebLinkControls(to stack: NSStackView) {
         let enabledSwitch = settingsSwitch(target: self, action: #selector(toggleLinkRouting(_:)))
         self.enabledSwitch = enabledSwitch
         stack.addArrangedSubview(switchRow(
@@ -81,9 +94,6 @@ final class LinkRoutingSettingsController: NSObject {
         collectionOverridesStack.spacing = 8
         self.collectionOverridesStack = collectionOverridesStack
         stack.addArrangedSubview(collectionOverridesStack)
-
-        refreshControls()
-        return makeTabContainer(stack)
     }
 
     func refreshControls() {
@@ -92,6 +102,8 @@ final class LinkRoutingSettingsController: NSObject {
         assignedFallbackSwitch?.state =
             (app.settings.linkRoutingUseAnyAssignedBrowserFallback ?? true) ? .on : .off
         refreshCollectionOverrides()
+        app.codeLinkSettingsController.refreshControls()
+        app.applicationLinkSettingsController.refreshControls()
     }
 
     func refreshCollectionOverrides() {
