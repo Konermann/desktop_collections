@@ -2,7 +2,7 @@
 
 ## Scope and Method
 
-This is a deletion-focused audit of the production code under `Sources/SpaceSets`. It does not propose a new architecture for its own sake. Recommendations are ranked by expected maintenance payoff divided by behavioral risk, and line estimates are **net production lines removed** after any small replacement code is added.
+This is a deletion-focused audit of the production code under `Sources/DesktopCollections`. It does not propose a new architecture for its own sake. Recommendations are ranked by expected maintenance payoff divided by behavioral risk, and line estimates are **net production lines removed** after any small replacement code is added.
 
 **Implementation status, 2026-07-11:** ranks 1-7 and 9 were completed. The production Swift tree fell from about 12,433 to 11,399 lines, a net reduction of 1,034 lines while adding the shared Parall identity matcher. Ranks 8 and 10 remain intentionally untouched because they protect known settings-layout regressions and requested Spaces diagnostics.
 
@@ -31,12 +31,12 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- Delete `Sources/SpaceSets/Settings/PreferencesWindow.swift` and `Sources/SpaceSets/Switcher/State/SwitcherSettings.swift`. They contain stale comments only; one references the nonexistent `SettingsTabFactory.swift`.
-- Delete `Sources/SpaceSets/Spaces/YabaiWindowMover.swift`. `YabaiWindowMover`, `Result`, `executableURL`, `moveWindow`, and `runYabai` have no callers.
-- Delete `SwitcherAppIdentityLookupController.visibleSwitcherApplications`, `switcherBlocklistCandidateApplications`, `isSwitcherBlocked`, and `switcherApplication(forStoredID:runningRecords:runningAppsByID:)` from `Sources/SpaceSets/Switcher/Identity/SwitcherAppIdentityLookupController.swift`. `isSwitcherBlocked` is used only by the otherwise dead `visibleSwitcherApplications` path.
-- Delete `SwitcherDiscoveryController.availableSwitcherApplications` and `runningSwitcherApplications` from `Sources/SpaceSets/Switcher/Discovery/SwitcherDiscoveryController.swift`.
-- Delete `SwitcherModelBuilder.buildRows` from `Sources/SpaceSets/Switcher/Discovery/SwitcherModelBuilder.swift`; production and tests use `buildModel`.
-- Delete `SpacesDiagnosticsController.spacesSummary` from `Sources/SpaceSets/Spaces/Diagnostics/SpacesDiagnosticsController.swift`.
+- Delete `Sources/DesktopCollections/Settings/PreferencesWindow.swift` and `Sources/DesktopCollections/Switcher/State/SwitcherSettings.swift`. They contain stale comments only; one references the nonexistent `SettingsTabFactory.swift`.
+- Delete `Sources/DesktopCollections/Spaces/YabaiWindowMover.swift`. `YabaiWindowMover`, `Result`, `executableURL`, `moveWindow`, and `runYabai` have no callers.
+- Delete `SwitcherAppIdentityLookupController.visibleSwitcherApplications`, `switcherBlocklistCandidateApplications`, `isSwitcherBlocked`, and `switcherApplication(forStoredID:runningRecords:runningAppsByID:)` from `Sources/DesktopCollections/Switcher/Identity/SwitcherAppIdentityLookupController.swift`. `isSwitcherBlocked` is used only by the otherwise dead `visibleSwitcherApplications` path.
+- Delete `SwitcherDiscoveryController.availableSwitcherApplications` and `runningSwitcherApplications` from `Sources/DesktopCollections/Switcher/Discovery/SwitcherDiscoveryController.swift`.
+- Delete `SwitcherModelBuilder.buildRows` from `Sources/DesktopCollections/Switcher/Discovery/SwitcherModelBuilder.swift`; production and tests use `buildModel`.
+- Delete `SpacesDiagnosticsController.spacesSummary` from `Sources/DesktopCollections/Spaces/Diagnostics/SpacesDiagnosticsController.swift`.
 
 **Estimated removal:** 140-155 production lines.
 
@@ -50,7 +50,7 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- Move the stored properties from `Sources/SpaceSets/Switcher/State/SwitcherSessionState.swift` directly onto `SwitcherCoordinator` in `Sources/SpaceSets/Switcher/State/SwitcherCoordinator.swift`.
+- Move the stored properties from `Sources/DesktopCollections/Switcher/State/SwitcherSessionState.swift` directly onto `SwitcherCoordinator` in `Sources/DesktopCollections/Switcher/State/SwitcherCoordinator.swift`.
 - Move `renderer`, `inputController`, `appIdentityService`, and `modifierStateMachine` onto the coordinator too.
 - Delete the `session` property and the forwarding accessors from `SwitcherCoordinator.panel` through `parallShortcutAppsCache` (currently the bulk of lines 48-176).
 - Replace the remaining explicit `switcherCoordinator.session.*` references in switcher controllers with the coordinator-owned properties.
@@ -67,7 +67,7 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- Delete `Sources/SpaceSets/Switcher/State/SwitcherStateController.swift` and `SwitcherCoordinator.stateController`.
+- Delete `Sources/DesktopCollections/Switcher/State/SwitcherStateController.swift` and `SwitcherCoordinator.stateController`.
 - Move `captureSwitcherPreviousApplication`, `captureSwitcherAppOrderSnapshot`, `restoreSwitcherAppOrderSnapshot`, and the visible-process queries to their existing owner, `SwitcherActivationController` or `SwitcherActivationService`.
 - Have `SwitcherAssignmentActionsController` call the existing `SettingsService.addSwitcherApplication`, `removeSwitcherApplication`, and `isSwitcherApplicationAssignedToEveryCollection` APIs directly.
 - Keep one small usage-key/usage-score helper beside app usage ordering, preferably in `SwitcherActivationController`; do not create another controller for it.
@@ -85,7 +85,7 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- In `Sources/SpaceSets/Switcher/Assignment/SwitcherBlocklistController.swift`, merge `refreshVisibleSwitcherAfterBlocklistChange` and `refreshVisibleSwitcherAfterAssignmentChange` into one `refreshVisibleSwitcherAfterSettingsChange` method. Preserve the only meaningful policy difference, whether an empty selected row should close the panel, as a parameter or a small guard at the caller.
+- In `Sources/DesktopCollections/Switcher/Assignment/SwitcherBlocklistController.swift`, merge `refreshVisibleSwitcherAfterBlocklistChange` and `refreshVisibleSwitcherAfterAssignmentChange` into one `refreshVisibleSwitcherAfterSettingsChange` method. Preserve the only meaningful policy difference, whether an empty selected row should close the panel, as a parameter or a small guard at the caller.
 - Consolidate the nearly identical unblocked-running-record filtering in `SwitcherBlocklistController.switcherBlocklistCandidateEntries` and `SwitcherAssignmentRowsController.switcherAssignmentCandidateEntries(runningRecords:)`. Put one record-producing function beside discovery/identity matching and map it to `SwitcherBlockedApp` or `SwitcherKnownApp` at the UI edge.
 - Use one shared predicate that accepts an alias-only match only when it resolves to one running record. This is now implemented by `SwitcherIdentityMatcher`; `switcherRecord`, model construction, blocklist filtering, and assignment candidates all reuse it so shared target aliases cannot select multiple Parall siblings.
 - In `SwitcherAssignmentControlsController.refreshSwitcherBlocklistControls` and `refreshSwitcherAssignmentControls`, remove lifecycle-style profiler scaffolding as part of rank 6 rather than preserving two variants of it.
@@ -103,11 +103,11 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- Remove `KeyboardShortcut.defaultNativeCommandTab`, `AppSettings.nativeCommandTabShortcut`, its initializer/Codable entries, and `ShortcutKind.nativeCommandTab` from `Sources/SpaceSets/Shared/Models/Models.swift` and `Sources/SpaceSets/Settings/SettingsService.swift`.
-- Remove `AppUIState.nativeCommandTabShortcutField` from `Sources/SpaceSets/App/AppUIState.swift`.
-- Remove `HotKeyCoordinator.currentNativeCommandTabShortcut` and its field refresh from `Sources/SpaceSets/System/HotKeys.swift`.
-- Remove the “Old Cmd+Tab” row and handlers from `Sources/SpaceSets/Settings/Shortcuts/ShortcutSettingsController.swift`.
-- Remove the inactive-shortcut test from `Tests/SpaceSetsLogicTests/SettingsLogicTests.swift` and update the README statement that it is stored for future use.
+- Remove `KeyboardShortcut.defaultNativeCommandTab`, `AppSettings.nativeCommandTabShortcut`, its initializer/Codable entries, and `ShortcutKind.nativeCommandTab` from `Sources/DesktopCollections/Shared/Models/Models.swift` and `Sources/DesktopCollections/Settings/SettingsService.swift`.
+- Remove `AppUIState.nativeCommandTabShortcutField` from `Sources/DesktopCollections/App/AppUIState.swift`.
+- Remove `HotKeyCoordinator.currentNativeCommandTabShortcut` and its field refresh from `Sources/DesktopCollections/System/HotKeys.swift`.
+- Remove the “Old Cmd+Tab” row and handlers from `Sources/DesktopCollections/Settings/Shortcuts/ShortcutSettingsController.swift`.
+- Remove the inactive-shortcut test from `Tests/DesktopCollectionsLogicTests/SettingsLogicTests.swift` and update the README statement that it is stored for future use.
 
 **Estimated removal:** 45-60 production lines.
 
@@ -121,7 +121,7 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- In `Sources/SpaceSets/Shared/Diagnostics/Profiler.swift`, retain the static threshold-based `SpaceSetsProfiler.measure` helper and remove instance IDs, `begin`, `mark`, step timing, and `end` unless a current profiling session demonstrates a continuing need.
+- In `Sources/DesktopCollections/Shared/Diagnostics/Profiler.swift`, retain the static threshold-based `DesktopCollectionsProfiler.measure` helper and remove instance IDs, `begin`, `mark`, step timing, and `end` unless a current profiling session demonstrates a continuing need.
 - Remove `profileResult`, `defer { profiler.end(...) }`, and fine-grained `profiler.measure` wrappers from `SwitcherDiscoveryController`, `SwitcherRenderingController`, `SwitcherActivationController`, `SwitcherAssignmentControlsController`, `SettingsWindowCoordinator`, `SettingsWindowLayoutController`, `CollectionsController`, and `AppCoordinator`.
 - Keep threshold timing only around user-perceived boundaries: switcher discovery, first panel render, settings-window open, and desktop-cache refresh.
 
@@ -137,8 +137,8 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- In `Sources/SpaceSets/Settings/SwiftUISettingsWindow.swift`, delete `SettingsTabAppKitBridge` and `SettingsTabAppKitContentOwner`.
-- Store `[SettingsTab: NSView]` directly in `SpaceSetsSettingsWindowController` or `SettingsWindowCoordinator`; implement cache lookup/build in one method.
+- In `Sources/DesktopCollections/Settings/SwiftUISettingsWindow.swift`, delete `SettingsTabAppKitBridge` and `SettingsTabAppKitContentOwner`.
+- Store `[SettingsTab: NSView]` directly in `DesktopCollectionsSettingsWindowController` or `SettingsWindowCoordinator`; implement cache lookup/build in one method.
 - Keep `SettingsTabContentHost` and `SettingsTabContainerView`, which are the real SwiftUI/AppKit boundary. The `SettingsTabContentProvider` protocol can remain, or be replaced with one provider closure if that is clearer.
 
 **Estimated removal:** 35-50 production lines.
@@ -153,7 +153,7 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Exact files and symbols**
 
-- Simplify `Sources/SpaceSets/Settings/SettingsWindowLayoutController.swift` by deleting detached-view resizing, all-tab height simulation, multi-pass pending scroll restoration, and diagnostic-only layout logging: `resizeSettingsTabItemViewsToContentRect`, `calculateInitialSettingsWindowSizeIfNeeded`, `resizeSettingsWindowToFitAllTabs`, `simulatedSettingsTabContentHeight`, `selectedSettingsTabContentHeight`, `preserveSelectedSettingsTabScrollPosition`, `restorePendingSettingsTabScrollPositionIfNeeded`, `restoreSettingsTabScrollPosition`, `clearPendingSettingsTabScrollPosition`, and `spacesetsLogAppSwitcherLayout`.
+- Simplify `Sources/DesktopCollections/Settings/SettingsWindowLayoutController.swift` by deleting detached-view resizing, all-tab height simulation, multi-pass pending scroll restoration, and diagnostic-only layout logging: `resizeSettingsTabItemViewsToContentRect`, `calculateInitialSettingsWindowSizeIfNeeded`, `resizeSettingsWindowToFitAllTabs`, `simulatedSettingsTabContentHeight`, `selectedSettingsTabContentHeight`, `preserveSelectedSettingsTabScrollPosition`, `restorePendingSettingsTabScrollPositionIfNeeded`, `restoreSettingsTabScrollPosition`, `clearPendingSettingsTabScrollPosition`, and `desktopcollectionsLogAppSwitcherLayout`.
 - Remove the associated fields in `AppUIState`: `settingsWindowDidCalculateInitialSize`, `isCalculatingSettingsWindowSize`, `isSettingsTabLayoutScheduled`, and the three `pendingSettingsScroll*` values.
 - In `SettingsWindowCoordinator.scheduleSettingsTabLayout`, replace the nested two-pass repair with one main-queue layout pass.
 - Use one stable settings-window size/minimum and let each `TabScrollView` own overflow. Preserve scroll offset naturally by retaining each tab's view rather than reconstructing it.
@@ -173,7 +173,7 @@ The first four items should remove approximately **355-420 production lines** wi
 - Establish a minimum supported settings schema and one backup/recovery policy first.
 - Once all live settings files are schema 1, remove `AppSettings.switcherCollectionAppsAreManual`, `SettingsStore.migrateManualSwitcherAssignmentsIfNeeded`, and the writes in `SettingsService`.
 - If legacy default mappings are no longer supported, remove `SettingsStore.migrateLegacyDefaultsIfNeeded`, `isLegacyDefaultConfiguration`, and `legacyConfigurationName`.
-- Move any remaining custom `init(from:)` into an extension so the struct's memberwise initialization stays simple, and use synthesized `Encodable` instead of the manual `encode(to:)` in `Sources/SpaceSets/Shared/Models/Models.swift`.
+- Move any remaining custom `init(from:)` into an extension so the struct's memberwise initialization stays simple, and use synthesized `Encodable` instead of the manual `encode(to:)` in `Sources/DesktopCollections/Shared/Models/Models.swift`.
 - Retain schema versioning and corrupt-file recovery; those are small and protect user data.
 
 **Estimated removal:** 70-110 production lines.
@@ -186,12 +186,12 @@ The first four items should remove approximately **355-420 production lines** wi
 
 ## 10. Risky Private-Spaces Work: Do Not Cut by Default
 
-`Sources/SpaceSets/Spaces/HammerspoonSpaces.swift` is large, but it is not the same kind of overengineering as the switcher forwarding layers. `SpaceService` and `SwitcherPlacementService` rely on a small core of its private SkyLight/SLS functionality, while `SpacesDiagnosticsController` exposes the larger Hammerspoon-style API surface that was explicitly requested.
+`Sources/DesktopCollections/Spaces/HammerspoonSpaces.swift` is large, but it is not the same kind of overengineering as the switcher forwarding layers. `SpaceService` and `SwitcherPlacementService` rely on a small core of its private SkyLight/SLS functionality, while `SpacesDiagnosticsController` exposes the larger Hammerspoon-style API surface that was explicitly requested.
 
 If the Spaces API explorer is no longer a product feature, a deliberate removal could delete:
 
-- `Sources/SpaceSets/Spaces/Diagnostics/SpacesDiagnosticsController.swift`;
-- `Sources/SpaceSets/Spaces/Diagnostics/SpacesOutputFormatter.swift`;
+- `Sources/DesktopCollections/Spaces/Diagnostics/SpacesDiagnosticsController.swift`;
+- `Sources/DesktopCollections/Spaces/Diagnostics/SpacesOutputFormatter.swift`;
 - `SpacesCommand` and diagnostics UI state;
 - diagnostic-only Mission Control operations such as toggle/open/close, AX tree capture, add/remove/goto space, watcher output, and saved Mission Control wait controls;
 - the private helper/symbol paths used only by those operations.

@@ -1,4 +1,4 @@
-# SpaceSets Module Connections
+# Desktop Collections Module Connections
 
 This view groups the current source files by responsibility. Solid arrows show ownership or primary control flow; dashed arrows cross into macOS, private APIs, or the local filesystem.
 
@@ -92,7 +92,7 @@ flowchart TB
 flowchart LR
     UI["Settings tabs / hotkey actions"] -->|mutate| SERVICE["SettingsService.current"]
     SERVICE -->|save| STORE["SettingsStore"]
-    STORE -->|secure atomic write| JSON["~/Library/Application Support/SpaceSets/settings.json"]
+    STORE -->|secure atomic write| JSON["~/Library/Application Support/Desktop Collections/settings.json"]
     JSON -->|launch load + migration| STORE
     STORE --> SERVICE
     SERVICE -->|AppCoordinator.settings| FEATURES["Collections, switcher, spaces, system"]
@@ -108,10 +108,10 @@ flowchart LR
 
 ## Key Observations
 
-- [`AppCoordinator.swift`](../../Sources/SpaceSets/App/AppCoordinator.swift) is the composition root. [`AppDelegate.swift`](../../Sources/SpaceSets/App/AppDelegate.swift) only forwards application lifecycle events.
-- Settings UI is a SwiftUI shell hosting AppKit tab content: [`SettingsWindowCoordinator.swift`](../../Sources/SpaceSets/Settings/SettingsWindowCoordinator.swift) routes each tab to its owning controller.
-- Persistent configuration has one main path: controllers mutate [`SettingsService.swift`](../../Sources/SpaceSets/Settings/SettingsService.swift), which delegates JSON persistence and migration to [`SettingsStore.swift`](../../Sources/SpaceSets/Settings/SettingsStore.swift).
-- [`SwitcherCoordinator.swift`](../../Sources/SpaceSets/Switcher/State/SwitcherCoordinator.swift) directly owns switcher runtime state and the specialized discovery, input, rendering, placement, activation, search, and assignment controllers.
-- [`LinkRoutingController.swift`](../../Sources/SpaceSets/Links/LinkRoutingController.swift) receives HTTP/HTTPS URLs and delegates deterministic browser selection to [`LinkRoutingPolicy.swift`](../../Sources/SpaceSets/Links/LinkRoutingPolicy.swift). [`LinkBrowserResolver.swift`](../../Sources/SpaceSets/Links/LinkBrowserResolver.swift) reuses switcher identities and exact Parall bundle paths.
-- Spaces are split between public/synthetic behavior in [`SpaceSwitcher.swift`](../../Sources/SpaceSets/Spaces/SpaceSwitcher.swift) and the private SkyLight/SLS plus Mission Control Accessibility boundary in [`HammerspoonSpaces.swift`](../../Sources/SpaceSets/Spaces/HammerspoonSpaces.swift).
-- App identity starts with `NSWorkspace`, then [`SwitcherDiscoveryController.swift`](../../Sources/SpaceSets/Switcher/Discovery/SwitcherDiscoveryController.swift) and the identity controllers reconcile bundle IDs, launch paths, running processes, and Parall shortcut metadata before [`SwitcherModelBuilder.swift`](../../Sources/SpaceSets/Switcher/Discovery/SwitcherModelBuilder.swift) builds collection rows.
+- [`AppCoordinator.swift`](../../Sources/DesktopCollections/App/AppCoordinator.swift) is the composition root. [`AppDelegate.swift`](../../Sources/DesktopCollections/App/AppDelegate.swift) only forwards application lifecycle events.
+- Settings UI is a SwiftUI shell hosting AppKit tab content: [`SettingsWindowCoordinator.swift`](../../Sources/DesktopCollections/Settings/SettingsWindowCoordinator.swift) routes each tab to its owning controller.
+- Persistent configuration has one main path: controllers mutate [`SettingsService.swift`](../../Sources/DesktopCollections/Settings/SettingsService.swift), which delegates JSON persistence and migration to [`SettingsStore.swift`](../../Sources/DesktopCollections/Settings/SettingsStore.swift).
+- [`SwitcherCoordinator.swift`](../../Sources/DesktopCollections/Switcher/State/SwitcherCoordinator.swift) directly owns switcher runtime state and the specialized discovery, input, rendering, placement, activation, search, and assignment controllers.
+- [`LinkRoutingController.swift`](../../Sources/DesktopCollections/Links/LinkRoutingController.swift) receives HTTP/HTTPS URLs and delegates deterministic browser selection to [`LinkRoutingPolicy.swift`](../../Sources/DesktopCollections/Links/LinkRoutingPolicy.swift). [`LinkBrowserResolver.swift`](../../Sources/DesktopCollections/Links/LinkBrowserResolver.swift) reuses switcher identities and exact Parall bundle paths.
+- Spaces are split between public/synthetic behavior in [`SpaceSwitcher.swift`](../../Sources/DesktopCollections/Spaces/SpaceSwitcher.swift) and the private SkyLight/SLS plus Mission Control Accessibility boundary in [`HammerspoonSpaces.swift`](../../Sources/DesktopCollections/Spaces/HammerspoonSpaces.swift).
+- App identity starts with `NSWorkspace`, then [`SwitcherDiscoveryController.swift`](../../Sources/DesktopCollections/Switcher/Discovery/SwitcherDiscoveryController.swift) and the identity controllers reconcile bundle IDs, launch paths, running processes, and Parall shortcut metadata before [`SwitcherModelBuilder.swift`](../../Sources/DesktopCollections/Switcher/Discovery/SwitcherModelBuilder.swift) builds collection rows.

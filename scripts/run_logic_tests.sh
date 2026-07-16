@@ -4,8 +4,8 @@ set -eu
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR="$ROOT_DIR/build/LogicTests"
 MODULE_CACHE_DIR="$ROOT_DIR/build/ModuleCache"
-TEST_BINARY="$BUILD_DIR/SpaceSetsLogicTests"
-SOURCE_ROOT="$ROOT_DIR/Sources/SpaceSets"
+TEST_BINARY="$BUILD_DIR/DesktopCollectionsLogicTests"
+SOURCE_ROOT="$ROOT_DIR/Sources/DesktopCollections"
 
 mkdir -p "$BUILD_DIR" "$MODULE_CACHE_DIR"
 
@@ -25,6 +25,7 @@ swiftc \
   "$SOURCE_ROOT"/Spaces/Diagnostics/SpacesCommandCapability.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \
   "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \
+  "$SOURCE_ROOT"/Shared/ProductDataMigration.swift \
   "$SOURCE_ROOT"/Shared/UI/WidthAwareSettingsGroupView.swift \
   "$SOURCE_ROOT"/Shared/UI/ViewHelpers.swift \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
@@ -54,6 +55,6 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Placement/SwitcherPlacementStatusFormatter.swift \
   "$SOURCE_ROOT"/Switcher/Placement/SwitcherUnexpectedPlacementFormatter.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherRowDisplayPlanner.swift \
-  "$ROOT_DIR"/Tests/SpaceSetsLogicTests/*.swift
+  "$ROOT_DIR"/Tests/DesktopCollectionsLogicTests/*.swift
 
 "$TEST_BINARY"

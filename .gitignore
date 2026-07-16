@@ -1,6 +1,6 @@
 build/
 .DS_Store
-.spacesets-*
+.desktop-collections-*
 docs/plans/
 *.dmg
 

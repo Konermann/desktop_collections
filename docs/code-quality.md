@@ -2,11 +2,11 @@
 
 ## File Size Target
 
-SpaceSets now treats roughly 500 lines as the normal upper bound for Swift source files. When a file approaches that size, prefer extracting a named model, formatter, controller, renderer, or service before adding more behavior.
+Desktop Collections now treats roughly 500 lines as the normal upper bound for Swift source files. When a file approaches that size, prefer extracting a named model, formatter, controller, renderer, or service before adding more behavior.
 
 Current intentional exception:
 
-- `Sources/SpaceSets/HammerspoonSpaces.swift`: private SkyLight/CoreDock compatibility wrapper for the Hammerspoon-style Spaces API surface.
+- `Sources/DesktopCollections/Spaces/HammerspoonSpaces.swift`: private SkyLight/CoreDock compatibility wrapper for the Hammerspoon-style Spaces API surface.
 
 This file stays larger than the normal target because related private symbol loading, raw dictionary decoding, AX Mission Control fallback behavior, and Spaces command behavior are tightly coupled to the same unstable macOS API boundary. Splitting it prematurely would spread private API assumptions across more files without making the rest of the app easier to reason about.
 

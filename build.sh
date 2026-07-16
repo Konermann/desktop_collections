@@ -3,18 +3,20 @@ set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BUILD_DIR="$ROOT_DIR/build"
-APP_DIR="$BUILD_DIR/SpaceSets.app"
+APP_DIR="$BUILD_DIR/Desktop Collections.app"
+LEGACY_APP_DIR="$BUILD_DIR/SpaceSets.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 MODULE_CACHE_DIR="$BUILD_DIR/ModuleCache"
-DEFAULT_CODESIGN_IDENTITY="SpaceSets Local Code Signing"
-LOCAL_CODESIGN_IDENTITY_FILE="$ROOT_DIR/.spacesets-codesign-identity"
+DEFAULT_CODESIGN_IDENTITY="Desktop Collections Local Code Signing"
+LEGACY_CODESIGN_IDENTITY="SpaceSets Local Code Signing"
+LOCAL_CODESIGN_IDENTITY_FILE="$ROOT_DIR/.desktop-collections-codesign-identity"
 
-rm -rf "$APP_DIR"
+rm -rf "$APP_DIR" "$LEGACY_APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$MODULE_CACHE_DIR"
 
-swift_sources=$(find "$ROOT_DIR/Sources/SpaceSets" -name "*.swift" -print | sort)
+swift_sources=$(find "$ROOT_DIR/Sources/DesktopCollections" -name "*.swift" -print | sort)
 
 swiftc \
   -O \
@@ -24,18 +26,25 @@ swiftc \
   -framework Carbon \
   -framework ServiceManagement \
   -framework SwiftUI \
-  -o "$MACOS_DIR/SpaceSets" \
+  -o "$MACOS_DIR/Desktop Collections" \
   $swift_sources
 
-cp "$ROOT_DIR/Resources/SpaceSets-Info.plist" "$CONTENTS_DIR/Info.plist"
-chmod +x "$MACOS_DIR/SpaceSets"
+cp "$ROOT_DIR/Resources/DesktopCollections-Info.plist" "$CONTENTS_DIR/Info.plist"
+chmod +x "$MACOS_DIR/Desktop Collections"
 
-codesign_identity="${SPACESETS_CODESIGN_IDENTITY:-}"
+codesign_identity="${DESKTOP_COLLECTIONS_CODESIGN_IDENTITY:-}"
 if [ -z "$codesign_identity" ] && [ -f "$LOCAL_CODESIGN_IDENTITY_FILE" ]; then
   codesign_identity=$(sed -n '1p' "$LOCAL_CODESIGN_IDENTITY_FILE")
 fi
 if [ -z "$codesign_identity" ]; then
   codesign_identity="$DEFAULT_CODESIGN_IDENTITY"
+fi
+if ! /usr/bin/security find-identity -v -p codesigning 2>/dev/null \
+    | grep -F "\"$codesign_identity\"" >/dev/null 2>&1 \
+    && [ "$codesign_identity" = "$DEFAULT_CODESIGN_IDENTITY" ] \
+    && /usr/bin/security find-identity -v -p codesigning 2>/dev/null \
+    | grep -F "\"$LEGACY_CODESIGN_IDENTITY\"" >/dev/null 2>&1; then
+  codesign_identity="$LEGACY_CODESIGN_IDENTITY"
 fi
 
 if /usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$codesign_identity\"" >/dev/null 2>&1; then
@@ -45,17 +54,17 @@ if /usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$c
     --timestamp=none \
     "$APP_DIR"
 
-  echo "Signed SpaceSets with \"$codesign_identity\"." >&2
+  echo "Signed Desktop Collections with \"$codesign_identity\"." >&2
 
-elif [ "${SPACESETS_ALLOW_ADHOC:-0}" = "1" ]; then
+elif [ "${DESKTOP_COLLECTIONS_ALLOW_ADHOC:-0}" = "1" ]; then
   /usr/bin/codesign --force --sign - "$APP_DIR"
 
-  echo "warning: signed SpaceSets ad-hoc because SPACESETS_ALLOW_ADHOC=1." >&2
+  echo "warning: signed Desktop Collections ad-hoc because DESKTOP_COLLECTIONS_ALLOW_ADHOC=1." >&2
 
 else
   echo "error: code-signing identity \"$codesign_identity\" is unavailable." >&2
   echo "error: when using Codex, run ./build.sh outside the sandbox so it can access the login Keychain." >&2
-  echo "error: set SPACESETS_ALLOW_ADHOC=1 only when ad-hoc signing is intentional." >&2
+  echo "error: set DESKTOP_COLLECTIONS_ALLOW_ADHOC=1 only when ad-hoc signing is intentional." >&2
   exit 1
 fi
 

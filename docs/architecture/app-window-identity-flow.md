@@ -1,10 +1,10 @@
 # App and Window Identity Flow
 
-This document describes how SpaceSets turns configured applications, running macOS processes, and windows into app-switcher items. It also documents the Parall shortcut ambiguity that requires special handling.
+This document describes how Desktop Collections turns configured applications, running macOS processes, and windows into app-switcher items. It also documents the Parall shortcut ambiguity that requires special handling.
 
 ## Identity Vocabulary
 
-SpaceSets uses several identifiers for different jobs. They are related, but they are not interchangeable.
+Desktop Collections uses several identifiers for different jobs. They are related, but they are not interchangeable.
 
 | Term | Current type or source | Lifetime | Purpose |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ SpaceSets uses several identifiers for different jobs. They are related, but the
 | Link browser | `LinkBrowserReference` in a collection or the routing fallback | Persisted in `settings.json` | Remembers a browser ID, label, and exact app path for collection-aware URL routing. |
 | Primary or stable ID | `SwitcherAppIdentityLookupController.switcherAppIdentifier(for:)` | Expected to survive a process restart | Prefers the normalized app bundle path, then executable path, bundle identifier, and localized name. |
 | Parall shortcut ID | `ParallShortcutApp.bundleID` | Stable while the shortcut bundle remains installed | Distinguishes a Parall shortcut from its target app and from sibling shortcuts. |
-| Runtime ID | `__spacesets_runtime_pid__:<pid>:<stableID>` | Current process only | Prevents two unresolved running processes with the same ID from collapsing into one switcher item. |
+| Runtime ID | `__desktopcollections_runtime_pid__:<pid>:<stableID>` | Current process only | Prevents two unresolved running processes with the same ID from collapsing into one switcher item. |
 | Alias | `SwitcherRunningAppRecord.aliases` | Rebuilt during discovery | Connects paths, bundle IDs, names, Parall metadata, and runtime IDs during matching. |
 | Process | `NSRunningApplication` | Current launch only | Supplies PID, bundle URL, executable URL, bundle ID, name, icon, and activation APIs. |
 | Window | Core Graphics/SLS `WindowID` | Current window only | Identifies an individual window for placement and Space lookup. Windows are associated with an app by owner PID. |
@@ -61,7 +61,7 @@ flowchart TD
 
 ### 1. Discover running app processes
 
-`SwitcherDiscoveryController.baseRunningSwitcherApplications()` starts from `NSWorkspace.shared.runningApplications` and keeps regular, non-terminated applications other than SpaceSets itself. Each entry is an `NSRunningApplication`, so discovery is initially process-based.
+`SwitcherDiscoveryController.baseRunningSwitcherApplications()` starts from `NSWorkspace.shared.runningApplications` and keeps regular, non-terminated applications other than Desktop Collections itself. Each entry is an `NSRunningApplication`, so discovery is initially process-based.
 
 For every process, `SwitcherAppIdentityLookupController.switcherAppIdentifier(for:)` chooses the first available value in this order:
 
@@ -148,7 +148,7 @@ flowchart TD
     Group["Count records by pending record.id"]
     Unique["Unique ID<br/>record.id stays stable/shortcut ID"]
     Duplicate["Duplicate ID<br/>usually shared target identity"]
-    Runtime["record.id =<br/>__spacesets_runtime_pid__:PID:stableID"]
+    Runtime["record.id =<br/>__desktopcollections_runtime_pid__:PID:stableID"]
     Aliases["aliases include runtime ID<br/>and ordinary app identifiers"]
     UI["Both processes remain visible<br/>during this run"]
     Restart["Process exits and restarts"]
@@ -166,7 +166,7 @@ flowchart TD
     NewPID --> Persisted
 ```
 
-After pending records are built, `SwitcherDiscoveryController` counts their final IDs. If an ID occurs more than once, each affected `SwitcherRunningAppRecord.id` becomes `__spacesets_runtime_pid__:<pid>:<stableID>` and `usesRuntimeIdentifier` becomes `true`. The UI appends `(PID <pid>)` to the name through `switcherAppName(for:)`.
+After pending records are built, `SwitcherDiscoveryController` counts their final IDs. If an ID occurs more than once, each affected `SwitcherRunningAppRecord.id` becomes `__desktopcollections_runtime_pid__:<pid>:<stableID>` and `usesRuntimeIdentifier` becomes `true`. The UI appends `(PID <pid>)` to the name through `switcherAppName(for:)`.
 
 This fallback solves one narrow problem: duplicate records and assignment candidates receive distinct IDs during the current run. Running `SwitcherItem` values are also kept apart by their PID-based `dedupeKey`. It does **not** create a durable variant identity. macOS assigns a new PID on every launch and may reuse old PIDs later. A PID-derived ID saved as `SwitcherKnownApp.id` therefore cannot mean “Firefox 4” across restarts.
 
@@ -202,7 +202,7 @@ The settings UI creates candidates in `SwitcherAssignmentRowsController.switcher
 2. a direct current record ID match;
 3. an alias intersection only when exactly one running record matches.
 
-The uniqueness requirement prevents SpaceSets from silently choosing the wrong Parall sibling. If no unique running match exists, the configured entry remains a non-running `SwitcherItem` even if an ambiguous target process is running.
+The uniqueness requirement prevents Desktop Collections from silently choosing the wrong Parall sibling. If no unique running match exists, the configured entry remains a non-running `SwitcherItem` even if an ambiguous target process is running.
 
 ### Shared uniqueness rule
 
@@ -226,7 +226,7 @@ If no process matches, `openSwitcherItem(_:)` uses the item's `launchURL`. `swit
 4. App found by bundle identifier through `NSWorkspace`.
 5. Exactly one Parall display-name match.
 
-This order makes a correctly persisted Parall shortcut ID launch the shortcut bundle itself. A PID fallback is first reduced to its `stableID`; if that identity describes the shared target and no unique shortcut alias or display name exists, SpaceSets cannot safely infer the original variant.
+This order makes a correctly persisted Parall shortcut ID launch the shortcut bundle itself. A PID fallback is first reduced to its `stableID`; if that identity describes the shared target and no unique shortcut alias or display name exists, Desktop Collections cannot safely infer the original variant.
 
 ## Icons and Names
 
@@ -267,7 +267,7 @@ flowchart TD
 
 Application identity and window identity meet only at the owner PID. `SwitcherPlacementService.windowDiscovery(for:context:)` combines window IDs reported by managed Spaces with Core Graphics window descriptions. `isSwitcherWindow(_:ownedBy:)` accepts normal layer-zero windows owned by the selected `NSRunningApplication.processIdentifier`, with visible alpha and meaningful dimensions.
 
-Individual windows of the same process are distinguished by `WindowID`. Their native Spaces come from `HammerspoonSpaces.windowSpaces(_:)`; SpaceSets maps those `SpaceID` values back to display IDs and desktop numbers. `SwitcherUnexpectedAppsController` caches known Space IDs by PID while building unexpected-placement rows, but its rendered item deduplication remains process-based through `SwitcherItem.dedupeKey`.
+Individual windows of the same process are distinguished by `WindowID`. Their native Spaces come from `HammerspoonSpaces.windowSpaces(_:)`; Desktop Collections maps those `SpaceID` values back to display IDs and desktop numbers. `SwitcherUnexpectedAppsController` caches known Space IDs by PID while building unexpected-placement rows, but its rendered item deduplication remains process-based through `SwitcherItem.dedupeKey`.
 
 Consequences:
 
