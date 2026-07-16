@@ -6,19 +6,40 @@ final class HotKeyCoordinator {
     private lazy var hotKeyManager = HotKeyManager { [weak self] hotKey in
         self?.handleRegisteredHotKey(hotKey)
     }
+    private lazy var directCollectionHotKeyMonitor = DirectCollectionHotKeyMonitor(
+        collectionCount: { [weak self] in
+            guard let self else {
+                return 0
+            }
+            return self.isEditingShortcut ? 0 : self.app.settings.configurations.count
+        },
+        dispatch: { [weak self] collectionIndex in
+            guard let self else {
+                return
+            }
+            desktopCollectionsDebugLog(
+                "direct collection shortcut number=\(collectionIndex + 1)",
+                category: "HotKeys"
+            )
+            self.app.collectionActionsController.selectCollection(at: collectionIndex)
+        }
+    )
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
     func installHotKeyMonitors() {
-        if !hotKeyManager.install(shortcuts: currentHotKeyShortcutSet) {
+        let installedRegisteredHotKeys = hotKeyManager.install(shortcuts: currentHotKeyShortcutSet)
+        let installedDirectCollectionHotKeys = directCollectionHotKeyMonitor.install()
+        if !installedRegisteredHotKeys || !installedDirectCollectionHotKeys {
             app.setStatus("Could not install global shortcut handler. Try restarting Desktop Collections.", isError: true)
         }
     }
 
     func removeHotKeyMonitors() {
         app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+        directCollectionHotKeyMonitor.remove()
         hotKeyManager.remove()
     }
 

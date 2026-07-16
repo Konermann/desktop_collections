@@ -63,6 +63,8 @@ Desktop Collections hides in the menu bar by default and automatically registers
 - Control+Option+Right: next collection.
 - Control+Option+Up: show or hide the Desktop Collections window.
 - Control+Option+Down: restore the currently selected collection's desktop assignments.
+- Control+Option+1 through Control+Option+9: switch directly to Collections 1 through 9.
+- Control+Option+0: switch directly to Collection 10.
 
 The Previous, Next, and Apply buttons use the same collection paths. To change a shortcut, click its shortcut field and press the replacement key combination.
 
@@ -106,7 +108,7 @@ Before using Desktop Collections:
 
 Desktop Collections tracks the currently selected collection internally. If you switch Spaces outside Desktop Collections, select or apply the matching collection to sync that state again.
 
-The built-in switch method supports Desktops 1 through 20. Desktops 1 through 10 use Control+number, with Desktop 10 on Control+0. Desktops 11 through 20 use Control+Option+number, with Desktop 20 on Control+Option+0. macOS does not provide a public API for directly assigning Spaces to displays.
+The built-in switch method supports Desktops 1 through 20. Desktops 1 through 10 use Control+number, with Desktop 10 on Control+0. Desktops 11 through 20 use Control+Option+number, with Desktop 20 on Control+Option+0. Physical Control+Option+number presses select a matching collection; Desktop Collections marks its own generated desktop-switch events so macOS still receives them. macOS does not provide a public API for directly assigning Spaces to displays.
 
 ## Notes
 

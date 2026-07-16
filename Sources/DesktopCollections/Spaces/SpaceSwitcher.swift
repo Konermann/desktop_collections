@@ -6,6 +6,7 @@ import Foundation
 import ServiceManagement
 
 enum SpaceSwitcher {
+    static let syntheticDesktopShortcutEventMarker: Int64 = 0x44434F4C4C
     private static let controlKeyCode: CGKeyCode = 59
     private static let optionKeyCode: CGKeyCode = 58
     private struct DesktopShortcut: Hashable {
@@ -155,6 +156,10 @@ enum SpaceSwitcher {
     private static func postKey(_ keyCode: CGKeyCode, keyDown: Bool, flags: CGEventFlags, source: CGEventSource) {
         let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: keyDown)
         event?.flags = flags
+        event?.setIntegerValueField(
+            .eventSourceUserData,
+            value: syntheticDesktopShortcutEventMarker
+        )
         event?.post(tap: .cghidEventTap)
     }
 }

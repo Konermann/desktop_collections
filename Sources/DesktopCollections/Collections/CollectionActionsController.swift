@@ -139,6 +139,28 @@ final class CollectionActionsController: NSObject {
     }
 
     func cycleCollection(delta: Int) {
+        activateCollection(
+            selection: { [unowned self] in
+                let currentIndex = app.collectionsController.selectedConfigurationIndex ?? 0
+                return try app.settingsService.cycleConfiguration(from: currentIndex, delta: delta)
+            },
+            failureMessage: "Create a collection first."
+        )
+    }
+
+    func selectCollection(at index: Int) {
+        activateCollection(
+            selection: { [unowned self] in
+                try app.settingsService.selectConfiguration(at: index)
+            },
+            failureMessage: "Collection \(index + 1) does not exist."
+        )
+    }
+
+    private func activateCollection(
+        selection: () throws -> DesktopConfiguration,
+        failureMessage: String
+    ) {
         guard !app.isCyclingCollection else {
             return
         }
@@ -150,12 +172,11 @@ final class CollectionActionsController: NSObject {
             return
         }
 
-        let currentIndex = app.collectionsController.selectedConfigurationIndex ?? 0
         let configuration: DesktopConfiguration
         do {
-            configuration = try app.settingsService.cycleConfiguration(from: currentIndex, delta: delta)
+            configuration = try selection()
         } catch {
-            app.setStatus("Create a collection first.", isError: true)
+            app.setStatus(failureMessage, isError: true)
             return
         }
         app.saveSettings()

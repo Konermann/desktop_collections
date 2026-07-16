@@ -142,6 +142,7 @@ final class ShortcutSettingsController {
             ("Next Collection", "chevron.right.2", app.settingsUI.nextShortcutField),
             ("Restore Desktops", "arrow.counterclockwise", app.settingsUI.restoreShortcutField)
         ]))
+        stack.addArrangedSubview(makeDirectCollectionShortcutRow())
 
         stack.addArrangedSubview(sectionTitle("Desktop Collections"))
         stack.addArrangedSubview(makeShortcutGrid([
@@ -196,6 +197,29 @@ final class ShortcutSettingsController {
         grid.setContentHuggingPriority(.required, for: .horizontal)
         grid.setContentCompressionResistancePriority(.required, for: .horizontal)
         return grid
+    }
+
+    private func makeDirectCollectionShortcutRow() -> NSView {
+        let toolTip = "Open Collections 1 through 9 with the matching number. Use 0 for Collection 10."
+        let row = horizontalRow()
+        row.spacing = 24
+
+        let nameView = shortcutNameView(title: "Direct Collection 1...10", symbol: "number")
+        nameView.widthAnchor.constraint(equalToConstant: 250).isActive = true
+        nameView.toolTip = toolTip
+
+        let shortcut = copyableLabel("Control+Option+1...0")
+        shortcut.alignment = .center
+        shortcut.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+        shortcut.isBordered = true
+        shortcut.drawsBackground = true
+        shortcut.bezelStyle = .roundedBezel
+        shortcut.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        shortcut.toolTip = toolTip
+
+        row.addArrangedSubview(nameView)
+        row.addArrangedSubview(shortcut)
+        return row
     }
 
     private func shortcutNameView(title: String, symbol: String) -> NSView {
