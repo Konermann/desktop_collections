@@ -435,7 +435,9 @@ final class SwitcherRenderingController {
                 desktopNames: app.settings.desktopNames ?? [:],
                 titleOverridesByRowID: Dictionary(uniqueKeysWithValues: displayedRows.map {
                     ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
-                })
+                }),
+                fitsIconSizesToAvailableSpace: app.switcherCoordinator.optionsController
+                    .shouldFitIconSizesToAvailableSpace
             ).metrics()
         }
     }

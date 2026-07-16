@@ -271,9 +271,9 @@ final class SettingsService {
         current.switcherReopenRunningAppsWithoutWindows = isEnabled
     }
 
-    func setSwitcherAdaptiveAppSizing(_ isEnabled: Bool) {
-        current.switcherAdaptiveAppSizing = isEnabled
-    }
+    func setSwitcherAdaptiveAppSizing(_ isEnabled: Bool) { current.switcherAdaptiveAppSizing = isEnabled }
+
+    func setSwitcherFitIconSizesToAvailableSpace(_ isEnabled: Bool) { current.switcherFitIconSizesToAvailableSpace = isEnabled }
 
     func setSwitcherUsageTrackingEnabled(_ isEnabled: Bool) {
         current.switcherUsageTrackingEnabled = isEnabled

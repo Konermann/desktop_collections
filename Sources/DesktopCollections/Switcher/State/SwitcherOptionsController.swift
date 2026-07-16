@@ -34,6 +34,10 @@ final class SwitcherOptionsController: NSObject {
         app.settings.switcherAdaptiveAppSizing ?? true
     }
 
+    var shouldFitIconSizesToAvailableSpace: Bool {
+        app.settings.switcherFitIconSizesToAvailableSpace ?? true
+    }
+
     var shouldConnectQuickAccessDuplicates: Bool {
         app.settings.switcherConnectQuickAccessDuplicates ?? true
     }
@@ -83,6 +87,18 @@ final class SwitcherOptionsController: NSObject {
             app.switcherCoordinator.renderingController.renderSwitcherItems()
         }
         app.setStatus(isEnabled ? "Adaptive app sizing enabled." : "Adaptive app sizing disabled.")
+    }
+
+    @objc func toggleFitIconSizesToAvailableSpace(_ sender: Any?) {
+        let isEnabled = app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch?.state == .on
+        app.settingsService.setSwitcherFitIconSizesToAvailableSpace(isEnabled)
+        app.saveSettings()
+        if app.switcherCoordinator.renderer.panel?.isVisible == true {
+            app.switcherCoordinator.renderingController.renderSwitcherItems()
+        }
+        app.setStatus(isEnabled ?
+            "Switcher icons now fit the available space." :
+            "Switcher icons now use their fixed base size.")
     }
 
     @objc func toggleQuickAccessDuplicateConnections(_ sender: Any?) {
@@ -154,6 +170,14 @@ final class SwitcherOptionsController: NSObject {
         }
         app.settingsUI.appSwitcher.adaptiveAppSizingSwitch.state =
             isAdaptiveSizingEnabled ? .on : .off
+    }
+
+    func refreshFitIconSizesToAvailableSpaceControl() {
+        guard app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch != nil else {
+            return
+        }
+        app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch.state =
+            shouldFitIconSizesToAvailableSpace ? .on : .off
     }
 
     func refreshSearchAllCollectionsControl() {

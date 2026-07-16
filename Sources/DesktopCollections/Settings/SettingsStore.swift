@@ -102,6 +102,9 @@ final class SettingsStore {
         if settings.switcherConnectQuickAccessDuplicates == nil {
             settings.switcherConnectQuickAccessDuplicates = true
         }
+        if settings.switcherFitIconSizesToAvailableSpace == nil {
+            settings.switcherFitIconSizesToAvailableSpace = true
+        }
         if settings.switcherUsageTrackingEnabled == nil {
             settings.switcherUsageTrackingEnabled = settings.switcherAdaptiveAppSizing ?? true
         }

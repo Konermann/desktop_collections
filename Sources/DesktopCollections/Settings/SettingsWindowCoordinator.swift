@@ -236,6 +236,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
             app.switcherCoordinator.optionsController.refreshQuickAccessDuplicateConnectionsControl()
             app.switcherCoordinator.optionsController.refreshAdaptiveAppSizingControl()
+            app.switcherCoordinator.optionsController.refreshFitIconSizesToAvailableSpaceControl()
             app.switcherCoordinator.optionsController.refreshSearchAllCollectionsControl()
         case .spaces:
             break

@@ -396,6 +396,25 @@ func testSwitcherLayoutScalesUpWithoutWrapping() throws {
     try expect(metrics.panelWidth <= 1520, "panel should fit within visible width minus margin")
 }
 
+func testSwitcherLayoutCanKeepFixedIconSizes() throws {
+    let row = layoutRow(itemCount: 3, name: "Current")
+    let engine = SwitcherLayoutEngine(
+        visibleFrame: NSRect(x: 0, y: 0, width: 1600, height: 1000),
+        displayedRows: [SwitcherLayoutRow(row: row, role: "current")],
+        selectedRowID: row.configuration.id,
+        orderedDisplayIDs: ["m1"],
+        fitsIconSizesToAvailableSpace: false
+    )
+
+    let metrics = engine.metrics()
+
+    try expect(
+        abs(metrics.currentAppearance.itemSize.width - 112) < 0.01,
+        "disabled dynamic sizing should keep the selected row at its base icon size"
+    )
+    try expect(metrics.iconColumns >= 3, "fixed sizing should retain normal wrapping behavior")
+}
+
 func testSwitcherLayoutShrinksBeforeAddingRows() throws {
     let row = layoutRow(itemCount: 6, name: "Crowded")
     let engine = SwitcherLayoutEngine(

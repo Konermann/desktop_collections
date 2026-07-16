@@ -35,6 +35,7 @@ struct SwitcherLayoutEngine {
     var orderedDisplayIDs: [String]
     var desktopNames: [String: String] = [:]
     var titleOverridesByRowID: [UUID: String] = [:]
+    var fitsIconSizesToAvailableSpace = true
 
     func metrics() -> SwitcherLayoutMetrics {
         let maxAvailableWidth = max(280, visibleFrame.width - 80)
@@ -97,7 +98,8 @@ struct SwitcherLayoutEngine {
     }
 
     func currentRowScale(maxContentWidth: CGFloat, maxPanelHeight: CGFloat, targetColumns: Int) -> CGFloat {
-        guard displayedRows.contains(where: { isSelectedRow($0.row) }) else {
+        guard fitsIconSizesToAvailableSpace,
+              displayedRows.contains(where: { isSelectedRow($0.row) }) else {
             return 1
         }
 

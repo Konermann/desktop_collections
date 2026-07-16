@@ -13,6 +13,7 @@ enum SettingsReset {
         settings.switcherEverywhereAppsDisplayMode = .hidden
         settings.switcherReopenRunningAppsWithoutWindows = true
         settings.switcherAdaptiveAppSizing = true
+        settings.switcherFitIconSizesToAvailableSpace = true
         settings.switcherConnectQuickAccessDuplicates = true
         settings.switcherSearchAllCollections = true
         settings.spacesMissionControlWaitTime = nil

@@ -265,6 +265,7 @@ final class SystemController: NSObject {
     private func addAppSwitcherSettings(to stack: NSStackView) {
         addSearchScopeSetting(to: stack)
         addAutoHighlightSetting(to: stack)
+        addFitIconSizesSetting(to: stack)
         addAdaptiveSizingSetting(to: stack)
         addQuickAccessConnectionSetting(to: stack)
         addCollectionBrowsingSetting(to: stack)
@@ -311,6 +312,19 @@ final class SystemController: NSObject {
             "Adapt App Icon Size to Usage",
             switchControl: app.settingsUI.appSwitcher.adaptiveAppSizingSwitch,
             toolTip: "On by default. Frequently used app icons grow and less-used icons shrink from 0.70x to 1.30x."
+        ))
+    }
+
+    private func addFitIconSizesSetting(to stack: NSStackView) {
+        app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch = settingsSwitch(
+            target: app.switcherCoordinator.optionsController,
+            action: #selector(SwitcherOptionsController.toggleFitIconSizesToAvailableSpace(_:))
+        )
+        app.switcherCoordinator.optionsController.refreshFitIconSizesToAvailableSpaceControl()
+        stack.addArrangedSubview(switchRow(
+            "Resize Icons to Fit Available Space",
+            switchControl: app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch,
+            toolTip: "On by default. Grow the selected collection's icons when space is available, while preserving the number of icons that fit on each row."
         ))
     }
 

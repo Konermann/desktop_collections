@@ -197,6 +197,7 @@ struct AppSettings: Codable {
     var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
     var switcherAdaptiveAppSizing: Bool? = nil
+    var switcherFitIconSizesToAvailableSpace: Bool? = nil
     var switcherUsageTrackingEnabled: Bool? = nil
     var switcherConnectQuickAccessDuplicates: Bool? = nil
     var switcherSearchAllCollections: Bool? = nil

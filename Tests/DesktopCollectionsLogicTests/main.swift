@@ -74,6 +74,7 @@ do {
     try suite.run("switcher displayed rows include everywhere", testSwitcherDisplayedRowsIncludeEverywhere)
     try suite.run("switcher displayed rows use everywhere return row", testSwitcherDisplayedRowsUseEverywhereReturnRow)
     try suite.run("switcher layout scales up without wrapping", testSwitcherLayoutScalesUpWithoutWrapping)
+    try suite.run("switcher layout supports fixed icon sizes", testSwitcherLayoutCanKeepFixedIconSizes)
     try suite.run("switcher layout shrinks before adding rows", testSwitcherLayoutShrinksBeforeAddingRows)
     try suite.run("switcher usage sizing stays bounded", testSwitcherUsageSizingStaysBounded)
     try suite.run("switcher usage tracking stays bounded", testSwitcherUsageTrackingStaysBounded)
