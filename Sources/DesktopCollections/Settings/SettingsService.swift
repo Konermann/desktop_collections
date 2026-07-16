@@ -264,6 +264,10 @@ final class SettingsService {
 
     func setSwitcherFitIconSizesToAvailableSpace(_ isEnabled: Bool) { current.switcherFitIconSizesToAvailableSpace = isEnabled }
 
+    func setSwitcherUsageIconSizeRange(_ range: SwitcherIconSizeRange) {
+        current.switcherUsageIconSizeRange = range.normalized
+    }
+
     func setSwitcherUsageTrackingEnabled(_ isEnabled: Bool) {
         current.switcherUsageTrackingEnabled = isEnabled
     }

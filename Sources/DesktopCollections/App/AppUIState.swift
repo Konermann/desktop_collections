@@ -18,6 +18,7 @@ final class AppSwitcherSettingsUIState {
     var reopenRunningAppsWithoutWindowsSwitch: NSSwitch!
     var adaptiveAppSizingSwitch: NSSwitch!
     var fitIconSizesToAvailableSpaceSwitch: NSSwitch!
+    var usageIconSizeRangeView: SwitcherIconSizeRangeView!
     var connectQuickAccessDuplicatesSwitch: NSSwitch!
     var searchAllCollectionsSwitch: NSSwitch!
     var blocklistPopup: NSPopUpButton!

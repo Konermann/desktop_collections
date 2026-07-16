@@ -116,6 +116,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.automaticallyManageSpacesForCollections == true, "automatic Space management should be on by default")
     try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
     try expect(settings.switcherFitIconSizesToAvailableSpace == true, "switcher screen-fit icon sizing should be on by default")
+    try expect(settings.switcherUsageIconSizeRange == .defaultValue, "usage icon sizing should use the default range")
     try expect(settings.switcherUsageTrackingEnabled == true, "legacy adaptive sizing should keep local usage tracking enabled")
     try expect(settings.switcherSearchAllCollections == true, "switcher search should include every collection by default")
 
@@ -181,6 +182,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     settings.switcherSearchAllCollections = false
     settings.switcherAdaptiveAppSizing = false
     settings.switcherFitIconSizesToAvailableSpace = false
+    settings.switcherUsageIconSizeRange = SwitcherIconSizeRange(minimum: 0.85, maximum: 1.10)
     settings.switcherUsageTrackingEnabled = false
     settings.disabledShortcuts = [.show, .windowSwitcher]
     settings.automaticallyManageSpacesForCollections = true
@@ -196,6 +198,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherSearchAllCollections == true, "settings reset should restore global search")
     try expect(settings.switcherAdaptiveAppSizing == true, "settings reset should restore adaptive sizing")
     try expect(settings.switcherFitIconSizesToAvailableSpace == true, "settings reset should restore screen-fit icon sizing")
+    try expect(settings.switcherUsageIconSizeRange == .defaultValue, "settings reset should restore the default icon range")
     try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
     try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
     try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")

@@ -77,6 +77,7 @@ do {
     try suite.run("switcher layout supports fixed icon sizes", testSwitcherLayoutCanKeepFixedIconSizes)
     try suite.run("switcher layout shrinks before adding rows", testSwitcherLayoutShrinksBeforeAddingRows)
     try suite.run("switcher usage sizing stays bounded", testSwitcherUsageSizingStaysBounded)
+    try suite.run("switcher icon sizing range normalization", testSwitcherIconSizeRangeNormalization)
     try suite.run("switcher usage tracking stays bounded", testSwitcherUsageTrackingStaysBounded)
     try suite.run("usage statistics use pseudonymous bounded keys", testUsageStatisticsUsePseudonymousBoundedKeys)
     try suite.run("usage statistics serialize concurrent updates", testUsageStatisticsLedgerSerializesConcurrentUpdates)

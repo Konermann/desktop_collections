@@ -262,6 +262,7 @@ final class SwitcherRenderingController {
                 emptyLabel.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
                 iconFlow.addSubview(emptyLabel)
             } else {
+                let usageIconSizeRange = app.switcherCoordinator.optionsController.usageIconSizeRange
                 for (index, item) in row.items.enumerated() {
                     let showsOpenWindowAccent = item.showsEverywhereOpenWindowAccent &&
                         (row.isEverywhereRow || item.collectionRole == .everywhereMirror)
@@ -308,9 +309,9 @@ final class SwitcherRenderingController {
                     )
                     let quickAccessRunningScale: CGFloat = row.isEverywhereRow && item.isRunning ? 1.10 : 1
                     let iconScale = min(
-                        SwitcherUsageSizingPolicy.maximumScale,
+                        CGFloat(usageIconSizeRange.maximum),
                         max(
-                            SwitcherUsageSizingPolicy.minimumScale,
+                            CGFloat(usageIconSizeRange.minimum),
                             usageScale * quickAccessRunningScale
                         )
                     )

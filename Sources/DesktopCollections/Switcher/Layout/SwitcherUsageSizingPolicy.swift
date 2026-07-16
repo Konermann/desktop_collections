@@ -1,15 +1,20 @@
 import Foundation
 
 enum SwitcherUsageSizingPolicy {
-    static let minimumScale: CGFloat = 0.70
-    static let maximumScale: CGFloat = 1.30
     static let maximumTrackedApps = 256
     static let countDecayThreshold = 1_000
 
-    static func scale(usageCount: Int, maximumUsageCount: Int) -> CGFloat {
+    static func scale(
+        usageCount: Int,
+        maximumUsageCount: Int,
+        range: SwitcherIconSizeRange = .defaultValue
+    ) -> CGFloat {
         guard maximumUsageCount > 0 else {
             return 1
         }
+        let normalizedRange = range.normalized
+        let minimumScale = CGFloat(normalizedRange.minimum)
+        let maximumScale = CGFloat(normalizedRange.maximum)
         let count = max(0, usageCount)
         let comparisonMaximum = max(maximumUsageCount, 10)
         let normalized = CGFloat(log1p(Double(count)) / log1p(Double(comparisonMaximum)))

@@ -34,7 +34,8 @@ final class SwitcherUsageController {
         let maximum = itemKeys.map { scores[$0] ?? 0 }.max() ?? 0
         return SwitcherUsageSizingPolicy.scale(
             usageCount: usageKey(for: item).map { scores[$0] ?? 0 } ?? 0,
-            maximumUsageCount: maximum
+            maximumUsageCount: maximum,
+            range: app.switcherCoordinator.optionsController.usageIconSizeRange
         )
     }
 
