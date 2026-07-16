@@ -109,6 +109,26 @@ func testLinkRoutingUsesRunningProcessBeforeLaunching() throws {
     )
 }
 
+func testLinkRoutingOnlyChangesMissingDefaultHandlerSchemes() throws {
+    let target = "local.desktopcollections.app"
+    try expect(
+        LinkRoutingPolicy.nextDefaultHandlerScheme(
+            in: ["http", "https"],
+            targetBundleIdentifier: target,
+            currentBundleIdentifiers: ["http": target, "https": target]
+        ) == nil,
+        "a successful HTTP request that updated both web schemes must not trigger a redundant HTTPS request"
+    )
+    try expect(
+        LinkRoutingPolicy.nextDefaultHandlerScheme(
+            in: ["http", "https"],
+            targetBundleIdentifier: target,
+            currentBundleIdentifiers: ["http": target, "https": "org.mozilla.firefox"]
+        ) == "https",
+        "a genuinely missing HTTPS association should still be repaired"
+    )
+}
+
 func testCollectionWindowActions() throws {
     try expect(
         CollectionWindowPolicy.action(

@@ -35,6 +35,7 @@ do {
     try suite.run("browser classifier rejects Chrome web apps", testBrowserApplicationClassifierRejectsChromeWebApps)
     try suite.run("browser classifier accepts full and Parall browsers", testBrowserApplicationClassifierAcceptsFullAndParallBrowsers)
     try suite.run("link routing reuses running process", testLinkRoutingUsesRunningProcessBeforeLaunching)
+    try suite.run("link routing changes only missing default schemes", testLinkRoutingOnlyChangesMissingDefaultHandlerSchemes)
     try suite.run("collection window actions", testCollectionWindowActions)
     try suite.run("collection window shortcuts", testCollectionWindowShortcuts)
     try suite.run("collection window placement is informational", testCollectionWindowPlacementIsInformational)

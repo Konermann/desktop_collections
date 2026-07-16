@@ -22,6 +22,14 @@ enum LinkRoutingPolicy {
         hasRunningApplication ? .runningProcess : .launchApplication
     }
 
+    static func nextDefaultHandlerScheme(
+        in schemes: [String],
+        targetBundleIdentifier: String,
+        currentBundleIdentifiers: [String: String]
+    ) -> String? {
+        schemes.first { currentBundleIdentifiers[$0] != targetBundleIdentifier }
+    }
+
     static func preferredCandidate(
         from candidates: [LinkBrowserCandidate],
         preferredFamily: String?,

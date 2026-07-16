@@ -10,6 +10,7 @@ struct LinkRoutingControlState {
 final class LinkRoutingController: NSObject {
     private unowned let app: AppCoordinator
     lazy var resolver = LinkBrowserResolver(app: app)
+    private let defaultHandlerService = DefaultWebHandlerService()
     private var pendingURLs: [URL] = []
     private var isPrepared = false
     private var isChangingDefaultHandler = false
@@ -20,6 +21,7 @@ final class LinkRoutingController: NSObject {
 
     func prepareForRuntime() {
         isPrepared = true
+        defaultHandlerService.register(Bundle.main.bundleURL)
         migrateLegacyDefaultHandlersIfNeeded()
         app.linkRoutingSettingsController.refreshControls()
         guard !pendingURLs.isEmpty else {
@@ -48,12 +50,14 @@ final class LinkRoutingController: NSObject {
     }
 
     func controlState() -> LinkRoutingControlState {
-        let httpIsDesktopCollections = defaultHandler(for: "http").map {
-            resolver.isCurrentDesktopCollections($0)
-        } ?? false
-        let httpsIsDesktopCollections = defaultHandler(for: "https").map {
-            resolver.isCurrentDesktopCollections($0)
-        } ?? false
+        let httpIsDesktopCollections = defaultHandlerService.isDefaultHandler(
+            Bundle.main.bundleURL,
+            for: "http"
+        )
+        let httpsIsDesktopCollections = defaultHandlerService.isDefaultHandler(
+            Bundle.main.bundleURL,
+            for: "https"
+        )
         let statusText: String
         if httpIsDesktopCollections && httpsIsDesktopCollections {
             statusText = "Active. New web links follow the browser preference of the selected collection."
@@ -360,7 +364,11 @@ final class LinkRoutingController: NSObject {
 
     private func migrateLegacyDefaultHandlersIfNeeded() {
         let hasLegacyHandler = ["http", "https"].contains { scheme in
-            defaultHandler(for: scheme).map(resolver.isLegacyDesktopCollections) ?? false
+            let identifierIsLegacy = defaultHandlerService.defaultBundleIdentifier(for: scheme).map {
+                resolver.isLegacyDesktopCollections(bundleIdentifier: $0)
+            } ?? false
+            let URLIsLegacy = defaultHandler(for: scheme).map(resolver.isLegacyDesktopCollections) ?? false
+            return identifierIsLegacy || URLIsLegacy
         }
         guard hasLegacyHandler else {
             return
@@ -405,27 +413,8 @@ final class LinkRoutingController: NSObject {
     private func setDefaultHandlers(to applicationURL: URL, completion: @escaping (Error?) -> Void) {
         isChangingDefaultHandler = true
         app.linkRoutingSettingsController.refreshControls()
-        NSWorkspace.shared.setDefaultApplication(
-            at: applicationURL,
-            toOpenURLsWithScheme: "http"
-        ) { [weak self] httpError in
-            guard let self else {
-                return
-            }
-            guard httpError == nil else {
-                DispatchQueue.main.async {
-                    self.finishChangingDefaultHandler(error: httpError, completion: completion)
-                }
-                return
-            }
-            NSWorkspace.shared.setDefaultApplication(
-                at: applicationURL,
-                toOpenURLsWithScheme: "https"
-            ) { [weak self] httpsError in
-                DispatchQueue.main.async {
-                    self?.finishChangingDefaultHandler(error: httpsError, completion: completion)
-                }
-            }
+        defaultHandlerService.setDefaultHandlers(to: applicationURL) { [weak self] error in
+            self?.finishChangingDefaultHandler(error: error, completion: completion)
         }
     }
 
@@ -436,9 +425,7 @@ final class LinkRoutingController: NSObject {
     }
 
     private func defaultHandler(for scheme: String) -> URL? {
-        URL(string: "\(scheme)://desktopcollections.invalid").flatMap {
-            NSWorkspace.shared.urlForApplication(toOpen: $0)
-        }
+        defaultHandlerService.defaultApplicationURL(for: scheme)
     }
 
 }

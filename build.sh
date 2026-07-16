@@ -9,12 +9,19 @@ CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 MODULE_CACHE_DIR="$BUILD_DIR/ModuleCache"
+STAGED_EXECUTABLE="$BUILD_DIR/.desktop-collections-executable.$$"
+STAGED_INFO_PLIST="$BUILD_DIR/.desktop-collections-info.$$"
 DEFAULT_CODESIGN_IDENTITY="Desktop Collections Local Code Signing"
 LEGACY_CODESIGN_IDENTITY="SpaceSets Local Code Signing"
 LOCAL_CODESIGN_IDENTITY_FILE="$ROOT_DIR/.desktop-collections-codesign-identity"
 
-rm -rf "$APP_DIR" "$LEGACY_APP_DIR"
-mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$MODULE_CACHE_DIR"
+cleanup() {
+  rm -f "$STAGED_EXECUTABLE" "$STAGED_INFO_PLIST"
+}
+trap cleanup EXIT HUP INT TERM
+
+rm -rf "$LEGACY_APP_DIR"
+mkdir -p "$BUILD_DIR" "$MODULE_CACHE_DIR"
 
 swift_sources=$(find "$ROOT_DIR/Sources/DesktopCollections" -name "*.swift" -print | sort)
 
@@ -26,10 +33,13 @@ swiftc \
   -framework Carbon \
   -framework ServiceManagement \
   -framework SwiftUI \
-  -o "$MACOS_DIR/Desktop Collections" \
+  -o "$STAGED_EXECUTABLE" \
   $swift_sources
 
-cp "$ROOT_DIR/Resources/DesktopCollections-Info.plist" "$CONTENTS_DIR/Info.plist"
+cp "$ROOT_DIR/Resources/DesktopCollections-Info.plist" "$STAGED_INFO_PLIST"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+mv -f "$STAGED_EXECUTABLE" "$MACOS_DIR/Desktop Collections"
+mv -f "$STAGED_INFO_PLIST" "$CONTENTS_DIR/Info.plist"
 chmod +x "$MACOS_DIR/Desktop Collections"
 
 codesign_identity="${DESKTOP_COLLECTIONS_CODESIGN_IDENTITY:-}"

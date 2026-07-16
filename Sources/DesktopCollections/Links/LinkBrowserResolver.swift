@@ -225,10 +225,18 @@ final class LinkBrowserResolver {
         return Bundle(url: candidateURL)?.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
+    func isCurrentDesktopCollections(bundleIdentifier: String) -> Bool {
+        bundleIdentifier == Bundle.main.bundleIdentifier
+    }
+
     func isLegacyDesktopCollections(_ applicationURL: URL) -> Bool {
         let candidateURL = applicationURL.standardizedFileURL
         return Bundle(url: candidateURL)?.bundleIdentifier == Self.legacyBundleIdentifier ||
             candidateURL.lastPathComponent == Self.legacyAppBundleName
+    }
+
+    func isLegacyDesktopCollections(bundleIdentifier: String) -> Bool {
+        bundleIdentifier == Self.legacyBundleIdentifier
     }
 
     private func automaticCandidates(for configuration: DesktopConfiguration) -> [LinkBrowserResolution] {
