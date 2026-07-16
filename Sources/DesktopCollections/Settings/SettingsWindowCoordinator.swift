@@ -19,6 +19,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
             defer: false
         )
         app.window.title = "Desktop Collections"
+        app.window.collectionBehavior = [.moveToActiveSpace]
         app.window.contentMinSize = SettingsWindowMetrics.minimumContentSize
         app.window.isReleasedWhenClosed = false
         app.window.delegate = self
