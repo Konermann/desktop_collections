@@ -115,7 +115,8 @@ func testCollectionWindowActions() throws {
             isEnabled: false,
             hasRunningApplication: true,
             windowPresence: .absent,
-            hasVisibleWindow: true
+            hasVisibleWindow: true,
+            context: .appSwitcher
         ) == .standardApplication,
         "the existing browser mode should keep normal app activation"
     )
@@ -124,7 +125,8 @@ func testCollectionWindowActions() throws {
             isEnabled: true,
             hasRunningApplication: false,
             windowPresence: .absent,
-            hasVisibleWindow: false
+            hasVisibleWindow: false,
+            context: .appSwitcher
         ) == .launchApplication,
         "a stopped shared browser should launch once"
     )
@@ -133,16 +135,18 @@ func testCollectionWindowActions() throws {
             isEnabled: true,
             hasRunningApplication: true,
             windowPresence: .absent,
-            hasVisibleWindow: true
-        ) == .reuseWindow,
-        "a visible browser should be reused even when its desktop is outside the selected collection"
+            hasVisibleWindow: true,
+            context: .appSwitcher
+        ) == .createWindow,
+        "an app absent from the selected collection should create a collection window even when another window is visible"
     )
     try expect(
         CollectionWindowPolicy.action(
             isEnabled: true,
             hasRunningApplication: true,
             windowPresence: .absent,
-            hasVisibleWindow: false
+            hasVisibleWindow: false,
+            context: .appSwitcher
         ) == .createWindow,
         "a shared browser should create a window only when no browser window is visible"
     )
@@ -151,9 +155,20 @@ func testCollectionWindowActions() throws {
             isEnabled: true,
             hasRunningApplication: true,
             windowPresence: .present,
-            hasVisibleWindow: true
+            hasVisibleWindow: true,
+            context: .appSwitcher
         ) == .reuseWindow,
         "a browser window already on the collection should be reused"
+    )
+    try expect(
+        CollectionWindowPolicy.action(
+            isEnabled: true,
+            hasRunningApplication: true,
+            windowPresence: .absent,
+            hasVisibleWindow: true,
+            context: .linkRouting
+        ) == .reuseWindow,
+        "link routing should retain its visible-window fallback"
     )
 
     let visibleWrongCollection: Set<WindowID> = [4]

@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import Foundation
 
 struct CollectionWindowSwitcherPlan {
@@ -17,8 +16,8 @@ struct CollectionVisibleWindowFocusResult {
 }
 
 final class CollectionWindowController {
-    private static let newWindowKeyCode = CGKeyCode(45)
     private unowned let app: AppCoordinator
+    private let inputSender = ApplicationInputSender()
     private let windowFocusService = ApplicationWindowFocusService()
     private let pollInterval: TimeInterval = 0.04
 
@@ -45,7 +44,12 @@ final class CollectionWindowController {
             isEnabled: true,
             hasRunningApplication: application != nil,
             windowPresence: presence,
-            hasVisibleWindow: hasVisibleWindow
+            hasVisibleWindow: hasVisibleWindow,
+            context: .appSwitcher
+        )
+        spacesetsDebugLog(
+            "planned collection app window name=\(item.name) collection=\(configuration.name) action=\(action) presence=\(presence) visible=\(hasVisibleWindow)",
+            category: "CollectionWindows"
         )
         return CollectionWindowSwitcherPlan(
             action: action,
@@ -169,7 +173,7 @@ final class CollectionWindowController {
             for: application,
             context: context
         )
-        guard postNewWindowShortcut(for: application, appName: appName) else {
+        guard inputSender.postNewWindowShortcut(for: application, appName: appName) else {
             return false
         }
 
@@ -202,27 +206,108 @@ final class CollectionWindowController {
                 completion(false)
                 return
             }
-            completion(
-                focusExistingWindow(for: application, in: plan.configuration) ||
-                    application.activate(options: [])
+            reuseOrCreateWindow(
+                for: application,
+                plan: plan,
+                completion: completion
             )
         case .createWindow:
             guard let application = plan.application else {
                 completion(launch(plan))
                 return
             }
-            let requested = openNewWindow(
-                appName: plan.appName,
-                application: application,
-                configuration: plan.configuration,
-                urls: [],
+            createWindowUnlessPresent(
+                for: application,
+                plan: plan,
                 completion: completion
             )
-            if !requested {
-                completion(false)
-            }
         case .launchApplication:
             completion(launch(plan))
+        }
+    }
+
+    private func reuseOrCreateWindow(
+        for application: NSRunningApplication,
+        plan: CollectionWindowSwitcherPlan,
+        completion: @escaping (Bool) -> Void
+    ) {
+        if focusExistingWindow(for: application, in: plan.configuration) {
+            completion(true)
+            return
+        }
+
+        let presence = windowPresence(for: application, in: plan.configuration)
+        if presence == .present {
+            completion(application.activate(options: []))
+            return
+        }
+        if presence == .absent {
+            spacesetsDebugLog(
+                "collection app reuse became create name=\(plan.appName) collection=\(plan.configuration.name) presence=\(presence)",
+                category: "CollectionWindows"
+            )
+            requestNewWindow(
+                for: application,
+                plan: plan,
+                completion: completion
+            )
+            return
+        }
+
+        let visibleWindow = focusPreferredVisibleWindow(
+            for: application,
+            in: plan.configuration
+        )
+        if visibleWindow.didFocus {
+            completion(true)
+            return
+        }
+        if visibleWindow.hasVisibleWindow == true {
+            completion(application.activate(options: []))
+            return
+        }
+
+        spacesetsDebugLog(
+            "collection app reuse became create name=\(plan.appName) collection=\(plan.configuration.name) presence=\(presence)",
+            category: "CollectionWindows"
+        )
+        requestNewWindow(
+            for: application,
+            plan: plan,
+            completion: completion
+        )
+    }
+
+    private func createWindowUnlessPresent(
+        for application: NSRunningApplication,
+        plan: CollectionWindowSwitcherPlan,
+        completion: @escaping (Bool) -> Void
+    ) {
+        if focusExistingWindow(for: application, in: plan.configuration) {
+            completion(true)
+            return
+        }
+        requestNewWindow(
+            for: application,
+            plan: plan,
+            completion: completion
+        )
+    }
+
+    private func requestNewWindow(
+        for application: NSRunningApplication,
+        plan: CollectionWindowSwitcherPlan,
+        completion: @escaping (Bool) -> Void
+    ) {
+        let requested = openNewWindow(
+            appName: plan.appName,
+            application: application,
+            configuration: plan.configuration,
+            urls: [],
+            completion: completion
+        )
+        if !requested {
+            completion(false)
         }
     }
 
@@ -354,7 +439,7 @@ final class CollectionWindowController {
             completion(true)
             return
         }
-        guard postURLInCurrentTab(firstURL, to: application.processIdentifier) else {
+        guard inputSender.postURLInCurrentTab(firstURL, to: application.processIdentifier) else {
             completion(false)
             return
         }
@@ -378,64 +463,4 @@ final class CollectionWindowController {
         }
     }
 
-    private func postNewWindowShortcut(
-        for application: NSRunningApplication,
-        appName: String
-    ) -> Bool {
-        let shortcut = CollectionWindowPolicy.newWindowShortcut(
-            bundleIdentifier: application.bundleIdentifier,
-            appName: appName
-        )
-        let flags: CGEventFlags = shortcut == .commandShiftN ?
-            [.maskCommand, .maskShift] : .maskCommand
-        return postKey(Self.newWindowKeyCode, flags: flags, to: application.processIdentifier)
-    }
-
-    private func postURLInCurrentTab(_ url: URL, to processID: pid_t) -> Bool {
-        guard postKey(CGKeyCode(37), flags: .maskCommand, to: processID),
-              postText(url.absoluteString, to: processID) else {
-            return false
-        }
-        return postKey(CGKeyCode(36), flags: [], to: processID)
-    }
-
-    private func postKey(
-        _ keyCode: CGKeyCode,
-        flags: CGEventFlags,
-        to processID: pid_t
-    ) -> Bool {
-        let source = CGEventSource(stateID: .combinedSessionState)
-        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
-            return false
-        }
-        keyDown.flags = flags
-        keyUp.flags = flags
-        keyDown.postToPid(processID)
-        keyUp.postToPid(processID)
-        return true
-    }
-
-    private func postText(_ text: String, to processID: pid_t) -> Bool {
-        let characters = Array(text.utf16)
-        guard !characters.isEmpty,
-              let event = CGEvent(
-                  keyboardEventSource: CGEventSource(stateID: .combinedSessionState),
-                  virtualKey: CGKeyCode(0),
-                  keyDown: true
-              ) else {
-            return false
-        }
-        characters.withUnsafeBufferPointer { buffer in
-            guard let baseAddress = buffer.baseAddress else {
-                return
-            }
-            event.keyboardSetUnicodeString(
-                stringLength: buffer.count,
-                unicodeString: baseAddress
-            )
-        }
-        event.postToPid(processID)
-        return true
-    }
 }

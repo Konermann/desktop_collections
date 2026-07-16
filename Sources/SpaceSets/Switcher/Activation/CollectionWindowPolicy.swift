@@ -12,12 +12,18 @@ enum CollectionWindowShortcut: Equatable {
     case commandShiftN
 }
 
+enum CollectionWindowActivationContext {
+    case appSwitcher
+    case linkRouting
+}
+
 enum CollectionWindowPolicy {
     static func action(
         isEnabled: Bool,
         hasRunningApplication: Bool,
         windowPresence: SwitcherCollectionWindowPresence,
-        hasVisibleWindow: Bool
+        hasVisibleWindow: Bool,
+        context: CollectionWindowActivationContext
     ) -> CollectionWindowAction {
         guard isEnabled else {
             return .standardApplication
@@ -30,7 +36,7 @@ enum CollectionWindowPolicy {
         case .present:
             return .reuseWindow
         case .absent:
-            return hasVisibleWindow ? .reuseWindow : .createWindow
+            return context == .linkRouting && hasVisibleWindow ? .reuseWindow : .createWindow
         case .unknown:
             return hasVisibleWindow ? .reuseWindow : .createWindow
         }

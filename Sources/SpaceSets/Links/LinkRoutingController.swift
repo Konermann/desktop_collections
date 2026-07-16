@@ -188,7 +188,8 @@ final class LinkRoutingController: NSObject {
             isEnabled: true,
             hasRunningApplication: true,
             windowPresence: presence,
-            hasVisibleWindow: hasVisibleWindow
+            hasVisibleWindow: hasVisibleWindow,
+            context: .linkRouting
         )
 
         if action == .createWindow {
