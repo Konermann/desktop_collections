@@ -2,11 +2,11 @@ import Carbon
 import Foundation
 
 struct HotKeyShortcutSet {
-    var previous: KeyboardShortcut
-    var next: KeyboardShortcut
-    var show: KeyboardShortcut
-    var restore: KeyboardShortcut
-    var windowSwitcher: KeyboardShortcut
+    var previous: KeyboardShortcut?
+    var next: KeyboardShortcut?
+    var show: KeyboardShortcut?
+    var restore: KeyboardShortcut?
+    var windowSwitcher: KeyboardShortcut?
 }
 
 final class HotKeyManager {
@@ -67,13 +67,16 @@ final class HotKeyManager {
     func register(shortcuts: HotKeyShortcutSet) -> Bool {
         unregister()
 
-        let statuses = [
-            register(shortcuts.previous, for: .previousCollection),
-            register(shortcuts.next, for: .nextCollection),
-            register(shortcuts.show, for: .showWindow),
-            register(shortcuts.restore, for: .restoreCollection),
-            register(shortcuts.windowSwitcher, for: .windowSwitcher)
+        let shortcutsByHotKey: [(KeyboardShortcut?, RegisteredHotKey)] = [
+            (shortcuts.previous, .previousCollection),
+            (shortcuts.next, .nextCollection),
+            (shortcuts.show, .showWindow),
+            (shortcuts.restore, .restoreCollection),
+            (shortcuts.windowSwitcher, .windowSwitcher)
         ]
+        let statuses = shortcutsByHotKey.compactMap { shortcut, hotKey in
+            shortcut.map { register($0, for: hotKey) }
+        }
         return statuses.allSatisfy { $0 == noErr }
     }
 

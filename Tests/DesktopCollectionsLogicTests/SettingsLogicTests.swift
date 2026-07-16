@@ -91,6 +91,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     let json = """
     {
       "selectedConfigurationID": "\(configurationID.uuidString)",
+      "disabledShortcuts": ["show"],
       "configurations": [
         {
           "id": "\(configurationID.uuidString)",
@@ -108,6 +109,7 @@ func testSettingsDefaultsAreBackfilled() throws {
 
     try expect(settings.windowSwitcherShortcut == .defaultWindowSwitcher, "legacy window switcher shortcut should default to Option+Tab")
     try expect(settings.restoreShortcut == .defaultRestore, "restore shortcut should be backfilled")
+    try expect(settings.disabledShortcuts == [.show], "explicitly disabled shortcuts should survive default backfilling")
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
     try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
@@ -180,6 +182,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     settings.switcherAdaptiveAppSizing = false
     settings.switcherFitIconSizesToAvailableSpace = false
     settings.switcherUsageTrackingEnabled = false
+    settings.disabledShortcuts = [.show, .windowSwitcher]
     settings.automaticallyManageSpacesForCollections = true
     settings.previousShortcut = KeyboardShortcut(keyCode: 0, modifierRawValue: 0, keyName: "A")
 
@@ -196,6 +199,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
     try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
     try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
+    try expect(settings.disabledShortcuts == nil, "settings reset should re-enable default shortcuts")
 
     let factorySettings = SettingsReset.factorySettings(displays: [display("m1")])
     try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
@@ -347,6 +351,17 @@ func testSettingsServiceShortcutConflicts() throws {
         throw TestFailure(description: "active shortcut duplicates should be rejected")
     } catch SettingsMutationError.duplicateShortcut {
     }
+
+    service.disableShortcut(.previous)
+    try expect(service.shortcut(for: .previous) == nil, "disabled shortcuts should not resolve to their defaults")
+    try expect(
+        !service.activeShortcuts().contains(.defaultPrevious),
+        "disabled shortcuts should not be included among registered shortcuts"
+    )
+
+    try service.setShortcut(.defaultPrevious, for: .previous)
+    try expect(service.shortcut(for: .previous) == .defaultPrevious, "assigning a shortcut should re-enable it")
+    try expect(service.current.disabledShortcuts == nil, "re-enabling the last disabled shortcut should clean up stored state")
 
 }
 

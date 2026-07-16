@@ -1,34 +1,5 @@
 import Foundation
 
-enum SettingsMutationError: Error, Equatable {
-    case cannotRemoveLastCollection
-    case invalidCollectionIndex
-    case invalidCollectionKey
-    case duplicateShortcut
-}
-
-enum ShortcutKind {
-    case previous
-    case next
-    case show
-    case restore
-    case windowSwitcher
-}
-
-struct SwitcherAppRemovalResult: Equatable {
-    var collectionAssignments = 0
-    var windowPolicies = 0
-    var hiddenEntries = 0
-    var displayNames = 0
-    var browserOverrides = 0
-    var legacyUsageEntries = 0
-
-    var removedReferenceCount: Int {
-        collectionAssignments + windowPolicies + hiddenEntries + displayNames +
-            browserOverrides + legacyUsageEntries
-    }
-}
-
 final class SettingsService {
     private let store: SettingsStore
     var current: AppSettings
@@ -240,17 +211,35 @@ final class SettingsService {
         case .windowSwitcher:
             current.windowSwitcherShortcut = shortcut
         }
+        current.disabledShortcuts?.removeAll { $0 == kind }
+        if current.disabledShortcuts?.isEmpty == true {
+            current.disabledShortcuts = nil
+        }
+    }
+
+    func disableShortcut(_ kind: ShortcutKind) {
+        var disabled = Set(current.disabledShortcuts ?? [])
+        disabled.insert(kind)
+        current.disabledShortcuts = ShortcutKind.allCases.filter(disabled.contains)
+    }
+
+    func shortcut(for kind: ShortcutKind) -> KeyboardShortcut? {
+        guard !(current.disabledShortcuts ?? []).contains(kind) else {
+            return nil
+        }
+
+        switch kind {
+        case .previous: return current.previousShortcut ?? .defaultPrevious
+        case .next: return current.nextShortcut ?? .defaultNext
+        case .show: return current.showShortcut ?? .defaultShow
+        case .restore: return current.restoreShortcut ?? .defaultRestore
+        case .windowSwitcher: return current.windowSwitcherShortcut ?? .defaultWindowSwitcher
+        }
     }
 
     func activeShortcuts(excluding excludedKind: ShortcutKind? = nil) -> [KeyboardShortcut] {
-        [
-            (.previous, current.previousShortcut ?? .defaultPrevious),
-            (.next, current.nextShortcut ?? .defaultNext),
-            (.show, current.showShortcut ?? .defaultShow),
-            (.restore, current.restoreShortcut ?? .defaultRestore),
-            (.windowSwitcher, current.windowSwitcherShortcut ?? .defaultWindowSwitcher)
-        ].compactMap { kind, shortcut in
-            kind == excludedKind ? nil : shortcut
+        ShortcutKind.allCases.compactMap { kind in
+            kind == excludedKind ? nil : shortcut(for: kind)
         }
     }
 

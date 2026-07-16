@@ -80,7 +80,7 @@ final class SwitcherInputSelectionController {
             return false
         }
 
-        if app.hotKeyCoordinator.currentWindowSwitcherShortcut.matches(event),
+        if app.hotKeyCoordinator.currentWindowSwitcherShortcut?.matches(event) == true,
            ProcessInfo.processInfo.systemUptime < app.switcherCoordinator.suppressShortcutKeyUntil {
             return true
         }

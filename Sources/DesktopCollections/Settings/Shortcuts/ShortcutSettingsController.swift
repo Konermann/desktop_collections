@@ -90,6 +90,14 @@ final class ShortcutSettingsController {
         app.settingsService.activeShortcuts().filter { $0 != excludedShortcut }
     }
 
+    func disableShortcut(_ kind: ShortcutKind) -> Bool {
+        app.settingsService.disableShortcut(kind)
+        app.saveSettings()
+        app.hotKeyCoordinator.registerHotKeys()
+        app.setStatus("\(kind.statusName) shortcut disabled.")
+        return true
+    }
+
     func refreshShortcutFields() {
         guard app.settingsUI.previousShortcutField != nil,
               app.settingsUI.nextShortcutField != nil,
@@ -111,27 +119,32 @@ final class ShortcutSettingsController {
         stack.addArrangedSubview(sectionTitle("Keyboard Shortcuts"))
 
         app.settingsUI.previousShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that switches to the previous desktop collection."
+            toolTip: "Set the shortcut that switches to the previous desktop collection.",
+            kind: .previous
         ) { [weak self] shortcut in
             self?.setShortcut(shortcut, forPrevious: true) ?? false
         }
         app.settingsUI.nextShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that switches to the next desktop collection."
+            toolTip: "Set the shortcut that switches to the next desktop collection.",
+            kind: .next
         ) { [weak self] shortcut in
             self?.setShortcut(shortcut, forPrevious: false) ?? false
         }
         app.settingsUI.restoreShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that restores the active collection's desktop assignments."
+            toolTip: "Set the shortcut that restores the active collection's desktop assignments.",
+            kind: .restore
         ) { [weak self] shortcut in
             self?.setRestoreShortcut(shortcut) ?? false
         }
         app.settingsUI.showShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that shows or hides the Desktop Collections settings window."
+            toolTip: "Set the shortcut that shows or hides the Desktop Collections settings window.",
+            kind: .show
         ) { [weak self] shortcut in
             self?.setShowShortcut(shortcut) ?? false
         }
         app.settingsUI.windowSwitcherShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that opens the Desktop Collections app switcher."
+            toolTip: "Set the shortcut that opens the Desktop Collections app switcher.",
+            kind: .windowSwitcher
         ) { [weak self] shortcut in
             self?.setWindowSwitcherShortcut(shortcut) ?? false
         }
@@ -156,10 +169,11 @@ final class ShortcutSettingsController {
 
     private func makeShortcutField(
         toolTip: String,
+        kind: ShortcutKind,
         onChange: @escaping (KeyboardShortcut) -> Bool
     ) -> ShortcutField {
         let field = shortcutField()
-        field.toolTip = toolTip
+        field.toolTip = "\(toolTip) Press Delete or Backspace to disable it."
         field.onBeginRecording = { [weak self] in
             self?.app.hotKeyCoordinator.unregisterHotKeys()
         }
@@ -168,6 +182,9 @@ final class ShortcutSettingsController {
             self?.refreshShortcutFields()
         }
         field.onShortcutChanged = onChange
+        field.onShortcutCleared = { [weak self] in
+            self?.disableShortcut(kind) ?? false
+        }
         return field
     }
 
@@ -175,7 +192,7 @@ final class ShortcutSettingsController {
         _ definitions: [(title: String, symbol: String, field: ShortcutField)]
     ) -> NSGridView {
         let nameColumnWidth: CGFloat = 250
-        let fieldColumnWidth: CGFloat = 220
+        let fieldColumnWidth: CGFloat = 254
         let columnSpacing: CGFloat = 24
         let grid = NSGridView()
         grid.rowSpacing = 12
@@ -186,7 +203,7 @@ final class ShortcutSettingsController {
         for definition in definitions {
             grid.addRow(with: [
                 shortcutNameView(title: definition.title, symbol: definition.symbol),
-                definition.field
+                shortcutControl(for: definition.field)
             ])
         }
         grid.column(at: 0).xPlacement = .leading
@@ -197,6 +214,23 @@ final class ShortcutSettingsController {
         grid.setContentHuggingPriority(.required, for: .horizontal)
         grid.setContentCompressionResistancePriority(.required, for: .horizontal)
         return grid
+    }
+
+    private func shortcutControl(for field: ShortcutField) -> NSView {
+        let row = horizontalRow()
+        let clearButton = NSButton(
+            image: NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: "Disable shortcut") ?? NSImage(),
+            target: field,
+            action: #selector(ShortcutField.clearShortcut(_:))
+        )
+        clearButton.bezelStyle = .shadowlessSquare
+        clearButton.isBordered = false
+        clearButton.toolTip = "Disable this shortcut."
+        clearButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        clearButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        row.addArrangedSubview(field)
+        row.addArrangedSubview(clearButton)
+        return row
     }
 
     private func makeDirectCollectionShortcutRow() -> NSView {

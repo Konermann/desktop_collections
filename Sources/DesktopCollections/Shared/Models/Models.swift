@@ -188,6 +188,7 @@ struct AppSettings: Codable {
     var showShortcut: KeyboardShortcut? = nil
     var restoreShortcut: KeyboardShortcut? = nil
     var windowSwitcherShortcut: KeyboardShortcut? = nil
+    var disabledShortcuts: [ShortcutKind]? = nil
     var switcherBlocklist: [SwitcherBlockedApp]? = nil
     var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
     var switcherWindowPerCollectionApps: [SwitcherKnownApp]? = nil

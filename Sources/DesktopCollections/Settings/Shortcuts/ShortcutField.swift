@@ -4,6 +4,7 @@ final class ShortcutField: NSTextField {
     var onBeginRecording: (() -> Void)?
     var onEndRecording: (() -> Void)?
     var onShortcutChanged: ((KeyboardShortcut) -> Bool)?
+    var onShortcutCleared: (() -> Bool)?
     private var committedValue = ""
     private var isRecording = false
 
@@ -40,6 +41,10 @@ final class ShortcutField: NSTextField {
             cancelRecording()
             return
         }
+        if event.keyCode == 51 || event.keyCode == 117 {
+            clearShortcut(nil)
+            return
+        }
 
         guard let shortcut = KeyboardShortcut.from(event: event) else {
             NSSound.beep()
@@ -56,11 +61,23 @@ final class ShortcutField: NSTextField {
         window?.makeFirstResponder(nil)
     }
 
-    func setShortcut(_ shortcut: KeyboardShortcut) {
-        committedValue = shortcut.displayName
+    func setShortcut(_ shortcut: KeyboardShortcut?) {
+        committedValue = shortcut?.displayName ?? "None"
         if !isRecording {
             stringValue = committedValue
         }
+    }
+
+    @objc func clearShortcut(_ sender: Any?) {
+        guard onShortcutCleared?() == true else {
+            cancelRecording()
+            return
+        }
+
+        committedValue = "None"
+        stringValue = committedValue
+        endRecording(restoreCommittedValue: false)
+        window?.makeFirstResponder(nil)
     }
 
     private func configure() {

@@ -7,6 +7,7 @@ enum SettingsReset {
         settings.showShortcut = .defaultShow
         settings.restoreShortcut = .defaultRestore
         settings.windowSwitcherShortcut = .defaultWindowSwitcher
+        settings.disabledShortcuts = nil
         settings.switcherAutoHighlight = false
         settings.switcherApplyCollectionWhileBrowsing = false
         settings.switcherHideEveryCollectionAppsInViewer = true

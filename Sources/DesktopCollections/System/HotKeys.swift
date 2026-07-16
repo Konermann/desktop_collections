@@ -87,24 +87,24 @@ final class HotKeyCoordinator {
         )
     }
 
-    var currentPreviousShortcut: KeyboardShortcut {
-        app.settings.previousShortcut ?? .defaultPrevious
+    var currentPreviousShortcut: KeyboardShortcut? {
+        app.settingsService.shortcut(for: .previous)
     }
 
-    var currentNextShortcut: KeyboardShortcut {
-        app.settings.nextShortcut ?? .defaultNext
+    var currentNextShortcut: KeyboardShortcut? {
+        app.settingsService.shortcut(for: .next)
     }
 
-    var currentShowShortcut: KeyboardShortcut {
-        app.settings.showShortcut ?? .defaultShow
+    var currentShowShortcut: KeyboardShortcut? {
+        app.settingsService.shortcut(for: .show)
     }
 
-    var currentRestoreShortcut: KeyboardShortcut {
-        app.settings.restoreShortcut ?? .defaultRestore
+    var currentRestoreShortcut: KeyboardShortcut? {
+        app.settingsService.shortcut(for: .restore)
     }
 
-    var currentWindowSwitcherShortcut: KeyboardShortcut {
-        app.settings.windowSwitcherShortcut ?? .defaultWindowSwitcher
+    var currentWindowSwitcherShortcut: KeyboardShortcut? {
+        app.settingsService.shortcut(for: .windowSwitcher)
     }
 
     var isEditingShortcut: Bool {
