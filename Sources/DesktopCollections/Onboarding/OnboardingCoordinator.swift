@@ -18,6 +18,9 @@ final class OnboardingCoordinator: NSObject, NSWindowDelegate {
                 return
             }
             NSWorkspace.shared.open(url)
+        },
+        onOpenKeyboardSettings: { [weak self] in
+            self?.app.systemController.openMissionControlShortcutSettings(nil)
         }
     )
 
@@ -45,7 +48,7 @@ final class OnboardingCoordinator: NSObject, NSWindowDelegate {
 
     private func buildWindow() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: 610),
+            contentRect: NSRect(x: 0, y: 0, width: 680, height: 720),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
@@ -64,15 +67,18 @@ private final class OnboardingViewModel: ObservableObject {
     let onContinue: (OnboardingChoices) -> Void
     let onQuit: () -> Void
     let onOpenPrivacy: () -> Void
+    let onOpenKeyboardSettings: () -> Void
 
     init(
         onContinue: @escaping (OnboardingChoices) -> Void,
         onQuit: @escaping () -> Void,
-        onOpenPrivacy: @escaping () -> Void
+        onOpenPrivacy: @escaping () -> Void,
+        onOpenKeyboardSettings: @escaping () -> Void
     ) {
         self.onContinue = onContinue
         self.onQuit = onQuit
         self.onOpenPrivacy = onOpenPrivacy
+        self.onOpenKeyboardSettings = onOpenKeyboardSettings
     }
 }
 
@@ -82,6 +88,8 @@ private struct OnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             header
+            Divider()
+            missionControlSetup
             Divider()
             Text("Choose what Desktop Collections may set up")
                 .font(.headline)
@@ -130,7 +138,7 @@ private struct OnboardingView: View {
             }
         }
         .padding(28)
-        .frame(minWidth: 660, minHeight: 610)
+        .frame(minWidth: 680, minHeight: 720)
     }
 
     private var header: some View {
@@ -146,6 +154,20 @@ private struct OnboardingView: View {
                 Text("Keep one coordinated desktop collection across all of your displays.")
                     .font(.title3)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var missionControlSetup: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Required macOS shortcut setup")
+                .font(.headline)
+            Text("Create the needed desktops first. Then open Keyboard Settings, choose Keyboard Shortcuts > Mission Control, and enable every Switch to Desktop entry. Use Control+1 through Control+0 for Desktops 1-10 and add Option for Desktops 11-20.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: model.onOpenKeyboardSettings) {
+                Label("Open Keyboard Settings", systemImage: "keyboard")
             }
         }
     }

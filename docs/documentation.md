@@ -30,6 +30,8 @@ All shortcuts can be changed or disabled from Shortcuts.
 
 Desktop Collections sends the configured Mission Control shortcuts rapidly enough to change coordinated displays together. macOS does not provide a public API for assigning native Spaces to displays.
 
+Before collection switching can work, enable the matching numbered shortcuts in **System Settings > Keyboard > Keyboard Shortcuts > Mission Control**. Enable every **Switch to Desktop** entry used by your collections. Desktops 1 through 10 use Control+1 through Control+0; Desktops 11 through 20 use Control+Option+1 through Control+Option+0. General settings includes a button that opens the Keyboard pane.
+
 ## App Switcher
 
 Option+Tab opens apps grouped by collection. The active collection is centered; neighboring collections appear above and below. Quick Access is independent membership, so an app may appear both there and in normal collection rows.

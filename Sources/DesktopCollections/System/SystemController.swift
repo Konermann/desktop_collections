@@ -27,6 +27,16 @@ final class SystemController: NSObject {
         app.setStatus("Cleared debug log.")
     }
 
+    @objc func openMissionControlShortcutSettings(_ sender: Any?) {
+        guard let url = URL(
+            string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
+        ), NSWorkspace.shared.open(url) else {
+            app.setStatus("Could not open Keyboard settings.", isError: true)
+            return
+        }
+        app.setStatus("Opened Keyboard settings. Choose Keyboard Shortcuts, then Mission Control.")
+    }
+
     func setStartAtLoginEnabled(_ enabled: Bool, reportsStatus: Bool = true) {
         guard #available(macOS 13.0, *) else {
             return
@@ -273,6 +283,21 @@ final class SystemController: NSObject {
             toolTip: "On by default. Add or remove Desktop Collections from macOS Login Items."
         ))
         refreshStartAtLoginMenuItem()
+
+        let shortcutGuide = copyableLabel(
+            "Required once: in Keyboard Shortcuts > Mission Control, enable every Switch to Desktop entry used by your collections. Use Control+1 through Control+0 for Desktops 1-10 and add Option for Desktops 11-20."
+        )
+        shortcutGuide.font = .systemFont(ofSize: 12)
+        shortcutGuide.textColor = .secondaryLabelColor
+        shortcutGuide.maximumNumberOfLines = 4
+        shortcutGuide.lineBreakMode = .byWordWrapping
+        stack.addArrangedSubview(shortcutGuide)
+        stack.addArrangedSubview(settingsButton(
+            title: "Open Keyboard Settings",
+            symbol: "keyboard",
+            action: #selector(openMissionControlShortcutSettings(_:)),
+            toolTip: "Open macOS Keyboard settings. Then choose Keyboard Shortcuts > Mission Control."
+        ))
     }
 
     private func addDesktopSettings(to stack: NSStackView) {
