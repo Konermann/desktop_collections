@@ -26,6 +26,7 @@ Desktop Collections is an early-stage personal macOS utility. It requires Access
 - [Installation](docs/installation.md)
 - [User documentation](docs/documentation.md)
 - [Privacy](PRIVACY.md)
+- [Release process](docs/releasing.md)
 - [Code quality and development notes](docs/code-quality.md)
 
 Desktop Collections is available under the [MIT License](LICENSE), Copyright (c) 2026 Henning Konermann. Its native Spaces API is adapted from Hammerspoon; see [Third-Party Notices](THIRD_PARTY_NOTICES.md).

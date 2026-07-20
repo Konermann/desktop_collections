@@ -43,4 +43,7 @@ sh scripts/run_logic_tests.sh
 echo "==> Building app"
 ./build.sh
 
+echo "==> Verifying release bundle"
+sh scripts/check_release_bundle.sh
+
 echo "Quality checks passed."
