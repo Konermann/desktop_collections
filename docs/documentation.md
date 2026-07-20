@@ -32,6 +32,8 @@ Desktop Collections sends the configured Mission Control shortcuts rapidly enoug
 
 Before collection switching can work, enable the matching numbered shortcuts in **System Settings > Keyboard > Keyboard Shortcuts > Mission Control**. Enable every **Switch to Desktop** entry used by your collections. Desktops 1 through 10 use Control+1 through Control+0; Desktops 11 through 20 use Control+Option+1 through Control+Option+0. General settings includes a button that opens the Keyboard pane.
 
+Closing the Desktop Collections settings window does not quit the app. It continues running from the menu bar and leaves the Dock and Command+Tab list until a settings or onboarding window is opened again.
+
 ## App Switcher
 
 Option+Tab opens apps grouped by collection. The active collection is centered; neighboring collections appear above and below. Quick Access is independent membership, so an app may appear both there and in normal collection rows.

@@ -28,7 +28,12 @@ final class OnboardingCoordinator: NSObject, NSWindowDelegate {
         self.app = app
     }
 
+    var isVisible: Bool {
+        window?.isVisible == true
+    }
+
     func show() {
+        app.showInDockForPrimaryWindow()
         if window == nil {
             buildWindow()
         }
@@ -40,6 +45,7 @@ final class OnboardingCoordinator: NSObject, NSWindowDelegate {
 
     func dismiss() {
         window?.orderOut(nil)
+        app.hideFromDockIfNoPrimaryWindowIsVisible()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

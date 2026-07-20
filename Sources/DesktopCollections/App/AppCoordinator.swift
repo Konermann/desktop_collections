@@ -84,7 +84,7 @@ final class AppCoordinator: NSObject {
     var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching() {
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         PlacementDiagnostics.secureExistingLog()
         buildMenu()
         buildStatusItem()
@@ -348,10 +348,12 @@ final class AppCoordinator: NSObject {
 
     func hideDesktopCollectionsWindow() {
         window?.orderOut(nil)
+        hideFromDockIfNoPrimaryWindowIsVisible()
     }
 
     func showDesktopCollectionsWindow() {
         guard requireConsentedRuntime() else { return }
+        showInDockForPrimaryWindow()
         if window == nil {
             settingsWindowCoordinator.buildWindow()
             collectionsController.refreshAll()
@@ -371,6 +373,33 @@ final class AppCoordinator: NSObject {
             "show Desktop Collections window selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.title ?? "<none>")",
             category: "Window"
         )
+    }
+
+    func showInDockForPrimaryWindow() {
+        guard NSApp.setActivationPolicy(.regular) else {
+            desktopCollectionsDebugLog(
+                "could not switch to regular activation policy",
+                category: "Lifecycle"
+            )
+            return
+        }
+    }
+
+    func hideFromDockIfNoPrimaryWindowIsVisible() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  self.window?.isVisible != true,
+                  !self.onboardingCoordinator.isVisible else {
+                return
+            }
+            guard NSApp.setActivationPolicy(.accessory) else {
+                desktopCollectionsDebugLog(
+                    "could not switch to accessory activation policy",
+                    category: "Lifecycle"
+                )
+                return
+            }
+        }
     }
 
     @discardableResult

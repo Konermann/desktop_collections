@@ -67,6 +67,10 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
         scheduleSettingsTabLayout(reason: "window screen changed")
     }
 
+    func windowWillClose(_ notification: Notification) {
+        app.hideFromDockIfNoPrimaryWindowIsVisible()
+    }
+
     func installSettingsWindowMouseMonitor() {
         if let settingsWindowMouseMonitor = app.settingsUI.settingsWindowMouseMonitor {
             NSEvent.removeMonitor(settingsWindowMouseMonitor)
