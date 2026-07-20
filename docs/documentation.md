@@ -113,6 +113,12 @@ Advanced Spaces diagnostics expose a Hammerspoon-style view of displays, Spaces,
 
 These diagnostics depend on undocumented macOS behavior and can change after system updates. Core collection switching does not require every diagnostic command to work.
 
+## Known Limitations
+
+Desktop Collections cannot currently move windows between native macOS Spaces. Recent macOS releases changed the private window-movement interfaces used by this class of utility. The app therefore treats placement as informational: it identifies windows on an unexpected desktop and shows the desktop and monitor that would be the appropriate target.
+
+The remaining Spaces diagnostic functions also rely on undocumented macOS interfaces. Their availability is detected at runtime, but an operating-system update can still change their results or disable them.
+
 ## Troubleshooting
 
 - If shortcuts do nothing, recheck Accessibility permission and the matching Mission Control desktop shortcuts.

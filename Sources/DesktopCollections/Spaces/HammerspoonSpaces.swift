@@ -4,6 +4,9 @@ import CoreGraphics
 import Darwin
 import Foundation
 
+// The API surface and portions of this private macOS Spaces integration are
+// adapted from Hammerspoon's MIT-licensed hs.spaces module. See THIRD_PARTY_NOTICES.md.
+
 enum HammerspoonSpacesError: LocalizedError {
     case missingSymbol(String)
     case skylightUnavailable
