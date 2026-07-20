@@ -110,7 +110,7 @@ func testLinkRoutingUsesRunningProcessBeforeLaunching() throws {
 }
 
 func testLinkRoutingOnlyChangesMissingDefaultHandlerSchemes() throws {
-    let target = "local.desktopcollections.app"
+    let target = "io.github.konermann.desktopcollections"
     try expect(
         LinkRoutingPolicy.nextDefaultHandlerScheme(
             in: ["http", "https"],

@@ -7,7 +7,7 @@ final class DesktopCollectionsDebugLog {
     let url: URL
 
     private let maximumBytes: UInt64 = 4 * 1024 * 1024
-    private let queue = DispatchQueue(label: "local.desktopcollections.debug-log")
+    private let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.debug-log")
     private let formatter = ISO8601DateFormatter()
 
     private init() {

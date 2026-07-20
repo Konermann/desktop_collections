@@ -15,7 +15,7 @@ final class CollectionSpaceReconciler {
     }
 
     private unowned let app: AppCoordinator
-    private let queue = DispatchQueue(label: "local.desktopcollections.collection-space-reconciler")
+    private let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.collection-space-reconciler")
     private var isReconciling = false
 
     init(app: AppCoordinator) {

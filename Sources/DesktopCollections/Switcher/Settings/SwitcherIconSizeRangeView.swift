@@ -272,7 +272,8 @@ final class SwitcherIconSizingSettingsView: NSStackView {
 
     private func makePreviews() -> NSView {
         let baseIconSize = SwitcherLayoutEngine.rowAppearance(isCurrent: true).imageSize
-        let demoIcon = NSApp.applicationIconImage ?? DesktopCollectionsAppIcon.make()
+        let demoIcon = NSApp.applicationIconImage
+            ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         minimumIcon.image = demoIcon
         maximumIcon.image = demoIcon
         let normalIcon = NSImageView(image: demoIcon)

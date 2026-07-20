@@ -6,7 +6,7 @@ final class UsageStatisticsLedger {
 
     private let store: UsageStatisticsStore
     private let saveDelay: TimeInterval
-    private let queue = DispatchQueue(label: "local.desktopcollections.usage-statistics")
+    private let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.usage-statistics")
     private let queueKey = DispatchSpecificKey<Void>()
     private var archive: UsageStatisticsArchive
     private var lastRecordedUptimeByFingerprint: [String: TimeInterval] = [:]

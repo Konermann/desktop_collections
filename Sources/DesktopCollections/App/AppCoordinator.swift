@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 final class AppCoordinator: NSObject {
-    static let collectionPasteboardType = NSPasteboard.PasteboardType("local.desktopcollections.collection-row")
+    static let collectionPasteboardType = NSPasteboard.PasteboardType("io.github.konermann.desktopcollections.collection-row")
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
     static let switcherQuickAccessKey = "__desktopcollections_every_collection__"
@@ -80,7 +80,6 @@ final class AppCoordinator: NSObject {
     var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching() {
-        NSApp.applicationIconImage = DesktopCollectionsAppIcon.make()
         NSApp.setActivationPolicy(.regular)
         PlacementDiagnostics.secureExistingLog()
         buildMenu()

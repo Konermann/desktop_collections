@@ -2,7 +2,7 @@ import Foundation
 
 enum PlacementDiagnostics {
     private static let maxLogBytes: UInt64 = 512 * 1024
-    private static let queue = DispatchQueue(label: "local.desktopcollections.placement-diagnostics")
+    private static let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.placement-diagnostics")
 
     static var logURL: URL? {
         guard let libraryURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else {
