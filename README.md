@@ -115,7 +115,7 @@ App switcher controls:
 - Return or icon click: activate the selected app.
 - Esc or a click outside the switcher: abort and restore focus.
 
-Optional auto-highlight previews the selected app behind the selector while keeping the selector order stable. Mouse hover selects apps only after recent mouse movement, so a resting pointer does not unexpectedly steer keyboard selection. Hide unwanted apps from the switcher with the Hidden Switcher Apps blocklist in the Desktop Collections window.
+Mouse hover selects apps only after recent mouse movement, so a resting pointer does not unexpectedly steer keyboard selection. Hide unwanted apps from the switcher with the Hidden Switcher Apps blocklist in the Desktop Collections window.
 
 Selecting Finder for a collection that has no Finder window first applies that collection and then opens the home folder, creating a Finder window on the newly selected desktop.
 

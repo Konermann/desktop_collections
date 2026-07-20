@@ -22,9 +22,7 @@ final class SwitcherInputSelectionController {
             cancelFromOutsideClick: { [weak self] in
                 self?.app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
             },
-            shouldIgnoreResignActive: { [weak self] in
-                self?.app.switcherCoordinator.isPreviewActivation == true
-            },
+            shouldIgnoreResignActive: { false },
             cancelFromResignActive: { [weak self] in
                 self?.app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
             }
@@ -193,7 +191,6 @@ final class SwitcherInputSelectionController {
         rememberSelectedSwitcherIndexForCurrentCollection()
         refreshSelectedSwitcherItems()
         app.switcherCoordinator.renderingController.renderSwitcherItems()
-        previewSelectedSwitcherItem()
     }
 
     func selectSwitcherItem(index: Int) {
@@ -206,7 +203,6 @@ final class SwitcherInputSelectionController {
         rememberSelectedSwitcherIndexForCurrentCollection()
         refreshSelectedSwitcherItems()
         app.switcherCoordinator.renderingController.renderSwitcherItems()
-        previewSelectedSwitcherItem()
     }
 
     func selectSwitcherItem(number: Int) {
@@ -261,7 +257,6 @@ final class SwitcherInputSelectionController {
         app.switcherCoordinator.renderingController.renderSwitcherItems()
         app.switcherCoordinator.renderingController.showSwitcherPanel()
         app.switcherCoordinator.activationController.refocusSwitcherPanel()
-        previewSelectedSwitcherItem()
     }
 
     @discardableResult
@@ -342,62 +337,4 @@ final class SwitcherInputSelectionController {
         return app.switcherCoordinator.items[app.switcherCoordinator.selectedIndex]
     }
 
-    var selectedSwitcherRowIsActiveCollection: Bool {
-        guard app.switcherCoordinator.rows.indices.contains(app.switcherCoordinator.selectedCollectionIndex) else {
-            return false
-        }
-
-        let row = app.switcherCoordinator.rows[app.switcherCoordinator.selectedCollectionIndex]
-        guard !row.isEverywhereRow else {
-            return false
-        }
-        return row.configuration.id == app.settings.selectedConfigurationID
-    }
-
-    func previewSelectedSwitcherItem() {
-        guard app.switcherCoordinator.optionsController.isAutoHighlightEnabled else {
-            app.switcherCoordinator.previewedApplication = nil
-            return
-        }
-
-        guard selectedSwitcherRowIsActiveCollection else {
-            return
-        }
-
-        guard let selectedItem = selectedSwitcherItem(),
-              let application = selectedItem.application else {
-            return
-        }
-        guard app.switcherCoordinator.rows.indices.contains(app.switcherCoordinator.selectedCollectionIndex) else {
-            return
-        }
-
-        if app.switcherCoordinator.previewedApplication?.processIdentifier == application.processIdentifier {
-            return
-        }
-
-        let placementStatus = app.switcherCoordinator.placementController.switcherPlacementStatus(
-            for: application,
-            configuration: app.switcherCoordinator.rows[app.switcherCoordinator.selectedCollectionIndex].configuration
-        )
-        guard !placementStatus.isMisplaced else {
-            app.switcherCoordinator.previewedApplication = nil
-            return
-        }
-
-        app.switcherCoordinator.previewedApplication = application
-        app.switcherCoordinator.isPreviewActivation = true
-        if app.switcherCoordinator.appOrderSnapshot.isEmpty {
-            app.switcherCoordinator.appOrderSnapshot =
-                app.switcherCoordinator.activationService.captureAppOrderSnapshot()
-        }
-        guard app.switcherCoordinator.activationController.activateApplicationForSwitcher(application) else {
-            app.switcherCoordinator.isPreviewActivation = false
-            app.switcherCoordinator.previewedApplication = nil
-            return
-        }
-        app.switcherCoordinator.didPreviewApplication = true
-        app.switcherCoordinator.activationController.refocusSwitcherPanel()
-        app.switcherCoordinator.isPreviewActivation = false
-    }
 }

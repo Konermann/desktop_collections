@@ -197,8 +197,7 @@ final class AppCoordinator: NSObject {
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
-        guard application.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              !switcherCoordinator.isPreviewActivation else {
+        guard application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             return
         }
         switcherCoordinator.activationController.markApplicationUsed(application)

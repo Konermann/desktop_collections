@@ -115,6 +115,5 @@ final class SwitcherSearchController {
 
         app.switcherCoordinator.renderingController.renderSwitcherItems()
         app.switcherCoordinator.renderingController.showSwitcherPanel()
-        app.switcherCoordinator.inputSelectionController.previewSelectedSwitcherItem()
     }
 }

@@ -243,10 +243,6 @@ final class SettingsService {
         }
     }
 
-    func setSwitcherAutoHighlight(_ isEnabled: Bool) {
-        current.switcherAutoHighlight = isEnabled
-    }
-
     func setSwitcherApplyCollectionWhileBrowsing(_ isEnabled: Bool) {
         current.switcherApplyCollectionWhileBrowsing = isEnabled
     }

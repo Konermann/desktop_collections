@@ -12,7 +12,6 @@ final class CollectionsTabUIState {
 }
 
 final class AppSwitcherSettingsUIState {
-    var autoHighlightSwitch: NSSwitch!
     var applyCollectionWhileBrowsingSwitch: NSSwitch!
     var everywhereAppsDisplayModePopup: NSPopUpButton!
     var reopenRunningAppsWithoutWindowsSwitch: NSSwitch!

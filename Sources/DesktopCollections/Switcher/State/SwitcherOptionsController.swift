@@ -8,10 +8,6 @@ final class SwitcherOptionsController: NSObject {
         self.app = app
     }
 
-    var isAutoHighlightEnabled: Bool {
-        app.settings.switcherAutoHighlight ?? false
-    }
-
     var shouldApplyCollectionWhileBrowsing: Bool {
         app.settings.switcherApplyCollectionWhileBrowsing ?? false
     }
@@ -53,16 +49,6 @@ final class SwitcherOptionsController: NSObject {
 
     var shouldSearchAllCollections: Bool {
         app.settings.switcherSearchAllCollections ?? true
-    }
-
-    @objc func toggleAutoHighlight(_ sender: Any?) {
-        let isEnabled = app.settingsUI.appSwitcher.autoHighlightSwitch?.state != .on
-        app.settingsService.setSwitcherAutoHighlight(isEnabled)
-        app.saveSettings()
-        if !isEnabled {
-            app.switcherCoordinator.previewedApplication = nil
-        }
-        app.setStatus(isEnabled ? "Auto highlight enabled." : "Auto highlight disabled.")
     }
 
     @objc func toggleApplyCollectionWhileBrowsing(_ sender: Any?) {
@@ -168,13 +154,6 @@ final class SwitcherOptionsController: NSObject {
             "Switcher search now stays in the selected collection and Quick Access.")
     }
 
-    func refreshAutoHighlightControl() {
-        guard app.settingsUI.appSwitcher.autoHighlightSwitch != nil else {
-            return
-        }
-        app.settingsUI.appSwitcher.autoHighlightSwitch.state = isAutoHighlightEnabled ? .off : .on
-    }
-
     func refreshCollectionBrowsingControl() {
         guard app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch != nil else {
             return
@@ -255,7 +234,6 @@ final class SwitcherOptionsController: NSObject {
     func addGeneralSettings(to stack: NSStackView) {
         addPreferenceSection("Navigation & Selection", to: stack)
         addSearchScopeSetting(to: stack)
-        addAutoHighlightSetting(to: stack)
         addCollectionBrowsingSetting(to: stack)
 
         addPreferenceSection("Icon Sizing", to: stack)
@@ -301,19 +279,6 @@ final class SwitcherOptionsController: NSObject {
             "Search All Collections",
             switchControl: app.settingsUI.appSwitcher.searchAllCollectionsSwitch,
             toolTip: "On by default. Search every collection while typing in Option+Tab. Current-collection and Quick Access matches remain preferred."
-        ))
-    }
-
-    private func addAutoHighlightSetting(to stack: NSStackView) {
-        app.settingsUI.appSwitcher.autoHighlightSwitch = settingsSwitch(
-            target: self,
-            action: #selector(toggleAutoHighlight(_:))
-        )
-        refreshAutoHighlightControl()
-        stack.addArrangedSubview(switchRow(
-            "Highlight Apps Only After Selection",
-            switchControl: app.settingsUI.appSwitcher.autoHighlightSwitch,
-            toolTip: "On by default. Turn this off to preview apps automatically while moving through Option+Tab."
         ))
     }
 

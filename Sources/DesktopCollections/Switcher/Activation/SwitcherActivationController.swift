@@ -18,12 +18,6 @@ final class SwitcherActivationController {
         app.switcherCoordinator.transitionController.cancel()
         app.switcherCoordinator.previousApplication =
             app.switcherCoordinator.activationService.capturePreviousApplication()
-        app.switcherCoordinator.appOrderSnapshot.removeAll()
-        app.switcherCoordinator.didPreviewApplication = false
-        if app.switcherCoordinator.optionsController.isAutoHighlightEnabled {
-            app.switcherCoordinator.appOrderSnapshot =
-                app.switcherCoordinator.activationService.captureAppOrderSnapshot()
-        }
         app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
         app.switcherCoordinator.searchController.resetSwitcherSearch()
 
@@ -34,8 +28,6 @@ final class SwitcherActivationController {
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
                 !app.switcherCoordinator.everywhereItems.isEmpty else {
             app.switcherCoordinator.previousApplication = nil
-            app.switcherCoordinator.appOrderSnapshot.removeAll()
-            app.switcherCoordinator.didPreviewApplication = false
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
             return
         }
@@ -56,7 +48,6 @@ final class SwitcherActivationController {
         app.switcherCoordinator.renderingController.showSwitcherPanel()
         app.switcherCoordinator.inputSelectionController.installSwitcherKeyMonitor()
         app.switcherCoordinator.placementController.scheduleSwitcherPlacementStatusRefresh()
-        app.switcherCoordinator.inputSelectionController.previewSelectedSwitcherItem()
     }
 
     func refocusSwitcherPanel() {
@@ -381,16 +372,9 @@ final class SwitcherActivationController {
 
     func hideWindowSwitcher(restoreFocus: Bool = true) {
         app.switcherCoordinator.renderer.panel?.orderOut(nil)
-        app.switcherCoordinator.isPreviewActivation = false
-        app.switcherCoordinator.previewedApplication = nil
         app.switcherCoordinator.inputController.removeMonitors()
 
         if restoreFocus {
-            if app.switcherCoordinator.didPreviewApplication {
-                app.switcherCoordinator.activationService.restoreAppOrderSnapshot(
-                    app.switcherCoordinator.appOrderSnapshot
-                )
-            }
             if let switcherPreviousApplication = app.switcherCoordinator.previousApplication,
                !switcherPreviousApplication.isTerminated {
                 switcherPreviousApplication.activate(options: [])
@@ -398,8 +382,6 @@ final class SwitcherActivationController {
         }
 
         app.switcherCoordinator.previousApplication = nil
-        app.switcherCoordinator.appOrderSnapshot.removeAll()
-        app.switcherCoordinator.didPreviewApplication = false
         app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
         app.switcherCoordinator.modifierStateMachine.reset()
         app.switcherCoordinator.searchController.resetSwitcherSearch()

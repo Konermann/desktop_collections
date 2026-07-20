@@ -236,7 +236,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         }
 
         app.shortcutSettingsController.refreshShortcutFields()
-        app.switcherCoordinator.optionsController.refreshAutoHighlightControl()
         app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
         app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
         app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()

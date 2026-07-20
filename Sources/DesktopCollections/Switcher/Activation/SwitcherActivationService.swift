@@ -28,50 +28,6 @@ final class SwitcherActivationService {
         return currentApplication
     }
 
-    func captureAppOrderSnapshot() -> [NSRunningApplication] {
-        var applicationsByPID: [pid_t: NSRunningApplication] = [:]
-        for application in NSWorkspace.shared.runningApplications {
-            guard application.activationPolicy == .regular,
-                  !application.isTerminated,
-                  application.processIdentifier != currentProcessID else {
-                continue
-            }
-            applicationsByPID[application.processIdentifier] = application
-        }
-
-        return visibleApplicationProcessIDsInFrontToBackOrder()
-            .compactMap { applicationsByPID[$0] }
-    }
-
-    func restoreAppOrderSnapshot(_ applications: [NSRunningApplication]) {
-        guard !applications.isEmpty else {
-            return
-        }
-
-        for application in applications.reversed() where !application.isTerminated {
-            application.activate(options: [])
-        }
-    }
-
-    func visibleApplicationProcessIDsInFrontToBackOrder() -> [pid_t] {
-        (visibleWindowInfo() ?? []).compactMap { window in
-            guard Self.normalWindowDetails(from: window) != nil else {
-                return nil
-            }
-            return Self.processIDValue(window[kCGWindowOwnerPID as String])
-        }
-        .deduplicated()
-    }
-
-    func visibleApplicationProcessIDs() -> Set<pid_t> {
-        (visibleWindowInfo() ?? []).reduce(into: Set<pid_t>()) { result, window in
-            guard let details = Self.normalWindowDetails(from: window) else {
-                return
-            }
-            result.insert(details.processID)
-        }
-    }
-
     func applicationHasVisibleNormalWindow(_ application: NSRunningApplication) -> Bool {
         Self.visibleNormalWindowStatus(
             processID: application.processIdentifier,
@@ -223,12 +179,5 @@ final class SwitcherActivationService {
             return CGFloat(int)
         }
         return nil
-    }
-}
-
-private extension Array where Element == pid_t {
-    func deduplicated() -> [pid_t] {
-        var seen = Set<pid_t>()
-        return filter { seen.insert($0).inserted }
     }
 }

@@ -110,13 +110,6 @@ final class SwitcherPlacementService {
         return latestSpaceIDs
     }
 
-    func formatSpaceIDs(_ spaceIDs: [SpaceID]?) -> String {
-        guard let spaceIDs else {
-            return "unknown"
-        }
-        return "[\(spaceIDs.map(String.init).joined(separator: ", "))]"
-    }
-
     func windowPresence(
         for application: NSRunningApplication,
         in configuration: DesktopConfiguration,

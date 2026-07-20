@@ -180,7 +180,6 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     )
     settings.switcherCollectionApps = ["collection": [configuredApp]]
     settings.switcherAppDisplayNames = [configuredApp.id: "Editor"]
-    settings.switcherAutoHighlight = true
     settings.switcherApplyCollectionWhileBrowsing = true
     settings.switcherSearchAllCollections = false
     settings.switcherAdaptiveAppSizing = false
@@ -199,7 +198,6 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.configurations[0].name == "Work", "settings reset should preserve collections")
     try expect(settings.switcherCollectionApps?["collection"] == [configuredApp], "settings reset should preserve configured apps")
     try expect(settings.switcherAppDisplayNames?[configuredApp.id] == "Editor", "settings reset should preserve app aliases")
-    try expect(settings.switcherAutoHighlight == false, "settings reset should restore manual highlighting")
     try expect(settings.switcherApplyCollectionWhileBrowsing == false, "settings reset should defer collection changes")
     try expect(settings.switcherSearchAllCollections == true, "settings reset should restore global search")
     try expect(settings.switcherAdaptiveAppSizing == true, "settings reset should restore adaptive sizing")
