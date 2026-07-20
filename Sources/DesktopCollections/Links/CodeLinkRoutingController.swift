@@ -4,7 +4,6 @@ import Foundation
 final class CodeLinkRoutingController {
     private unowned let app: AppCoordinator
     let resolver: CodeEditorResolver
-    private let applicationResolver: RoutedApplicationResolver
     private let deliveryService: ApplicationLinkDeliveryService
     private let defaultHandlerService = DefaultURLHandlerService(schemes: ["vscode"])
     private var isChangingDefaultHandler = false
@@ -15,13 +14,17 @@ final class CodeLinkRoutingController {
         deliveryService: ApplicationLinkDeliveryService
     ) {
         self.app = app
-        self.applicationResolver = applicationResolver
         self.deliveryService = deliveryService
         resolver = CodeEditorResolver(app: app, applicationResolver: applicationResolver)
     }
 
     func prepareForRuntime() {
         defaultHandlerService.register(Bundle.main.bundleURL)
+        guard app.settings.codeLinkRoutingEnabled ?? true,
+              !defaultHandlerService.isDefaultHandler(Bundle.main.bundleURL, for: "vscode") else {
+            return
+        }
+        enableRouting()
     }
 
     func handle(_ url: URL, completion: @escaping () -> Void) {
@@ -78,6 +81,8 @@ final class CodeLinkRoutingController {
     }
 
     func setRoutingEnabled(_ enabled: Bool) {
+        app.settings.codeLinkRoutingEnabled = enabled
+        app.saveSettings()
         enabled ? enableRouting() : disableRouting()
     }
 
@@ -95,7 +100,19 @@ final class CodeLinkRoutingController {
         allowFallback: Bool,
         completion: @escaping () -> Void
     ) {
-        deliveryService.deliver([url], to: editor.application, in: configuration) { [weak self] succeeded in
+        guard let deliveryURL = CodeEditorURLScheme.deliveryURL(
+            for: url,
+            targetScheme: editor.urlScheme
+        ) else {
+            app.setStatus("Could not prepare the VS Code link for \(editor.reference.name).", isError: true)
+            completion()
+            return
+        }
+        deliveryService.deliver(
+            [deliveryURL],
+            to: editor.application,
+            in: configuration
+        ) { [weak self] succeeded in
             guard let self else {
                 completion()
                 return

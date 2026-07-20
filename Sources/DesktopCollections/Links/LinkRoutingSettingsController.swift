@@ -77,7 +77,9 @@ final class LinkRoutingSettingsController: NSObject {
         stack.addArrangedSubview(statusLabel)
 
         let overridesHeader = horizontalRow()
-        overridesHeader.addArrangedSubview(sectionTitle("Collection Browsers"))
+        let overridesTitle = copyableLabel("Collection Browsers")
+        overridesTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        overridesHeader.addArrangedSubview(overridesTitle)
         let refreshButton = NSButton(
             title: "Refresh Browsers",
             target: self,
@@ -88,10 +90,7 @@ final class LinkRoutingSettingsController: NSObject {
         overridesHeader.addArrangedSubview(refreshButton)
         stack.addArrangedSubview(overridesHeader)
 
-        let collectionOverridesStack = NSStackView()
-        collectionOverridesStack.orientation = .vertical
-        collectionOverridesStack.alignment = .leading
-        collectionOverridesStack.spacing = 8
+        let collectionOverridesStack = intrinsicHeightVerticalStack(spacing: 8)
         self.collectionOverridesStack = collectionOverridesStack
         stack.addArrangedSubview(collectionOverridesStack)
     }
@@ -174,28 +173,18 @@ final class LinkRoutingSettingsController: NSObject {
         _ configuration: DesktopConfiguration,
         browsers: [LinkBrowserResolution]
     ) -> NSView {
-        let block = NSStackView()
-        block.orientation = .vertical
-        block.alignment = .leading
-        block.spacing = 5
-
+        let row = horizontalRow()
         let collectionLabel = copyableLabel(configuration.name)
-        collectionLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        collectionLabel.lineBreakMode = .byTruncatingTail
-        block.addArrangedSubview(collectionLabel)
-
-        let browserRow = horizontalRow()
-        let browserLabel = copyableLabel("Browser")
-        browserLabel.alignment = .right
-        browserLabel.widthAnchor.constraint(equalToConstant: 90).isActive = true
-        browserLabel.toolTip = "Choose an exact browser app for this collection or keep the global automatic behavior."
+        collectionLabel.alignment = .right
+        collectionLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        row.addArrangedSubview(collectionLabel)
 
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)
         popup.identifier = NSUserInterfaceItemIdentifier(configuration.id.uuidString)
         popup.widthAnchor.constraint(equalToConstant: 360).isActive = true
         popup.target = self
         popup.action = #selector(changeCollectionBrowser(_:))
-        popup.toolTip = browserLabel.toolTip
+        popup.toolTip = "Choose an exact browser app for \(configuration.name), or use automatic collection routing."
 
         let automaticBrowser = app.linkRoutingController.resolver.automaticBrowser(for: configuration)
         let automaticTitle = automaticBrowser.map { "Automatic (\($0.reference.name))" } ?? "Automatic"
@@ -227,11 +216,8 @@ final class LinkRoutingSettingsController: NSObject {
         }
         popupReferencesByCollection[configuration.id] = referencesByKey
 
-        browserRow.addArrangedSubview(browserLabel)
-        browserRow.addArrangedSubview(popup)
-        block.addArrangedSubview(browserRow)
-
-        return block
+        row.addArrangedSubview(popup)
+        return row
     }
 
     @objc private func toggleLinkRouting(_ sender: NSSwitch) {

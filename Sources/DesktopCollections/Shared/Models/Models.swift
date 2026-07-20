@@ -264,6 +264,7 @@ struct AppSettings: Codable {
     var linkRoutingFallbackBrowser: LinkBrowserReference? = nil
     var linkRoutingPreferredBrowserFamily: String? = nil
     var linkRoutingUseAnyAssignedBrowserFallback: Bool? = nil
+    var codeLinkRoutingEnabled: Bool? = nil
     var codeLinkRoutingFallbackEditor: RoutedApplicationReference? = nil
     var appLinkTargets: [AppLinkTarget]? = nil
     var sanitizeIncomingAppLinks: Bool? = nil

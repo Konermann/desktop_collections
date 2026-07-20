@@ -113,6 +113,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
     try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
+    try expect(settings.codeLinkRoutingEnabled == true, "VS Code link routing should be enabled by default")
     try expect(settings.sanitizeIncomingAppLinks == true, "incoming app-link sanitization should be on by default")
     try expect(settings.automaticallyManageSpacesForCollections == true, "automatic Space management should be on by default")
     try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
@@ -189,6 +190,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     settings.switcherUsageTrackingEnabled = false
     settings.disabledShortcuts = [.show, .windowSwitcher]
     settings.automaticallyManageSpacesForCollections = true
+    settings.codeLinkRoutingEnabled = false
     settings.sanitizeIncomingAppLinks = false
     settings.previousShortcut = KeyboardShortcut(keyCode: 0, modifierRawValue: 0, keyName: "A")
 
@@ -206,6 +208,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherFitToSpaceIconSizeRange == .defaultFitToSpace, "settings reset should restore fit-to-space sizing")
     try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
     try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
+    try expect(settings.codeLinkRoutingEnabled == true, "settings reset should enable VS Code link routing")
     try expect(settings.sanitizeIncomingAppLinks == true, "settings reset should restore app-link sanitization")
     try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
     try expect(settings.disabledShortcuts == nil, "settings reset should re-enable default shortcuts")
@@ -216,6 +219,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")
     try expect(factorySettings.switcherSearchAllCollections == true, "factory reset should use global search by default")
     try expect(factorySettings.automaticallyManageSpacesForCollections == true, "factory reset should enable automatic Space management")
+    try expect(factorySettings.codeLinkRoutingEnabled == true, "factory reset should enable VS Code link routing")
 }
 
 func testSettingsResetDesktopAssignments() throws {

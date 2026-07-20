@@ -86,6 +86,26 @@ func testVSCodeLinkSanitization() throws {
     )
     try IncomingLinkPolicy.validateVSCodeURL(settingsURL, sanitizationEnabled: true)
 
+    let remoteDirectoryURL = try require(
+        URL(string: "vscode://vscode-remote/ssh-remote+server/srv/projects/sample"),
+        "expected VS Code Remote SSH directory URL"
+    )
+    try IncomingLinkPolicy.validateVSCodeURL(remoteDirectoryURL, sanitizationEnabled: true)
+
+    let remoteFileURL = try require(
+        URL(string: "vscode://vscode-remote/ssh-remote+server/srv/projects/sample/.bashrc"),
+        "expected VS Code Remote SSH file URL"
+    )
+    try IncomingLinkPolicy.validateVSCodeURL(remoteFileURL, sanitizationEnabled: true)
+
+    let unsafeRemoteURL = try require(
+        URL(string: "vscode://vscode-remote/dev-container+project/workspace"),
+        "expected unsupported VS Code remote URL"
+    )
+    try expectThrows(IncomingLinkError.unsafeVSCodeLink) {
+        try IncomingLinkPolicy.validateVSCodeURL(unsafeRemoteURL, sanitizationEnabled: true)
+    }
+
     let extensionURL = try require(
         URL(string: "vscode://publisher.extension/run-command"),
         "expected VS Code extension URL"
@@ -94,6 +114,31 @@ func testVSCodeLinkSanitization() throws {
         try IncomingLinkPolicy.validateVSCodeURL(extensionURL, sanitizationEnabled: true)
     }
     try IncomingLinkPolicy.validateVSCodeURL(extensionURL, sanitizationEnabled: false)
+}
+
+func testCodeEditorURLSchemeRouting() throws {
+    try expect(
+        CodeEditorURLScheme.preferredDeclaredScheme(in: ["cursor", "https"]) == "cursor",
+        "Cursor should be recognized as a compatible editor"
+    )
+    try expect(
+        CodeEditorURLScheme.preferredDeclaredScheme(in: ["vscodium"]) == "vscodium",
+        "VSCodium should be recognized as a compatible editor"
+    )
+
+    let incoming = try require(
+        URL(string: "vscode://vscode-remote/ssh-remote+server/srv/projects/sample/.bashrc"),
+        "expected incoming VS Code URL"
+    )
+    let cursorURL = try require(
+        CodeEditorURLScheme.deliveryURL(for: incoming, targetScheme: "cursor"),
+        "expected Cursor delivery URL"
+    )
+    try expect(
+        cursorURL.absoluteString ==
+            "cursor://vscode-remote/ssh-remote+server/srv/projects/sample/.bashrc",
+        "routing to a fork should only replace the outer URL scheme"
+    )
 }
 
 func testCodeEditorRoutingCandidatePriority() throws {

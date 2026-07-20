@@ -17,7 +17,7 @@ final class CodeLinkSettingsController: NSObject {
     func addCodeSettingsGroup(to rootStack: NSStackView) {
         addSettingsGroup(
             title: "VS Code Links",
-            description: "Route vscode:// links to the VS Code variant selected for the active collection.",
+            description: "Route vscode:// links to the VS Code, VSCodium, or Cursor variant selected for the active collection.",
             to: rootStack,
             content: addControls
         )
@@ -37,7 +37,7 @@ final class CodeLinkSettingsController: NSObject {
         stack.addArrangedSubview(switchRow(
             "Route VS Code Links by Collection",
             switchControl: enabledSwitch,
-            toolTip: "Make Desktop Collections the vscode:// handler and select a VS Code app using the active collection."
+            toolTip: "Make Desktop Collections the vscode:// handler and select a compatible editor using the active collection."
         ))
 
         let statusLabel = copyableLabel("")
@@ -58,7 +58,7 @@ final class CodeLinkSettingsController: NSObject {
             action: #selector(refreshEditors(_:))
         )
         refreshButton.bezelStyle = .rounded
-        refreshButton.toolTip = "Rescan installed VS Code apps and Parall shortcuts."
+        refreshButton.toolTip = "Rescan installed VS Code, VSCodium, Cursor, and Parall apps."
         header.addArrangedSubview(refreshButton)
         stack.addArrangedSubview(header)
 
@@ -95,7 +95,7 @@ final class CodeLinkSettingsController: NSObject {
         popup.widthAnchor.constraint(equalToConstant: 360).isActive = true
         popup.target = self
         popup.action = #selector(changeCollectionEditor(_:))
-        popup.toolTip = "Choose an exact VS Code app for \(configuration.name), or use automatic assignment-based routing."
+        popup.toolTip = "Choose an exact compatible editor for \(configuration.name), or use automatic assignment-based routing."
         popup.addItem(withTitle: "Automatic")
         popup.lastItem?.representedObject = Self.automaticEditorKey
 

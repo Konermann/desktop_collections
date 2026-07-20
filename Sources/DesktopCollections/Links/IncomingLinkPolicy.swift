@@ -37,7 +37,8 @@ enum IncomingLinkError: LocalizedError, Equatable {
         case .invalidPayload: "The application payload is not a valid absolute URL."
         case .recursivePayload: "Desktop Collections links cannot route another Desktop Collections link."
         case .unsafePayload: "The target application does not declare support for this payload scheme."
-        case .unsafeVSCodeLink: "Only VS Code file and settings links are allowed while sanitizing is enabled."
+        case .unsafeVSCodeLink:
+            "Only VS Code file, settings, and Remote SSH links are allowed while sanitizing is enabled."
         }
     }
 }
@@ -172,6 +173,10 @@ enum IncomingLinkPolicy {
                   key.unicodeScalars.allSatisfy(allowed.contains) else {
                 throw IncomingLinkError.unsafeVSCodeLink
             }
+        case "vscode-remote":
+            guard safeRemoteSSHPath(url) else {
+                throw IncomingLinkError.unsafeVSCodeLink
+            }
         default:
             throw IncomingLinkError.unsafeVSCodeLink
         }
@@ -205,6 +210,28 @@ enum IncomingLinkPolicy {
             }
     }
 
+    private static func safeRemoteSSHPath(_ url: URL) -> Bool {
+        guard url.query == nil, url.fragment == nil,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return false
+        }
+        let pathComponents = components.percentEncodedPath
+            .split(separator: "/", omittingEmptySubsequences: true)
+        guard let encodedTarget = pathComponents.first,
+              let target = String(encodedTarget).removingPercentEncoding,
+              target.hasPrefix("ssh-remote+") else {
+            return false
+        }
+
+        let remoteName = String(target.dropFirst("ssh-remote+".count))
+        let allowed = CharacterSet.alphanumerics.union(
+            CharacterSet(charactersIn: "._@:-[]")
+        )
+        return !remoteName.isEmpty && remoteName.count <= 255 &&
+            remoteName.unicodeScalars.allSatisfy(allowed.contains) &&
+            safePathComponents(url)
+    }
+
     private static func hasValidPercentEscapes(_ value: String) -> Bool {
         let bytes = Array(value.utf8)
         var index = 0
@@ -227,6 +254,26 @@ enum IncomingLinkPolicy {
         (0x30...0x39).contains(value) ||
             (0x41...0x46).contains(value) ||
             (0x61...0x66).contains(value)
+    }
+}
+
+enum CodeEditorURLScheme {
+    static let supportedSchemes = ["vscode", "vscodium", "cursor"]
+
+    static func preferredDeclaredScheme(in schemes: Set<String>) -> String? {
+        let normalized = Set(schemes.map { $0.lowercased() })
+        return supportedSchemes.first { normalized.contains($0) }
+    }
+
+    static func deliveryURL(for incomingURL: URL, targetScheme: String) -> URL? {
+        let targetScheme = targetScheme.lowercased()
+        guard incomingURL.scheme?.lowercased() == "vscode",
+              supportedSchemes.contains(targetScheme),
+              var components = URLComponents(url: incomingURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.scheme = targetScheme
+        return components.url
     }
 }
 

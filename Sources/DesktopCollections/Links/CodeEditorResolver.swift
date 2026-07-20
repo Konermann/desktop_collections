@@ -3,6 +3,7 @@ import Foundation
 
 struct CodeEditorResolution {
     var application: RoutedApplicationResolution
+    var urlScheme: String
     var source: CodeEditorCandidateSource
     var runningApplication: NSRunningApplication?
     var hasCollectionWindow: Bool
@@ -67,11 +68,9 @@ final class CodeEditorResolver {
         if let fallback = app.settings.codeLinkRoutingFallbackEditor {
             references.append(fallback)
         }
-        if let sampleURL = URL(string: "vscode://file/Applications") {
-            references.append(contentsOf: NSWorkspace.shared.urlsForApplications(toOpen: sampleURL).map {
-                applicationResolver.reference(for: $0)
-            })
-        }
+        references.append(contentsOf: registeredEditorApplicationURLs().map {
+            applicationResolver.reference(for: $0)
+        })
         references.append(contentsOf: app.switcherCoordinator.appIdentityCacheController
             .parallShortcutApps().map {
                 RoutedApplicationReference(
@@ -114,10 +113,7 @@ final class CodeEditorResolver {
     private func availableEditorExcludingDesktopCollections(
         configuration: DesktopConfiguration
     ) -> CodeEditorResolution? {
-        guard let sampleURL = URL(string: "vscode://file/Applications") else {
-            return nil
-        }
-        return NSWorkspace.shared.urlsForApplications(toOpen: sampleURL)
+        return registeredEditorApplicationURLs()
             .filter { !applicationResolver.isDesktopCollections($0) }
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
             .compactMap {
@@ -156,7 +152,9 @@ final class CodeEditorResolver {
         source: CodeEditorCandidateSource,
         configuration: DesktopConfiguration
     ) -> CodeEditorResolution? {
-        guard applicationResolver.declaredURLSchemes(for: application).contains("vscode") else {
+        guard let urlScheme = CodeEditorURLScheme.preferredDeclaredScheme(
+            in: applicationResolver.declaredURLSchemes(for: application)
+        ) else {
             return nil
         }
         let runningApplication = applicationResolver.runningApplication(for: application)
@@ -165,6 +163,7 @@ final class CodeEditorResolver {
         } ?? false
         return CodeEditorResolution(
             application: application,
+            urlScheme: urlScheme,
             source: source,
             runningApplication: runningApplication,
             hasCollectionWindow: hasCollectionWindow
@@ -181,5 +180,14 @@ final class CodeEditorResolver {
             candidatesByKey[candidate.key] = candidate
         }
         return Array(candidatesByKey.values)
+    }
+
+    private func registeredEditorApplicationURLs() -> [URL] {
+        CodeEditorURLScheme.supportedSchemes.flatMap { scheme -> [URL] in
+            guard let sampleURL = URL(string: "\(scheme)://file/Applications") else {
+                return []
+            }
+            return NSWorkspace.shared.urlsForApplications(toOpen: sampleURL)
+        }
     }
 }

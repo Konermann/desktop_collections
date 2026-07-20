@@ -80,14 +80,17 @@ Browser references include their exact application path. This keeps separately i
 
 ## VS Code and Application Links
 
-Turn on **Route VS Code Links by Collection** in the **Link Routing** tab to make Desktop Collections the `vscode://` handler. Each collection can use an exact VS Code or Parall shortcut override. Automatic routing prefers an assigned editor for the active collection, then Quick Access, and finally the previous macOS `vscode://` handler. Turning routing off restores that previous handler.
+**Route VS Code Links by Collection** is enabled by default and makes Desktop Collections the `vscode://` handler. Each collection can use an exact VS Code, VSCodium, Cursor, or Parall shortcut override. Automatic routing prefers an assigned editor for the active collection, then Quick Access, and finally the previous macOS `vscode://` handler. Turning routing off restores that previous handler.
 
-With sanitization enabled, Desktop Collections accepts the standard VS Code file and settings forms:
+With sanitization enabled, Desktop Collections accepts standard VS Code file, settings, and Remote SSH forms:
 
 ```text
 vscode://file/project/File.swift:10:2
 vscode://settings/editor.wordWrap
+vscode://vscode-remote/ssh-remote+server/srv/projects/sample
 ```
+
+When a VSCodium or Cursor app is selected, Desktop Collections preserves the link payload and changes only the outer URL scheme to the editor's declared scheme.
 
 The **Application Links** section creates an allowlist for the custom `desktop-collections://` scheme. Use the copy button beside an allowed app to get its stable route link:
 

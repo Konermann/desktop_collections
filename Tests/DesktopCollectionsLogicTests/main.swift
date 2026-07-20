@@ -41,6 +41,7 @@ do {
     try suite.run("Desktop Collections app links reject invalid targets", testDesktopCollectionsAppLinksRejectInvalidTargets)
     try suite.run("generic app link payload sanitization", testGenericAppLinkPayloadSanitization)
     try suite.run("VS Code link sanitization", testVSCodeLinkSanitization)
+    try suite.run("VS Code fork URL routing", testCodeEditorURLSchemeRouting)
     try suite.run("VS Code routing candidate priority", testCodeEditorRoutingCandidatePriority)
     try suite.run("collection window actions", testCollectionWindowActions)
     try suite.run("collection window shortcuts", testCollectionWindowShortcuts)

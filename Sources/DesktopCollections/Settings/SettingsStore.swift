@@ -96,6 +96,9 @@ final class SettingsStore {
         if settings.linkRoutingUseAnyAssignedBrowserFallback == nil {
             settings.linkRoutingUseAnyAssignedBrowserFallback = true
         }
+        if settings.codeLinkRoutingEnabled == nil {
+            settings.codeLinkRoutingEnabled = true
+        }
         if settings.sanitizeIncomingAppLinks == nil {
             settings.sanitizeIncomingAppLinks = true
         }
