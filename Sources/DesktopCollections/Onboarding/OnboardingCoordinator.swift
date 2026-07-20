@@ -86,46 +86,54 @@ private struct OnboardingView: View {
     @ObservedObject var model: OnboardingViewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            header
-            Divider()
-            missionControlSetup
-            Divider()
-            Text("Choose what Desktop Collections may set up")
-                .font(.headline)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    Divider()
+                    missionControlSetup
+                    Divider()
+                    Text("Choose what Desktop Collections may set up")
+                        .font(.headline)
 
-            consentToggle(
-                title: "Enable Global Shortcuts and App Switching",
-                detail: "Requests Accessibility access so shortcuts and the collection-aware app switcher work everywhere.",
-                isOn: $model.choices.requestAccessibility
-            )
-            consentToggle(
-                title: "Start at Login",
-                detail: "Adds Desktop Collections to your macOS Login Items.",
-                isOn: $model.choices.startAtLogin
-            )
-            consentToggle(
-                title: "Route VS Code Links by Collection",
-                detail: "Registers Desktop Collections for vscode:// links and forwards them to your chosen editor.",
-                isOn: $model.choices.routeCodeLinks
-            )
-            consentToggle(
-                title: "Store Local Activity Statistics",
-                detail: "Stores bounded app-use counts on this Mac to improve app-switcher sizing. No telemetry is sent.",
-                isOn: $model.choices.storeUsageStatistics
-            )
+                    consentToggle(
+                        title: "Enable Global Shortcuts and App Switching",
+                        detail: "Requests Accessibility access so shortcuts and the collection-aware app switcher work everywhere.",
+                        isOn: $model.choices.requestAccessibility
+                    )
+                    consentToggle(
+                        title: "Start at Login",
+                        detail: "Adds Desktop Collections to your macOS Login Items.",
+                        isOn: $model.choices.startAtLogin
+                    )
+                    consentToggle(
+                        title: "Route VS Code Links by Collection",
+                        detail: "Registers Desktop Collections for vscode:// links and forwards them to your chosen editor.",
+                        isOn: $model.choices.routeCodeLinks
+                    )
+                    consentToggle(
+                        title: "Store Local Activity Statistics",
+                        detail: "Stores bounded app-use counts on this Mac to improve app-switcher sizing. No telemetry is sent.",
+                        isOn: $model.choices.storeUsageStatistics
+                    )
 
-            Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Privacy and compatibility")
-                    .font(.headline)
-                Text("Desktop Collections works locally and has no account, analytics, advertising, or remote service. It inspects displays, Spaces, running apps, and window metadata to provide its features.")
-                    .foregroundStyle(.secondary)
-                Text("Native-Space window movement is unavailable on recent macOS versions. The app reports a suggested destination instead.")
-                    .foregroundStyle(.secondary)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Privacy and compatibility")
+                            .font(.headline)
+                        Text("Desktop Collections works locally and has no account, analytics, advertising, or remote service. It inspects displays, Spaces, running apps, and window metadata to provide its features.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Native-Space window movement is unavailable on recent macOS versions. The app reports a suggested destination instead.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(28)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Spacer(minLength: 0)
+            Divider()
             HStack {
                 Button("Privacy Statement", action: model.onOpenPrivacy)
                     .buttonStyle(.link)
@@ -136,8 +144,9 @@ private struct OnboardingView: View {
                 }
                 .keyboardShortcut(.defaultAction)
             }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 16)
         }
-        .padding(28)
         .frame(minWidth: 680, minHeight: 720)
     }
 
