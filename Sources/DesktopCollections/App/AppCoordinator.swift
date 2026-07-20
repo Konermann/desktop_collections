@@ -6,6 +6,11 @@ final class AppCoordinator: NSObject {
     static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
     static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
     static let switcherQuickAccessKey = "__desktopcollections_every_collection__"
+    static let switcherSearchOnlyKey = "__desktopcollections_search_only__"
+    static let switcherGlobalCollectionKeys: Set<String> = [
+        switcherQuickAccessKey,
+        switcherSearchOnlyKey
+    ]
     static let switcherEverywhereRowID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
 
     let settingsService = SettingsService()

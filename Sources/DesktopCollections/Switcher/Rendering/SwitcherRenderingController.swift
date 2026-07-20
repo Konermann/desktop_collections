@@ -320,7 +320,8 @@ final class SwitcherRenderingController {
                         index: index,
                         rowIndex: rowIndex,
                         placementStatus: placementStatus,
-                        isUnexpectedlyPresent: item.collectionRole == .unexpectedlyPresent,
+                        showsGreenAccent: item.collectionRole == .unexpectedlyPresent ||
+                            item.collectionRole == .searchOnly,
                         isQuickAccessRow: row.isEverywhereRow,
                         isCurrentRow: isCurrentRow,
                         showsOpenWindowAccent: showsOpenWindowAccent,

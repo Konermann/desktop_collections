@@ -170,7 +170,9 @@ final class SwitcherAssignmentRowsController {
         let iconRecords = runningRecords ?? app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
         let sharedEntries = (collectionApps[AppCoordinator.switcherQuickAccessKey] ?? [])
             .sorted(by: SettingsService.sortSwitcherKnownApps)
-        var didAddAssignedApp = !sharedEntries.isEmpty
+        let searchOnlyEntries = (collectionApps[AppCoordinator.switcherSearchOnlyKey] ?? [])
+            .sorted(by: SettingsService.sortSwitcherKnownApps)
+        var didAddAssignedApp = !sharedEntries.isEmpty || !searchOnlyEntries.isEmpty
 
         addSwitcherAssignmentBucket(
             title: "Every Collection (Quick Access)",
@@ -178,6 +180,14 @@ final class SwitcherAssignmentRowsController {
             collectionKey: AppCoordinator.switcherQuickAccessKey,
             runningRecords: iconRecords,
             emptyMessage: "No quick-access apps."
+        )
+
+        addSwitcherAssignmentBucket(
+            title: "Search Only",
+            entries: searchOnlyEntries,
+            collectionKey: AppCoordinator.switcherSearchOnlyKey,
+            runningRecords: iconRecords,
+            emptyMessage: "No search-only apps."
         )
 
         for configuration in app.settings.configurations {
@@ -271,6 +281,9 @@ final class SwitcherAssignmentRowsController {
     func switcherAssignmentTargetName(for collectionKey: String) -> String {
         if collectionKey == AppCoordinator.switcherQuickAccessKey {
             return "Every Collection (Quick Access)"
+        }
+        if collectionKey == AppCoordinator.switcherSearchOnlyKey {
+            return "Search Only"
         }
 
         return app.settings.configurations.first { $0.id.uuidString == collectionKey }?.name ?? "this collection"

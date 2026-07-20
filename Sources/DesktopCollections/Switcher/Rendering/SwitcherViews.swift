@@ -260,7 +260,7 @@ final class SwitcherIconView: NSView {
             needsDisplay = true
         }
     }
-    var isUnexpectedlyPresent = false {
+    var showsGreenAccent = false {
         didSet {
             needsDisplay = true
         }
@@ -310,7 +310,7 @@ final class SwitcherIconView: NSView {
             roundedPath(for: highlightRect, radius: 12).fill()
         }
 
-        if isUnexpectedlyPresent {
+        if showsGreenAccent {
             NSColor.systemGreen.withAlphaComponent(isSelected ? 0.16 : 0.10).setFill()
             roundedPath(for: highlightRect, radius: 12).fill()
             NSColor.systemGreen.withAlphaComponent(0.55).setStroke()

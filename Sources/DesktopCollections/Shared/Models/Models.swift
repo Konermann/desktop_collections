@@ -333,6 +333,7 @@ enum SwitcherItemCollectionRole: Equatable {
     case everywhereMirror
     case everywhereWindow
     case unexpectedlyPresent
+    case searchOnly
 }
 
 struct SwitcherCollectionRow {

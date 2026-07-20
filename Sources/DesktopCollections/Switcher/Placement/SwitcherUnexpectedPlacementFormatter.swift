@@ -6,6 +6,14 @@ enum SwitcherUnexpectedPlacementFormatter {
         configuration: DesktopConfiguration,
         baseStatus: SwitcherAppPlacementStatus
     ) -> SwitcherAppPlacementStatus {
+        if item.collectionRole == .searchOnly {
+            return SwitcherAppPlacementStatus(
+                isMisplaced: false,
+                note: baseStatus.note,
+                detail: "\(item.name) is available from Search Only. \(baseStatus.detail)"
+            )
+        }
+
         guard item.collectionRole == .unexpectedlyPresent else {
             return baseStatus
         }

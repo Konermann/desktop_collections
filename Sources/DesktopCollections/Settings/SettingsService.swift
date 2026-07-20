@@ -337,10 +337,10 @@ final class SettingsService {
     func addSwitcherApplication(
         _ entry: SwitcherKnownApp,
         toCollectionKey collectionKey: String,
-        quickAccessKey: String
+        globalCollectionKeys: Set<String>
     ) throws -> Bool {
         let validCollectionIDs = Set(current.configurations.map { $0.id.uuidString })
-        guard collectionKey == quickAccessKey || validCollectionIDs.contains(collectionKey) else {
+        guard globalCollectionKeys.contains(collectionKey) || validCollectionIDs.contains(collectionKey) else {
             throw SettingsMutationError.invalidCollectionKey
         }
 
@@ -363,10 +363,10 @@ final class SettingsService {
     func removeSwitcherApplication(
         id: String,
         fromCollectionKey collectionKey: String,
-        quickAccessKey: String
+        globalCollectionKeys: Set<String>
     ) throws -> SwitcherKnownApp? {
         let validCollectionIDs = Set(current.configurations.map { $0.id.uuidString })
-        guard collectionKey == quickAccessKey || validCollectionIDs.contains(collectionKey) else {
+        guard globalCollectionKeys.contains(collectionKey) || validCollectionIDs.contains(collectionKey) else {
             throw SettingsMutationError.invalidCollectionKey
         }
 

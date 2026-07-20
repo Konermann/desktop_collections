@@ -10,6 +10,44 @@ func testSwitcherSearchIncludesEverywhereApps() throws {
     try expect(results.map(\.name) == ["ChatGPT"], "search should match Everywhere apps outside the current row")
 }
 
+func testSwitcherSearchIncludesSearchOnlyAppsOnlyForTypedQueries() throws {
+    var searchOnly = item("terminal", "Terminal")
+    searchOnly.collectionRole = .searchOnly
+
+    let idleResults = SwitcherSearchEngine.results(
+        query: "",
+        collectionItems: [item("safari", "Safari")],
+        everywhereItems: [],
+        searchOnlyItems: [searchOnly]
+    )
+    let searchResults = SwitcherSearchEngine.results(
+        query: "term",
+        collectionItems: [item("safari", "Safari")],
+        everywhereItems: [],
+        searchOnlyItems: [searchOnly]
+    )
+
+    try expect(idleResults.map(\.name) == ["Safari"], "Search Only apps should stay hidden without a query")
+    try expect(searchResults.map(\.name) == ["Terminal"], "typed search should include Search Only apps")
+    try expect(searchResults[0].collectionRole == .searchOnly, "search results should preserve the Search Only accent role")
+}
+
+func testSwitcherSearchPrefersExplicitCollectionCopyOverSearchOnlyCopy() throws {
+    let assigned = item("terminal", "Terminal")
+    var searchOnly = assigned
+    searchOnly.collectionRole = .searchOnly
+
+    let results = SwitcherSearchEngine.results(
+        query: "term",
+        collectionItems: [assigned],
+        everywhereItems: [],
+        searchOnlyItems: [searchOnly]
+    )
+
+    try expect(results.count == 1, "an app assigned both places should appear once")
+    try expect(results[0].collectionRole == .assigned, "the explicit current-collection copy should keep normal styling")
+}
+
 func testSwitcherSearchRanksPrefixesAndDeduplicates() throws {
     let shared = item("code", "Visual Studio Code")
     let results = SwitcherSearchEngine.results(

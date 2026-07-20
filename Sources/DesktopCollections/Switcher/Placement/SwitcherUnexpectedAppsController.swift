@@ -41,8 +41,7 @@ final class SwitcherUnexpectedAppsController {
                 )
             windowsByProcessID[processID] = windows
             spaceIDsByItemKey[item.dedupeKey] = windows.spaceIDs
-            let hasOpenWindow = windowStateService.hasOpenNormalWindow(processID: processID) ?? !windows.ids.isEmpty
-            if hasOpenWindow {
+            if windowStateService.hasOpenNormalWindow(processID: processID) == true {
                 openWindowItemKeys.insert(item.dedupeKey)
             }
         }

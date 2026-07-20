@@ -122,6 +122,7 @@ func makeModel(
         runningItems: runningItems ?? context.runningItems,
         everywhereMode: mode,
         quickAccessKey: "__every__",
+        searchOnlyKey: "__search__",
         everywhereConfiguration: context.everywhereConfiguration,
         itemForStoredApp: { entry, runningItem in
             runningItem?.item ?? item(entry.id, entry.name)

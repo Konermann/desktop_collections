@@ -26,7 +26,8 @@ final class SwitcherActivationController {
         }
         app.switcherCoordinator.replaceCollectionModel(model)
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
-                !app.switcherCoordinator.everywhereItems.isEmpty else {
+                !app.switcherCoordinator.everywhereItems.isEmpty ||
+                !app.switcherCoordinator.searchOnlyItems.isEmpty else {
             app.switcherCoordinator.previousApplication = nil
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
             return

@@ -11,6 +11,7 @@ enum SwitcherSearchEngine {
         query: String,
         collectionItems: [SwitcherItem],
         everywhereItems: [SwitcherItem],
+        searchOnlyItems: [SwitcherItem] = [],
         additionalItems: [SwitcherItem] = []
     ) -> [SwitcherItem] {
         let normalizedQuery = normalized(query)
@@ -19,7 +20,7 @@ enum SwitcherSearchEngine {
         }
 
         var seenKeys: Set<String> = []
-        let candidates = (collectionItems + everywhereItems + additionalItems).filter { item in
+        let candidates = (collectionItems + everywhereItems + searchOnlyItems + additionalItems).filter { item in
             seenKeys.insert(item.dedupeKey).inserted
         }
 

@@ -13,7 +13,7 @@ final class SwitcherIconViewFactory {
         index: Int,
         rowIndex: Int,
         placementStatus: SwitcherAppPlacementStatus,
-        isUnexpectedlyPresent: Bool,
+        showsGreenAccent: Bool,
         isQuickAccessRow: Bool,
         isCurrentRow: Bool,
         showsOpenWindowAccent: Bool,
@@ -24,12 +24,12 @@ final class SwitcherIconViewFactory {
         tile.isSelected = rowIndex == app.switcherCoordinator.selectedCollectionIndex &&
             index == app.switcherCoordinator.selectedIndex
         tile.isMisplaced = placementStatus.isMisplaced
-        tile.isUnexpectedlyPresent = isUnexpectedlyPresent
+        tile.showsGreenAccent = showsGreenAccent
         tile.showsEverywhereOpenWindowAccent = showsOpenWindowAccent
-        if !isCurrentRow {
-            tile.alphaValue = isQuickAccessRow ?
-                (showsOpenWindowAccent ? 1 : (item.isRunning ? 0.72 : 0.46)) :
-                0.36
+        if isQuickAccessRow {
+            tile.alphaValue = showsOpenWindowAccent ? 1 : (item.isRunning ? 0.76 : 0.48)
+        } else if !isCurrentRow {
+            tile.alphaValue = 0.36
         }
         tile.onClick = { [weak self] in
             guard let self,
@@ -96,7 +96,7 @@ final class SwitcherIconViewFactory {
         )
         if placementStatus.isMisplaced {
             placementLabel.textColor = .systemRed
-        } else if isUnexpectedlyPresent {
+        } else if showsGreenAccent {
             placementLabel.textColor = .systemGreen
         } else if showsOpenWindowAccent {
             placementLabel.textColor = SwitcherIconView.everywhereOpenWindowColor
@@ -105,7 +105,7 @@ final class SwitcherIconViewFactory {
         }
         placementLabel.alignment = .center
         placementLabel.lineBreakMode = .byTruncatingTail
-        placementLabel.maximumNumberOfLines = placementStatus.isMisplaced || isUnexpectedlyPresent ? 2 : 1
+        placementLabel.maximumNumberOfLines = placementStatus.isMisplaced || showsGreenAccent ? 2 : 1
         placementLabel.widthAnchor.constraint(lessThanOrEqualToConstant: appearance.placementLabelWidth).isActive = true
         placementLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         content.addArrangedSubview(placementLabel)

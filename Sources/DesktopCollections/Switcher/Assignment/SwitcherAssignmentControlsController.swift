@@ -146,6 +146,12 @@ final class SwitcherAssignmentControlsController: NSObject {
             isOn: checkedCollectionIDs.contains(AppCoordinator.switcherQuickAccessKey),
             toolTip: "Add the app to the quick-access row. This is independent from its individual collection assignments."
         ))
+        app.settingsUI.appSwitcher.assignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
+            title: "Search Only",
+            identifier: AppCoordinator.switcherSearchOnlyKey,
+            isOn: checkedCollectionIDs.contains(AppCoordinator.switcherSearchOnlyKey),
+            toolTip: "Make the app available from any collection while typing in Option+Tab search, without showing it in normal rows."
+        ))
 
         for configuration in app.settings.configurations {
             app.settingsUI.appSwitcher.assignmentCollectionStack.addArrangedSubview(switcherAssignmentCollectionSwitchRow(
@@ -186,7 +192,7 @@ final class SwitcherAssignmentControlsController: NSObject {
         stack.addArrangedSubview(sectionTitle("App Switcher"))
         addSettingsGroup(
             title: "Switcher App Collections",
-            description: "Choose running apps, then assign them to Quick Access or one or more desktop collections.",
+            description: "Choose running apps, then assign them to Quick Access, Search Only, or one or more desktop collections.",
             to: stack,
             usesWidthAwareLayout: true,
             content: addSwitcherAssignmentSection

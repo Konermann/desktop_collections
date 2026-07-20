@@ -87,7 +87,8 @@ final class SwitcherBlocklistController {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         )
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
-                !app.switcherCoordinator.everywhereItems.isEmpty else {
+                !app.switcherCoordinator.everywhereItems.isEmpty ||
+                !app.switcherCoordinator.searchOnlyItems.isEmpty else {
             app.switcherCoordinator.activationController.hideWindowSwitcher()
             return
         }

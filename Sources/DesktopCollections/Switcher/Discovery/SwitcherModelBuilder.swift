@@ -9,6 +9,7 @@ struct SwitcherModelRunningItem {
 struct SwitcherCollectionModel {
     var rows: [SwitcherCollectionRow]
     var everywhereItems: [SwitcherItem]
+    var searchOnlyItems: [SwitcherItem] = []
 }
 
 struct SwitcherModelBuilder {
@@ -19,6 +20,7 @@ struct SwitcherModelBuilder {
     var runningItems: [SwitcherModelRunningItem]
     var everywhereMode: SwitcherEverywhereAppsDisplayMode
     var quickAccessKey: String
+    var searchOnlyKey: String
     var everywhereConfiguration: DesktopConfiguration
     var itemForStoredApp: (SwitcherKnownApp, SwitcherModelRunningItem?) -> SwitcherItem
     var sortItems: (SwitcherItem, SwitcherItem) -> Bool
@@ -31,8 +33,16 @@ struct SwitcherModelBuilder {
         let sharedEntries = (collectionApps[quickAccessKey] ?? [])
             .filter(shouldIncludeStoredApp)
         let sharedItems = storedItems(for: sharedEntries)
+        let searchOnlyEntries = (collectionApps[searchOnlyKey] ?? [])
+            .filter(shouldIncludeStoredApp)
+        let searchOnlyItems = storedItems(for: searchOnlyEntries).map { item in
+            var prepared = item
+            prepared.collectionRole = .searchOnly
+            return prepared
+        }
+        let globalCollectionKeys = Set([quickAccessKey, searchOnlyKey])
         let globallyAssignedIDs = Set(collectionApps.flatMap { item in
-            item.key == quickAccessKey || validCollectionIDs.contains(item.key) ?
+            globalCollectionKeys.contains(item.key) || validCollectionIDs.contains(item.key) ?
                 item.value.map(\.id) :
                 []
         })
@@ -73,7 +83,11 @@ struct SwitcherModelBuilder {
             ))
         }
 
-        return SwitcherCollectionModel(rows: rows, everywhereItems: sharedItems)
+        return SwitcherCollectionModel(
+            rows: rows,
+            everywhereItems: sharedItems,
+            searchOnlyItems: searchOnlyItems
+        )
     }
 
     private func shouldIncludeStoredApp(_ entry: SwitcherKnownApp) -> Bool {

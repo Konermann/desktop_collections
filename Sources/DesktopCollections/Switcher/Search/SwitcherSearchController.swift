@@ -59,6 +59,7 @@ final class SwitcherSearchController {
             query: query,
             collectionItems: row.items,
             everywhereItems: app.switcherCoordinator.everywhereItems,
+            searchOnlyItems: app.switcherCoordinator.searchOnlyItems,
             additionalItems: additionalItems
         )
     }

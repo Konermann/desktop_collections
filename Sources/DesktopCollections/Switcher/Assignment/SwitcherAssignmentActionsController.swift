@@ -32,7 +32,7 @@ final class SwitcherAssignmentActionsController: NSObject {
                     if try app.settingsService.addSwitcherApplication(
                         entry,
                         toCollectionKey: collectionKey,
-                        quickAccessKey: AppCoordinator.switcherQuickAccessKey
+                        globalCollectionKeys: AppCoordinator.switcherGlobalCollectionKeys
                     ) {
                         addedCount += 1
                     } else {
@@ -220,7 +220,7 @@ final class SwitcherAssignmentActionsController: NSObject {
             removedEntry = try app.settingsService.removeSwitcherApplication(
                 id: appID,
                 fromCollectionKey: collectionKey,
-                quickAccessKey: AppCoordinator.switcherQuickAccessKey
+                globalCollectionKeys: AppCoordinator.switcherGlobalCollectionKeys
             )
         } catch {
             removedEntry = nil
@@ -248,7 +248,7 @@ final class SwitcherAssignmentActionsController: NSObject {
         let displayName = app.switcherCoordinator.appIdentityLookupController.switcherDisplayName(for: entry)
         let alert = NSAlert()
         alert.messageText = "Forget \(displayName) from Desktop Collections?"
-        alert.informativeText = "This removes the app from every collection, Quick Access, Window per Collection, Hidden Apps, custom names, browser overrides, and its per-app usage statistics. It does not quit or uninstall the app."
+        alert.informativeText = "This removes the app from every collection, Quick Access, Search Only, Window per Collection, Hidden Apps, custom names, browser overrides, and its per-app usage statistics. It does not quit or uninstall the app."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Forget App")
         alert.addButton(withTitle: "Cancel")

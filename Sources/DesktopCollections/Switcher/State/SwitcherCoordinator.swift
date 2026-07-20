@@ -14,6 +14,7 @@ final class SwitcherCoordinator {
 
     var rows: [SwitcherCollectionRow] = []
     var everywhereItems: [SwitcherItem] = []
+    var searchOnlyItems: [SwitcherItem] = []
     var items: [SwitcherItem] = []
     var selectedCollectionIndex = 0
     var selectedIndex = 0
@@ -67,5 +68,6 @@ final class SwitcherCoordinator {
     func replaceCollectionModel(_ model: SwitcherCollectionModel) {
         rows = model.rows
         everywhereItems = model.everywhereItems
+        searchOnlyItems = model.searchOnlyItems
     }
 }

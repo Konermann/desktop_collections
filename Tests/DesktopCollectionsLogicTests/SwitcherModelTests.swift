@@ -15,6 +15,28 @@ func testSwitcherHiddenModeKeepsEverywhereSearchItems() throws {
     try expect(model.everywhereItems.map(\.name) == ["Shared"], "hidden Everywhere apps should remain searchable")
 }
 
+func testSwitcherSearchOnlyAppsStayOutOfNormalRows() throws {
+    let context = switcherBuilderContext()
+    let model = makeModel(
+        mode: .separateTopRow,
+        collectionApps: [
+            context.configurations[0].id.uuidString: [known("alpha", "Alpha")],
+            "__search__": [known("search", "Search App")]
+        ],
+        runningItems: [
+            runningItem(id: "alpha", name: "Alpha"),
+            runningItem(id: "search", name: "Search App")
+        ]
+    )
+
+    try expect(
+        model.rows.allSatisfy { row in !row.items.contains(where: { $0.id == "search" }) },
+        "Search Only apps should not appear in normal collection or Quick Access rows"
+    )
+    try expect(model.searchOnlyItems.map(\.name) == ["Search App"], "the model should retain Search Only apps for typed search")
+    try expect(model.searchOnlyItems[0].collectionRole == .searchOnly, "Search Only apps should keep their visual role")
+}
+
 func testSwitcherIconSourcePrefersResolvedBundle() throws {
     let codexPath = "/Applications/Codex.app"
     let item = SwitcherItem(

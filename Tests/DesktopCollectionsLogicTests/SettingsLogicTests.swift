@@ -415,16 +415,23 @@ func testSettingsQuickAccessAndCollectionAssignmentsCoexist() throws {
     let didAddNormal = try service.addSwitcherApplication(
         app,
         toCollectionKey: firstID.uuidString,
-        quickAccessKey: "__every__"
+        globalCollectionKeys: ["__every__", "__search__"]
     )
     let didAddEverywhere = try service.addSwitcherApplication(
         app,
         toCollectionKey: "__every__",
-        quickAccessKey: "__every__"
+        globalCollectionKeys: ["__every__", "__search__"]
+    )
+    let didAddSearchOnly = try service.addSwitcherApplication(
+        app,
+        toCollectionKey: "__search__",
+        globalCollectionKeys: ["__every__", "__search__"]
     )
     try expect(didAddNormal, "app should be added to a normal collection")
     try expect(didAddEverywhere, "app should also be added to quick access")
+    try expect(didAddSearchOnly, "app should also be added to Search Only")
 
     try expect(service.current.switcherCollectionApps?[firstID.uuidString] == [app], "quick access should preserve the normal collection assignment")
     try expect(service.current.switcherCollectionApps?["__every__"] == [app], "quick access should store its own membership")
+    try expect(service.current.switcherCollectionApps?["__search__"] == [app], "Search Only should store its own membership")
 }
