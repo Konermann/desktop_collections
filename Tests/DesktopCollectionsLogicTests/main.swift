@@ -35,6 +35,7 @@ do {
     try suite.run("browser classifier accepts full and Parall browsers", testBrowserApplicationClassifierAcceptsFullAndParallBrowsers)
     try suite.run("link routing reuses running process", testLinkRoutingUsesRunningProcessBeforeLaunching)
     try suite.run("link routing changes only missing default schemes", testLinkRoutingOnlyChangesMissingDefaultHandlerSchemes)
+    try suite.run("link routing serializes handler changes", testURLHandlerChangeStateSerializesUpdates)
     try suite.run("Desktop Collections app links parse safely", testDesktopCollectionsAppLinksParseSafely)
     try suite.run("Desktop Collections app links reject invalid targets", testDesktopCollectionsAppLinksRejectInvalidTargets)
     try suite.run("generic app link payload sanitization", testGenericAppLinkPayloadSanitization)

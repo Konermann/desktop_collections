@@ -2,6 +2,61 @@ import AppKit
 import CoreServices
 import Foundation
 
+final class DefaultURLHandlerBinding {
+    private let service: DefaultURLHandlerService
+    private var changeState = URLHandlerChangeState()
+
+    init(schemes: [String]) {
+        service = DefaultURLHandlerService(schemes: schemes)
+    }
+
+    var canChange: Bool {
+        changeState.canBeginChange
+    }
+
+    func prepare() {
+        service.register(Bundle.main.bundleURL)
+    }
+
+    func defaultApplicationURL(for scheme: String) -> URL? {
+        service.defaultApplicationURL(for: scheme)
+    }
+
+    func isCurrentApplicationHandler(for scheme: String) -> Bool {
+        service.isDefaultHandler(Bundle.main.bundleURL, for: scheme)
+    }
+
+    func pendingControlState(
+        enablingStatus: String,
+        disablingStatus: String
+    ) -> LinkRoutingControlState? {
+        changeState.pendingControlState(
+            enablingStatus: enablingStatus,
+            disablingStatus: disablingStatus
+        )
+    }
+
+    func change(
+        to applicationURL: URL,
+        routingEnabled: Bool,
+        stateDidChange: @escaping () -> Void,
+        completion: @escaping (Error?) -> Void
+    ) {
+        guard changeState.begin(routingEnabled: routingEnabled) else {
+            return
+        }
+        stateDidChange()
+        service.setDefaultHandlers(to: applicationURL) { [weak self] error in
+            guard let self else {
+                return
+            }
+            self.changeState.finish()
+            stateDidChange()
+            completion(error)
+        }
+    }
+}
+
 final class DefaultURLHandlerService {
     private let schemes: [String]
     private let verificationDelay: TimeInterval = 0.2
@@ -28,14 +83,7 @@ final class DefaultURLHandlerService {
     }
 
     func defaultBundleIdentifier(for scheme: String) -> String? {
-        if let applicationURL = defaultApplicationURL(for: scheme),
-           let identifier = Bundle(url: applicationURL)?.bundleIdentifier {
-            return identifier
-        }
-
-        // This fallback can still identify a stale handler whose app bundle no longer exists.
-        return LSCopyDefaultHandlerForURLScheme(scheme as CFString)?
-            .takeRetainedValue() as String?
+        defaultApplicationURL(for: scheme).flatMap { Bundle(url: $0)?.bundleIdentifier }
     }
 
     func isDefaultHandler(_ applicationURL: URL, for scheme: String) -> Bool {
@@ -159,7 +207,7 @@ private enum DefaultURLHandlerError: LocalizedError {
         case .missingBundleIdentifier(let applicationURL):
             return "\(applicationURL.lastPathComponent) has no bundle identifier."
         case .associationDidNotChange(let bundleIdentifier):
-            return "macOS did not assign web links to \(bundleIdentifier)."
+            return "macOS did not assign links to \(bundleIdentifier)."
         }
     }
 }

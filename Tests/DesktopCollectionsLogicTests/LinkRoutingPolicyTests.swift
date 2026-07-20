@@ -129,6 +129,26 @@ func testLinkRoutingOnlyChangesMissingDefaultHandlerSchemes() throws {
     )
 }
 
+func testURLHandlerChangeStateSerializesUpdates() throws {
+    var state = URLHandlerChangeState()
+    try expect(state.canBeginChange, "an idle handler should accept a change")
+    try expect(state.begin(routingEnabled: true), "the first handler change should begin")
+    try expect(!state.canBeginChange, "a pending handler change should block another change")
+    try expect(!state.begin(routingEnabled: false), "a second handler change must not replace pending state")
+    try expect(
+        state.pendingControlState(enablingStatus: "Enabling", disablingStatus: "Disabling") ==
+            LinkRoutingControlState(isActive: true, canChange: false, statusText: "Enabling"),
+        "pending enable state should drive the shared control presentation"
+    )
+
+    state.finish()
+    try expect(state.canBeginChange, "finishing a handler change should unlock the state machine")
+    try expect(
+        state.pendingControlState(enablingStatus: "Enabling", disablingStatus: "Disabling") == nil,
+        "finished handler changes should not override verified control state"
+    )
+}
+
 func testCollectionWindowActions() throws {
     try expect(
         CollectionWindowPolicy.action(

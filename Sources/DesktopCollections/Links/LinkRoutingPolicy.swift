@@ -1,5 +1,44 @@
 import Foundation
 
+struct LinkRoutingControlState: Equatable {
+    var isActive: Bool
+    var canChange: Bool
+    var statusText: String
+}
+
+struct URLHandlerChangeState: Equatable {
+    private(set) var pendingRoutingEnabledState: Bool?
+
+    var canBeginChange: Bool {
+        pendingRoutingEnabledState == nil
+    }
+
+    mutating func begin(routingEnabled: Bool) -> Bool {
+        guard canBeginChange else {
+            return false
+        }
+        pendingRoutingEnabledState = routingEnabled
+        return true
+    }
+
+    mutating func finish() {
+        pendingRoutingEnabledState = nil
+    }
+
+    func pendingControlState(
+        enablingStatus: String,
+        disablingStatus: String
+    ) -> LinkRoutingControlState? {
+        pendingRoutingEnabledState.map { isEnabling in
+            LinkRoutingControlState(
+                isActive: isEnabling,
+                canChange: false,
+                statusText: isEnabling ? enablingStatus : disablingStatus
+            )
+        }
+    }
+}
+
 enum LinkBrowserCandidateSource: Int {
     case available = 100
     case fallback = 200
