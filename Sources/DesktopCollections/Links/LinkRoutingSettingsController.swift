@@ -131,7 +131,6 @@ final class LinkRoutingSettingsController: NSObject {
         if enabledSwitch?.state != switchState {
             enabledSwitch?.state = switchState
         }
-        enabledSwitch?.isEnabled = state.canChange
         statusLabel?.stringValue = state.statusText
     }
 
@@ -224,6 +223,10 @@ final class LinkRoutingSettingsController: NSObject {
     }
 
     @objc private func toggleLinkRouting(_ sender: NSSwitch) {
+        guard app.linkRoutingController.controlState().canChange else {
+            refreshWebRoutingState()
+            return
+        }
         app.linkRoutingController.setRoutingEnabled(sender.state == .on)
     }
 

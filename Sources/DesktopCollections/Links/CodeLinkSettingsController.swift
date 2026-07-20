@@ -34,7 +34,6 @@ final class CodeLinkSettingsController: NSObject {
         if enabledSwitch?.state != switchState {
             enabledSwitch?.state = switchState
         }
-        enabledSwitch?.isEnabled = state.canChange
         statusLabel?.stringValue = state.statusText
     }
 
@@ -139,6 +138,10 @@ final class CodeLinkSettingsController: NSObject {
     }
 
     @objc private func toggleRouting(_ sender: NSSwitch) {
+        guard app.codeLinkRoutingController.controlState().canChange else {
+            refreshRoutingState()
+            return
+        }
         app.codeLinkRoutingController.setRoutingEnabled(sender.state == .on)
     }
 
