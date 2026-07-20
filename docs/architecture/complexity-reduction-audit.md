@@ -166,23 +166,11 @@ The first four items should remove approximately **355-420 production lines** wi
 
 **Why simpler is enough:** A fixed resizable shell containing independently scrolling tabs should not need to simulate every tab, resize detached cached views, then perform two delayed repairs. If standard layout fails, the underlying container constraints should be corrected once instead of maintaining a repair state machine.
 
-## 9. Retire Completed Settings Migrations and Manual Codable Boilerplate
+## 9. Retire Completed Settings Migrations (Completed)
 
-**Exact files and symbols**
+Historical SpaceSets storage, identifier, shortcut, URL-handler, and usage-statistics migrations were removed after the product became Desktop Collections. Current missing-field defaults and corrupt-file recovery remain because they protect today's settings without carrying an older product model through every startup.
 
-- Establish a minimum supported settings schema and one backup/recovery policy first.
-- Once all live settings files are schema 1, remove `AppSettings.switcherCollectionAppsAreManual`, `SettingsStore.migrateManualSwitcherAssignmentsIfNeeded`, and the writes in `SettingsService`.
-- If legacy default mappings are no longer supported, remove `SettingsStore.migrateLegacyDefaultsIfNeeded`, `isLegacyDefaultConfiguration`, and `legacyConfigurationName`.
-- Move any remaining custom `init(from:)` into an extension so the struct's memberwise initialization stays simple, and use synthesized `Encodable` instead of the manual `encode(to:)` in `Sources/DesktopCollections/Shared/Models/Models.swift`.
-- Retain schema versioning and corrupt-file recovery; those are small and protect user data.
-
-**Estimated removal:** 70-110 production lines.
-
-**Behavioral risk:** Medium. Opening an old settings file could change collection mappings or discard old automatic app assignments.
-
-**Prerequisite tests:** Add JSON fixtures for the minimum supported schema, current schema round-trip, unknown future keys, and corrupt-file recovery. Back up the user's current settings before raising the minimum schema.
-
-**Why simpler is enough:** Migration code should have an explicit expiry. Keeping every historical shape indefinitely makes all current settings optional and forces hand-written Codable plumbing. One documented cutoff plus backup recovery is pragmatic for a local app.
+Future migrations should have an explicit supported schema range and removal date rather than becoming permanent startup work.
 
 ## 10. Risky Private-Spaces Work: Do Not Cut by Default
 

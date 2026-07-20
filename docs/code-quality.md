@@ -26,11 +26,11 @@ Longer term, move the logic tests to a Swift Package or XCTest target once the s
 
 Run `sh scripts/check_quality.sh` before handing off larger changes. It verifies the current architecture rules:
 
-- no Swift `extension` declarations;
+- no `AppDelegate` extensions, so application behavior stays with an owning coordinator or controller;
 - no Swift files above 500 lines, except `HammerspoonSpaces.swift`;
 - no tracked `.dmg` installer artifacts;
 - no whitespace errors in the current diff;
 - all lightweight logic tests pass;
 - the app builds successfully.
 
-The gate is intentionally local and fast enough for development. If it starts failing because a new architectural rule is needed, update this document and the script together so the repo's quality bar stays executable rather than tribal knowledge.
+The gate is intentionally fast enough for development and also runs in GitHub Actions with ad-hoc signing. If it starts failing because a new architectural rule is needed, update this document and the script together so the repo's quality bar stays executable rather than tribal knowledge.

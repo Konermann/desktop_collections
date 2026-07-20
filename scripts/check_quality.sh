@@ -4,9 +4,9 @@ set -eu
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT_DIR"
 
-echo "==> Checking for Swift extensions"
-if rg "^extension " . --glob "*.swift" --glob "!build/**" --glob "!.git/**"; then
-  echo "error: Swift extension declarations remain." >&2
+echo "==> Checking AppDelegate ownership"
+if git grep -n -E '^[[:space:]]*((private|fileprivate|internal|public|open)[[:space:]]+)?extension[[:space:]]+AppDelegate([^A-Za-z0-9_]|$)' -- '*.swift'; then
+  echo "error: AppDelegate extensions remain; move behavior to an owning coordinator or controller." >&2
   exit 1
 fi
 

@@ -4,7 +4,6 @@ set -eu
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BUILD_DIR="$ROOT_DIR/build"
 APP_DIR="$BUILD_DIR/Desktop Collections.app"
-LEGACY_APP_DIR="$BUILD_DIR/SpaceSets.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -12,7 +11,6 @@ MODULE_CACHE_DIR="$BUILD_DIR/ModuleCache"
 STAGED_EXECUTABLE="$BUILD_DIR/.desktop-collections-executable.$$"
 STAGED_INFO_PLIST="$BUILD_DIR/.desktop-collections-info.$$"
 DEFAULT_CODESIGN_IDENTITY="Desktop Collections Local Code Signing"
-LEGACY_CODESIGN_IDENTITY="SpaceSets Local Code Signing"
 LOCAL_CODESIGN_IDENTITY_FILE="$ROOT_DIR/.desktop-collections-codesign-identity"
 
 cleanup() {
@@ -20,7 +18,6 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-rm -rf "$LEGACY_APP_DIR"
 mkdir -p "$BUILD_DIR" "$MODULE_CACHE_DIR"
 
 swift_sources=$(find "$ROOT_DIR/Sources/DesktopCollections" -name "*.swift" -print | sort)
@@ -49,14 +46,6 @@ fi
 if [ -z "$codesign_identity" ]; then
   codesign_identity="$DEFAULT_CODESIGN_IDENTITY"
 fi
-if ! /usr/bin/security find-identity -v -p codesigning 2>/dev/null \
-    | grep -F "\"$codesign_identity\"" >/dev/null 2>&1 \
-    && [ "$codesign_identity" = "$DEFAULT_CODESIGN_IDENTITY" ] \
-    && /usr/bin/security find-identity -v -p codesigning 2>/dev/null \
-    | grep -F "\"$LEGACY_CODESIGN_IDENTITY\"" >/dev/null 2>&1; then
-  codesign_identity="$LEGACY_CODESIGN_IDENTITY"
-fi
-
 if /usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$codesign_identity\"" >/dev/null 2>&1; then
   /usr/bin/codesign \
     --force \

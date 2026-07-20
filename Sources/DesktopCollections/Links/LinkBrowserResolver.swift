@@ -223,10 +223,6 @@ final class LinkBrowserResolver {
         return Bundle(url: candidateURL)?.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
-    func isCurrentDesktopCollections(bundleIdentifier: String) -> Bool {
-        bundleIdentifier == Bundle.main.bundleIdentifier
-    }
-
     private func automaticCandidates(for configuration: DesktopConfiguration) -> [LinkBrowserResolution] {
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
         var candidates = (collectionApps[configuration.id.uuidString] ?? []).compactMap {

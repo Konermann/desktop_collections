@@ -36,19 +36,6 @@ enum UsageAppKey {
         return String(name.prefix(maximumDisplayNameLength))
     }
 
-    static func fallbackDisplayName(for rawKey: String) -> String {
-        let canonicalKey = canonicalRawKey(rawKey)
-        if canonicalKey.contains("/") {
-            let component = URL(fileURLWithPath: canonicalKey).deletingPathExtension().lastPathComponent
-            if !component.isEmpty {
-                return sanitizedDisplayName(component)
-            }
-        }
-
-        let component = canonicalKey.split(separator: ".").last.map(String.init) ?? canonicalKey
-        return sanitizedDisplayName(component)
-    }
-
     private static func canonicalRawKey(_ rawKey: String) -> String {
         guard rawKey.hasPrefix(runtimeIdentifierPrefix) else {
             return rawKey
