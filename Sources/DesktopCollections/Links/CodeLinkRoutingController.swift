@@ -7,6 +7,7 @@ final class CodeLinkRoutingController {
     private let deliveryService: ApplicationLinkDeliveryService
     private let defaultHandlerService = DefaultURLHandlerService(schemes: ["vscode"])
     private var isChangingDefaultHandler = false
+    private var pendingRoutingEnabledState: Bool?
 
     init(
         app: AppCoordinator,
@@ -60,6 +61,15 @@ final class CodeLinkRoutingController {
     }
 
     func controlState() -> LinkRoutingControlState {
+        if let pendingRoutingEnabledState {
+            return LinkRoutingControlState(
+                isActive: pendingRoutingEnabledState,
+                canChange: false,
+                statusText: pendingRoutingEnabledState
+                    ? "Enabling collection-aware VS Code links..."
+                    : "Restoring the previous VS Code link handler..."
+            )
+        }
         let isActive = defaultHandlerService.isDefaultHandler(
             Bundle.main.bundleURL,
             for: "vscode"
@@ -154,7 +164,7 @@ final class CodeLinkRoutingController {
             app.settings.codeLinkRoutingFallbackEditor = current.reference
             app.saveSettings()
         }
-        setDefaultHandler(to: Bundle.main.bundleURL) { [weak self] error in
+        setDefaultHandler(to: Bundle.main.bundleURL, routingEnabled: true) { [weak self] error in
             guard let self else {
                 return
             }
@@ -169,12 +179,12 @@ final class CodeLinkRoutingController {
     private func disableRouting() {
         guard !isChangingDefaultHandler,
               let configuration = selectedConfiguration,
-              let fallback = resolver.baselineEditor(configuration: configuration) else {
+            let fallback = resolver.baselineEditor(configuration: configuration) else {
             app.setStatus("No previous VS Code handler is available to restore.", isError: true)
-            app.linkRoutingSettingsController.refreshControls()
+            app.codeLinkSettingsController.refreshRoutingState()
             return
         }
-        setDefaultHandler(to: fallback.launchURL) { [weak self] error in
+        setDefaultHandler(to: fallback.launchURL, routingEnabled: false) { [weak self] error in
             guard let self else {
                 return
             }
@@ -186,12 +196,18 @@ final class CodeLinkRoutingController {
         }
     }
 
-    private func setDefaultHandler(to applicationURL: URL, completion: @escaping (Error?) -> Void) {
+    private func setDefaultHandler(
+        to applicationURL: URL,
+        routingEnabled: Bool,
+        completion: @escaping (Error?) -> Void
+    ) {
         isChangingDefaultHandler = true
-        app.linkRoutingSettingsController.refreshControls()
+        pendingRoutingEnabledState = routingEnabled
+        app.codeLinkSettingsController.refreshRoutingState()
         defaultHandlerService.setDefaultHandlers(to: applicationURL) { [weak self] error in
             self?.isChangingDefaultHandler = false
-            self?.app.linkRoutingSettingsController.refreshControls()
+            self?.pendingRoutingEnabledState = nil
+            self?.app.codeLinkSettingsController.refreshRoutingState()
             completion(error)
         }
     }

@@ -96,7 +96,7 @@ final class LinkRoutingSettingsController: NSObject {
     }
 
     func refreshControls() {
-        refreshRoutingState()
+        refreshWebRoutingState()
         refreshPreferredFamily()
         assignedFallbackSwitch?.state =
             (app.settings.linkRoutingUseAnyAssignedBrowserFallback ?? true) ? .on : .off
@@ -125,9 +125,12 @@ final class LinkRoutingSettingsController: NSObject {
         }
     }
 
-    private func refreshRoutingState() {
+    func refreshWebRoutingState() {
         let state = app.linkRoutingController.controlState()
-        enabledSwitch?.state = state.isActive ? .on : .off
+        let switchState: NSControl.StateValue = state.isActive ? .on : .off
+        if enabledSwitch?.state != switchState {
+            enabledSwitch?.state = switchState
+        }
         enabledSwitch?.isEnabled = state.canChange
         statusLabel?.stringValue = state.statusText
     }

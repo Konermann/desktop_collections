@@ -24,11 +24,18 @@ final class CodeLinkSettingsController: NSObject {
     }
 
     func refreshControls() {
+        refreshRoutingState()
+        rebuildCollectionOverrides()
+    }
+
+    func refreshRoutingState() {
         let state = app.codeLinkRoutingController.controlState()
-        enabledSwitch?.state = state.isActive ? .on : .off
+        let switchState: NSControl.StateValue = state.isActive ? .on : .off
+        if enabledSwitch?.state != switchState {
+            enabledSwitch?.state = switchState
+        }
         enabledSwitch?.isEnabled = state.canChange
         statusLabel?.stringValue = state.statusText
-        rebuildCollectionOverrides()
     }
 
     private func addControls(to stack: NSStackView) {

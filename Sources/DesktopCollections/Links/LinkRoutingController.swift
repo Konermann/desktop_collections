@@ -14,6 +14,7 @@ final class LinkRoutingController: NSObject {
     private var pendingURLs: [URL] = []
     private var isPrepared = false
     private var isChangingDefaultHandler = false
+    private var pendingRoutingEnabledState: Bool?
 
     init(app: AppCoordinator) {
         self.app = app
@@ -50,6 +51,15 @@ final class LinkRoutingController: NSObject {
     }
 
     func controlState() -> LinkRoutingControlState {
+        if let pendingRoutingEnabledState {
+            return LinkRoutingControlState(
+                isActive: pendingRoutingEnabledState,
+                canChange: false,
+                statusText: pendingRoutingEnabledState
+                    ? "Enabling collection-aware web links..."
+                    : "Restoring the previous web link handler..."
+            )
+        }
         let httpIsDesktopCollections = defaultHandlerService.isDefaultHandler(
             Bundle.main.bundleURL,
             for: "http"
@@ -350,7 +360,7 @@ final class LinkRoutingController: NSObject {
             app.settingsService.setLinkRoutingFallbackBrowser(currentBrowser.reference)
             app.saveSettings()
         }
-        setDefaultHandlers(to: Bundle.main.bundleURL) { [weak self] error in
+        setDefaultHandlers(to: Bundle.main.bundleURL, routingEnabled: true) { [weak self] error in
             guard let self else {
                 return
             }
@@ -374,7 +384,7 @@ final class LinkRoutingController: NSObject {
             return
         }
 
-        setDefaultHandlers(to: Bundle.main.bundleURL) { [weak self] error in
+        setDefaultHandlers(to: Bundle.main.bundleURL, routingEnabled: true) { [weak self] error in
             guard let self else {
                 return
             }
@@ -395,10 +405,10 @@ final class LinkRoutingController: NSObject {
         }
         guard let fallback = resolver.baselineBrowser() else {
             app.setStatus("No previous browser is available to restore.", isError: true)
-            app.linkRoutingSettingsController.refreshControls()
+            app.linkRoutingSettingsController.refreshWebRoutingState()
             return
         }
-        setDefaultHandlers(to: fallback.launchURL) { [weak self] error in
+        setDefaultHandlers(to: fallback.launchURL, routingEnabled: false) { [weak self] error in
             guard let self else {
                 return
             }
@@ -410,9 +420,14 @@ final class LinkRoutingController: NSObject {
         }
     }
 
-    private func setDefaultHandlers(to applicationURL: URL, completion: @escaping (Error?) -> Void) {
+    private func setDefaultHandlers(
+        to applicationURL: URL,
+        routingEnabled: Bool,
+        completion: @escaping (Error?) -> Void
+    ) {
         isChangingDefaultHandler = true
-        app.linkRoutingSettingsController.refreshControls()
+        pendingRoutingEnabledState = routingEnabled
+        app.linkRoutingSettingsController.refreshWebRoutingState()
         defaultHandlerService.setDefaultHandlers(to: applicationURL) { [weak self] error in
             self?.finishChangingDefaultHandler(error: error, completion: completion)
         }
@@ -420,7 +435,8 @@ final class LinkRoutingController: NSObject {
 
     private func finishChangingDefaultHandler(error: Error?, completion: (Error?) -> Void) {
         isChangingDefaultHandler = false
-        app.linkRoutingSettingsController.refreshControls()
+        pendingRoutingEnabledState = nil
+        app.linkRoutingSettingsController.refreshWebRoutingState()
         completion(error)
     }
 
