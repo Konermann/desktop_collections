@@ -10,7 +10,6 @@ final class SwitcherUsageController {
             .deletingLastPathComponent()
             .appendingPathComponent("usage-statistics.json")
         ledger = UsageStatisticsLedger(store: UsageStatisticsStore(url: statisticsURL))
-        migrateLegacyUsageCountsIfNeeded()
     }
 
     var isTrackingEnabled: Bool {
@@ -54,35 +53,6 @@ final class SwitcherUsageController {
 
     func flush() {
         ledger.flush()
-    }
-
-    private func migrateLegacyUsageCountsIfNeeded() {
-        guard let legacyCounts = app.settings.switcherAppUsageCounts,
-              !legacyCounts.isEmpty else {
-            return
-        }
-
-        if ledger.migrateLegacyCounts(legacyCounts, displayNames: legacyDisplayNames(for: legacyCounts.keys)) {
-            app.settingsService.clearLegacySwitcherAppUsageCounts()
-            app.saveSettings()
-        }
-    }
-
-    private func legacyDisplayNames(for keys: Dictionary<String, Int>.Keys) -> [String: String] {
-        var namesByID: [String: String] = [:]
-        for entry in (app.settings.switcherCollectionApps ?? [:]).values.joined() {
-            namesByID[entry.id] = app.settings.switcherAppDisplayNames?[entry.id] ?? entry.name
-        }
-        for entry in app.settings.switcherWindowPerCollectionApps ?? [] {
-            namesByID[entry.id] = app.settings.switcherAppDisplayNames?[entry.id] ?? entry.name
-        }
-        for entry in app.settings.switcherBlocklist ?? [] {
-            namesByID[entry.id] = app.settings.switcherAppDisplayNames?[entry.id] ?? entry.name
-        }
-
-        return Dictionary(uniqueKeysWithValues: keys.map { key in
-            (key, namesByID[key] ?? UsageAppKey.fallbackDisplayName(for: key))
-        })
     }
 
     private func usageKey(for item: SwitcherItem) -> String? {

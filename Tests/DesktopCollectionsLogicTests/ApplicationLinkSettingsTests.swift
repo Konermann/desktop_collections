@@ -29,7 +29,6 @@ func testSettingsForgetSwitcherApplicationRemovesEveryReference() throws {
         SwitcherBlockedApp(id: retained.id, name: retained.name)
     ]
     service.current.switcherAppDisplayNames = [target.id: "Old Alias", retained.id: "Kept Alias"]
-    service.current.switcherAppUsageCounts = [target.id: 8, retained.id: 3]
     service.current.linkRoutingFallbackBrowser = LinkBrowserReference(
         id: "browser.fallback",
         name: "Fallback",
@@ -56,7 +55,6 @@ func testSettingsForgetSwitcherApplicationRemovesEveryReference() throws {
     try expect(result.browserOverrides == 2, "forget should clear exact and bundle-path browser overrides")
     try expect(result.codeEditorOverrides == 2, "forget should clear exact and bundle-path editor overrides")
     try expect(result.appLinkTargets == 1, "forget should clear application-link targets")
-    try expect(result.legacyUsageEntries == 1, "forget should remove legacy usage data")
     try expect(
         (service.current.switcherCollectionApps ?? [:]).values.joined().allSatisfy { $0.id != target.id },
         "forgotten app must not remain in any collection"
@@ -70,7 +68,6 @@ func testSettingsForgetSwitcherApplicationRemovesEveryReference() throws {
         "forget must preserve unrelated hidden apps"
     )
     try expect(service.current.switcherAppDisplayNames?[retained.id] == "Kept Alias", "forget must preserve unrelated aliases")
-    try expect(service.current.switcherAppUsageCounts?[retained.id] == 3, "forget must preserve unrelated legacy usage")
     try expect(service.current.configurations[0].preferredBrowser == nil, "forget should clear collection browser overrides")
     try expect(service.current.linkRoutingFallbackBrowser == nil, "forget should clear the global browser override")
     try expect(service.current.configurations[0].preferredCodeEditor == nil, "forget should clear collection editor overrides")

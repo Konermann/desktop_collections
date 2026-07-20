@@ -23,7 +23,6 @@ final class LinkRoutingController: NSObject {
     func prepareForRuntime() {
         isPrepared = true
         defaultHandlerService.register(Bundle.main.bundleURL)
-        migrateLegacyDefaultHandlersIfNeeded()
         app.linkRoutingSettingsController.refreshControls()
         guard !pendingURLs.isEmpty else {
             return
@@ -368,33 +367,6 @@ final class LinkRoutingController: NSObject {
                 self.app.setStatus("Could not enable link routing: \(error.localizedDescription)", isError: true)
             } else {
                 self.app.setStatus("Collection-aware link routing enabled.")
-            }
-        }
-    }
-
-    private func migrateLegacyDefaultHandlersIfNeeded() {
-        let hasLegacyHandler = ["http", "https"].contains { scheme in
-            let identifierIsLegacy = defaultHandlerService.defaultBundleIdentifier(for: scheme).map {
-                resolver.isLegacyDesktopCollections(bundleIdentifier: $0)
-            } ?? false
-            let URLIsLegacy = defaultHandler(for: scheme).map(resolver.isLegacyDesktopCollections) ?? false
-            return identifierIsLegacy || URLIsLegacy
-        }
-        guard hasLegacyHandler else {
-            return
-        }
-
-        setDefaultHandlers(to: Bundle.main.bundleURL, routingEnabled: true) { [weak self] error in
-            guard let self else {
-                return
-            }
-            if let error {
-                self.app.setStatus(
-                    "Could not migrate collection-aware link routing: \(error.localizedDescription)",
-                    isError: true
-                )
-            } else {
-                self.app.setStatus("Collection-aware link routing migrated to Desktop Collections.")
             }
         }
     }

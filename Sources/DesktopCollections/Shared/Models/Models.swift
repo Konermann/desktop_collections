@@ -99,11 +99,6 @@ struct KeyboardShortcut: Codable, Equatable {
         modifierRawValue: shortcutModifiers([.option]).rawValue,
         keyName: "Tab"
     )
-    static let legacyWindowSwitcher = KeyboardShortcut(
-        keyCode: 48,
-        modifierRawValue: shortcutModifiers([.command, .option]).rawValue,
-        keyName: "Tab"
-    )
     var displayName: String {
         var parts: [String] = []
         let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
@@ -247,7 +242,6 @@ struct AppSettings: Codable {
     var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
     var switcherWindowPerCollectionApps: [SwitcherKnownApp]? = nil
     var switcherApplyCollectionWhileBrowsing: Bool? = nil
-    var switcherHideEveryCollectionAppsInViewer: Bool? = nil
     var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
     var switcherAdaptiveAppSizing: Bool? = nil
@@ -257,7 +251,6 @@ struct AppSettings: Codable {
     var switcherUsageTrackingEnabled: Bool? = nil
     var switcherConnectQuickAccessDuplicates: Bool? = nil
     var switcherSearchAllCollections: Bool? = nil
-    var switcherAppUsageCounts: [String: Int]? = nil
     var switcherAppDisplayNames: [String: String]? = nil
     var spacesMissionControlWaitTime: Double? = nil
     var linkRoutingFallbackBrowser: LinkBrowserReference? = nil

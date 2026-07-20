@@ -90,24 +90,11 @@ final class UsageStatisticsLedger {
         }
     }
 
-    @discardableResult
-    func migrateLegacyCounts(_ counts: [String: Int], displayNames: [String: String]) -> Bool {
-        synchronized {
-            guard !archive.didMigrateLegacySettings else {
-                return true
-            }
-            archive.migrateLegacyCounts(counts, displayNames: displayNames, at: Date())
-            isDirty = true
-            return persistIfNeeded()
-        }
-    }
-
     func clear() {
         synchronized {
             pendingSave?.cancel()
             pendingSave = nil
-            let didMigrate = archive.didMigrateLegacySettings
-            archive = UsageStatisticsArchive(didMigrateLegacySettings: didMigrate)
+            archive = UsageStatisticsArchive()
             lastRecordedUptimeByFingerprint.removeAll()
             isDirty = true
             _ = persistIfNeeded()

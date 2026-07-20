@@ -249,7 +249,6 @@ final class SettingsService {
 
     func setSwitcherEverywhereAppsDisplayMode(_ mode: SwitcherEverywhereAppsDisplayMode) {
         current.switcherEverywhereAppsDisplayMode = mode
-        current.switcherHideEveryCollectionAppsInViewer = mode == .hidden
     }
 
     func setSwitcherReopenRunningAppsWithoutWindows(_ isEnabled: Bool) {
@@ -270,10 +269,6 @@ final class SettingsService {
 
     func setSwitcherUsageTrackingEnabled(_ isEnabled: Bool) {
         current.switcherUsageTrackingEnabled = isEnabled
-    }
-
-    func clearLegacySwitcherAppUsageCounts() {
-        current.switcherAppUsageCounts = nil
     }
 
     func setSwitcherConnectQuickAccessDuplicates(_ isEnabled: Bool) {
@@ -428,13 +423,6 @@ final class SettingsService {
         }
         if current.switcherAppDisplayNames?.isEmpty == true {
             current.switcherAppDisplayNames = nil
-        }
-
-        if current.switcherAppUsageCounts?.removeValue(forKey: id) != nil {
-            result.legacyUsageEntries = 1
-        }
-        if current.switcherAppUsageCounts?.isEmpty == true {
-            current.switcherAppUsageCounts = nil
         }
 
         for index in current.configurations.indices where ApplicationLinkSettingsMutations.referenceMatches(

@@ -17,8 +17,6 @@ struct LinkBrowserResolution {
 }
 
 final class LinkBrowserResolver {
-    private static let legacyBundleIdentifier = "local.spacesets.app"
-    private static let legacyAppBundleName = "SpaceSets.app"
     private unowned let app: AppCoordinator
 
     init(app: AppCoordinator) {
@@ -214,7 +212,7 @@ final class LinkBrowserResolver {
     }
 
     func isDesktopCollections(_ applicationURL: URL) -> Bool {
-        isCurrentDesktopCollections(applicationURL) || isLegacyDesktopCollections(applicationURL)
+        isCurrentDesktopCollections(applicationURL)
     }
 
     func isCurrentDesktopCollections(_ applicationURL: URL) -> Bool {
@@ -227,16 +225,6 @@ final class LinkBrowserResolver {
 
     func isCurrentDesktopCollections(bundleIdentifier: String) -> Bool {
         bundleIdentifier == Bundle.main.bundleIdentifier
-    }
-
-    func isLegacyDesktopCollections(_ applicationURL: URL) -> Bool {
-        let candidateURL = applicationURL.standardizedFileURL
-        return Bundle(url: candidateURL)?.bundleIdentifier == Self.legacyBundleIdentifier ||
-            candidateURL.lastPathComponent == Self.legacyAppBundleName
-    }
-
-    func isLegacyDesktopCollections(bundleIdentifier: String) -> Bool {
-        bundleIdentifier == Self.legacyBundleIdentifier
     }
 
     private func automaticCandidates(for configuration: DesktopConfiguration) -> [LinkBrowserResolution] {

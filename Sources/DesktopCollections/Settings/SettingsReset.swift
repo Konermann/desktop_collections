@@ -9,7 +9,6 @@ enum SettingsReset {
         settings.windowSwitcherShortcut = .defaultWindowSwitcher
         settings.disabledShortcuts = nil
         settings.switcherApplyCollectionWhileBrowsing = false
-        settings.switcherHideEveryCollectionAppsInViewer = true
         settings.switcherEverywhereAppsDisplayMode = .hidden
         settings.switcherReopenRunningAppsWithoutWindows = true
         settings.switcherAdaptiveAppSizing = true

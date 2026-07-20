@@ -107,12 +107,12 @@ func testSettingsDefaultsAreBackfilled() throws {
 
     SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
 
-    try expect(settings.windowSwitcherShortcut == .defaultWindowSwitcher, "legacy window switcher shortcut should default to Option+Tab")
+    try expect(settings.windowSwitcherShortcut == .defaultWindowSwitcher, "missing window switcher shortcut should default to Option+Tab")
     try expect(settings.restoreShortcut == .defaultRestore, "restore shortcut should be backfilled")
     try expect(settings.disabledShortcuts == [.show], "explicitly disabled shortcuts should survive default backfilling")
     try expect(settings.configurations[0].assignments["m2"] == 5, "normalization should add missing display assignments")
-    try expect(settings.configurations[0].preferredBrowser == nil, "legacy collections should decode with automatic browser selection")
-    try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "legacy settings should use assigned browser fallback by default")
+    try expect(settings.configurations[0].preferredBrowser == nil, "collections should decode with automatic browser selection")
+    try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "loaded settings should use assigned browser fallback by default")
     try expect(settings.codeLinkRoutingEnabled == true, "VS Code link routing should be enabled by default")
     try expect(settings.sanitizeIncomingAppLinks == true, "incoming app-link sanitization should be on by default")
     try expect(settings.automaticallyManageSpacesForCollections == true, "automatic Space management should be on by default")
@@ -120,53 +120,12 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.switcherFitIconSizesToAvailableSpace == true, "switcher screen-fit icon sizing should be on by default")
     try expect(settings.switcherUsageIconSizeRange == .defaultUsage, "usage icon sizing should use the default range")
     try expect(settings.switcherFitToSpaceIconSizeRange == .defaultFitToSpace, "fit-to-space sizing should use the default range")
-    try expect(settings.switcherUsageTrackingEnabled == true, "legacy adaptive sizing should keep local usage tracking enabled")
+    try expect(settings.switcherUsageTrackingEnabled == true, "adaptive sizing should keep local usage tracking enabled")
     try expect(settings.switcherSearchAllCollections == true, "switcher search should include every collection by default")
 
     settings.automaticallyManageSpacesForCollections = false
     SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
     try expect(settings.automaticallyManageSpacesForCollections == false, "an explicit manual Space choice should be preserved")
-}
-
-func testSettingsLegacyProductIdentifiersAreMigrated() throws {
-    let configuration = DesktopConfiguration(id: UUID(), name: "Default", assignments: [:])
-    let legacyRuntimeID = "__spacesets_runtime_pid__:42:org.mozilla.firefox"
-    var settings = AppSettings(
-        selectedConfigurationID: configuration.id,
-        configurations: [configuration]
-    )
-    settings.switcherCollectionApps = [
-        "__spacesets_every_collection__": [SwitcherKnownApp(id: legacyRuntimeID, name: "Firefox")]
-    ]
-    settings.switcherWindowPerCollectionApps = [
-        SwitcherKnownApp(id: legacyRuntimeID, name: "Firefox")
-    ]
-    settings.switcherAppDisplayNames = [legacyRuntimeID: "Firefox Work"]
-    settings.linkRoutingFallbackBrowser = LinkBrowserReference(
-        id: "local.spacesets.app",
-        name: "SpaceSets",
-        bundlePath: "/Applications/SpaceSets.app"
-    )
-
-    SettingsStore.prepareLoadedSettings(&settings, displays: [])
-    let currentRuntimeID = "__desktopcollections_runtime_pid__:42:org.mozilla.firefox"
-
-    try expect(
-        settings.switcherCollectionApps?["__desktopcollections_every_collection__"]?.first?.id == currentRuntimeID,
-        "Quick Access and stored runtime identifiers should migrate to the renamed product keys"
-    )
-    try expect(
-        settings.switcherWindowPerCollectionApps?.first?.id == currentRuntimeID,
-        "window-per-collection identifiers should migrate"
-    )
-    try expect(
-        settings.switcherAppDisplayNames?[currentRuntimeID] == "Firefox Work",
-        "display-name keys should migrate"
-    )
-    try expect(
-        settings.linkRoutingFallbackBrowser == nil,
-        "the retired app should not remain configured as its own fallback browser"
-    )
 }
 
 func testSettingsResetLevelsPreserveTheExpectedData() throws {

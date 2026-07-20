@@ -13,13 +13,7 @@ final class SwitcherOptionsController: NSObject {
     }
 
     var currentEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode {
-        if let mode = app.settings.switcherEverywhereAppsDisplayMode {
-            return mode
-        }
-
-        return (app.settings.switcherHideEveryCollectionAppsInViewer ?? true) ?
-            .hidden :
-            .mergedIntoCollections
+        app.settings.switcherEverywhereAppsDisplayMode ?? .hidden
     }
 
     var shouldReopenRunningAppsWithoutWindows: Bool {

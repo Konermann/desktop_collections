@@ -104,7 +104,6 @@ struct UsageStatisticsArchive: Codable, Equatable {
     static let maximumActivationCount = 1_000_000_000
 
     var schemaVersion = currentSchemaVersion
-    var didMigrateLegacySettings = false
     var lifetimeActivationCount = 0
     var recordsByFingerprint: [String: UsageStatisticsRecord] = [:]
     var dailyActivationCounts: [String: Int] = [:]
@@ -184,34 +183,6 @@ struct UsageStatisticsArchive: Codable, Equatable {
             Self.maximumActivationCount
         )
         normalize(now: safeDate)
-    }
-
-    mutating func migrateLegacyCounts(_ counts: [String: Int], displayNames: [String: String], at date: Date) {
-        guard !didMigrateLegacySettings else {
-            return
-        }
-
-        var migratedTotal = 0
-        for (rawKey, rawCount) in counts {
-            guard let fingerprint = UsageAppKey.fingerprint(for: rawKey) else {
-                continue
-            }
-            let count = min(max(rawCount, 0), Self.maximumActivationCount)
-            guard count > 0 else {
-                continue
-            }
-            let name = displayNames[rawKey] ?? UsageAppKey.fallbackDisplayName(for: rawKey)
-            recordsByFingerprint[fingerprint] = UsageStatisticsRecord(
-                displayName: UsageAppKey.sanitizedDisplayName(name),
-                sizingScore: min(count, SwitcherUsageSizingPolicy.countDecayThreshold - 1),
-                activationCount: count,
-                lastUsedAt: date
-            )
-            migratedTotal = min(migratedTotal + count, Self.maximumActivationCount)
-        }
-        lifetimeActivationCount = max(lifetimeActivationCount, migratedTotal)
-        didMigrateLegacySettings = true
-        normalize(now: date)
     }
 
     mutating func normalize(now: Date = Date()) {

@@ -33,10 +33,9 @@ struct SwitcherAppRemovalResult: Equatable {
     var browserOverrides = 0
     var codeEditorOverrides = 0
     var appLinkTargets = 0
-    var legacyUsageEntries = 0
 
     var removedReferenceCount: Int {
         collectionAssignments + windowPolicies + hiddenEntries + displayNames +
-            browserOverrides + codeEditorOverrides + appLinkTargets + legacyUsageEntries
+            browserOverrides + codeEditorOverrides + appLinkTargets
     }
 }

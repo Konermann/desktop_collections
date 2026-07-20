@@ -1,12 +1,6 @@
 import Foundation
 
 final class SettingsStore {
-    private static let currentQuickAccessKey = "__desktopcollections_every_collection__"
-    private static let legacyQuickAccessKey = "__spacesets_every_collection__"
-    private static let currentRuntimeIdentifierPrefix = "__desktopcollections_runtime_pid__:"
-    private static let legacyRuntimeIdentifierPrefix = "__spacesets_runtime_pid__:"
-    private static let currentBundleIdentifier = "local.desktopcollections.app"
-    private static let legacyBundleIdentifier = "local.spacesets.app"
     private let url: URL
 
     var settingsURL: URL {
@@ -90,7 +84,6 @@ final class SettingsStore {
     }
 
     static func prepareLoadedSettings(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        migrateLegacyProductIdentifiers(&settings)
         normalize(&settings, displays: displays)
         ensureShortcuts(&settings)
         if settings.linkRoutingUseAnyAssignedBrowserFallback == nil {
@@ -121,103 +114,6 @@ final class SettingsStore {
         if settings.switcherSearchAllCollections == nil {
             settings.switcherSearchAllCollections = true
         }
-    }
-
-    private static func migrateLegacyProductIdentifiers(_ settings: inout AppSettings) {
-        if var collectionApps = settings.switcherCollectionApps {
-            let legacyQuickAccessApps = collectionApps.removeValue(forKey: legacyQuickAccessKey) ?? []
-            collectionApps = collectionApps.mapValues { $0.map(migrateKnownApp) }
-            if !legacyQuickAccessApps.isEmpty {
-                let currentApps = collectionApps[currentQuickAccessKey] ?? []
-                collectionApps[currentQuickAccessKey] = deduplicatedKnownApps(
-                    currentApps + legacyQuickAccessApps.map(migrateKnownApp)
-                )
-            }
-            settings.switcherCollectionApps = collectionApps
-        }
-
-        settings.switcherWindowPerCollectionApps = settings.switcherWindowPerCollectionApps?
-            .map(migrateKnownApp)
-        settings.switcherBlocklist = settings.switcherBlocklist?.map { entry in
-            SwitcherBlockedApp(id: migrateAppID(entry.id), name: migratedAppName(entry.name, id: entry.id))
-        }
-        settings.switcherAppUsageCounts = migrateKeyedDictionary(settings.switcherAppUsageCounts)
-        settings.switcherAppDisplayNames = migrateKeyedDictionary(settings.switcherAppDisplayNames)
-        settings.linkRoutingFallbackBrowser = migrateBrowserReference(
-            settings.linkRoutingFallbackBrowser
-        )
-        settings.codeLinkRoutingFallbackEditor = migrateBrowserReference(
-            settings.codeLinkRoutingFallbackEditor
-        )
-        settings.appLinkTargets = settings.appLinkTargets?.map { target in
-            AppLinkTarget(
-                id: target.id,
-                application: migrateBrowserReference(target.application) ?? target.application
-            )
-        }
-        for index in settings.configurations.indices {
-            settings.configurations[index].preferredBrowser = migrateBrowserReference(
-                settings.configurations[index].preferredBrowser
-            )
-            settings.configurations[index].preferredCodeEditor = migrateBrowserReference(
-                settings.configurations[index].preferredCodeEditor
-            )
-        }
-    }
-
-    private static func migrateKnownApp(_ app: SwitcherKnownApp) -> SwitcherKnownApp {
-        SwitcherKnownApp(
-            id: migrateAppID(app.id),
-            name: migratedAppName(app.name, id: app.id)
-        )
-    }
-
-    private static func migrateBrowserReference(
-        _ reference: LinkBrowserReference?
-    ) -> LinkBrowserReference? {
-        guard let reference else {
-            return nil
-        }
-        guard reference.id != legacyBundleIdentifier else {
-            return nil
-        }
-        return LinkBrowserReference(
-            id: migrateAppID(reference.id),
-            name: migratedAppName(reference.name, id: reference.id),
-            bundlePath: reference.bundlePath
-        )
-    }
-
-    private static func migrateAppID(_ id: String) -> String {
-        if id == legacyBundleIdentifier {
-            return currentBundleIdentifier
-        }
-        guard id.hasPrefix(legacyRuntimeIdentifierPrefix) else {
-            return id
-        }
-        return currentRuntimeIdentifierPrefix + id.dropFirst(legacyRuntimeIdentifierPrefix.count)
-    }
-
-    private static func migratedAppName(_ name: String, id: String) -> String {
-        id == legacyBundleIdentifier && name == "SpaceSets" ? "Desktop Collections" : name
-    }
-
-    private static func migrateKeyedDictionary<Value>(
-        _ dictionary: [String: Value]?
-    ) -> [String: Value]? {
-        guard let dictionary else {
-            return nil
-        }
-        var migrated: [String: Value] = [:]
-        for (key, value) in dictionary {
-            migrated[migrateAppID(key)] = value
-        }
-        return migrated
-    }
-
-    private static func deduplicatedKnownApps(_ apps: [SwitcherKnownApp]) -> [SwitcherKnownApp] {
-        var seenIDs = Set<String>()
-        return apps.filter { seenIDs.insert($0.id).inserted }
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
@@ -253,7 +149,7 @@ final class SettingsStore {
         if settings.restoreShortcut == nil {
             settings.restoreShortcut = .defaultRestore
         }
-        if settings.windowSwitcherShortcut == nil || settings.windowSwitcherShortcut == .legacyWindowSwitcher {
+        if settings.windowSwitcherShortcut == nil {
             settings.windowSwitcherShortcut = .defaultWindowSwitcher
         }
     }

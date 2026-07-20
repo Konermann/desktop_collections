@@ -80,7 +80,6 @@ final class AppCoordinator: NSObject {
     var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching() {
-        let migratedItemCount = ProductDataMigration.migrateLegacyStorage()
         NSApp.applicationIconImage = DesktopCollectionsAppIcon.make()
         NSApp.setActivationPolicy(.regular)
         PlacementDiagnostics.secureExistingLog()
@@ -112,12 +111,6 @@ final class AppCoordinator: NSObject {
             self.refreshDesktopSpaceCache()
         }
         desktopCollectionsDebugLog("application did finish launching", category: "Lifecycle")
-        if migratedItemCount > 0 {
-            desktopCollectionsDebugLog(
-                "migrated legacy product data items=\(migratedItemCount)",
-                category: "Lifecycle"
-            )
-        }
     }
 
     func applicationWillTerminate() {
