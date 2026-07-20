@@ -65,7 +65,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $RELEASE_VERSION" Resources/DesktopCollections-Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" Resources/DesktopCollections-Info.plist
           ./build.sh
-          sh scripts/check_release_bundle.sh
+          DESKTOP_COLLECTIONS_REQUIRE_TRUSTED_SIGNATURE=1 sh scripts/check_release_bundle.sh
           codesign -d --verbose=4 "build/Desktop Collections.app" 2>&1 | grep -F "Authority=Developer ID Application"
 
       - name: Notarize and staple

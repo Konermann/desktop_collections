@@ -7,9 +7,10 @@ EXECUTABLE="$APP_DIR/Contents/MacOS/Desktop Collections"
 INFO_PLIST="$APP_DIR/Contents/Info.plist"
 ICON_FILE="$APP_DIR/Contents/Resources/DesktopCollections.icns"
 ENTITLEMENTS=$(mktemp "${TMPDIR:-/tmp}/desktop-collections-entitlements.XXXXXX")
+SIGNATURE_ERROR=$(mktemp "${TMPDIR:-/tmp}/desktop-collections-signature.XXXXXX")
 
 cleanup() {
-  rm -f "$ENTITLEMENTS"
+  rm -f "$ENTITLEMENTS" "$SIGNATURE_ERROR"
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -29,10 +30,17 @@ if [ "$bundle_identifier" != "io.github.konermann.desktopcollections" ]; then
   exit 1
 fi
 
-/usr/bin/codesign --verify --deep --strict "$APP_DIR"
-/usr/bin/codesign -d --entitlements :- "$APP_DIR" >"$ENTITLEMENTS" 2>/dev/null
-apple_events=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.automation.apple-events' "$ENTITLEMENTS")
-if [ "$apple_events" != "true" ]; then
+if ! /usr/bin/codesign --verify --deep --strict "$APP_DIR" 2>"$SIGNATURE_ERROR"; then
+  if [ "${DESKTOP_COLLECTIONS_REQUIRE_TRUSTED_SIGNATURE:-0}" = "1" ] || \
+      ! /usr/bin/grep -q 'CSSMERR_TP_NOT_TRUSTED' "$SIGNATURE_ERROR"; then
+    /bin/cat "$SIGNATURE_ERROR" >&2
+    exit 1
+  fi
+  echo "warning: local signing certificate is not in a trusted chain; bundle integrity checks continue." >&2
+fi
+/usr/bin/codesign -d --entitlements "$ENTITLEMENTS" "$APP_DIR" 2>/dev/null
+if ! /usr/bin/grep -q 'com.apple.security.automation.apple-events' "$ENTITLEMENTS" || \
+    ! /usr/bin/grep -E -q '<true/>|\[Bool\][[:space:]]+true' "$ENTITLEMENTS"; then
   echo "error: Apple Events entitlement is missing" >&2
   exit 1
 fi
