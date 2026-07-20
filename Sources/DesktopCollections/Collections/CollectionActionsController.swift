@@ -106,6 +106,9 @@ final class CollectionActionsController: NSObject {
     }
 
     func restoreCurrentCollection() {
+        guard app.requireConsentedRuntime() else {
+            return
+        }
         guard !app.isCyclingCollection else {
             return
         }
@@ -161,6 +164,9 @@ final class CollectionActionsController: NSObject {
         selection: () throws -> DesktopConfiguration,
         failureMessage: String
     ) {
+        guard app.requireConsentedRuntime() else {
+            return
+        }
         guard !app.isCyclingCollection else {
             return
         }

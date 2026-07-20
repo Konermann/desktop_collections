@@ -230,6 +230,7 @@ struct KeyboardShortcut: Codable, Equatable {
 }
 
 struct AppSettings: Codable {
+    var onboardingVersion: Int? = nil
     var selectedConfigurationID: UUID?
     var configurations: [DesktopConfiguration]
     var previousShortcut: KeyboardShortcut? = nil

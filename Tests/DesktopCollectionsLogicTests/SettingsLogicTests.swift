@@ -128,6 +128,32 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.automaticallyManageSpacesForCollections == false, "an explicit manual Space choice should be preserved")
 }
 
+func testOnboardingConsentPolicy() throws {
+    var settings = AppSettings(selectedConfigurationID: nil, configurations: [])
+    try expect(
+        OnboardingPolicy.requiresOnboarding(settings: settings),
+        "new settings should require consent"
+    )
+
+    settings.onboardingVersion = OnboardingPolicy.currentVersion - 1
+    try expect(
+        OnboardingPolicy.requiresOnboarding(settings: settings),
+        "older consent screens should be shown again when their meaning changes"
+    )
+
+    settings.onboardingVersion = OnboardingPolicy.currentVersion
+    try expect(
+        !OnboardingPolicy.requiresOnboarding(settings: settings),
+        "current consent should not be requested again"
+    )
+
+    let choices = OnboardingChoices()
+    try expect(choices.requestAccessibility, "Accessibility should be offered by default")
+    try expect(choices.startAtLogin, "Start at Login should be offered by default")
+    try expect(choices.routeCodeLinks, "VS Code routing should be offered by default")
+    try expect(choices.storeUsageStatistics, "local usage statistics should be offered by default")
+}
+
 func testSettingsResetLevelsPreserveTheExpectedData() throws {
     let configurationID = UUID()
     let configuredApp = known("com.example.code", "Code")
@@ -150,6 +176,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     settings.automaticallyManageSpacesForCollections = true
     settings.codeLinkRoutingEnabled = false
     settings.sanitizeIncomingAppLinks = false
+    settings.onboardingVersion = OnboardingPolicy.currentVersion
     settings.previousShortcut = KeyboardShortcut(keyCode: 0, modifierRawValue: 0, keyName: "A")
 
     SettingsReset.resetPreferences(&settings)
@@ -167,6 +194,10 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
     try expect(settings.codeLinkRoutingEnabled == true, "settings reset should enable VS Code link routing")
     try expect(settings.sanitizeIncomingAppLinks == true, "settings reset should restore app-link sanitization")
+    try expect(
+        settings.onboardingVersion == OnboardingPolicy.currentVersion,
+        "settings reset should preserve completed consent"
+    )
     try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
     try expect(settings.disabledShortcuts == nil, "settings reset should re-enable default shortcuts")
 
@@ -177,6 +208,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(factorySettings.switcherSearchAllCollections == true, "factory reset should use global search by default")
     try expect(factorySettings.automaticallyManageSpacesForCollections == true, "factory reset should enable automatic Space management")
     try expect(factorySettings.codeLinkRoutingEnabled == true, "factory reset should enable VS Code link routing")
+    try expect(factorySettings.onboardingVersion == nil, "factory reset should clear completed consent")
 }
 
 func testSettingsResetDesktopAssignments() throws {

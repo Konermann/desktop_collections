@@ -46,6 +46,10 @@ final class AppCoordinator: NSObject {
     lazy var applicationLinkSettingsController = ApplicationLinkSettingsController(app: self)
     lazy var usageStatisticsController = UsageStatisticsController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
+    lazy var onboardingCoordinator = OnboardingCoordinator(app: self)
+
+    private(set) var isConsentedRuntimeActive = false
+    private var applicationActivationObserverInstalled = false
 
     var settings: AppSettings {
         get { settingsService.current }
@@ -85,11 +89,41 @@ final class AppCoordinator: NSObject {
         buildMenu()
         buildStatusItem()
         collectionsController.reloadDisplays(refreshSpaceCache: false)
-        let nativeOrderedDisplays = spaceService.nativeSpaceOrderedDisplays()
-        settingsService.load(displays: nativeOrderedDisplays)
-        _ = realignGeneratedDesktopAssignments(to: nativeOrderedDisplays)
+        settingsService.load(displays: displays)
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
+        saveSettings()
+        if OnboardingPolicy.requiresOnboarding(settings: settings) {
+            onboardingCoordinator.show()
+        } else {
+            startConsentedRuntime(requestAccessibility: false)
+        }
+        desktopCollectionsDebugLog("application did finish launching", category: "Lifecycle")
+    }
+
+    func completeOnboarding(with choices: OnboardingChoices) {
+        settings.onboardingVersion = OnboardingPolicy.currentVersion
+        settings.codeLinkRoutingEnabled = choices.routeCodeLinks
+        settings.switcherUsageTrackingEnabled = choices.storeUsageStatistics
+        saveSettings()
+        onboardingCoordinator.dismiss()
+        systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
+        startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
+    }
+
+    func startConsentedRuntime(requestAccessibility: Bool) {
+        guard !isConsentedRuntimeActive else {
+            if requestAccessibility {
+                SpaceSwitcher.requestAccessibilityPrompt()
+            }
+            return
+        }
+
+        isConsentedRuntimeActive = true
+        let nativeOrderedDisplays = spaceService.nativeSpaceOrderedDisplays()
+        if !realignGeneratedDesktopAssignments(to: nativeOrderedDisplays) {
+            settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
+        }
         saveSettings()
         switcherCoordinator.prepareForRuntime()
         switcherCoordinator.settingsAppSnapshotController.schedulePreload()
@@ -97,8 +131,9 @@ final class AppCoordinator: NSObject {
         hotKeyCoordinator.installHotKeyMonitors()
         installApplicationActivationObserver()
         installScreenParametersObserver()
-        systemController.ensureStartAtLoginEnabled()
-        SpaceSwitcher.requestAccessibilityPrompt()
+        if requestAccessibility {
+            SpaceSwitcher.requestAccessibilityPrompt()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self else {
                 return
@@ -109,11 +144,14 @@ final class AppCoordinator: NSObject {
             }
             self.refreshDesktopSpaceCache()
         }
-        desktopCollectionsDebugLog("application did finish launching", category: "Lifecycle")
+        desktopCollectionsDebugLog("consented runtime prepared", category: "Lifecycle")
     }
 
     func applicationWillTerminate() {
-        switcherCoordinator.usageController.flush()
+        if isConsentedRuntimeActive {
+            switcherCoordinator.usageController.flush()
+            hotKeyCoordinator.removeHotKeyMonitors()
+        }
         spacesDiagnosticsController.stopSpacesWatcher()
         if let screenParametersObserver {
             NotificationCenter.default.removeObserver(screenParametersObserver)
@@ -126,7 +164,6 @@ final class AppCoordinator: NSObject {
             settingsUI.settingsWindowMouseMonitor = nil
         }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        hotKeyCoordinator.removeHotKeyMonitors()
     }
 
     func buildMenu() {
@@ -173,6 +210,10 @@ final class AppCoordinator: NSObject {
     }
 
     func installApplicationActivationObserver() {
+        guard !applicationActivationObserverInstalled else {
+            return
+        }
+        applicationActivationObserverInstalled = true
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(activeApplicationChanged(_:)),
@@ -292,6 +333,7 @@ final class AppCoordinator: NSObject {
     }
 
     @objc func openWindowSwitcher(_ sender: Any?) {
+        guard requireConsentedRuntime() else { return }
         switcherCoordinator.activationController.showOrAdvanceWindowSwitcher()
     }
 
@@ -309,6 +351,7 @@ final class AppCoordinator: NSObject {
     }
 
     func showDesktopCollectionsWindow() {
+        guard requireConsentedRuntime() else { return }
         if window == nil {
             settingsWindowCoordinator.buildWindow()
             collectionsController.refreshAll()
@@ -328,6 +371,15 @@ final class AppCoordinator: NSObject {
             "show Desktop Collections window selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.title ?? "<none>")",
             category: "Window"
         )
+    }
+
+    @discardableResult
+    func requireConsentedRuntime() -> Bool {
+        guard isConsentedRuntimeActive else {
+            onboardingCoordinator.show()
+            return false
+        }
+        return true
     }
 
 }

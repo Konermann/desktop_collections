@@ -22,6 +22,7 @@ swiftc \
   "$SOURCE_ROOT"/Spaces/WorkspaceNameFormatter.swift \
   "$SOURCE_ROOT"/Collections/CollectionSpaceReconciliationPlan.swift \
   "$SOURCE_ROOT"/App/AppEnums.swift \
+  "$SOURCE_ROOT"/Onboarding/OnboardingPolicy.swift \
   "$SOURCE_ROOT"/Spaces/Diagnostics/SpacesCommandCapability.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \
   "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \

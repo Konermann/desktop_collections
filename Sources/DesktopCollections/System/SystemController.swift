@@ -27,21 +27,48 @@ final class SystemController: NSObject {
         app.setStatus("Cleared debug log.")
     }
 
-    func ensureStartAtLoginEnabled() {
+    func setStartAtLoginEnabled(_ enabled: Bool, reportsStatus: Bool = true) {
         guard #available(macOS 13.0, *) else {
             return
         }
 
-        switch SMAppService.mainApp.status {
-        case .enabled:
-            break
-        case .requiresApproval:
-            app.setStatus("Approve Desktop Collections in System Settings > General > Login Items.", isError: true)
-        default:
-            do {
-                try SMAppService.mainApp.register()
-            } catch {
-                app.setStatus("Could not add Desktop Collections to Login Items: \(error.localizedDescription)", isError: true)
+        do {
+            if enabled {
+                switch SMAppService.mainApp.status {
+                case .enabled, .requiresApproval:
+                    break
+                default:
+                    try SMAppService.mainApp.register()
+                }
+            } else {
+                switch SMAppService.mainApp.status {
+                case .enabled, .requiresApproval:
+                    try SMAppService.mainApp.unregister()
+                default:
+                    break
+                }
+            }
+
+            if reportsStatus {
+                if enabled, SMAppService.mainApp.status == .requiresApproval {
+                    app.setStatus(
+                        "Approve Desktop Collections in System Settings > General > Login Items.",
+                        isError: true
+                    )
+                } else {
+                    app.setStatus(enabled
+                        ? "Added Desktop Collections to Login Items."
+                        : "Removed Desktop Collections from Login Items.")
+                }
+            }
+        } catch {
+            if reportsStatus {
+                app.setStatus(
+                    "Could not update Login Items: \(error.localizedDescription)",
+                    isError: true
+                )
+            } else {
+                NSLog("Desktop Collections could not update Login Items: \(error.localizedDescription)")
             }
         }
 
@@ -54,19 +81,18 @@ final class SystemController: NSObject {
             return
         }
 
-        do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-                app.setStatus("Removed Desktop Collections from Login Items.")
-            } else {
-                try SMAppService.mainApp.register()
-                app.setStatus("Added Desktop Collections to Login Items.")
+        let shouldEnable: Bool
+        if let control = sender as? NSButton {
+            shouldEnable = control.state == .on
+        } else {
+            switch SMAppService.mainApp.status {
+            case .enabled, .requiresApproval:
+                shouldEnable = false
+            default:
+                shouldEnable = true
             }
-        } catch {
-            app.setStatus(error.localizedDescription, isError: true)
         }
-
-        refreshStartAtLoginMenuItem()
+        setStartAtLoginEnabled(shouldEnable)
     }
 
     func refreshStartAtLoginMenuItem() {
