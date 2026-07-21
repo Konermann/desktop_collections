@@ -24,3 +24,30 @@ func testSwitcherSearchOnlyAccentRequiresAnOpenWindow() throws {
 
     try expect(configurationIDs.isEmpty, "running without an open collection window should not use the green accent")
 }
+
+func testSwitcherSearchOnlyTargetUsesRemoteOpenWindowCollection() throws {
+    let currentID = UUID()
+    let firstRemoteID = UUID()
+    let secondRemoteID = UUID()
+
+    let targetID = SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
+        for: [firstRemoteID, secondRemoteID],
+        currentConfigurationID: currentID,
+        orderedConfigurationIDs: [currentID, secondRemoteID, firstRemoteID]
+    )
+
+    try expect(targetID == secondRemoteID, "remote Search Only results should target the first owning collection in collection order")
+}
+
+func testSwitcherSearchOnlyTargetStaysLocalWhenWindowIsPresent() throws {
+    let currentID = UUID()
+    let remoteID = UUID()
+
+    let targetID = SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
+        for: [currentID, remoteID],
+        currentConfigurationID: currentID,
+        orderedConfigurationIDs: [currentID, remoteID]
+    )
+
+    try expect(targetID == nil, "a Search Only window in the current collection should stay local and green")
+}

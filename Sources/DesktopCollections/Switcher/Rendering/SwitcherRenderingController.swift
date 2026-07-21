@@ -301,7 +301,12 @@ final class SwitcherRenderingController {
                     let placementStatus = SwitcherUnexpectedPlacementFormatter.status(
                         for: item,
                         configuration: row.configuration,
-                        baseStatus: basePlacementStatus
+                        baseStatus: basePlacementStatus,
+                        targetConfigurationName: item.searchTargetConfigurationID.flatMap { targetID in
+                            app.switcherCoordinator.rows.first(where: {
+                                !$0.isEverywhereRow && $0.configuration.id == targetID
+                            })?.configuration.name
+                        }
                     )
                     let usageScale = app.switcherCoordinator.usageController.scale(
                         for: item,

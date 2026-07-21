@@ -91,6 +91,28 @@ func testUnexpectedPlacementFormatterShowsTargetArrow() throws {
     try expect(status.detail.contains("M1 D2, M1 D3"), "unexpected placement tooltip should include every assigned destination")
 }
 
+func testSearchOnlyRemotePlacementWarnsAboutCollectionSwitch() throws {
+    let currentConfiguration = DesktopConfiguration(id: UUID(), name: "Current", assignments: [:])
+    var searchOnly = item("terminal", "Terminal")
+    searchOnly.collectionRole = .searchOnly
+    searchOnly.searchTargetConfigurationID = UUID()
+
+    let status = SwitcherUnexpectedPlacementFormatter.status(
+        for: searchOnly,
+        configuration: currentConfiguration,
+        baseStatus: SwitcherAppPlacementStatus(
+            isMisplaced: true,
+            note: "M2 D4",
+            detail: "Terminal is on M2 D4."
+        ),
+        targetConfigurationName: "Work"
+    )
+
+    try expect(status.isMisplaced, "a remote Search Only result should use the red collection-switch warning")
+    try expect(status.note == "Switch to Work", "the warning should name the collection that will be activated")
+    try expect(status.detail.contains("switch the full collection"), "the warning should explain the activation behavior")
+}
+
 func testSwitcherWindowVisibilityUnknownIsUsable() throws {
     let status = SwitcherActivationService.visibleNormalWindowStatus(processID: 42, windowInfo: nil)
 

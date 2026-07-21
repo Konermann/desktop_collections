@@ -4,9 +4,18 @@ enum SwitcherUnexpectedPlacementFormatter {
     static func status(
         for item: SwitcherItem,
         configuration: DesktopConfiguration,
-        baseStatus: SwitcherAppPlacementStatus
+        baseStatus: SwitcherAppPlacementStatus,
+        targetConfigurationName: String? = nil
     ) -> SwitcherAppPlacementStatus {
         if item.collectionRole == .searchOnly {
+            if item.searchTargetConfigurationID != nil {
+                let targetName = targetConfigurationName ?? "another collection"
+                return SwitcherAppPlacementStatus(
+                    isMisplaced: true,
+                    note: "Switch to \(targetName)",
+                    detail: "\(item.name) is open in \(targetName). Selecting it will switch the full collection before focusing the app. \(baseStatus.detail)"
+                )
+            }
             return SwitcherAppPlacementStatus(
                 isMisplaced: false,
                 note: baseStatus.note,

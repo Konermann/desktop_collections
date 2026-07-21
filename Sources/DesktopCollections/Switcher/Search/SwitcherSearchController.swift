@@ -49,6 +49,18 @@ final class SwitcherSearchController {
     }
 
     func results(for row: SwitcherCollectionRow) -> [SwitcherItem] {
+        let orderedConfigurationIDs = app.switcherCoordinator.rows.compactMap { candidateRow in
+            candidateRow.isEverywhereRow ? nil : candidateRow.configuration.id
+        }
+        let searchOnlyItems = app.switcherCoordinator.searchOnlyItems.map { item in
+            var targetedItem = item
+            targetedItem.searchTargetConfigurationID = SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
+                for: item.openWindowConfigurationIDs,
+                currentConfigurationID: row.configuration.id,
+                orderedConfigurationIDs: orderedConfigurationIDs
+            )
+            return targetedItem
+        }
         let additionalItems = app.switcherCoordinator.optionsController.shouldSearchAllCollections ?
             SwitcherSearchEngine.additionalItems(
                 from: app.switcherCoordinator.rows,
@@ -59,7 +71,7 @@ final class SwitcherSearchController {
             query: query,
             collectionItems: row.items,
             everywhereItems: app.switcherCoordinator.everywhereItems,
-            searchOnlyItems: app.switcherCoordinator.searchOnlyItems,
+            searchOnlyItems: searchOnlyItems,
             additionalItems: additionalItems
         )
     }

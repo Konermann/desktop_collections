@@ -9,4 +9,15 @@ enum SwitcherSearchOnlyWindowPlanner {
             openWindowSpaceIDs.isDisjoint(with: targetSpaceIDs) ? nil : configurationID
         })
     }
+
+    static func targetConfigurationID(
+        for openWindowConfigurationIDs: Set<UUID>,
+        currentConfigurationID: UUID,
+        orderedConfigurationIDs: [UUID]
+    ) -> UUID? {
+        guard !openWindowConfigurationIDs.contains(currentConfigurationID) else {
+            return nil
+        }
+        return orderedConfigurationIDs.first(where: openWindowConfigurationIDs.contains)
+    }
 }

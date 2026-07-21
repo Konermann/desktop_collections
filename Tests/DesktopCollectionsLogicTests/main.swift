@@ -61,6 +61,8 @@ do {
     try suite.run("switcher search prefers explicit collection copy", testSwitcherSearchPrefersExplicitCollectionCopyOverSearchOnlyCopy)
     try suite.run("switcher search-only accent follows open window collection", testSwitcherSearchOnlyAccentUsesOpenWindowCollection)
     try suite.run("switcher search-only accent requires an open window", testSwitcherSearchOnlyAccentRequiresAnOpenWindow)
+    try suite.run("switcher search-only target uses remote collection", testSwitcherSearchOnlyTargetUsesRemoteOpenWindowCollection)
+    try suite.run("switcher search-only target stays local", testSwitcherSearchOnlyTargetStaysLocalWhenWindowIsPresent)
     try suite.run("switcher search ranks prefixes", testSwitcherSearchRanksPrefixesAndDeduplicates)
     try suite.run("switcher search across collections prefers current copy", testSwitcherSearchAcrossCollectionsPrefersCurrentCopy)
     try suite.run("switcher icon source prefers resolved bundle", testSwitcherIconSourcePrefersResolvedBundle)
@@ -115,6 +117,7 @@ do {
     try suite.run("switcher placement formatter accepts one correct window", testSwitcherPlacementFormatterAcceptsOneCorrectWindow)
     try suite.run("switcher window presence resolution", testSwitcherWindowPresenceResolution)
     try suite.run("unexpected placement formatter target arrow", testUnexpectedPlacementFormatterShowsTargetArrow)
+    try suite.run("search-only remote placement warns about collection switch", testSearchOnlyRemotePlacementWarnsAboutCollectionSwitch)
     suite.finish()
 } catch {
     fputs("\(error)\n", stderr)
