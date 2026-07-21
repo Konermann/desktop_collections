@@ -74,6 +74,7 @@ final class SwitcherAssignmentControlsController: NSObject {
               app.settingsUI.appSwitcher.assignmentRootStack != nil,
               app.settingsUI.appSwitcher.assignmentRowsStack != nil,
               app.settingsUI.appSwitcher.windowPerCollectionGrid != nil,
+              app.settingsUI.appSwitcher.allDesktopsGrid != nil,
               app.settingsUI.appSwitcher.configuredAppsGrid != nil else {
             return
         }
@@ -118,6 +119,7 @@ final class SwitcherAssignmentControlsController: NSObject {
 
         app.switcherCoordinator.assignmentRowsController.rebuildSwitcherAssignmentRows(runningRecords: records)
         app.switcherCoordinator.assignmentRowsController.rebuildWindowPerCollectionGrid(runningRecords: records)
+        app.switcherCoordinator.assignmentRowsController.rebuildAllDesktopsGrid(runningRecords: records)
         app.switcherCoordinator.assignmentRowsController.rebuildConfiguredAppsGrid(runningRecords: records)
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
     }
@@ -205,6 +207,13 @@ final class SwitcherAssignmentControlsController: NSObject {
             content: addWindowPerCollectionSection
         )
         addSettingsGroup(
+            title: "All Desktops",
+            description: "Mark apps assigned to All Desktops in the Dock. Their open windows are treated as local in every collection.",
+            to: stack,
+            usesWidthAwareLayout: true,
+            content: addAllDesktopsSection
+        )
+        addSettingsGroup(
             title: "Configured Apps",
             description: "Every app identity saved by Desktop Collections. Use the red x to permanently forget an app from all Desktop Collections configuration.",
             to: stack,
@@ -226,6 +235,14 @@ final class SwitcherAssignmentControlsController: NSObject {
         app.settingsUI.appSwitcher.windowPerCollectionGrid.emptyMessage = "No assigned apps."
         stack.addArrangedSubview(app.settingsUI.appSwitcher.windowPerCollectionGrid)
         app.settingsUI.appSwitcher.windowPerCollectionGrid.widthAnchor
+            .constraint(equalTo: stack.widthAnchor).isActive = true
+    }
+
+    func addAllDesktopsSection(to stack: NSStackView) {
+        app.settingsUI.appSwitcher.allDesktopsGrid = SwitcherAppGridView()
+        app.settingsUI.appSwitcher.allDesktopsGrid.emptyMessage = "No assigned apps."
+        stack.addArrangedSubview(app.settingsUI.appSwitcher.allDesktopsGrid)
+        app.settingsUI.appSwitcher.allDesktopsGrid.widthAnchor
             .constraint(equalTo: stack.widthAnchor).isActive = true
     }
 

@@ -84,6 +84,7 @@ final class SwitcherUnexpectedAppsController {
         app.switcherCoordinator.everywhereItems = everywherePlan.everywhereItems
         app.switcherCoordinator.searchOnlyItems = searchOnlyItems.map { item in
             var prepared = item
+            prepared.hasOpenNormalWindow = openWindowItemKeys.contains(item.dedupeKey)
             prepared.openWindowConfigurationIDs = SwitcherSearchOnlyWindowPlanner.configurationIDs(
                 containingAny: openWindowSpaceIDsByItemKey[item.dedupeKey] ?? [],
                 targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID

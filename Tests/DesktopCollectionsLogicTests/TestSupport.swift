@@ -92,6 +92,7 @@ func makeRows(
     collectionApps: [String: [SwitcherKnownApp]]? = nil,
     blockedIDs: Set<String> = [],
     runningItems: [SwitcherModelRunningItem]? = nil,
+    allDesktopsAppIDs: Set<String> = [],
     equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] },
     identityQueryForStoredID: ((String) -> SwitcherIdentityQuery)? = nil
 ) -> [SwitcherCollectionRow] {
@@ -100,6 +101,7 @@ func makeRows(
         collectionApps: collectionApps,
         blockedIDs: blockedIDs,
         runningItems: runningItems,
+        allDesktopsAppIDs: allDesktopsAppIDs,
         equivalentStoredIDs: equivalentStoredIDs,
         identityQueryForStoredID: identityQueryForStoredID
     ).rows
@@ -110,6 +112,7 @@ func makeModel(
     collectionApps: [String: [SwitcherKnownApp]]? = nil,
     blockedIDs: Set<String> = [],
     runningItems: [SwitcherModelRunningItem]? = nil,
+    allDesktopsAppIDs: Set<String> = [],
     equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] },
     identityQueryForStoredID: ((String) -> SwitcherIdentityQuery)? = nil
 ) -> SwitcherCollectionModel {
@@ -123,6 +126,7 @@ func makeModel(
         everywhereMode: mode,
         quickAccessKey: "__every__",
         searchOnlyKey: "__search__",
+        allDesktopsAppIDs: allDesktopsAppIDs,
         everywhereConfiguration: context.everywhereConfiguration,
         itemForStoredApp: { entry, runningItem in
             runningItem?.item ?? item(entry.id, entry.name)

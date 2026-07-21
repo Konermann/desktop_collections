@@ -56,6 +56,7 @@ final class SwitcherSearchController {
             var targetedItem = item
             targetedItem.searchTargetConfigurationID = SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
                 for: item.openWindowConfigurationIDs,
+                isAssignedToAllDesktops: item.isAssignedToAllDesktops,
                 currentConfigurationID: row.configuration.id,
                 orderedConfigurationIDs: orderedConfigurationIDs
             )

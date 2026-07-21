@@ -333,6 +333,27 @@ final class SettingsService {
         current.switcherWindowPerCollectionApps = entries.isEmpty ? nil : entries
     }
 
+    func isSwitcherApplicationAssignedToAllDesktops(_ id: String) -> Bool {
+        (current.switcherAllDesktopsApps ?? []).contains { $0.id == id }
+    }
+
+    func setSwitcherApplicationAssignedToAllDesktops(
+        _ entry: SwitcherKnownApp,
+        enabled: Bool
+    ) {
+        var entriesByID: [String: SwitcherKnownApp] = [:]
+        for existingEntry in current.switcherAllDesktopsApps ?? [] {
+            entriesByID[existingEntry.id] = existingEntry
+        }
+        if enabled {
+            entriesByID[entry.id] = entry
+        } else {
+            entriesByID.removeValue(forKey: entry.id)
+        }
+        let entries = entriesByID.values.sorted(by: Self.sortSwitcherKnownApps)
+        current.switcherAllDesktopsApps = entries.isEmpty ? nil : entries
+    }
+
     @discardableResult
     func addSwitcherApplication(
         _ entry: SwitcherKnownApp,
@@ -412,6 +433,11 @@ final class SettingsService {
         let retainedWindowPolicies = windowPolicies.filter { $0.id != id }
         result.windowPolicies = windowPolicies.count - retainedWindowPolicies.count
         current.switcherWindowPerCollectionApps = retainedWindowPolicies.isEmpty ? nil : retainedWindowPolicies
+
+        let allDesktopsPolicies = current.switcherAllDesktopsApps ?? []
+        let retainedAllDesktopsPolicies = allDesktopsPolicies.filter { $0.id != id }
+        result.allDesktopsPolicies = allDesktopsPolicies.count - retainedAllDesktopsPolicies.count
+        current.switcherAllDesktopsApps = retainedAllDesktopsPolicies.isEmpty ? nil : retainedAllDesktopsPolicies
 
         let hiddenEntries = current.switcherBlocklist ?? []
         let retainedHiddenEntries = hiddenEntries.filter { $0.id != id }

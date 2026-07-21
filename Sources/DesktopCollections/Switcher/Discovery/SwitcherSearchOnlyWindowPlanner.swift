@@ -12,12 +12,24 @@ enum SwitcherSearchOnlyWindowPlanner {
 
     static func targetConfigurationID(
         for openWindowConfigurationIDs: Set<UUID>,
+        isAssignedToAllDesktops: Bool,
         currentConfigurationID: UUID,
         orderedConfigurationIDs: [UUID]
     ) -> UUID? {
-        guard !openWindowConfigurationIDs.contains(currentConfigurationID) else {
+        guard !isAssignedToAllDesktops,
+              !openWindowConfigurationIDs.contains(currentConfigurationID) else {
             return nil
         }
         return orderedConfigurationIDs.first(where: openWindowConfigurationIDs.contains)
+    }
+
+    static func showsLocalOpenWindowAccent(
+        openWindowConfigurationIDs: Set<UUID>,
+        hasOpenNormalWindow: Bool,
+        isAssignedToAllDesktops: Bool,
+        currentConfigurationID: UUID
+    ) -> Bool {
+        openWindowConfigurationIDs.contains(currentConfigurationID) ||
+            (isAssignedToAllDesktops && hasOpenNormalWindow)
     }
 }

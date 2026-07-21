@@ -17,7 +17,7 @@ enum SwitcherUnexpectedItemPlanner {
         sortItems: (SwitcherItem, SwitcherItem) -> Bool
     ) -> [SwitcherCollectionRow] {
         var candidateByKey: [String: SwitcherItem] = [:]
-        for candidate in candidates {
+        for candidate in candidates where candidate.collectionRole != .searchOnly {
             candidateByKey[candidate.dedupeKey] = candidate
         }
         let assignedTargetSpaceIDsByItemKey = assignedTargetSpaceIDs(

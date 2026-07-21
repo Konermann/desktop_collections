@@ -47,6 +47,7 @@ final class SwitcherDiscoveryController {
                 everywhereMode: app.switcherCoordinator.optionsController.currentEverywhereAppsDisplayMode,
                 quickAccessKey: AppCoordinator.switcherQuickAccessKey,
                 searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
+                allDesktopsAppIDs: Set((app.settings.switcherAllDesktopsApps ?? []).map(\.id)),
                 everywhereConfiguration: everywhereSwitcherConfiguration(),
                 itemForStoredApp: { entry, runningItem in
                     if let runningItem {

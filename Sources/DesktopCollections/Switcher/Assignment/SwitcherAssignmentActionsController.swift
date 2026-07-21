@@ -108,6 +108,20 @@ final class SwitcherAssignmentActionsController: NSObject {
             "\(entry.name) now uses normal app activation.")
     }
 
+    func toggleAllDesktopsApp(_ entry: SwitcherKnownApp) {
+        app.settingsWindowCoordinator.layoutController.preserveSelectedSettingsTabScrollPosition()
+        let enabled = !app.settingsService.isSwitcherApplicationAssignedToAllDesktops(entry.id)
+        app.settingsService.setSwitcherApplicationAssignedToAllDesktops(entry, enabled: enabled)
+        app.saveSettings()
+        app.invalidateSwitcherPlacementStatusCache()
+        app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
+        app.settingsWindowCoordinator.layoutController.restorePendingSettingsTabScrollPositionIfNeeded()
+        app.switcherCoordinator.blocklistController.refreshVisibleSwitcherAfterSettingsChange()
+        app.setStatus(enabled ?
+            "\(entry.name) is now treated as assigned to All Desktops." :
+            "\(entry.name) now follows its detected collection windows.")
+    }
+
     func renameSwitcherApplication(_ entry: SwitcherKnownApp) {
         guard let window = app.window else {
             return
@@ -248,7 +262,7 @@ final class SwitcherAssignmentActionsController: NSObject {
         let displayName = app.switcherCoordinator.appIdentityLookupController.switcherDisplayName(for: entry)
         let alert = NSAlert()
         alert.messageText = "Forget \(displayName) from Desktop Collections?"
-        alert.informativeText = "This removes the app from every collection, Quick Access, Search Only, Window per Collection, Hidden Apps, custom names, browser overrides, and its per-app usage statistics. It does not quit or uninstall the app."
+        alert.informativeText = "This removes the app from every collection, Quick Access, Search Only, Window per Collection, All Desktops, Hidden Apps, custom names, browser overrides, and its per-app usage statistics. It does not quit or uninstall the app."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Forget App")
         alert.addButton(withTitle: "Cancel")

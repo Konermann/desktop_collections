@@ -435,3 +435,15 @@ func testSettingsQuickAccessAndCollectionAssignmentsCoexist() throws {
     try expect(service.current.switcherCollectionApps?["__every__"] == [app], "quick access should store its own membership")
     try expect(service.current.switcherCollectionApps?["__search__"] == [app], "Search Only should store its own membership")
 }
+
+func testSettingsAllDesktopsPolicyCanBeToggled() throws {
+    let service = SettingsService()
+    let app = known("com.example.global", "Global App")
+
+    service.setSwitcherApplicationAssignedToAllDesktops(app, enabled: true)
+    try expect(service.isSwitcherApplicationAssignedToAllDesktops(app.id), "enabling should persist the All Desktops marker")
+
+    service.setSwitcherApplicationAssignedToAllDesktops(app, enabled: false)
+    try expect(!service.isSwitcherApplicationAssignedToAllDesktops(app.id), "disabling should remove the All Desktops marker")
+    try expect(service.current.switcherAllDesktopsApps == nil, "an empty All Desktops policy list should not be persisted")
+}

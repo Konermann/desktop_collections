@@ -326,8 +326,13 @@ final class SwitcherRenderingController {
                         rowIndex: rowIndex,
                         placementStatus: placementStatus,
                         showsGreenAccent: item.collectionRole == .unexpectedlyPresent ||
-                            (item.collectionRole == .searchOnly &&
-                                item.openWindowConfigurationIDs.contains(row.configuration.id)),
+                            (item.collectionRole == .searchOnly && SwitcherSearchOnlyWindowPlanner
+                                .showsLocalOpenWindowAccent(
+                                    openWindowConfigurationIDs: item.openWindowConfigurationIDs,
+                                    hasOpenNormalWindow: item.hasOpenNormalWindow,
+                                    isAssignedToAllDesktops: item.isAssignedToAllDesktops,
+                                    currentConfigurationID: row.configuration.id
+                                )),
                         isQuickAccessRow: row.isEverywhereRow,
                         isCurrentRow: isCurrentRow,
                         showsOpenWindowAccent: showsOpenWindowAccent,

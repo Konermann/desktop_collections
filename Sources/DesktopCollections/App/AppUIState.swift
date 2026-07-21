@@ -33,6 +33,7 @@ final class AppSwitcherSettingsUIState {
     var assignmentRowViews: [NSView] = []
     var assignmentBucketGrids: [SwitcherAppGridView] = []
     var windowPerCollectionGrid: SwitcherAppGridView!
+    var allDesktopsGrid: SwitcherAppGridView!
     var configuredAppsGrid: SwitcherAppGridView!
 }
 

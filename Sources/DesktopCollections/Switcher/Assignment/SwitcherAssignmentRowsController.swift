@@ -69,6 +69,9 @@ final class SwitcherAssignmentRowsController {
         for entry in app.settings.switcherWindowPerCollectionApps ?? [] {
             include(entry)
         }
+        for entry in app.settings.switcherAllDesktopsApps ?? [] {
+            include(entry)
+        }
         for entry in app.settings.switcherBlocklist ?? [] {
             include(SwitcherKnownApp(id: entry.id, name: entry.name))
         }
@@ -150,6 +153,37 @@ final class SwitcherAssignmentRowsController {
                     self?.app.switcherCoordinator.assignmentActionsController
                         .confirmForgetSwitcherApplication(entry)
                 }
+            )
+        }
+    }
+
+    func rebuildAllDesktopsGrid(runningRecords: [SwitcherRunningAppRecord]) {
+        guard app.settingsUI.appSwitcher.allDesktopsGrid != nil else {
+            return
+        }
+
+        app.settingsUI.appSwitcher.allDesktopsGrid.items = allSwitcherAssignedEntries().map { entry in
+            let displayedEntry = displayEntry(entry)
+            let isEnabled = app.settingsService.isSwitcherApplicationAssignedToAllDesktops(entry.id)
+            return SwitcherAppGridItem(
+                id: entry.id,
+                title: displayedEntry.name,
+                icon: switcherIcon(for: entry, runningRecords: runningRecords),
+                isHighlighted: isEnabled,
+                isRunning: switcherIsRunning(entry, runningRecords: runningRecords),
+                toolTip: isEnabled ?
+                    "\(displayedEntry.name) is treated as assigned to All Desktops. Click to disable." :
+                    "Mark \(displayedEntry.name) as assigned to All Desktops in the Dock.",
+                removeToolTip: nil,
+                renameToolTip: "Rename \(displayedEntry.name) in Desktop Collections.",
+                onActivate: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController
+                        .toggleAllDesktopsApp(entry)
+                },
+                onRename: { [weak self] in
+                    self?.app.switcherCoordinator.assignmentActionsController.renameSwitcherApplication(entry)
+                },
+                onRemove: nil
             )
         }
     }

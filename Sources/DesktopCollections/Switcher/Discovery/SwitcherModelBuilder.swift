@@ -21,6 +21,7 @@ struct SwitcherModelBuilder {
     var everywhereMode: SwitcherEverywhereAppsDisplayMode
     var quickAccessKey: String
     var searchOnlyKey: String
+    var allDesktopsAppIDs: Set<String>
     var everywhereConfiguration: DesktopConfiguration
     var itemForStoredApp: (SwitcherKnownApp, SwitcherModelRunningItem?) -> SwitcherItem
     var sortItems: (SwitcherItem, SwitcherItem) -> Bool
@@ -121,7 +122,9 @@ struct SwitcherModelBuilder {
     }
 
     private func storedItem(for entry: SwitcherKnownApp) -> SwitcherItem {
-        itemForStoredApp(entry, runningItem(forStoredID: entry.id))
+        var item = itemForStoredApp(entry, runningItem(forStoredID: entry.id))
+        item.isAssignedToAllDesktops = allDesktopsAppIDs.contains(entry.id)
+        return item
     }
 
     private func insertItem(_ item: SwitcherItem, into itemsByKey: inout [String: SwitcherItem]) {

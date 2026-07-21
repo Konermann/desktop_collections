@@ -37,6 +37,20 @@ func testSwitcherSearchOnlyAppsStayOutOfNormalRows() throws {
     try expect(model.searchOnlyItems[0].collectionRole == .searchOnly, "Search Only apps should keep their visual role")
 }
 
+func testSwitcherSearchOnlyAppsRetainAllDesktopsMarker() throws {
+    let model = makeModel(
+        mode: .hidden,
+        collectionApps: ["__search__": [known("search", "Search App")]],
+        runningItems: [runningItem(id: "search", name: "Search App")],
+        allDesktopsAppIDs: ["search"]
+    )
+
+    try expect(
+        model.searchOnlyItems.first?.isAssignedToAllDesktops == true,
+        "the exact stored Search Only identity should retain its All Desktops marker"
+    )
+}
+
 func testSwitcherIconSourcePrefersResolvedBundle() throws {
     let codexPath = "/Applications/Codex.app"
     let item = SwitcherItem(
@@ -359,6 +373,28 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
     try expect(
         refreshedRows[0].items.allSatisfy { $0.collectionRole == .assigned },
         "refreshing placement should remove stale unexpected items"
+    )
+}
+
+func testSwitcherRowsDoNotPromoteSearchOnlyAppsToUnexpectedItems() throws {
+    let context = switcherBuilderContext()
+    let rows = makeRows(mode: .hidden, runningItems: [])
+    var searchOnly = item("search", "Search App")
+    searchOnly.collectionRole = .searchOnly
+
+    let enrichedRows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
+        to: rows,
+        candidates: [searchOnly],
+        everywhereItemKeys: [],
+        spaceIDsByItemKey: [searchOnly.dedupeKey: [10]],
+        targetSpaceIDsByConfigurationID: [context.configurations[0].id: [10]],
+        spaceDescriptorsBySpaceID: [:],
+        sortItems: { $0.name < $1.name }
+    )
+
+    try expect(
+        enrichedRows.flatMap(\.items).allSatisfy { $0.id != "search" },
+        "Search Only apps must not create a local unexpected copy that masks their remote search target"
     )
 }
 

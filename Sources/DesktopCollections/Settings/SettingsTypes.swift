@@ -28,6 +28,7 @@ enum ShortcutKind: String, Codable, CaseIterable, Hashable {
 struct SwitcherAppRemovalResult: Equatable {
     var collectionAssignments = 0
     var windowPolicies = 0
+    var allDesktopsPolicies = 0
     var hiddenEntries = 0
     var displayNames = 0
     var browserOverrides = 0
@@ -35,7 +36,7 @@ struct SwitcherAppRemovalResult: Equatable {
     var appLinkTargets = 0
 
     var removedReferenceCount: Int {
-        collectionAssignments + windowPolicies + hiddenEntries + displayNames +
+        collectionAssignments + windowPolicies + allDesktopsPolicies + hiddenEntries + displayNames +
             browserOverrides + codeEditorOverrides + appLinkTargets
     }
 }

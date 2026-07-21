@@ -242,6 +242,7 @@ struct AppSettings: Codable {
     var switcherBlocklist: [SwitcherBlockedApp]? = nil
     var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
     var switcherWindowPerCollectionApps: [SwitcherKnownApp]? = nil
+    var switcherAllDesktopsApps: [SwitcherKnownApp]? = nil
     var switcherApplyCollectionWhileBrowsing: Bool? = nil
     var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
@@ -316,6 +317,8 @@ struct SwitcherItem {
     var unexpectedTargetLabels: [String] = []
     var showsEverywhereOpenWindowAccent = false
     var openWindowConfigurationIDs: Set<UUID> = []
+    var hasOpenNormalWindow = false
+    var isAssignedToAllDesktops = false
 
     var isRunning: Bool {
         application != nil
