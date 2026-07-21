@@ -49,6 +49,7 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Input/SwitcherModifierStateMachine.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherModelBuilder.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherEverywhereWindowPlanner.swift \
+  "$SOURCE_ROOT"/Switcher/Discovery/SwitcherSearchOnlyWindowPlanner.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherUnexpectedItemPlanner.swift \
   "$SOURCE_ROOT"/Switcher/Assignment/SwitcherAppGridLayout.swift \
   "$SOURCE_ROOT"/Switcher/Assignment/SwitcherAppGridItemView.swift \

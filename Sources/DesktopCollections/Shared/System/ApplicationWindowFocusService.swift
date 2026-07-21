@@ -4,6 +4,11 @@ import Darwin
 import Foundation
 
 final class ApplicationWindowFocusService {
+    struct OpenNormalWindows {
+        var ids: Set<WindowID>
+        var hasAny: Bool
+    }
+
     struct FocusToken {
         fileprivate let applicationElement: AXUIElement
         fileprivate let windowElement: AXUIElement?
@@ -49,19 +54,28 @@ final class ApplicationWindowFocusService {
         return focus(applicationElement: applicationElement, windowElement: window)
     }
 
-    func hasOpenNormalWindow(processID: pid_t) -> Bool? {
+    func openNormalWindows(processID: pid_t) -> OpenNormalWindows? {
         let applicationElement = AXUIElementCreateApplication(processID)
         guard let windows = windowElements(of: applicationElement) else {
             return nil
         }
-        return windows.contains { window in
+        var ids: Set<WindowID> = []
+        var hasAny = false
+        for window in windows {
             guard booleanAttribute(kAXMinimizedAttribute, from: window) != true,
                   stringAttribute(kAXRoleAttribute, from: window) == kAXWindowRole,
                   let size = sizeAttribute(kAXSizeAttribute, from: window) else {
-                return false
+                continue
             }
-            return size.width > 32 && size.height > 32
+            guard size.width > 32 && size.height > 32 else {
+                continue
+            }
+            hasAny = true
+            if let windowID = windowID(for: window) {
+                ids.insert(windowID)
+            }
         }
+        return OpenNormalWindows(ids: ids, hasAny: hasAny)
     }
 
     func restore(_ token: FocusToken) -> Bool {

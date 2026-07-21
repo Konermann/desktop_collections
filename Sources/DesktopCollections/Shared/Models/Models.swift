@@ -315,6 +315,7 @@ struct SwitcherItem {
     var searchTargetConfigurationID: UUID?
     var unexpectedTargetLabels: [String] = []
     var showsEverywhereOpenWindowAccent = false
+    var openWindowConfigurationIDs: Set<UUID> = []
 
     var isRunning: Bool {
         application != nil

@@ -59,6 +59,8 @@ do {
     try suite.run("switcher search includes everywhere apps", testSwitcherSearchIncludesEverywhereApps)
     try suite.run("switcher search includes search-only apps for typed queries", testSwitcherSearchIncludesSearchOnlyAppsOnlyForTypedQueries)
     try suite.run("switcher search prefers explicit collection copy", testSwitcherSearchPrefersExplicitCollectionCopyOverSearchOnlyCopy)
+    try suite.run("switcher search-only accent follows open window collection", testSwitcherSearchOnlyAccentUsesOpenWindowCollection)
+    try suite.run("switcher search-only accent requires an open window", testSwitcherSearchOnlyAccentRequiresAnOpenWindow)
     try suite.run("switcher search ranks prefixes", testSwitcherSearchRanksPrefixesAndDeduplicates)
     try suite.run("switcher search across collections prefers current copy", testSwitcherSearchAcrossCollectionsPrefersCurrentCopy)
     try suite.run("switcher icon source prefers resolved bundle", testSwitcherIconSourcePrefersResolvedBundle)
