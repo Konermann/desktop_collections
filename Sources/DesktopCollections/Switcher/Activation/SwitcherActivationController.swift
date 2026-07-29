@@ -25,6 +25,9 @@ final class SwitcherActivationController {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         }
         app.switcherCoordinator.replaceCollectionModel(model)
+        app.switcherCoordinator.placementSnapshotController.applyCachedSnapshotIfAvailable(
+            refreshSelection: false
+        )
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
                 !app.switcherCoordinator.everywhereItems.isEmpty ||
                 !app.switcherCoordinator.searchOnlyItems.isEmpty else {

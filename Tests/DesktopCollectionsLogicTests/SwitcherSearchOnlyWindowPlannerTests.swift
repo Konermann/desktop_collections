@@ -88,3 +88,53 @@ func testSwitcherSearchOnlyAllDesktopsAccentRequiresOpenWindow() throws {
     try expect(openAccent, "an open All Desktops app should be green in every collection")
     try expect(!windowlessAccent, "a windowless All Desktops app should remain neutral")
 }
+
+func testSwitcherSearchOnlyOpenWindowsJoinOwningCollection() throws {
+    let first = DesktopConfiguration(id: UUID(), name: "First", assignments: [:])
+    let second = DesktopConfiguration(id: UUID(), name: "Second", assignments: [:])
+    var calculator = SwitcherItem(
+        id: "calculator",
+        name: "Calculator",
+        application: nil,
+        launchURL: nil,
+        iconPath: nil,
+        collectionRole: .searchOnly
+    )
+    calculator.hasOpenNormalWindow = true
+    calculator.openWindowConfigurationIDs = [second.id]
+
+    let rows = SwitcherSearchOnlyWindowPlanner.addingOpenItems(
+        to: [
+            SwitcherCollectionRow(configurationIndex: 0, configuration: first, items: []),
+            SwitcherCollectionRow(configurationIndex: 1, configuration: second, items: [])
+        ],
+        searchOnlyItems: [calculator],
+        sortItems: { $0.name < $1.name }
+    )
+
+    try expect(rows[0].items.isEmpty, "Search Only apps should stay out of collections without their window")
+    try expect(
+        rows[1].items.map(\.name) == ["Calculator"],
+        "an open Search Only app should be visible in the collection containing its window"
+    )
+}
+
+func testSwitcherSearchOnlyWindowlessAppsRemainSearchOnly() throws {
+    let configuration = DesktopConfiguration(id: UUID(), name: "First", assignments: [:])
+    let calculator = SwitcherItem(
+        id: "calculator",
+        name: "Calculator",
+        application: nil,
+        launchURL: nil,
+        iconPath: nil,
+        collectionRole: .searchOnly
+    )
+
+    let rows = SwitcherSearchOnlyWindowPlanner.addingOpenItems(
+        to: [SwitcherCollectionRow(configurationIndex: 0, configuration: configuration, items: [])],
+        searchOnlyItems: [calculator],
+        sortItems: { $0.name < $1.name }
+    )
+
+    try expect(rows[0].items.isEmpty, "windowless Search Only launchers should still require typed search")
+}

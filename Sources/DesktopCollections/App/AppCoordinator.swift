@@ -132,6 +132,7 @@ final class AppCoordinator: NSObject {
         saveSettings()
         switcherCoordinator.prepareForRuntime()
         switcherCoordinator.settingsAppSnapshotController.schedulePreload()
+        switcherCoordinator.placementSnapshotController.start()
         incomingURLCoordinator.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
         installApplicationActivationObserver()
@@ -155,6 +156,7 @@ final class AppCoordinator: NSObject {
     func applicationWillTerminate() {
         if isConsentedRuntimeActive {
             switcherCoordinator.usageController.flush()
+            switcherCoordinator.placementSnapshotController.stop()
             hotKeyCoordinator.removeHotKeyMonitors()
         }
         spacesDiagnosticsController.stopSpacesWatcher()
@@ -239,6 +241,8 @@ final class AppCoordinator: NSObject {
             return
         }
         switcherCoordinator.activationController.markApplicationUsed(application)
+        switcherCoordinator.settingsAppSnapshotController.schedulePreload()
+        switcherCoordinator.placementSnapshotController.scheduleRefresh()
     }
 
     func saveSettings() {
@@ -322,6 +326,7 @@ final class AppCoordinator: NSObject {
 
     func invalidateSwitcherPlacementStatusCache() {
         switcherCoordinator.placementService.invalidateCache()
+        switcherCoordinator.placementSnapshotController.invalidate()
     }
 
     @objc func showDesktopCollections(_ sender: Any?) {

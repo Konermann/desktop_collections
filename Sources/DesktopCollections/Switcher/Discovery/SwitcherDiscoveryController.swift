@@ -18,7 +18,16 @@ final class SwitcherDiscoveryController {
     }
 
     func availableSwitcherCollectionModel(includeBlocked: Bool = false) -> SwitcherCollectionModel {
-        let runningRecords = switcherRunningAppRecords(includeBlocked: includeBlocked)
+        let blockedIDs = includeBlocked ?
+            Set<String>() :
+            Set(app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist.map(\.id))
+        let cachedRunningRecords = app.switcherCoordinator.settingsAppSnapshotController.snapshot().runningRecords
+        let runningRecords = includeBlocked ?
+            cachedRunningRecords :
+            app.switcherCoordinator.appIdentityLookupController.recordsNotAssigned(
+                in: cachedRunningRecords,
+                storedIDs: blockedIDs
+            )
         app.switcherCoordinator.discoveryDiagnosticsController.logSwitcherDuplicateAppRecords(
             runningRecords,
             context: "collection rows"
@@ -32,9 +41,6 @@ final class SwitcherDiscoveryController {
         }
 
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
-        let blockedIDs = includeBlocked ?
-            Set<String>() :
-            Set(app.switcherCoordinator.appIdentityLookupController.currentSwitcherBlocklist.map(\.id))
         var equivalentStoredIDCache: [String: Set<String>] = [:]
 
         return DesktopCollectionsProfiler.measure("Switcher.buildCollectionModel", thresholdMs: 5) {

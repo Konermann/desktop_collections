@@ -38,6 +38,7 @@ final class SwitcherCoordinator {
     lazy var searchController = SwitcherSearchController(app: app)
     lazy var renderingController = SwitcherRenderingController(app: app)
     lazy var placementController = SwitcherPlacementController(app: app)
+    lazy var placementSnapshotController = SwitcherPlacementSnapshotController(app: app)
     lazy var unexpectedAppsController = SwitcherUnexpectedAppsController(app: app)
     lazy var appIdentityLookupController = SwitcherAppIdentityLookupController(app: app)
     lazy var discoveryDiagnosticsController = SwitcherDiscoveryDiagnosticsController(app: app)

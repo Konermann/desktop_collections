@@ -114,26 +114,32 @@ final class SwitcherPlacementController {
                 return
             }
 
-            self.app.invalidateSwitcherPlacementStatusCache()
-            self.app.switcherCoordinator.unexpectedAppsController.refreshUnexpectedlyPresentApps()
-            let displayedRows = self.app.switcherCoordinator.renderingController.displayedSwitcherRows()
-            for displayedRow in displayedRows {
-                guard !displayedRow.row.isEverywhereRow else {
+            self.app.switcherCoordinator.placementSnapshotController.refreshForVisibleSwitcher()
+        }
+    }
+
+    func finishVisiblePlacementRefresh() {
+        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
+            return
+        }
+
+        let displayedRows = app.switcherCoordinator.renderingController.displayedSwitcherRows()
+        for displayedRow in displayedRows {
+            guard !displayedRow.row.isEverywhereRow else {
+                continue
+            }
+            for item in displayedRow.row.items {
+                guard let application = item.application else {
                     continue
                 }
-                for item in displayedRow.row.items {
-                    guard let application = item.application else {
-                        continue
-                    }
-                    _ = self.switcherPlacementStatus(
-                        for: application,
-                        configuration: displayedRow.row.configuration
-                    )
-                }
+                _ = switcherPlacementStatus(
+                    for: application,
+                    configuration: displayedRow.row.configuration
+                )
             }
-            self.app.switcherCoordinator.renderingController.renderSwitcherItems()
-            self.app.switcherCoordinator.renderingController.showSwitcherPanel()
         }
+        app.switcherCoordinator.renderingController.renderSwitcherItems()
+        app.switcherCoordinator.renderingController.showSwitcherPanel()
     }
 
     func switcherPlacementContext() -> SwitcherPlacementContext {

@@ -67,6 +67,8 @@ do {
     try suite.run("switcher search-only target stays local", testSwitcherSearchOnlyTargetStaysLocalWhenWindowIsPresent)
     try suite.run("switcher search-only All Desktops app stays local", testSwitcherSearchOnlyAllDesktopsAppStaysLocal)
     try suite.run("switcher search-only All Desktops accent requires window", testSwitcherSearchOnlyAllDesktopsAccentRequiresOpenWindow)
+    try suite.run("switcher search-only open windows join their collection", testSwitcherSearchOnlyOpenWindowsJoinOwningCollection)
+    try suite.run("switcher search-only windowless apps remain hidden", testSwitcherSearchOnlyWindowlessAppsRemainSearchOnly)
     try suite.run("switcher search ranks prefixes", testSwitcherSearchRanksPrefixesAndDeduplicates)
     try suite.run("switcher search across collections prefers current copy", testSwitcherSearchAcrossCollectionsPrefersCurrentCopy)
     try suite.run("switcher icon source prefers resolved bundle", testSwitcherIconSourcePrefersResolvedBundle)

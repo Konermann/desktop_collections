@@ -3,71 +3,20 @@ import Foundation
 
 final class SwitcherUnexpectedAppsController {
     private unowned let app: AppCoordinator
-    private let windowStateService = ApplicationWindowFocusService()
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
-    func refreshUnexpectedlyPresentApps() {
-        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
-            return
-        }
-        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
-            app.refreshDesktopSpaceCache()
-        }
-
+    func apply(_ snapshot: SwitcherPlacementSnapshot, refreshSelection: Bool) {
         let baseItems = app.switcherCoordinator.rows
             .flatMap(\.items)
             .filter { $0.collectionRole == .assigned && $0.application != nil }
         let everywhereItems = app.switcherCoordinator.everywhereItems
         let searchOnlyItems = app.switcherCoordinator.searchOnlyItems
-        let runningEverywhereItems = everywhereItems
-            .filter { $0.application != nil }
-        let runningSearchOnlyItems = searchOnlyItems
-            .filter { $0.application != nil }
+        let runningEverywhereItems = everywhereItems.filter { $0.application != nil }
+        let runningSearchOnlyItems = searchOnlyItems.filter { $0.application != nil }
         let candidates = deduplicatedItems(baseItems + runningEverywhereItems + runningSearchOnlyItems)
-        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
-
-        var windowsByProcessID: [pid_t: SwitcherKnownWindows] = [:]
-        var spaceIDsByItemKey: [String: Set<SpaceID>] = [:]
-        var openWindowSpaceIDsByItemKey: [String: Set<SpaceID>] = [:]
-        var openWindowItemKeys = Set<String>()
-        for item in candidates {
-            guard let application = item.application else {
-                continue
-            }
-            let processID = application.processIdentifier
-            let windows = windowsByProcessID[processID] ??
-                app.switcherCoordinator.placementService.knownWindows(
-                    for: application,
-                    context: context
-                )
-            windowsByProcessID[processID] = windows
-            spaceIDsByItemKey[item.dedupeKey] = windows.spaceIDs
-            let openWindows = windowStateService.openNormalWindows(processID: processID)
-            if openWindows?.hasAny == true {
-                openWindowItemKeys.insert(item.dedupeKey)
-            }
-            let openManagedWindowIDs = windows.ids.intersection(openWindows?.ids ?? [])
-            openWindowSpaceIDsByItemKey[item.dedupeKey] = Set(openManagedWindowIDs.flatMap { windowID in
-                (try? context.spacesAPI.windowSpaces(windowID)) ?? []
-            })
-        }
-
-        let targetSpaceIDsByConfigurationID = Dictionary(uniqueKeysWithValues:
-            app.switcherCoordinator.rows
-                .filter { !$0.isEverywhereRow }
-                .map { row in
-                    (
-                        row.configuration.id,
-                        app.switcherCoordinator.placementService.targetSpaceIDs(
-                            for: row.configuration,
-                            context: context
-                        )
-                    )
-                }
-        )
         let windowPerCollectionItemKeys = Set(everywhereItems.compactMap { item in
             app.collectionWindowController.usesWindowPerCollectionBehavior(item) ? item.dedupeKey : nil
         })
@@ -75,34 +24,42 @@ final class SwitcherUnexpectedAppsController {
             rows: app.switcherCoordinator.rows,
             everywhereItems: everywhereItems,
             windowPerCollectionItemKeys: windowPerCollectionItemKeys,
-            openWindowItemKeys: openWindowItemKeys,
-            windowSpaceIDsByItemKey: spaceIDsByItemKey,
-            targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+            openWindowItemKeys: snapshot.openWindowItemKeys,
+            windowSpaceIDsByItemKey: snapshot.spaceIDsByItemKey,
+            targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID,
             sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
         )
         app.switcherCoordinator.rows = everywherePlan.rows
         app.switcherCoordinator.everywhereItems = everywherePlan.everywhereItems
-        app.switcherCoordinator.searchOnlyItems = searchOnlyItems.map { item in
+        let preparedSearchOnlyItems = searchOnlyItems.map { item in
             var prepared = item
-            prepared.hasOpenNormalWindow = openWindowItemKeys.contains(item.dedupeKey)
+            prepared.hasOpenNormalWindow = snapshot.openWindowItemKeys.contains(item.dedupeKey)
             prepared.openWindowConfigurationIDs = SwitcherSearchOnlyWindowPlanner.configurationIDs(
-                containingAny: openWindowSpaceIDsByItemKey[item.dedupeKey] ?? [],
-                targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID
+                containingAny: snapshot.openWindowSpaceIDsByItemKey[item.dedupeKey] ?? [],
+                targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID
             )
             return prepared
         }
+        app.switcherCoordinator.searchOnlyItems = preparedSearchOnlyItems
+        app.switcherCoordinator.rows = SwitcherSearchOnlyWindowPlanner.addingOpenItems(
+            to: app.switcherCoordinator.rows,
+            searchOnlyItems: preparedSearchOnlyItems,
+            sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
+        )
         let spaceDescriptorsBySpaceID = switcherSpaceDescriptors()
         let everywhereItemKeys = Set(everywherePlan.everywhereItems.map(\.dedupeKey))
         app.switcherCoordinator.rows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
             to: app.switcherCoordinator.rows,
             candidates: candidates,
             everywhereItemKeys: everywhereItemKeys,
-            spaceIDsByItemKey: spaceIDsByItemKey,
-            targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
+            spaceIDsByItemKey: snapshot.spaceIDsByItemKey,
+            targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID,
             spaceDescriptorsBySpaceID: spaceDescriptorsBySpaceID,
             sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
         )
-        app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+        if refreshSelection {
+            app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+        }
 
         let unexpectedCount = app.switcherCoordinator.rows
             .flatMap(\.items)
