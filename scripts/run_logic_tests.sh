@@ -33,6 +33,7 @@ swiftc \
   "$SOURCE_ROOT"/Settings/SettingsStore.swift \
   "$SOURCE_ROOT"/Settings/SettingsReset.swift \
   "$SOURCE_ROOT"/Settings/SettingsService.swift \
+  "$SOURCE_ROOT"/Settings/SwitcherSettingsService.swift \
   "$SOURCE_ROOT"/Settings/Shortcuts/ShortcutField.swift \
   "$SOURCE_ROOT"/System/DirectCollectionShortcutPolicy.swift \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
