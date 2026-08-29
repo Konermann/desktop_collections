@@ -11,13 +11,6 @@ struct SwitcherPlacementContext {
     var desktopLabelForNumber: (Int) -> String
 }
 
-struct SwitcherKnownWindows {
-    var ids: Set<WindowID>
-    var spaceIDs: Set<SpaceID>
-    var spaceIDsByWindowID: [WindowID: Set<SpaceID>]
-    var isComplete: Bool
-}
-
 final class SwitcherPlacementService {
     private struct WindowDiscovery {
         var ids: [WindowID]
@@ -202,20 +195,17 @@ final class SwitcherPlacementService {
             return []
         }
 
-        let knownWindows = knownWindows(for: application, context: context)
-        return Set(knownWindows.ids.filter { windowID in
-            guard let spaceIDs = knownWindows.spaceIDsByWindowID[windowID] else {
-                return false
-            }
-            return !spaceIDs.isDisjoint(with: expectedSpaceIDs)
-        })
+        return SwitcherFreshWindowInventory.windowIDs(
+            in: knownWindows(for: application, context: context),
+            intersecting: expectedSpaceIDs
+        )
     }
 
     private func cacheKey(
         application: NSRunningApplication,
         configuration: DesktopConfiguration
     ) -> String {
-        "\(cacheGeneration):\(configuration.id.uuidString):\(application.processIdentifier)"
+        SwitcherPlacementCacheKey.make(generation: cacheGeneration, configuration: configuration, processID: application.processIdentifier)
     }
 
     func targetSpaceIDs(

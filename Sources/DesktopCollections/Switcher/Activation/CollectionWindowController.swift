@@ -18,14 +18,14 @@ struct CollectionVisibleWindowFocusResult {
 }
 
 final class CollectionWindowController {
-    private unowned let app: AppCoordinator
-    private let inputSender = ApplicationInputSender()
-    private let windowFocusService = ApplicationWindowFocusService()
-    private lazy var urlDeliveryService = CollectionWindowURLDeliveryService(
+    unowned let app: AppCoordinator
+    let inputSender = ApplicationInputSender()
+    let windowFocusService = ApplicationWindowFocusService()
+    lazy var urlDeliveryService = CollectionWindowURLDeliveryService(
         inputSender: inputSender,
         activationService: app.switcherCoordinator.activationService
     )
-    private let pollInterval: TimeInterval = 0.04
+    let pollInterval: TimeInterval = 0.08
 
     init(app: AppCoordinator) {
         self.app = app
@@ -93,8 +93,16 @@ final class CollectionWindowController {
         waitForConfiguration(
             plan.configuration,
             deadline: Date().addingTimeInterval(timeout)
-        ) { [weak self] in
+        ) { [weak self] reachedTarget in
             guard let self else {
+                completion(false)
+                return
+            }
+            guard reachedTarget else {
+                desktopCollectionsDebugLog(
+                    "collection did not become active name=\(plan.configuration.name)",
+                    category: "CollectionWindows"
+                )
                 completion(false)
                 return
             }
@@ -160,46 +168,6 @@ final class CollectionWindowController {
             category: "CollectionWindows"
         )
         return CollectionVisibleWindowFocusResult(hasVisibleWindow: true, didFocus: focused)
-    }
-
-    @discardableResult
-    func openNewWindow(
-        appName: String,
-        application: NSRunningApplication,
-        configuration: DesktopConfiguration,
-        urls: [URL],
-        deliveryMode: CollectionWindowURLDeliveryMode = .browserCurrentTab,
-        completion: @escaping (Bool) -> Void
-    ) -> Bool {
-        guard !application.isTerminated else {
-            return false
-        }
-
-        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
-        let existingWindowIDs = app.switcherCoordinator.placementService.knownWindowIDs(
-            for: application,
-            context: context
-        )
-        guard inputSender.postNewWindowShortcut(for: application, appName: appName) else {
-            return false
-        }
-
-        let timeout = max(1.2, app.spacesAPI.missionControlWaitTime * 4)
-        waitForNewWindow(
-            for: application,
-            appName: appName,
-            configuration: configuration,
-            excluding: existingWindowIDs,
-            urls: urls,
-            deliveryMode: deliveryMode,
-            deadline: Date().addingTimeInterval(timeout),
-            completion: completion
-        )
-        desktopCollectionsDebugLog(
-            "requested targeted app window name=\(appName) pid=\(application.processIdentifier) urls=\(urls.count)",
-            category: "CollectionWindows"
-        )
-        return true
     }
 
     private func perform(
@@ -366,119 +334,6 @@ final class CollectionWindowController {
             )
         }
         return true
-    }
-
-    private func waitForConfiguration(
-        _ configuration: DesktopConfiguration,
-        deadline: Date,
-        completion: @escaping () -> Void
-    ) {
-        if isConfigurationActive(configuration) || Date() >= deadline {
-            completion()
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + pollInterval) { [weak self] in
-            self?.waitForConfiguration(configuration, deadline: deadline, completion: completion)
-        }
-    }
-
-    private func isConfigurationActive(_ configuration: DesktopConfiguration) -> Bool {
-        guard let activeSpaces = try? app.spacesAPI.activeSpaces() else {
-            return false
-        }
-        return app.displays.allSatisfy { display in
-            guard let desktopNumber = configuration.assignments[display.id],
-                  let expectedSpaceID = app.desktopSpaceIDByDisplayID[display.id]?[desktopNumber],
-                  let managedDisplayID = app.managedDisplayIDByDisplayID[display.id] else {
-                return false
-            }
-            return activeSpaces[managedDisplayID] == expectedSpaceID
-        }
-    }
-
-    private func waitForNewWindow(
-        for application: NSRunningApplication,
-        appName: String,
-        configuration: DesktopConfiguration,
-        excluding existingWindowIDs: Set<WindowID>,
-        urls: [URL],
-        deliveryMode: CollectionWindowURLDeliveryMode,
-        deadline: Date,
-        completion: @escaping (Bool) -> Void
-    ) {
-        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
-        let targetWindowIDs = app.switcherCoordinator.placementService.knownWindowIDs(
-            for: application,
-            in: configuration,
-            context: context
-        )
-        let newWindowIDs = targetWindowIDs.subtracting(existingWindowIDs)
-        if !newWindowIDs.isEmpty {
-            let focused = focusWindow(for: application, matching: newWindowIDs)
-            if focused {
-                urlDeliveryService.deliver(
-                    urls,
-                    to: application,
-                    mode: deliveryMode
-                ) { delivered in
-                    desktopCollectionsDebugLog(
-                        "created collection app window name=\(appName) collection=\(configuration.name) windows=\(newWindowIDs.sorted()) delivered=\(delivered)",
-                        category: "CollectionWindows"
-                    )
-                    completion(delivered)
-                }
-                return
-            }
-        }
-
-        guard Date() < deadline, !application.isTerminated else {
-            desktopCollectionsDebugLog(
-                "targeted app window did not appear name=\(appName) collection=\(configuration.name)",
-                category: "CollectionWindows"
-            )
-            completion(false)
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + pollInterval) { [weak self] in
-            self?.waitForNewWindow(
-                for: application,
-                appName: appName,
-                configuration: configuration,
-                excluding: existingWindowIDs,
-                urls: urls,
-                deliveryMode: deliveryMode,
-                deadline: deadline,
-                completion: completion
-            )
-        }
-    }
-
-    private func focusWindow(
-        for application: NSRunningApplication,
-        matching windowIDs: Set<WindowID>
-    ) -> Bool {
-        windowFocusService.focusWindow(
-            processID: application.processIdentifier,
-            matching: windowIDs
-        )
-    }
-
-    private func completeAfterDelivering(
-        _ plan: CollectionWindowSwitcherPlan,
-        to application: NSRunningApplication,
-        succeeded: Bool,
-        completion: @escaping (Bool) -> Void
-    ) {
-        guard succeeded else {
-            completion(false)
-            return
-        }
-        urlDeliveryService.deliver(
-            plan.payloadURLs,
-            to: application,
-            mode: plan.urlDeliveryMode,
-            completion: completion
-        )
     }
 
 }

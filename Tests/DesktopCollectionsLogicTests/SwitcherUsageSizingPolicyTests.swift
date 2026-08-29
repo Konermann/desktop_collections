@@ -24,6 +24,32 @@ func testSwitcherUsageSizingStaysBounded() throws {
     )
 }
 
+func testSwitcherUsageBatchSizingMatchesScalarPolicy() throws {
+    let usageCounts = [0, 2, 40, 5]
+    let range = SwitcherIconSizeRange(minimum: 0.85, maximum: 1.15)
+    let batchScales = SwitcherUsageSizingPolicy.scales(
+        usageCounts: usageCounts,
+        range: range
+    )
+    let expectedScales = usageCounts.map { usageCount in
+        SwitcherUsageSizingPolicy.scale(
+            usageCount: usageCount,
+            maximumUsageCount: 40,
+            range: range
+        )
+    }
+
+    try expect(batchScales == expectedScales, "batch usage sizing should match the scalar policy for every item")
+    try expect(
+        SwitcherUsageSizingPolicy.scales(usageCounts: [0, 0]) == [1, 1],
+        "a batch without usage history should keep every icon at its normal size"
+    )
+    try expect(
+        SwitcherUsageSizingPolicy.scales(usageCounts: []).isEmpty,
+        "an empty row should produce no usage scales"
+    )
+}
+
 func testSwitcherUsageTrackingStaysBounded() throws {
     var counts: [String: Int] = [:]
     for index in 0..<(SwitcherUsageSizingPolicy.maximumTrackedApps + 20) {

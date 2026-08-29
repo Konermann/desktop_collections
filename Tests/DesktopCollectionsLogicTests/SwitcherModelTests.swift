@@ -325,6 +325,45 @@ func testSwitcherRowsMultiCollectionAssignment() throws {
     try expect(itemNames(rows[1]) == ["Gamma"], "second collection should include the same assigned app")
 }
 
+func testSwitcherModelResolvesEachStoredIdentityOnce() throws {
+    let context = switcherBuilderContext()
+    let firstCollectionID = context.configurations[0].id.uuidString
+    let secondCollectionID = context.configurations[1].id.uuidString
+    let collectionApps: [String: [SwitcherKnownApp]] = [
+        firstCollectionID: [known("alpha", "Alpha"), known("shared", "Shared")],
+        secondCollectionID: [known("beta", "Beta"), known("shared", "Shared")],
+        "__every__": [known("shared", "Shared")],
+        "__search__": [known("search", "Search")]
+    ]
+    var queryCounts: [String: Int] = [:]
+
+    _ = makeModel(
+        mode: .mergedIntoCollections,
+        collectionApps: collectionApps,
+        runningItems: [
+            runningItem(id: "alpha", name: "Alpha"),
+            runningItem(id: "beta", name: "Beta"),
+            runningItem(id: "shared", name: "Shared"),
+            runningItem(id: "search", name: "Search"),
+            runningItem(id: "unknown", name: "Unknown")
+        ],
+        identityQueryForStoredID: { storedID in
+            queryCounts[storedID, default: 0] += 1
+            return SwitcherIdentityQuery(
+                directIdentifiers: [storedID],
+                aliasIdentifiers: [storedID]
+            )
+        }
+    )
+
+    let expectedStoredIDs: Set<String> = ["alpha", "beta", "shared", "search"]
+    try expect(Set(queryCounts.keys) == expectedStoredIDs, "the builder should resolve every valid stored identity")
+    try expect(
+        queryCounts.values.allSatisfy { $0 == 1 },
+        "the builder should resolve each distinct stored identity only once"
+    )
+}
+
 func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
     let model = makeModel(mode: .hidden)
     let targetSpaceIDsByConfigurationID = [

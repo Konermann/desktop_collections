@@ -23,17 +23,18 @@ final class SwitcherUsageController {
         ledger.recordUsage(for: key, displayName: displayName, relatedRawKeys: relatedKeys)
     }
 
-    func scale(for item: SwitcherItem, among items: [SwitcherItem]) -> CGFloat {
+    func scales(for items: [SwitcherItem]) -> [CGFloat] {
         guard app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled else {
-            return 1
+            return Array(repeating: 1, count: items.count)
         }
 
-        let itemKeys = items.compactMap(usageKey(for:))
-        let scores = ledger.sizingScores(for: itemKeys)
-        let maximum = itemKeys.map { scores[$0] ?? 0 }.max() ?? 0
-        return SwitcherUsageSizingPolicy.scale(
-            usageCount: usageKey(for: item).map { scores[$0] ?? 0 } ?? 0,
-            maximumUsageCount: maximum,
+        let itemKeys = items.map(usageKey(for:))
+        let uniqueKeys = Array(Set(itemKeys.compactMap { $0 }))
+        let scores = ledger.sizingScores(for: uniqueKeys)
+        return SwitcherUsageSizingPolicy.scales(
+            usageCounts: itemKeys.map { key in
+                key.map { scores[$0] ?? 0 } ?? 0
+            },
             range: app.switcherCoordinator.optionsController.usageIconSizeRange
         )
     }

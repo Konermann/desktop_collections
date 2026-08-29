@@ -24,6 +24,20 @@ enum SwitcherUsageSizingPolicy {
         )
     }
 
+    static func scales(
+        usageCounts: [Int],
+        range: SwitcherIconSizeRange = .defaultUsage
+    ) -> [CGFloat] {
+        let maximumUsageCount = usageCounts.max() ?? 0
+        return usageCounts.map { usageCount in
+            scale(
+                usageCount: usageCount,
+                maximumUsageCount: maximumUsageCount,
+                range: range
+            )
+        }
+    }
+
     static func recordingUsage(for key: String, in counts: [String: Int]) -> [String: Int] {
         guard !key.isEmpty else {
             return counts

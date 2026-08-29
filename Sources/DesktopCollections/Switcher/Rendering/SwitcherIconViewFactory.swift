@@ -12,6 +12,7 @@ final class SwitcherIconViewFactory {
         item: SwitcherItem,
         index: Int,
         rowIndex: Int,
+        rowConfigurationID: UUID,
         placementStatus: SwitcherAppPlacementStatus,
         showsGreenAccent: Bool,
         isQuickAccessRow: Bool,
@@ -31,20 +32,14 @@ final class SwitcherIconViewFactory {
         } else if !isCurrentRow {
             tile.alphaValue = 0.36
         }
-        tile.onClick = { [weak self] in
-            guard let self,
-                  self.app.switcherCoordinator.rows.indices.contains(rowIndex) else {
-                return
-            }
-            if self.app.switcherCoordinator.selectedCollectionIndex != rowIndex {
-                self.app.switcherCoordinator.inputSelectionController.rememberSelectedSwitcherIndexForCurrentCollection()
-                self.app.switcherCoordinator.selectedCollectionIndex = rowIndex
-                self.app.switcherCoordinator.selectedIndex = index
-                self.app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
-            } else {
-                self.app.switcherCoordinator.inputSelectionController.selectSwitcherItem(index: index)
-            }
-            self.app.switcherCoordinator.activationController.activateSwitcherItem(at: index)
+        let clickTarget = SwitcherIconClickTarget(
+            rowConfigurationID: rowConfigurationID,
+            item: item
+        )
+        tile.onClick = { [weak self, clickTarget] in
+            self?.app.switcherCoordinator.activationController.activateSwitcherItem(
+                for: clickTarget
+            )
         }
         tile.onHover = { [weak self] in
             guard self?.app.switcherCoordinator.selectedCollectionIndex == rowIndex,

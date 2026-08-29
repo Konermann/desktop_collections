@@ -72,6 +72,52 @@ func testSwitcherWindowPresenceResolution() throws {
     )
 }
 
+func testSwitcherPlacementCacheKeyIncludesAssignments() throws {
+    let configurationID = UUID()
+    let first = DesktopConfiguration(
+        id: configurationID,
+        name: "Work",
+        assignments: ["m2": 3, "m1": 1]
+    )
+    let reordered = DesktopConfiguration(
+        id: configurationID,
+        name: "Work",
+        assignments: ["m1": 1, "m2": 3]
+    )
+    let changed = DesktopConfiguration(
+        id: configurationID,
+        name: "Work",
+        assignments: ["m1": 2, "m2": 3]
+    )
+
+    let firstKey = SwitcherPlacementCacheKey.make(generation: 4, configuration: first, processID: 42)
+    try expect(
+        firstKey == SwitcherPlacementCacheKey.make(generation: 4, configuration: reordered, processID: 42),
+        "placement cache keys should be deterministic regardless of dictionary order"
+    )
+    try expect(
+        firstKey != SwitcherPlacementCacheKey.make(generation: 4, configuration: changed, processID: 42),
+        "editing a desktop assignment should invalidate the cached placement status"
+    )
+}
+
+func testSwitcherKnownWindowsBuilderTracksLookupFailures() throws {
+    enum LookupFailure: Error {
+        case unavailable
+    }
+
+    let snapshot = SwitcherKnownWindowsBuilder.make(ids: [10, 20]) { windowID in
+        if windowID == 20 {
+            throw LookupFailure.unavailable
+        }
+        return [100]
+    }
+
+    try expect(!snapshot.isComplete, "a failed Space membership lookup should make fresh inventory incomplete")
+    try expect(snapshot.spaceIDs == [100], "successful Space memberships should remain available")
+    try expect(snapshot.spaceIDsByWindowID[20] == [], "failed windows should retain an explicit empty membership")
+}
+
 func testUnexpectedPlacementFormatterShowsTargetArrow() throws {
     var unexpectedItem = item("beta", "Beta")
     unexpectedItem.collectionRole = .unexpectedlyPresent

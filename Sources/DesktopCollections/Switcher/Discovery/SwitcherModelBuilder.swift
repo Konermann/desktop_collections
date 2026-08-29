@@ -31,24 +31,32 @@ struct SwitcherModelBuilder {
 
     func buildModel() -> SwitcherCollectionModel {
         let validCollectionIDs = Set(configurations.map { $0.id.uuidString })
-        let sharedEntries = (collectionApps[quickAccessKey] ?? [])
-            .filter(shouldIncludeStoredApp)
-        let sharedItems = storedItems(for: sharedEntries)
-        let searchOnlyEntries = (collectionApps[searchOnlyKey] ?? [])
-            .filter(shouldIncludeStoredApp)
-        let searchOnlyItems = storedItems(for: searchOnlyEntries).map { item in
-            var prepared = item
-            prepared.collectionRole = .searchOnly
-            return prepared
-        }
         let globalCollectionKeys = Set([quickAccessKey, searchOnlyKey])
         let globallyAssignedIDs = Set(collectionApps.flatMap { item in
             globalCollectionKeys.contains(item.key) || validCollectionIDs.contains(item.key) ?
                 item.value.map(\.id) :
                 []
         })
+        let runningItemsByStoredID = resolvedRunningItemsByStoredID(globallyAssignedIDs)
+        let assignedRunningItemIDs = Set(runningItemsByStoredID.values.map(\.id))
+        let sharedEntries = (collectionApps[quickAccessKey] ?? [])
+            .filter(shouldIncludeStoredApp)
+        let sharedItems = storedItems(
+            for: sharedEntries,
+            runningItemsByStoredID: runningItemsByStoredID
+        )
+        let searchOnlyEntries = (collectionApps[searchOnlyKey] ?? [])
+            .filter(shouldIncludeStoredApp)
+        let searchOnlyItems = storedItems(
+            for: searchOnlyEntries,
+            runningItemsByStoredID: runningItemsByStoredID
+        ).map { item in
+            var prepared = item
+            prepared.collectionRole = .searchOnly
+            return prepared
+        }
         let unknownItems = runningItems.filter { runningItem in
-            !isRunningItem(runningItem, assignedBy: globallyAssignedIDs)
+            !assignedRunningItemIDs.contains(runningItem.id)
         }
 
         var rows: [SwitcherCollectionRow] = []
@@ -66,9 +74,16 @@ struct SwitcherModelBuilder {
         for (configurationIndex, configuration) in configurations.enumerated() {
             let collectionEntries = (collectionApps[configuration.id.uuidString] ?? [])
                 .filter(shouldIncludeStoredApp)
-            var itemsByKey = itemsByDedupeKey(for: collectionEntries)
+            var itemsByKey = itemsByDedupeKey(
+                for: collectionEntries,
+                runningItemsByStoredID: runningItemsByStoredID
+            )
             if everywhereMode == .mergedIntoCollections {
-                insertEverywhereMirrors(sharedEntries, into: &itemsByKey)
+                insertEverywhereMirrors(
+                    sharedEntries,
+                    runningItemsByStoredID: runningItemsByStoredID,
+                    into: &itemsByKey
+                )
             }
 
             if configurationIndex == 0 {
@@ -95,24 +110,40 @@ struct SwitcherModelBuilder {
         includeBlocked || !blockedIDs.contains(entry.id)
     }
 
-    private func storedItems(for entries: [SwitcherKnownApp]) -> [SwitcherItem] {
-        sortedItems(from: itemsByDedupeKey(for: entries))
+    private func storedItems(
+        for entries: [SwitcherKnownApp],
+        runningItemsByStoredID: [String: SwitcherModelRunningItem]
+    ) -> [SwitcherItem] {
+        sortedItems(from: itemsByDedupeKey(
+            for: entries,
+            runningItemsByStoredID: runningItemsByStoredID
+        ))
     }
 
-    private func itemsByDedupeKey(for entries: [SwitcherKnownApp]) -> [String: SwitcherItem] {
+    private func itemsByDedupeKey(
+        for entries: [SwitcherKnownApp],
+        runningItemsByStoredID: [String: SwitcherModelRunningItem]
+    ) -> [String: SwitcherItem] {
         var itemsByKey: [String: SwitcherItem] = [:]
         for entry in entries {
-            insertItem(storedItem(for: entry), into: &itemsByKey)
+            insertItem(
+                storedItem(for: entry, runningItemsByStoredID: runningItemsByStoredID),
+                into: &itemsByKey
+            )
         }
         return itemsByKey
     }
 
     private func insertEverywhereMirrors(
         _ entries: [SwitcherKnownApp],
+        runningItemsByStoredID: [String: SwitcherModelRunningItem],
         into itemsByKey: inout [String: SwitcherItem]
     ) {
         for entry in entries {
-            var item = storedItem(for: entry)
+            var item = storedItem(
+                for: entry,
+                runningItemsByStoredID: runningItemsByStoredID
+            )
             guard itemsByKey[item.dedupeKey] == nil else {
                 continue
             }
@@ -121,8 +152,11 @@ struct SwitcherModelBuilder {
         }
     }
 
-    private func storedItem(for entry: SwitcherKnownApp) -> SwitcherItem {
-        var item = itemForStoredApp(entry, runningItem(forStoredID: entry.id))
+    private func storedItem(
+        for entry: SwitcherKnownApp,
+        runningItemsByStoredID: [String: SwitcherModelRunningItem]
+    ) -> SwitcherItem {
+        var item = itemForStoredApp(entry, runningItemsByStoredID[entry.id])
         item.isAssignedToAllDesktops = allDesktopsAppIDs.contains(entry.id)
         return item
     }
@@ -143,18 +177,16 @@ struct SwitcherModelBuilder {
         Array(itemsByKey.values).sorted(by: sortItems)
     }
 
-    private func isRunningItem(_ candidate: SwitcherModelRunningItem, assignedBy storedIDs: Set<String>) -> Bool {
-        storedIDs.contains { storedID in
-            runningItem(forStoredID: storedID)?.id == candidate.id
+    private func resolvedRunningItemsByStoredID(
+        _ storedIDs: Set<String>
+    ) -> [String: SwitcherModelRunningItem] {
+        storedIDs.reduce(into: [String: SwitcherModelRunningItem]()) { result, storedID in
+            result[storedID] = SwitcherIdentityMatcher.uniqueMatch(
+                for: identityQueryForStoredID(storedID),
+                in: runningItems,
+                id: \.id,
+                aliases: \.aliases
+            )
         }
-    }
-
-    private func runningItem(forStoredID storedID: String) -> SwitcherModelRunningItem? {
-        return SwitcherIdentityMatcher.uniqueMatch(
-            for: identityQueryForStoredID(storedID),
-            in: runningItems,
-            id: \.id,
-            aliases: \.aliases
-        )
     }
 }

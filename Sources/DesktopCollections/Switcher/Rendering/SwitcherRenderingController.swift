@@ -263,6 +263,7 @@ final class SwitcherRenderingController {
                 iconFlow.addSubview(emptyLabel)
             } else {
                 let usageIconSizeRange = app.switcherCoordinator.optionsController.usageIconSizeRange
+                let usageScales = app.switcherCoordinator.usageController.scales(for: row.items)
                 for (index, item) in row.items.enumerated() {
                     let showsOpenWindowAccent = item.showsEverywhereOpenWindowAccent &&
                         (row.isEverywhereRow || item.collectionRole == .everywhereMirror)
@@ -308,10 +309,7 @@ final class SwitcherRenderingController {
                             })?.configuration.name
                         }
                     )
-                    let usageScale = app.switcherCoordinator.usageController.scale(
-                        for: item,
-                        among: row.items
-                    )
+                    let usageScale = usageScales[index]
                     let quickAccessRunningScale: CGFloat = row.isEverywhereRow && item.isRunning ? 1.10 : 1
                     let iconScale = min(
                         CGFloat(usageIconSizeRange.maximum),
@@ -324,6 +322,7 @@ final class SwitcherRenderingController {
                         item: item,
                         index: index,
                         rowIndex: rowIndex,
+                        rowConfigurationID: row.configuration.id,
                         placementStatus: placementStatus,
                         showsGreenAccent: item.collectionRole == .unexpectedlyPresent ||
                             (item.collectionRole == .searchOnly && SwitcherSearchOnlyWindowPlanner

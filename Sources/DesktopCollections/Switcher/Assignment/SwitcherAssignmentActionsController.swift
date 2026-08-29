@@ -152,6 +152,7 @@ final class SwitcherAssignmentActionsController: NSObject {
             self.app.settingsWindowCoordinator.layoutController.preserveSelectedSettingsTabScrollPosition()
             self.app.settingsService.setSwitcherAppDisplayName(customName, for: entry.id)
             self.app.saveSettings()
+            self.app.invalidateSwitcherPlacementStatusCache()
             self.app.switcherCoordinator.assignmentControlsController.refreshSwitcherAssignmentControls()
             self.app.switcherCoordinator.assignmentControlsController.refreshSwitcherBlocklistControls()
             self.app.settingsWindowCoordinator.layoutController.restorePendingSettingsTabScrollPositionIfNeeded()

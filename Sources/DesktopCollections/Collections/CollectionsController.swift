@@ -213,6 +213,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         if app.settingsUI.collections.desktopFields.contains(where: { $0.value === field }) {
             saveFieldsIntoSelectedConfiguration()
             app.saveSettings()
+            app.invalidateSwitcherPlacementStatusCache()
             reloadCollectionTable()
             rebuildMonitorRows()
             return

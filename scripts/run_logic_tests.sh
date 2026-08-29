@@ -42,6 +42,7 @@ swiftc \
   "$SOURCE_ROOT"/Links/IncomingLinkPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
   "$SOURCE_ROOT"/Switcher/Activation/CollectionWindowPolicy.swift \
+  "$SOURCE_ROOT"/Switcher/Activation/SwitcherIconClickResolver.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherSpaceTransitionPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherLayoutEngine.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherUsageSizingPolicy.swift \
@@ -59,6 +60,8 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Identity/SwitcherIdentityMatcher.swift \
   "$SOURCE_ROOT"/Switcher/Identity/SwitcherIconSourceResolver.swift \
   "$SOURCE_ROOT"/Switcher/Search/SwitcherSearchEngine.swift \
+  "$SOURCE_ROOT"/Switcher/Placement/SwitcherKnownWindows.swift \
+  "$SOURCE_ROOT"/Switcher/Placement/SwitcherPlacementCacheKey.swift \
   "$SOURCE_ROOT"/Switcher/Placement/SwitcherPlacementStatusFormatter.swift \
   "$SOURCE_ROOT"/Switcher/Placement/SwitcherUnexpectedPlacementFormatter.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherRowDisplayPlanner.swift \

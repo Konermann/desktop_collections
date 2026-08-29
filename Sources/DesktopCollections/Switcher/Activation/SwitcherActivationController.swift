@@ -75,6 +75,38 @@ final class SwitcherActivationController {
         activateSwitcherItem(at: app.switcherCoordinator.selectedIndex)
     }
 
+    func activateSwitcherItem(for target: SwitcherIconClickTarget) {
+        let rows = app.switcherCoordinator.rows
+        guard let rowIndex = rows.firstIndex(where: {
+            $0.configuration.id == target.rowConfigurationID
+        }) else {
+            return
+        }
+
+        let row = rows[rowIndex]
+        let targetRowItems = app.switcherCoordinator.searchController.isActive ?
+            app.switcherCoordinator.searchController.results(for: row) :
+            row.items
+        guard let resolution = SwitcherIconClickResolver.resolve(
+            target,
+            rows: rows,
+            targetRowItems: targetRowItems
+        ) else {
+            return
+        }
+
+        if app.switcherCoordinator.selectedCollectionIndex != resolution.rowIndex {
+            app.switcherCoordinator.inputSelectionController
+                .rememberSelectedSwitcherIndexForCurrentCollection()
+        }
+        app.switcherCoordinator.selectedCollectionIndex = resolution.rowIndex
+        app.switcherCoordinator.items = targetRowItems
+        app.switcherCoordinator.selectedIndex = resolution.itemIndex
+        app.switcherCoordinator.inputSelectionController
+            .rememberSelectedSwitcherIndexForCurrentCollection()
+        activateSwitcherItem(at: resolution.itemIndex)
+    }
+
     func activateSwitcherItem(at index: Int) {
         guard app.switcherCoordinator.items.indices.contains(index) else {
             hideWindowSwitcher(restoreFocus: true)
