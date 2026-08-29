@@ -16,41 +16,46 @@ final class SpaceService {
         }
     }
 
-    func refreshDesktopSpaceCache(settings: AppSettings) throws {
-        desktopSpaceIDByDisplayID.removeAll()
-        managedDisplayIDByDisplayID.removeAll()
-
+    func refreshDesktopSpaceCache(settings _: AppSettings) throws {
         guard !displays.isEmpty else {
             return
         }
 
         let managedDisplays = try spacesAPI.managedDisplaySpaces()
-        let collectionCount = max(
-            settings.configurations.count,
-            SettingsStore.defaultCollectionCount(displays: displays),
-            1
-        )
-
+        let screensHaveSeparateSpaces = spacesAPI.screensHaveSeparateSpaces()
+        var targets: [NativeDesktopSpaceMapTarget] = []
         for (displayIndex, display) in displays.enumerated() {
-            guard let rawManagedIdentifier = rawManagedDisplayIdentifier(for: display, displayIndex: displayIndex),
-                  let nativeDisplayIndex = managedDisplays.firstIndex(where: {
-                      $0.displayIdentifier == rawManagedIdentifier
-                  }) else {
+            guard screensHaveSeparateSpaces || displayIndex == 0 else {
                 continue
             }
-
-            let managedDisplay = managedDisplays[nativeDisplayIndex]
-            managedDisplayIDByDisplayID[display.id] = normalizedManagedDisplayIdentifier(rawManagedIdentifier)
-            let userSpaces = managedDisplay.spaces.filter { $0.kind == .user }
-            desktopSpaceIDByDisplayID[display.id] = Dictionary(uniqueKeysWithValues: userSpaces.enumerated().map { spaceIndex, space in
-                let desktopNumber = SettingsStore.defaultDesktopNumber(
-                    displayIndex: nativeDisplayIndex,
-                    collectionIndex: spaceIndex,
-                    collectionCount: collectionCount
+            guard let rawManagedIdentifier = rawManagedDisplayIdentifier(
+                for: display,
+                displayIndex: displayIndex,
+                screensHaveSeparateSpaces: screensHaveSeparateSpaces
+            ) else {
+                throw NativeDesktopSpaceMapBuilder.BuildError.unresolvedManagedDisplayIdentifier(
+                    displayID: display.id
                 )
-                return (desktopNumber, space.id)
-            })
+            }
+            targets.append(NativeDesktopSpaceMapTarget(
+                displayID: display.id,
+                managedDisplayIdentifier: rawManagedIdentifier,
+                normalizedManagedDisplayIdentifier: normalizedManagedDisplayIdentifier(rawManagedIdentifier)
+            ))
         }
+
+        let cache = try NativeDesktopSpaceMapBuilder.make(
+            managedDisplays: managedDisplays,
+            targets: targets,
+            displayIdentifier: { $0.displayIdentifier },
+            spaces: { $0.spaces },
+            spaceID: { $0.id },
+            isUserSpace: { $0.kind == .user }
+        )
+        (desktopSpaceIDByDisplayID, managedDisplayIDByDisplayID) = (
+            cache.desktopSpaceIDByDisplayID,
+            cache.managedDisplayIDByDisplayID
+        )
     }
 
     func nativeSpaceOrderedDisplays() -> [DisplayInfo] {
@@ -80,7 +85,19 @@ final class SpaceService {
     }
 
     func rawManagedDisplayIdentifier(for display: DisplayInfo, displayIndex: Int) -> String? {
-        if !spacesAPI.screensHaveSeparateSpaces() {
+        rawManagedDisplayIdentifier(
+            for: display,
+            displayIndex: displayIndex,
+            screensHaveSeparateSpaces: spacesAPI.screensHaveSeparateSpaces()
+        )
+    }
+
+    private func rawManagedDisplayIdentifier(
+        for display: DisplayInfo,
+        displayIndex: Int,
+        screensHaveSeparateSpaces: Bool
+    ) -> String? {
+        if !screensHaveSeparateSpaces {
             return displayIndex == 0 ? "Main" : nil
         }
 
