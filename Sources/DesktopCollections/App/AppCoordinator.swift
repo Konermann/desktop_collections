@@ -83,6 +83,7 @@ final class AppCoordinator: NSObject {
     var screenParametersObserver: NSObjectProtocol?
     var screenParametersRefreshWorkItem: DispatchWorkItem?
     var isCyclingCollection = false
+    private var hasUnsavedSettingsChanges = false
     let settingsUI = AppUIState()
 
     var window: NSWindow!
@@ -245,18 +246,34 @@ final class AppCoordinator: NSObject {
         switcherCoordinator.placementSnapshotController.scheduleRefresh()
     }
 
-    func saveSettings() {
-        settingsService.save()
+    @discardableResult
+    func saveSettings() -> Bool {
+        let succeeded = settingsService.save()
+        hasUnsavedSettingsChanges = !succeeded
+        if !succeeded {
+            setStatus("Could not save settings. The previous settings file was left unchanged.", isError: true)
+        }
+        return succeeded
     }
 
     func setStatus(_ message: String, isError: Bool = false) {
-        settingsUI.settingsWindowController.model.setStatus(message, isError: isError)
+        let effectiveIsError = isError || hasUnsavedSettingsChanges
+        let effectiveMessage = hasUnsavedSettingsChanges && !isError ?
+            "\(message) Settings changes are active only for this session because they could not be saved." :
+            message
+        settingsUI.settingsWindowController.model.setStatus(
+            effectiveMessage,
+            isError: effectiveIsError
+        )
         if settingsUI.statusLabel != nil {
-            settingsUI.statusLabel.stringValue = message
-            settingsUI.statusLabel.textColor = isError ? .systemRed : .secondaryLabelColor
+            settingsUI.statusLabel.stringValue = effectiveMessage
+            settingsUI.statusLabel.textColor = effectiveIsError ? .systemRed : .secondaryLabelColor
         }
 
-        desktopCollectionsDebugLog("\(isError ? "error" : "status"): \(message)", category: "Status")
+        desktopCollectionsDebugLog(
+            "\(effectiveIsError ? "error" : "status"): \(effectiveMessage)",
+            category: "Status"
+        )
     }
 
     func installScreenParametersObserver() {

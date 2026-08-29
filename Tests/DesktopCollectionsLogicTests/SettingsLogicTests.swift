@@ -21,26 +21,6 @@ func testSecureLocalStoragePermissionsAndBounds() throws {
     try expect(fileSize == 64, "bounded append should not exceed its byte limit")
 }
 
-func testInvalidSettingsArePreserved() throws {
-    let root = FileManager.default.temporaryDirectory
-        .appendingPathComponent("DesktopCollectionsSettingsTests-\(UUID().uuidString)", isDirectory: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-
-    let settingsURL = root.appendingPathComponent("settings.json")
-    let invalidData = Data("{ definitely-not-json".utf8)
-    try SecureLocalStorage.write(invalidData, to: settingsURL)
-
-    let settings = SettingsStore(url: settingsURL).load(displays: [display("m1")])
-    let recoveryURL = root.appendingPathComponent("settings.invalid.json")
-    let recoveredData = try Data(contentsOf: recoveryURL)
-    let recoveryAttributes = try FileManager.default.attributesOfItem(atPath: recoveryURL.path)
-    let recoveryMode = (recoveryAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
-
-    try expect(!settings.configurations.isEmpty, "invalid settings should fall back to defaults")
-    try expect(recoveredData == invalidData, "invalid settings should be preserved for recovery")
-    try expect(recoveryMode & 0o777 == 0o600, "recovered settings should remain private")
-}
-
 func testDefaultDesktopAssignments() throws {
     let displays = [display("m1"), display("m2"), display("m3")]
     let configurations = SettingsStore.defaultConfigurations(displays: displays)
@@ -126,6 +106,36 @@ func testSettingsDefaultsAreBackfilled() throws {
     settings.automaticallyManageSpacesForCollections = false
     SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
     try expect(settings.automaticallyManageSpacesForCollections == false, "an explicit manual Space choice should be preserved")
+}
+
+func testLoadedShortcutConflictsAreDisabledDeterministically() throws {
+    let configuration = DesktopConfiguration(id: UUID(), name: "One", assignments: [:])
+    var settings = AppSettings(
+        selectedConfigurationID: configuration.id,
+        configurations: [configuration]
+    )
+    settings.previousShortcut = KeyboardShortcut(
+        keyCode: 18,
+        modifierRawValue: KeyboardShortcut.defaultPrevious.modifierRawValue,
+        keyName: "1"
+    )
+    settings.nextShortcut = KeyboardShortcut(
+        keyCode: 12,
+        modifierRawValue: KeyboardShortcut.defaultNext.modifierRawValue,
+        keyName: "Q"
+    )
+    settings.showShortcut = KeyboardShortcut(
+        keyCode: 12,
+        modifierRawValue: KeyboardShortcut.defaultNext.modifierRawValue,
+        keyName: "Relabeled Q"
+    )
+
+    SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1")])
+
+    try expect(
+        settings.disabledShortcuts == [.previous, .show],
+        "load migration should disable reserved shortcuts and the later physical duplicate"
+    )
 }
 
 func testOnboardingConsentPolicy() throws {
@@ -280,8 +290,21 @@ func testSettingsServiceCollectionMutations() throws {
     try service.updateDesktopAssignment(configurationIndex: 0, displayID: "m1", desktopNumber: 9)
     try expect(service.current.configurations[0].assignments["m1"] == 9, "desktop assignment should update through the service")
 
+    let removedID = service.current.configurations[1].id.uuidString
+    let retainedID = service.current.configurations[0].id.uuidString
+    let removedApp = known("com.example.removed", "Removed")
+    let retainedApp = known("com.example.retained", "Retained")
+    let globalApp = known("com.example.global", "Global")
+    service.current.switcherCollectionApps = [
+        removedID: [removedApp],
+        retainedID: [retainedApp],
+        "__global__": [globalApp]
+    ]
     try service.removeConfiguration(at: 1)
     try expect(service.current.configurations.count == 1, "remove should delete a collection when more than one exists")
+    try expect(service.current.switcherCollectionApps?[removedID] == nil, "remove should delete the orphaned app bucket")
+    try expect(service.current.switcherCollectionApps?[retainedID] == [retainedApp], "remove should retain surviving collection apps")
+    try expect(service.current.switcherCollectionApps?["__global__"] == [globalApp], "remove should retain global app buckets")
     do {
         try service.removeConfiguration(at: 0)
         throw TestFailure(description: "removing the last collection should fail")

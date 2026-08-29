@@ -36,6 +36,10 @@ enum UsageAppKey {
         return String(name.prefix(maximumDisplayNameLength))
     }
 
+    static func isRuntimeIdentifier(_ rawKey: String) -> Bool {
+        rawKey.hasPrefix(runtimeIdentifierPrefix)
+    }
+
     private static func canonicalRawKey(_ rawKey: String) -> String {
         guard rawKey.hasPrefix(runtimeIdentifierPrefix) else {
             return rawKey

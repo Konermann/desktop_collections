@@ -151,7 +151,17 @@ struct KeyboardShortcut: Codable, Equatable {
 
     func matches(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection(Self.shortcutModifiersMask)
-        return event.keyCode == keyCode && modifiers.rawValue == modifierRawValue
+        return event.keyCode == keyCode && modifiers.rawValue == normalizedModifierRawValue
+    }
+
+    func conflicts(with other: KeyboardShortcut) -> Bool {
+        keyCode == other.keyCode && normalizedModifierRawValue == other.normalizedModifierRawValue
+    }
+
+    var normalizedModifierRawValue: UInt {
+        NSEvent.ModifierFlags(rawValue: modifierRawValue)
+            .intersection(Self.shortcutModifiersMask)
+            .rawValue
     }
 
     private static let shortcutModifiersMask = shortcutModifiers([.control, .option, .shift, .command])

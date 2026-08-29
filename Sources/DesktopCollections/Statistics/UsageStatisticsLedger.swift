@@ -72,20 +72,34 @@ final class UsageStatisticsLedger {
 
     func sizingScores(for rawKeys: [String]) -> [String: Int] {
         synchronized {
-            Dictionary(uniqueKeysWithValues: rawKeys.compactMap { rawKey in
+            rawKeys.reduce(into: [String: Int]()) { result, rawKey in
                 guard let fingerprint = UsageAppKey.fingerprint(for: rawKey) else {
-                    return nil
+                    return
                 }
-                return (rawKey, archive.recordsByFingerprint[fingerprint]?.sizingScore ?? 0)
-            })
+                result[rawKey] = archive.recordsByFingerprint[fingerprint]?.sizingScore ?? 0
+            }
         }
     }
 
     func snapshot(displayNamesByRawKey: [String: String] = [:]) -> UsageStatisticsSnapshot {
         synchronized {
-            let overrides = Dictionary(uniqueKeysWithValues: displayNamesByRawKey.compactMap { rawKey, name in
-                UsageAppKey.fingerprint(for: rawKey).map { ($0, UsageAppKey.sanitizedDisplayName(name)) }
-            })
+            let candidates = displayNamesByRawKey.reduce(
+                into: [String: (rank: Int, name: String)]()
+            ) { result, entry in
+                guard let fingerprint = UsageAppKey.fingerprint(for: entry.key) else {
+                    return
+                }
+                let name = UsageAppKey.sanitizedDisplayName(entry.value)
+                let isRuntime = UsageAppKey.isRuntimeIdentifier(entry.key)
+                let isUnknown = name == "Unknown App"
+                let rank = (isUnknown ? 2 : 0) + (isRuntime ? 1 : 0)
+                if let existing = result[fingerprint],
+                   existing.rank < rank || (existing.rank == rank && existing.name <= name) {
+                    return
+                }
+                result[fingerprint] = (rank, name)
+            }
+            let overrides = candidates.mapValues { $0.name }
             return archive.snapshot(displayNameOverrides: overrides)
         }
     }

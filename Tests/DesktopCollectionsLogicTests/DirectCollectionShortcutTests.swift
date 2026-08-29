@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 func testDirectCollectionShortcutNumbers() throws {
@@ -49,5 +50,44 @@ func testDirectCollectionShortcutNumbers() throws {
             isRepeat: false
         ) == .consume,
         "the matching physical key-up should not leak to Mission Control"
+    )
+}
+
+func testSettingsShortcutConflictsUsePhysicalKeysAndReserveCollectionChords() throws {
+    let configuration = DesktopConfiguration(id: UUID(), name: "One", assignments: [:])
+    let service = SettingsService()
+    service.current = AppSettings(selectedConfigurationID: configuration.id, configurations: [configuration])
+
+    let relabeledDuplicate = KeyboardShortcut(
+        keyCode: KeyboardShortcut.defaultNext.keyCode,
+        modifierRawValue: KeyboardShortcut.defaultNext.modifierRawValue,
+        keyName: "Relabeled Right Arrow"
+    )
+    do {
+        try service.setShortcut(relabeledDuplicate, for: .previous)
+        throw TestFailure(description: "the same physical shortcut should conflict regardless of its display label")
+    } catch SettingsMutationError.duplicateShortcut {
+    }
+
+    let directCollectionShortcut = KeyboardShortcut(
+        keyCode: 18,
+        modifierRawValue: KeyboardShortcut.defaultPrevious.modifierRawValue,
+        keyName: "1"
+    )
+    do {
+        try service.setShortcut(directCollectionShortcut, for: .show)
+        throw TestFailure(description: "an active direct-collection chord should remain reserved")
+    } catch SettingsMutationError.duplicateShortcut {
+    }
+
+    let shiftedDigitShortcut = KeyboardShortcut(
+        keyCode: 19,
+        modifierRawValue: KeyboardShortcut.defaultPrevious.modifierRawValue | NSEvent.ModifierFlags.shift.rawValue,
+        keyName: "@"
+    )
+    try service.setShortcut(shiftedDigitShortcut, for: .show)
+    try expect(
+        service.shortcut(for: .show)?.conflicts(with: shiftedDigitShortcut) == true,
+        "a digit chord with additional modifiers should remain configurable"
     )
 }

@@ -10,6 +10,86 @@ func testLinkRoutingUsesAssignedBrowserWhenPreferredFamilyIsUnassigned() throws 
     try expect(selected?.reference.id == "chrome-work", "an assigned browser should keep links in the collection when the preferred family is unavailable there")
 }
 
+func testRoutedApplicationPathPolicyVerifiesBundleIdentity() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsBundleIdentityTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let expectedURL = try makeTestApplicationBundle(
+        at: root.appendingPathComponent("Expected.app"),
+        identifier: "com.example.expected"
+    )
+    let replacementURL = try makeTestApplicationBundle(
+        at: root.appendingPathComponent("Replacement.app"),
+        identifier: "com.example.replacement"
+    )
+
+    try expect(
+        RoutedApplicationPathPolicy.matches(
+            referenceID: "com.example.expected",
+            applicationURL: expectedURL
+        ),
+        "a stored bundle path should remain valid while its bundle identity matches"
+    )
+    try expect(
+        !RoutedApplicationPathPolicy.matches(
+            referenceID: "com.example.expected",
+            applicationURL: replacementURL
+        ),
+        "a replacement app at a stored path must not inherit the previous allowlisted identity"
+    )
+    try expect(
+        !RoutedApplicationPathPolicy.matches(
+            referenceID: expectedURL.path,
+            applicationURL: expectedURL
+        ),
+        "a bundle path without an expected bundle identity must not authorize a replaceable app"
+    )
+    try expect(
+        !RoutedApplicationPathPolicy.matches(
+            referenceID: "__desktopcollections_runtime_pid__:42:\(expectedURL.path)",
+            applicationURL: expectedURL
+        ),
+        "a runtime path identity must not bypass bundle identity verification"
+    )
+    try expect(
+        RoutedApplicationPathPolicy.canonicalReferenceID(
+            for: expectedURL,
+            fallbackID: expectedURL.path
+        ) == "com.example.expected",
+        "new routed references should persist a bundle identity instead of the switcher's path identity"
+    )
+
+    _ = try makeTestApplicationBundle(
+        at: expectedURL,
+        identifier: "com.example.replacement"
+    )
+    try expect(
+        !RoutedApplicationPathPolicy.matches(
+            referenceID: "com.example.expected",
+            applicationURL: expectedURL
+        ),
+        "replacing an app in place must not inherit the bundle identity persisted for the original"
+    )
+}
+
+private func makeTestApplicationBundle(at url: URL, identifier: String) throws -> URL {
+    let contentsURL = url.appendingPathComponent("Contents", isDirectory: true)
+    try FileManager.default.createDirectory(at: contentsURL, withIntermediateDirectories: true)
+    let plist: [String: Any] = [
+        "CFBundleIdentifier": identifier,
+        "CFBundleName": url.deletingPathExtension().lastPathComponent,
+        "CFBundlePackageType": "APPL"
+    ]
+    let data = try PropertyListSerialization.data(
+        fromPropertyList: plist,
+        format: .xml,
+        options: 0
+    )
+    try data.write(to: contentsURL.appendingPathComponent("Info.plist"), options: .atomic)
+    return url.standardizedFileURL
+}
+
 func testLinkRoutingPrefersAssignedFamilyVariant() throws {
     let candidates = [
         browserCandidate("firefox", "Firefox", family: "firefox", source: .fallback),
@@ -59,6 +139,34 @@ func testBrowserFamilyClassification() throws {
             name: "Google Chrome"
         ) == "chrome",
         "Chrome should have a stable family"
+    )
+    try expect(
+        BrowserFamilyClassifier.knownFamily(
+            identifiers: ["com.example.search"],
+            name: "Search Browser"
+        ) == nil,
+        "short family markers should match complete tokens rather than substrings"
+    )
+    try expect(
+        BrowserFamilyClassifier.knownFamily(
+            identifiers: ["company.thebrowser.browser"],
+            name: "Arc"
+        ) == "arc",
+        "Arc should still match its exact name and bundle identity"
+    )
+    try expect(
+        BrowserFamilyClassifier.knownFamily(
+            identifiers: ["com.example.citizen"],
+            name: "Citizen Browser"
+        ) == nil,
+        "multi-token browser markers should not match suffixes inside a larger word"
+    )
+    try expect(
+        BrowserFamilyClassifier.knownFamily(
+            identifiers: ["com.example.cooperative"],
+            name: "Cooperative Browser"
+        ) == nil,
+        "browser family names should match complete tokens rather than substrings"
     )
 }
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 enum DirectCollectionShortcutPolicy {
@@ -19,6 +20,10 @@ enum DirectCollectionShortcutPolicy {
         25: 8,
         29: 9
     ]
+    private static let requiredModifiers: NSEvent.ModifierFlags = [.control, .option]
+    private static let requiredModifierRawValue = requiredModifiers
+        .intersection(.deviceIndependentFlagsMask)
+        .rawValue
 
     static func collectionIndex(keyCode: UInt16, collectionCount: Int) -> Int? {
         guard let index = collectionIndexByKeyCode[keyCode],
@@ -26,6 +31,11 @@ enum DirectCollectionShortcutPolicy {
             return nil
         }
         return index
+    }
+
+    static func reserves(_ shortcut: KeyboardShortcut) -> Bool {
+        shortcut.normalizedModifierRawValue == requiredModifierRawValue &&
+            collectionIndexByKeyCode[shortcut.keyCode] != nil
     }
 
     static func action(

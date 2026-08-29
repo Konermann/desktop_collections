@@ -40,6 +40,7 @@ swiftc \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
   "$SOURCE_ROOT"/Links/LinkRoutingPolicy.swift \
   "$SOURCE_ROOT"/Links/IncomingLinkPolicy.swift \
+  "$SOURCE_ROOT"/Links/RoutedApplicationPathPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
   "$SOURCE_ROOT"/Switcher/Activation/CollectionWindowPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherIconClickResolver.swift \

@@ -19,13 +19,15 @@ final class SettingsService {
         return current
     }
 
-    func save() {
+    @discardableResult
+    func save() -> Bool {
         store.save(current)
     }
 
-    func save(_ settings: AppSettings) {
+    @discardableResult
+    func save(_ settings: AppSettings) -> Bool {
         current = settings
-        save()
+        return save()
     }
 
     func resetPreferences() {
@@ -78,7 +80,11 @@ final class SettingsService {
             throw SettingsMutationError.invalidCollectionIndex
         }
 
-        current.configurations.remove(at: index)
+        let removedConfiguration = current.configurations.remove(at: index)
+        if var collectionApps = current.switcherCollectionApps {
+            collectionApps.removeValue(forKey: removedConfiguration.id.uuidString)
+            current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
+        }
         current.selectedConfigurationID = current.configurations.first?.id
     }
 
@@ -195,7 +201,8 @@ final class SettingsService {
     }
 
     func setShortcut(_ shortcut: KeyboardShortcut, for kind: ShortcutKind) throws {
-        if activeShortcuts(excluding: kind).contains(shortcut) {
+        if activeShortcuts(excluding: kind).contains(where: { $0.conflicts(with: shortcut) }) ||
+            DirectCollectionShortcutPolicy.reserves(shortcut) {
             throw SettingsMutationError.duplicateShortcut
         }
 

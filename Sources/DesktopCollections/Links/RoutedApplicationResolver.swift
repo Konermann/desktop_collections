@@ -46,7 +46,14 @@ final class RoutedApplicationResolver {
             return nil
         }
         return resolve(
-            RoutedApplicationReference(id: app.id, name: app.name, bundlePath: launchURL.path)
+            RoutedApplicationReference(
+                id: RoutedApplicationPathPolicy.canonicalReferenceID(
+                    for: launchURL,
+                    fallbackID: app.id
+                ),
+                name: app.name,
+                bundlePath: launchURL.path
+            )
         )
     }
 
@@ -108,11 +115,27 @@ final class RoutedApplicationResolver {
     private func launchURL(for reference: RoutedApplicationReference) -> URL? {
         if let path = reference.bundlePath,
            FileManager.default.fileExists(atPath: path) {
-            return URL(fileURLWithPath: path).standardizedFileURL
+            let storedURL = URL(fileURLWithPath: path).standardizedFileURL
+            if RoutedApplicationPathPolicy.matches(
+                referenceID: reference.id,
+                applicationURL: storedURL
+            ) {
+                return storedURL
+            }
+            desktopCollectionsDebugLog(
+                "ignored stale application path=\(storedURL.path) expectedID=\(reference.id)",
+                category: "Links"
+            )
         }
-        return app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(
+        guard let resolvedURL = app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(
             for: SwitcherKnownApp(id: reference.id, name: reference.name)
-        )
+        ), RoutedApplicationPathPolicy.matches(
+            referenceID: reference.id,
+            applicationURL: resolvedURL
+        ) else {
+            return nil
+        }
+        return resolvedURL
     }
 
     private func exactParallShortcut(

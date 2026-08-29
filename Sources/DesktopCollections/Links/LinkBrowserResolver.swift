@@ -131,9 +131,20 @@ final class LinkBrowserResolver {
         _ knownApp: SwitcherKnownApp,
         source: LinkBrowserCandidateSource
     ) -> LinkBrowserResolution? {
-        let launchURL = app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(for: knownApp)
+        guard let launchURL = app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(
+            for: knownApp
+        ) else {
+            return nil
+        }
         return resolve(
-            LinkBrowserReference(id: knownApp.id, name: knownApp.name, bundlePath: launchURL?.path),
+            LinkBrowserReference(
+                id: RoutedApplicationPathPolicy.canonicalReferenceID(
+                    for: launchURL,
+                    fallbackID: knownApp.id
+                ),
+                name: knownApp.name,
+                bundlePath: launchURL.path
+            ),
             source: source
         )
     }
@@ -249,11 +260,27 @@ final class LinkBrowserResolver {
     private func launchURL(for reference: LinkBrowserReference) -> URL? {
         if let path = reference.bundlePath,
            FileManager.default.fileExists(atPath: path) {
-            return URL(fileURLWithPath: path).standardizedFileURL
+            let storedURL = URL(fileURLWithPath: path).standardizedFileURL
+            if RoutedApplicationPathPolicy.matches(
+                referenceID: reference.id,
+                applicationURL: storedURL
+            ) {
+                return storedURL
+            }
+            desktopCollectionsDebugLog(
+                "ignored stale browser path=\(storedURL.path) expectedID=\(reference.id)",
+                category: "Links"
+            )
         }
-        return app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(
+        guard let resolvedURL = app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(
             for: SwitcherKnownApp(id: reference.id, name: reference.name)
-        )
+        ), RoutedApplicationPathPolicy.matches(
+            referenceID: reference.id,
+            applicationURL: resolvedURL
+        ) else {
+            return nil
+        }
+        return resolvedURL
     }
 
     private func exactParallShortcut(

@@ -133,3 +133,37 @@ func testUsageStatisticsLedgerRemovesOneAppDeterministically() throws {
     try expect(reloadedSnapshot.topApps.map(\.displayName) == ["Kept"], "removed app must not return after reload")
     try expect(reloadedSnapshot.totalActivationCount == 2, "persisted aggregate history should remain intact")
 }
+
+func testUsageStatisticsLedgerHandlesCanonicalDuplicateKeys() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsUsageTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let store = UsageStatisticsStore(url: root.appendingPathComponent("usage.json"))
+    let ledger = UsageStatisticsLedger(store: store, saveDelay: 0)
+    let stableID = "com.example.editor"
+    let firstRuntimeID = "__desktopcollections_runtime_pid__:101:\(stableID)"
+    let secondRuntimeID = "__desktopcollections_runtime_pid__:202:\(stableID)"
+    ledger.recordUsage(for: stableID, displayName: "Editor", monotonicTime: 1, date: Date(timeIntervalSince1970: 100))
+    ledger.flush()
+
+    let scores = ledger.sizingScores(for: [stableID, stableID, firstRuntimeID])
+    let snapshot = ledger.snapshot(displayNamesByRawKey: [
+        stableID: "Editor",
+        firstRuntimeID: "Zed Editor",
+        secondRuntimeID: "Alternate Editor"
+    ])
+
+    try expect(scores[stableID] == 1, "duplicate sizing keys should return the recorded score without trapping")
+    try expect(scores[firstRuntimeID] == 1, "runtime aliases should reuse the stable app score")
+    try expect(snapshot.topApps.first?.displayName == "Editor", "the exact stable identity should win over runtime aliases")
+
+    let aliasOnlySnapshot = ledger.snapshot(displayNamesByRawKey: [
+        firstRuntimeID: "Zed Editor",
+        secondRuntimeID: "Alternate Editor"
+    ])
+    try expect(
+        aliasOnlySnapshot.topApps.first?.displayName == "Alternate Editor",
+        "runtime-only display aliases should still resolve deterministically"
+    )
+}

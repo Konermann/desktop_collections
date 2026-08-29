@@ -169,12 +169,30 @@ enum BrowserFamilyClassifier {
             .filter { !$0.isEmpty }
 
         for knownFamily in knownFamilies where values.contains(where: { value in
-            knownFamily.markers.contains(where: value.contains)
+            knownFamily.markers.contains { marker in
+                matches(value: value, marker: marker)
+            }
         }) {
             return knownFamily.family
         }
 
         return nil
+    }
+
+    private static func matches(value: String, marker: String) -> Bool {
+        let valueTokens = tokens(in: value)
+        let markerTokens = tokens(in: marker)
+        guard !markerTokens.isEmpty,
+              markerTokens.count <= valueTokens.count else {
+            return false
+        }
+        return valueTokens.indices.dropLast(markerTokens.count - 1).contains { startIndex in
+            Array(valueTokens[startIndex..<(startIndex + markerTokens.count)]) == markerTokens
+        }
+    }
+
+    private static func tokens(in value: String) -> [Substring] {
+        value.split { !$0.isLetter && !$0.isNumber }
     }
 
     static func family(identifiers: [String], name: String) -> String? {

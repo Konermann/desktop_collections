@@ -8,9 +8,17 @@ do {
     try suite.run("spaces Mission Control and Launchpad availability", testSpacesMissionControlAndLaunchpadAvailability)
     try suite.run("secure local storage permissions and bounds", testSecureLocalStoragePermissionsAndBounds)
     try suite.run("invalid settings are preserved", testInvalidSettingsArePreserved)
+    try suite.run(
+        "oversized settings recovery is lossless and writes stay bounded",
+        testOversizedSettingsRecoveryIsLosslessAndWritesStayBounded
+    )
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
     try suite.run("direct collection shortcut numbers", testDirectCollectionShortcutNumbers)
+    try suite.run(
+        "settings shortcut conflicts use physical keys",
+        testSettingsShortcutConflictsUsePhysicalKeysAndReserveCollectionChords
+    )
     try suite.run("native Desktop display order", testNativeDesktopOrderUsesManagedSpaceOrder)
     try suite.run("native Desktop assignment migration", testNativeDesktopOrderMigratesOnlyGeneratedAssignments)
     try suite.run("native Desktop Space map uses actual user counts", testNativeDesktopSpaceMapUsesActualUserSpaceCounts)
@@ -18,6 +26,7 @@ do {
     try suite.run("native Desktop Space map rejects non-bijective displays", testNativeDesktopSpaceMapRejectsNonBijectiveDisplays)
     try suite.run("collection Space reconciliation planning", testCollectionSpaceReconciliationPlanning)
     try suite.run("settings defaults are backfilled", testSettingsDefaultsAreBackfilled)
+    try suite.run("loaded shortcut conflicts are disabled", testLoadedShortcutConflictsAreDisabledDeterministically)
     try suite.run("onboarding consent policy", testOnboardingConsentPolicy)
     try suite.run("settings navigation groups", testSettingsNavigationGroupsCoverEveryTabOnce)
     try suite.run("settings reset levels", testSettingsResetLevelsPreserveTheExpectedData)
@@ -35,6 +44,7 @@ do {
     try suite.run("link routing prefers assigned family variant", testLinkRoutingPrefersAssignedFamilyVariant)
     try suite.run("link routing fallback is deterministic", testLinkRoutingFallbackIsDeterministic)
     try suite.run("link routing can require preferred browser family", testLinkRoutingCanRequirePreferredBrowserFamily)
+    try suite.run("routed application paths verify bundle identity", testRoutedApplicationPathPolicyVerifiesBundleIdentity)
     try suite.run("browser family classification", testBrowserFamilyClassification)
     try suite.run("browser classifier rejects Chrome web apps", testBrowserApplicationClassifierRejectsChromeWebApps)
     try suite.run("browser classifier accepts full and Parall browsers", testBrowserApplicationClassifierAcceptsFullAndParallBrowsers)
@@ -113,6 +123,7 @@ do {
     try suite.run("usage statistics serialize concurrent updates", testUsageStatisticsLedgerSerializesConcurrentUpdates)
     try suite.run("usage statistics throttle and clear deterministically", testUsageStatisticsLedgerThrottlesAndClearsDeterministically)
     try suite.run("usage statistics remove one app deterministically", testUsageStatisticsLedgerRemovesOneAppDeterministically)
+    try suite.run("usage statistics handle canonical duplicate keys", testUsageStatisticsLedgerHandlesCanonicalDuplicateKeys)
     try suite.run("switcher settings grid wraps deterministically", testSwitcherSettingsGridWrapsDeterministically)
     try suite.run("switcher settings grid hits every row", testSwitcherSettingsGridHitsEveryRow)
     try suite.run("switcher settings grid resizes its document", testSwitcherSettingsGridResizesItsDocument)
