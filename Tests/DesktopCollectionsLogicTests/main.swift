@@ -87,6 +87,14 @@ do {
     try suite.run("switcher icon clicks ignore stale indices", testSwitcherIconClickResolutionIgnoresStaleIndices)
     try suite.run("switcher icon clicks abort missing identities", testSwitcherIconClickResolutionAbortsWhenIdentityDisappears)
     try suite.run("switcher icon clicks preserve remote targets", testSwitcherIconClickResolutionPreservesRemoteSearchTarget)
+    try suite.run(
+        "switcher launch targets recognize extensionless applications",
+        testSwitcherLaunchTargetPolicyRecognizesExtensionlessApplicationBundles
+    )
+    try suite.run(
+        "switcher launch targets reject non-application directories",
+        testSwitcherLaunchTargetPolicyRejectsNonApplicationDirectories
+    )
     try suite.run("switcher icon source prefers resolved bundle", testSwitcherIconSourcePrefersResolvedBundle)
     try suite.run("switcher row merged mode", testSwitcherRowsMergedMode)
     try suite.run("switcher row top mode", testSwitcherRowsTopMode)

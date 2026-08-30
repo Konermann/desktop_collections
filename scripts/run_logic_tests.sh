@@ -26,6 +26,7 @@ swiftc \
   "$SOURCE_ROOT"/Onboarding/OnboardingPolicy.swift \
   "$SOURCE_ROOT"/Spaces/Diagnostics/SpacesCommandCapability.swift \
   "$SOURCE_ROOT"/Shared/Models/Models.swift \
+  "$SOURCE_ROOT"/Shared/ApplicationBundleMetadata.swift \
   "$SOURCE_ROOT"/Shared/SecureLocalStorage.swift \
   "$SOURCE_ROOT"/Shared/UI/WidthAwareSettingsGroupView.swift \
   "$SOURCE_ROOT"/Shared/UI/ViewHelpers.swift \
@@ -44,6 +45,7 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
   "$SOURCE_ROOT"/Switcher/Activation/CollectionWindowPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherIconClickResolver.swift \
+  "$SOURCE_ROOT"/Switcher/Activation/SwitcherLaunchTargetPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherSpaceTransitionPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherLayoutEngine.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherUsageSizingPolicy.swift \

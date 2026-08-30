@@ -306,7 +306,8 @@ final class SwitcherActivationController {
             return false
         }
 
-        if launchURL.pathExtension == "app" {
+        switch SwitcherLaunchTargetPolicy.strategy(for: launchURL) {
+        case .applicationBundle:
             let configuration = NSWorkspace.OpenConfiguration()
             let identityQuery = app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
                 forStoredID: item.id
@@ -327,16 +328,28 @@ final class SwitcherActivationController {
                 }
             }
             return true
+        case .workspaceItem:
+            let opened = NSWorkspace.shared.open(launchURL)
+            if opened {
+                markSwitcherItemUsed(item)
+            }
+            if !opened && updateStatusOnFailure {
+                app.setStatus("Could not launch \(item.name).", isError: true)
+            }
+            return opened
+        case .invalidDirectory:
+            desktopCollectionsDebugLog(
+                "refusing non-application directory launch name=\(item.name) path=\(launchURL.path)",
+                category: "Switcher"
+            )
+            if updateStatusOnFailure {
+                app.setStatus(
+                    "Could not launch \(item.name): its saved target is a folder, not a launchable application.",
+                    isError: true
+                )
+            }
+            return false
         }
-
-        let opened = NSWorkspace.shared.open(launchURL)
-        if opened {
-            markSwitcherItemUsed(item)
-        }
-        if !opened && updateStatusOnFailure {
-            app.setStatus("Could not launch \(item.name).", isError: true)
-        }
-        return opened
     }
 
     func switcherApplicationHasVisibleNormalWindow(_ application: NSRunningApplication) -> Bool {
