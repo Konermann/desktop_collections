@@ -17,6 +17,11 @@ struct CollectionVisibleWindowFocusResult {
     var didFocus: Bool
 }
 
+struct CollectionWindowSwitcherOutcome {
+    var succeeded: Bool
+    var reachedConfiguration: Bool
+}
+
 final class CollectionWindowController {
     unowned let app: AppCoordinator
     let inputSender = ApplicationInputSender()
@@ -89,24 +94,52 @@ final class CollectionWindowController {
         _ plan: CollectionWindowSwitcherPlan,
         completion: @escaping (Bool) -> Void
     ) {
+        performSwitcherPlanWithOutcome(plan) { outcome in
+            completion(outcome.succeeded)
+        }
+    }
+
+    func performSwitcherPlanWithOutcome(
+        _ plan: CollectionWindowSwitcherPlan,
+        completion: @escaping (CollectionWindowSwitcherOutcome) -> Void
+    ) {
         let timeout = max(1.2, app.spacesAPI.missionControlWaitTime * 4)
         waitForConfiguration(
             plan.configuration,
             deadline: Date().addingTimeInterval(timeout)
         ) { [weak self] reachedTarget in
             guard let self else {
-                completion(false)
+                completion(
+                    CollectionWindowSwitcherOutcome(
+                        succeeded: false,
+                        reachedConfiguration: false
+                    )
+                )
                 return
             }
-            guard reachedTarget else {
+            if !reachedTarget {
                 desktopCollectionsDebugLog(
                     "collection did not become active name=\(plan.configuration.name)",
                     category: "CollectionWindows"
                 )
-                completion(false)
-                return
+                guard CollectionWindowPolicy.continuesAfterConfigurationTimeout(plan.action) else {
+                    completion(
+                        CollectionWindowSwitcherOutcome(
+                            succeeded: false,
+                            reachedConfiguration: false
+                        )
+                    )
+                    return
+                }
             }
-            self.perform(plan, completion: completion)
+            self.perform(plan) { succeeded in
+                completion(
+                    CollectionWindowSwitcherOutcome(
+                        succeeded: succeeded,
+                        reachedConfiguration: reachedTarget
+                    )
+                )
+            }
         }
     }
 
@@ -302,6 +335,12 @@ final class CollectionWindowController {
         guard let launchURL = plan.launchURL else {
             return false
         }
+        let launchTarget = SwitcherLaunchTargetPolicy.resolution(for: launchURL) {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
+        }
+        guard launchTarget.strategy == .applicationBundle else {
+            return false
+        }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         configuration.createsNewApplicationInstance = app.switcherCoordinator
@@ -321,14 +360,14 @@ final class CollectionWindowController {
         }
         if plan.payloadURLs.isEmpty {
             NSWorkspace.shared.openApplication(
-                at: launchURL,
+                at: launchTarget.launchURL,
                 configuration: configuration,
                 completionHandler: completion
             )
         } else {
             NSWorkspace.shared.open(
                 plan.payloadURLs,
-                withApplicationAt: launchURL,
+                withApplicationAt: launchTarget.launchURL,
                 configuration: configuration,
                 completionHandler: completion
             )

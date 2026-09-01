@@ -50,6 +50,15 @@ enum CollectionWindowPolicy {
         return visibleCollectionWindowIDs.isEmpty ? visibleWindowIDs : visibleCollectionWindowIDs
     }
 
+    static func continuesAfterConfigurationTimeout(_ action: CollectionWindowAction) -> Bool {
+        switch action {
+        case .launchApplication, .reuseWindow:
+            return true
+        case .createWindow, .standardApplication:
+            return false
+        }
+    }
+
     static func newWindowShortcut(
         bundleIdentifier: String?,
         appName: String

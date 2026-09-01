@@ -24,6 +24,46 @@ func testSwitcherLaunchTargetPolicyRecognizesExtensionlessApplicationBundles() t
     )
 }
 
+func testSwitcherLaunchTargetPolicyPrefersRegisteredApplicationForRuntimeBundles() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsRegisteredLaunchTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let bundleIdentifier = "com.example.runtime-launcher"
+    let runtimeBundle = try makeLaunchTargetBundle(
+        at: root.appendingPathComponent("Runtime Payload", isDirectory: true),
+        identifier: bundleIdentifier,
+        packageType: "APPL",
+        executableName: "runtime",
+        createExecutable: true
+    )
+    let registeredBundle = try makeLaunchTargetBundle(
+        at: root.appendingPathComponent("Registered.app", isDirectory: true),
+        identifier: bundleIdentifier,
+        packageType: "APPL",
+        executableName: "registered",
+        createExecutable: true
+    )
+    let resolution = SwitcherLaunchTargetPolicy.resolution(for: runtimeBundle) { identifier in
+        identifier == bundleIdentifier ? registeredBundle : nil
+    }
+    let exactResolution = SwitcherLaunchTargetPolicy.resolution(for: registeredBundle) { _ in
+        runtimeBundle
+    }
+
+    try expect(
+        resolution == SwitcherLaunchTargetResolution(
+            strategy: .applicationBundle,
+            launchURL: registeredBundle
+        ),
+        "an extensionless runtime payload should launch through its registered application"
+    )
+    try expect(
+        exactResolution.launchURL == registeredBundle,
+        "an explicit .app path must not be replaced by a bundle-ID sibling"
+    )
+}
+
 func testSwitcherLaunchTargetPolicyRejectsNonApplicationDirectories() throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("DesktopCollectionsInvalidLaunchTargetTests-\(UUID().uuidString)", isDirectory: true)
@@ -67,6 +107,7 @@ func testSwitcherLaunchTargetPolicyRejectsNonApplicationDirectories() throws {
 
 private func makeLaunchTargetBundle(
     at bundleURL: URL,
+    identifier: String? = nil,
     packageType: String,
     executableName: String,
     createExecutable: Bool
@@ -76,7 +117,7 @@ private func makeLaunchTargetBundle(
     try FileManager.default.createDirectory(at: executableDirectory, withIntermediateDirectories: true)
     let plist: [String: Any] = [
         "CFBundleExecutable": executableName,
-        "CFBundleIdentifier": "com.example.\(UUID().uuidString)",
+        "CFBundleIdentifier": identifier ?? "com.example.\(UUID().uuidString)",
         "CFBundlePackageType": packageType
     ]
     let data = try PropertyListSerialization.data(

@@ -318,6 +318,18 @@ func testCollectionWindowActions() throws {
         ) == .reuseWindow,
         "link routing should retain its visible-window fallback"
     )
+    try expect(
+        CollectionWindowPolicy.continuesAfterConfigurationTimeout(.launchApplication),
+        "a failed collection transition must not block a cold app launch"
+    )
+    try expect(
+        CollectionWindowPolicy.continuesAfterConfigurationTimeout(.reuseWindow),
+        "a failed collection transition must not block focusing a running app"
+    )
+    try expect(
+        !CollectionWindowPolicy.continuesAfterConfigurationTimeout(.createWindow),
+        "a failed collection transition must not create a new window on the wrong desktop"
+    )
 
     let visibleWrongCollection: Set<WindowID> = [4]
     try expect(

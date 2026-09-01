@@ -92,6 +92,10 @@ do {
         testSwitcherLaunchTargetPolicyRecognizesExtensionlessApplicationBundles
     )
     try suite.run(
+        "switcher launch targets prefer registered applications",
+        testSwitcherLaunchTargetPolicyPrefersRegisteredApplicationForRuntimeBundles
+    )
+    try suite.run(
         "switcher launch targets reject non-application directories",
         testSwitcherLaunchTargetPolicyRejectsNonApplicationDirectories
     )

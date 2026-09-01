@@ -175,11 +175,11 @@ final class SwitcherActivationController {
         collectionIndex: Int
     ) {
         _ = applySwitcherCollectionIfNeeded(at: collectionIndex, force: true)
-        app.collectionWindowController.performSwitcherPlan(plan) { [weak self, item] succeeded in
+        app.collectionWindowController.performSwitcherPlanWithOutcome(plan) { [weak self, item] outcome in
             guard let self else {
                 return
             }
-            guard succeeded else {
+            guard outcome.succeeded else {
                 self.app.setStatus(
                     "Could not open \(plan.appName) for \(plan.configuration.name).",
                     isError: true
@@ -190,6 +190,13 @@ final class SwitcherActivationController {
                 self.markSwitcherItemUsed(item, applicationOverride: plan.application)
             }
             let verb = plan.action == .reuseWindow ? "Focused" : "Opened"
+            guard outcome.reachedConfiguration else {
+                self.app.setStatus(
+                    "\(verb) \(plan.appName), but \(plan.configuration.name) did not become active.",
+                    isError: true
+                )
+                return
+            }
             self.app.setStatus(
                 "\(verb) \(plan.appName) for \(plan.configuration.name)."
             )
@@ -306,8 +313,12 @@ final class SwitcherActivationController {
             return false
         }
 
-        switch SwitcherLaunchTargetPolicy.strategy(for: launchURL) {
+        let launchTarget = SwitcherLaunchTargetPolicy.resolution(for: launchURL) {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
+        }
+        switch launchTarget.strategy {
         case .applicationBundle:
+            let applicationURL = launchTarget.launchURL
             let configuration = NSWorkspace.OpenConfiguration()
             let identityQuery = app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
                 forStoredID: item.id
@@ -315,10 +326,10 @@ final class SwitcherActivationController {
             configuration.activates = true
             configuration.createsNewApplicationInstance = identityQuery.requiresExactApplicationInstance
             desktopCollectionsDebugLog(
-                "launching app name=\(item.name) path=\(launchURL.path) exactInstance=\(configuration.createsNewApplicationInstance)",
+                "launching app name=\(item.name) path=\(applicationURL.path) storedPath=\(launchURL.path) exactInstance=\(configuration.createsNewApplicationInstance)",
                 category: "Switcher"
             )
-            NSWorkspace.shared.openApplication(at: launchURL, configuration: configuration) { [weak self, item] application, error in
+            NSWorkspace.shared.openApplication(at: applicationURL, configuration: configuration) { [weak self, item] application, error in
                 DispatchQueue.main.async {
                     if let application {
                         self?.markSwitcherItemUsed(item, applicationOverride: application)
@@ -329,7 +340,7 @@ final class SwitcherActivationController {
             }
             return true
         case .workspaceItem:
-            let opened = NSWorkspace.shared.open(launchURL)
+            let opened = NSWorkspace.shared.open(launchTarget.launchURL)
             if opened {
                 markSwitcherItemUsed(item)
             }
