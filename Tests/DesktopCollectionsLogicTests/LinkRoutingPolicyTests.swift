@@ -327,8 +327,12 @@ func testCollectionWindowActions() throws {
         "a failed collection transition must not block focusing a running app"
     )
     try expect(
-        !CollectionWindowPolicy.continuesAfterConfigurationTimeout(.createWindow),
-        "a failed collection transition must not create a new window on the wrong desktop"
+        CollectionWindowPolicy.continuesAfterConfigurationTimeout(.createWindow),
+        "a failed collection transition must not suppress verified per-collection window creation"
+    )
+    try expect(
+        !CollectionWindowPolicy.continuesAfterConfigurationTimeout(.standardApplication),
+        "standard app activation should not enter the collection-window fallback"
     )
 
     let visibleWrongCollection: Set<WindowID> = [4]

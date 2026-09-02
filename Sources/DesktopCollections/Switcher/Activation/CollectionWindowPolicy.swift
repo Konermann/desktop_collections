@@ -52,9 +52,10 @@ enum CollectionWindowPolicy {
 
     static func continuesAfterConfigurationTimeout(_ action: CollectionWindowAction) -> Bool {
         switch action {
-        case .launchApplication, .reuseWindow:
+        case .launchApplication, .createWindow, .reuseWindow:
+            // Creation still has its own target-collection window poll before it reports success.
             return true
-        case .createWindow, .standardApplication:
+        case .standardApplication:
             return false
         }
     }
