@@ -40,6 +40,25 @@ QVariantMap Controller::overlayState(bool includeRows) const
     return state;
 }
 
+QStringList Controller::warmupIcons() const
+{
+    auto rows = model.visibleRows(prefs.active, prefs.active);
+    rows.removeAll(prefs.active);
+    rows.prepend(prefs.active);
+    QStringList icons;
+    for (const auto &row : rows) {
+        for (const auto &item : model.items(row, prefs.active, {})) {
+            if (!item.icon.isEmpty() && !icons.contains(item.icon)) {
+                icons.append(item.icon);
+                if (icons.size() == 32) {
+                    return icons;
+                }
+            }
+        }
+    }
+    return icons;
+}
+
 void Controller::focusChanged(bool active)
 {
     if (!visible) {

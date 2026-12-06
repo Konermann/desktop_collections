@@ -1,0 +1,182 @@
+use gpui::{
+    AnyElement, App, AssetSource, FontWeight, ImgResourceLoader, Resource, Rgba, SharedString,
+    StyledImage, div, img, prelude::*, px, rgb, rgba,
+};
+use std::borrow::Cow;
+use std::fs::OpenOptions;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub surface: Rgba,
+    pub well: Rgba,
+    pub raised: Rgba,
+    pub hover: Rgba,
+    pub line: Rgba,
+    pub text: Rgba,
+    pub dim: Rgba,
+    pub quiet: Rgba,
+    pub blue: Rgba,
+    pub accent: Rgba,
+    pub overlay: Rgba,
+    pub overlay_line: Rgba,
+    pub select: Rgba,
+    pub red: Rgba,
+    pub green: Rgba,
+    pub shared: Rgba,
+}
+
+impl Palette {
+    pub fn new(dark: bool) -> Self {
+        if dark {
+            Self {
+                surface: rgb(0x252527),
+                well: rgb(0x1d1d1f),
+                raised: rgb(0x353538),
+                hover: rgb(0x424246),
+                line: rgb(0x3e3e42),
+                text: rgb(0xf6f6f7),
+                dim: rgb(0xc0c0c5),
+                quiet: rgb(0xa6a6ae),
+                blue: rgb(0x2698ff),
+                accent: rgb(0x0076ed),
+                overlay: rgba(0x444447fe),
+                overlay_line: rgba(0xffffff29),
+                select: rgba(0x2d83db59),
+                red: rgb(0xff6560),
+                green: rgb(0x62dc79),
+                shared: rgb(0x4c9ce7),
+            }
+        } else {
+            Self {
+                surface: rgb(0xf5f5f6),
+                well: rgb(0xffffff),
+                raised: rgb(0xe8e8ed),
+                hover: rgb(0xdcdce2),
+                line: rgb(0xd2d2d7),
+                text: rgb(0x18181b),
+                dim: rgb(0x4c4d54),
+                quiet: rgb(0x5c5d64),
+                blue: rgb(0x086ec7),
+                accent: rgb(0x006cdc),
+                overlay: rgba(0xf6f6f9fe),
+                overlay_line: rgba(0x4b4e6138),
+                select: rgba(0x2d83db44),
+                red: rgb(0xa51f23),
+                green: rgb(0x14702c),
+                shared: rgb(0x125ba8),
+            }
+        }
+    }
+}
+
+pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
+pub const BOLD: FontWeight = FontWeight::BOLD;
+
+fn icon_source(theme: &str, name: &str) -> Resource {
+    let theme = if theme.is_empty() { "breeze" } else { theme };
+    Resource::Embedded(format!("{theme}/{name}").into())
+}
+
+pub fn warm_icons(cx: &mut App, theme: &str, icons: &[String]) {
+    for icon in icons {
+        let _ = cx.fetch_asset::<ImgResourceLoader>(&icon_source(theme, icon));
+    }
+}
+
+pub fn icon(
+    theme: &str,
+    name: &str,
+    label: &str,
+    size: f32,
+    opacity: f32,
+    p: Palette,
+) -> AnyElement {
+    let source = gpui::ImageSource::Resource(icon_source(theme, name));
+    let initial: SharedString = label
+        .chars()
+        .next()
+        .unwrap_or('·')
+        .to_uppercase()
+        .collect::<String>()
+        .into();
+    let fallback = move || {
+        div()
+            .size_full()
+            .rounded(px(size * 0.19))
+            .bg(p.raised)
+            .text_color(p.dim)
+            .font_weight(BOLD)
+            .text_size(px(size * 0.44))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(initial.clone())
+            .into_any_element()
+    };
+    div()
+        .size(px(size))
+        .flex_shrink_0()
+        .opacity(opacity)
+        .child(img(source).size_full().with_fallback(fallback))
+        .into_any_element()
+}
+
+/// GPUI resolves these local resources on its async asset executor.
+pub struct DesktopIcons;
+
+impl AssetSource for DesktopIcons {
+    fn load(&self, source: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        let Some((theme, name)) = source.split_once('/') else {
+            return Ok(None);
+        };
+        let path = Path::new(name);
+        let path = if path.is_absolute() {
+            Some(path.to_path_buf())
+        } else if valid_icon_key(theme) && valid_icon_key(name) {
+            icon_path(theme, name).or_else(|| icon_path("breeze", "application-x-executable"))
+        } else {
+            None
+        };
+        let Some(path) = path else { return Ok(None) };
+        if !matches!(
+            path.extension().and_then(|extension| extension.to_str()),
+            Some("png" | "svg" | "jpg" | "webp")
+        ) {
+            return Ok(None);
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(path)?;
+        if !file.metadata()?.is_file() {
+            return Ok(None);
+        }
+        const LIMIT: u64 = 2 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        Ok((bytes.len() as u64 <= LIMIT).then_some(Cow::Owned(bytes)))
+    }
+
+    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(Vec::new())
+    }
+}
+
+fn valid_icon_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 255
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'+'))
+}
+
+fn icon_path(theme: &str, name: &str) -> Option<PathBuf> {
+    freedesktop_icons::lookup(name)
+        .with_theme(theme)
+        .with_size(96)
+        .with_cache()
+        .find()
+}

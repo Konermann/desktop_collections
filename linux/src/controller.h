@@ -47,6 +47,7 @@ public:
     QVariantMap overlayState(bool includeRows) const;
     QVariantMap settingsState() const;
     QVariantMap diagnostics() const;
+    QStringList warmupIcons() const;
     void presentationFocus(qint64 session, bool active);
     void presentationClosed(qint64 session);
     void presentationKey(const QString &key, Qt::KeyboardModifiers modifiers, const QString &text, qint64 received);

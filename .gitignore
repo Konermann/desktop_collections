@@ -34,3 +34,6 @@ xcuserdata/
 *.xcuserstate
 *.xcarchive
 *.app
+
+# Local Rust builds
+/linux/gpui/target/

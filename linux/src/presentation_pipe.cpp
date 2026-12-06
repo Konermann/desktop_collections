@@ -108,7 +108,7 @@ void PresentationPipe::maybeWarmup()
 {
     if (warmupPending && controller.canPresent() && !controller.shown() && !settingsOpen) {
         warmupPending = false;
-        send(QStringLiteral("warmup"));
+        send(QStringLiteral("warmup"), {{"icons", controller.warmupIcons()}});
     }
 }
 
