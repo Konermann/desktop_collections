@@ -128,6 +128,12 @@ impl Settings {
         cx.notify();
     }
 
+    pub fn set_appearance(&mut self, palette: Palette, theme: String, cx: &mut Context<Self>) {
+        self.palette = palette;
+        self.theme = theme;
+        cx.notify();
+    }
+
     pub fn set_diagnostics(&mut self, data: Diagnostics, cx: &mut Context<Self>) {
         self.diagnostics = data;
         cx.notify();

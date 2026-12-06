@@ -79,6 +79,25 @@ impl Arguments {
     pub fn run_one_shot(&self) -> io::Result<ExitStatus> {
         Command::new(&self.platform).args(&self.forward).status()
     }
+
+    pub fn relaunch(&self) -> io::Result<()> {
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg("--platform")
+            .arg(&self.platform)
+            .arg("--settings");
+        if let Some(setup) = &self.setup {
+            command.arg("--setup").arg(setup);
+        }
+        if self.metrics {
+            command.arg("--metrics");
+        }
+        command
+            .env_remove("XDG_ACTIVATION_TOKEN")
+            .stdin(Stdio::null())
+            .spawn()?;
+        Ok(())
+    }
 }
 
 #[derive(Clone)]
@@ -185,7 +204,14 @@ pub enum Event {
         icons: Vec<String>,
     },
     Overlay(Box<OverlayUpdate>),
-    OpenSettings,
+    OpenSettings {
+        request: i64,
+        toggle: bool,
+    },
+    Appearance {
+        dark: bool,
+        theme: String,
+    },
     Settings(Box<Preferences>),
     Diagnostics(Diagnostics),
     Setup(Setup),
@@ -249,6 +275,7 @@ pub struct Tile {
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Options {
+    pub appearance: Appearance,
     pub fit: bool,
     pub adaptive: bool,
     pub usage_min: f32,
@@ -266,6 +293,15 @@ pub struct Options {
     pub browser_family: String,
     pub browser_fallback: bool,
     pub sanitize: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 #[derive(Clone, Default, Deserialize)]

@@ -26,6 +26,12 @@ pub struct Overlay {
 }
 
 impl Overlay {
+    pub fn set_appearance(&mut self, palette: Palette, theme: String, cx: &mut Context<Self>) {
+        self.palette = palette;
+        self.theme = theme;
+        cx.notify();
+    }
+
     pub fn new(
         mut state: OverlayUpdate,
         bridge: Connection,

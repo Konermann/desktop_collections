@@ -275,6 +275,16 @@ private slots:
         QCOMPARE(source.activity(QDate::currentDate()), 0);
     }
 
+    void preservesAppearanceAndDefaultsOlderSettingsToSystem() {
+        QCOMPARE(dc::parsePreferences({}).appearance, dc::Appearance::System);
+        QCOMPARE(dc::parsePreferences({{"appearance", "unexpected"}}).appearance, dc::Appearance::System);
+        for (const auto appearance : {dc::Appearance::System, dc::Appearance::Light, dc::Appearance::Dark}) {
+            dc::Preferences settings;
+            settings.appearance = appearance;
+            QCOMPARE(dc::parsePreferences(dc::preferencesJson(settings)).appearance, appearance);
+        }
+    }
+
     void roundTripsCollectionAssignmentsAndShortcuts() {
         auto prefs = preferences();
         prefs.collections[0].desktopsByOutput.insert("DP-2", "two");

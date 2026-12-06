@@ -15,6 +15,7 @@ struct ReadJson {
 ReadJson readJson(const QString &path);
 Preferences parsePreferences(const QJsonObject &object);
 QJsonObject preferencesJson(const Preferences &preferences);
+QString appearanceName(Appearance appearance);
 QHash<QString, QString> defaultShortcuts();
 
 class LocalFiles : public QObject {

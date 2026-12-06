@@ -82,6 +82,7 @@ struct AppRule {
 };
 
 enum class QuickMode { Hidden, Merged, Separate };
+enum class Appearance { System, Light, Dark };
 
 struct Preferences {
     QList<Collection> collections;
@@ -91,6 +92,7 @@ struct Preferences {
     QString active;
     QString browserFamily = QStringLiteral("any");
     QuickMode quickMode = QuickMode::Separate;
+    Appearance appearance = Appearance::System;
     bool groupWindows = false;
     bool searchAll = true;
     bool applyWhileBrowsing = false;

@@ -334,7 +334,7 @@ void Controller::showSettingsWithToken(const QString &token)
         cancel(false);
     }
     if (externalPresentation) {
-        Q_EMIT settingsRequested(token);
+        Q_EMIT settingsRequested(false);
     } else if (settings) {
         settings->show();
         settings->raise();
@@ -344,6 +344,20 @@ void Controller::showSettingsWithToken(const QString &token)
         } else {
             settings->requestActivate();
         }
+    }
+}
+
+void Controller::toggleSettings()
+{
+    if (externalPresentation) {
+        if (visible) {
+            cancel(false);
+        }
+        Q_EMIT settingsRequested(true);
+    } else if (settings && settings->isVisible()) {
+        settings->hide();
+    } else {
+        showSettings();
     }
 }
 

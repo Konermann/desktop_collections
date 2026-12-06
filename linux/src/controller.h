@@ -64,6 +64,7 @@ public:
     QString query() const { return selected.query; }
     int selectedIndex() const { return selected.index; }
     bool shown() const { return visible; }
+    Appearance appearance() const { return prefs.appearance; }
     bool ready() const;
     bool canPresent() const { return ready() && !kwin.locked(); }
     QString notice() const { return message; }
@@ -117,12 +118,13 @@ signals:
     void noticeChanged();
     void settingsChanged();
     void actionFailed(const QString &message);
-    void settingsRequested(const QString &token);
+    void settingsRequested(bool toggle);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    void toggleSettings();
     enum class Phase { Token, Preparing, Desktops, Focus, Launch, MoveNew, Move, Pin };
 
     struct Operation {

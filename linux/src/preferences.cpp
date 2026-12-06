@@ -73,6 +73,16 @@ ReadJson readJson(const QString &path)
     return { document.object(), {} };
 }
 
+QString appearanceName(Appearance appearance)
+{
+    switch (appearance) {
+    case Appearance::Light: return QStringLiteral("light");
+    case Appearance::Dark: return QStringLiteral("dark");
+    case Appearance::System: return QStringLiteral("system");
+    }
+    return QStringLiteral("system");
+}
+
 Preferences parsePreferences(const QJsonObject &object)
 {
     Preferences result;
@@ -84,6 +94,12 @@ Preferences parsePreferences(const QJsonObject &object)
     result.active = textField(object, "active");
     const auto mode = textField(object, "quickMode");
     result.quickMode = mode == "hidden" ? QuickMode::Hidden : mode == "merged" ? QuickMode::Merged : QuickMode::Separate;
+    const auto appearance = object.value("appearance").toString();
+    if (appearance == QStringLiteral("light")) {
+        result.appearance = Appearance::Light;
+    } else if (appearance == QStringLiteral("dark")) {
+        result.appearance = Appearance::Dark;
+    }
     result.browserFamily = object.value("browserFamily").toString("any").left(32);
     result.groupWindows = object.value("groupWindows").toBool();
     result.searchAll = object.value("searchAll").toBool(true);
@@ -174,6 +190,7 @@ QJsonObject preferencesJson(const Preferences &settings)
     return {
         {"version", 1}, {"collections", collections}, {"active", settings.active}, {"apps", apps},
         {"quickMode", settings.quickMode == QuickMode::Hidden ? "hidden" : settings.quickMode == QuickMode::Merged ? "merged" : "separate"},
+        {"appearance", appearanceName(settings.appearance)},
         {"groupWindows", settings.groupWindows}, {"searchAll", settings.searchAll},
         {"applyWhileBrowsing", settings.applyWhileBrowsing}, {"reopen", settings.reopen},
         {"adaptive", settings.adaptive}, {"fit", settings.fit}, {"track", settings.track},

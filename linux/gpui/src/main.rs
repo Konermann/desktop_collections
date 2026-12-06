@@ -8,12 +8,12 @@ use crate::platform::{APP_ID, Arguments, Connection, Event, OverlayUpdate};
 use crate::settings::Settings;
 use crate::style::{DesktopIcons, Palette};
 use gpui::{
-    App, AppContext, AsyncApp, Bounds, Context, IntoElement, QuitMode, Render, TitlebarOptions,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowId,
-    WindowKind, WindowOptions, layer_shell::*, point, px, size,
+    App, AppContext, AsyncApp, Bounds, Context, Global, IntoElement, QuitMode, Render,
+    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowHandle, WindowId, WindowKind, WindowOptions, layer_shell::*, point, px, size,
 };
 use serde_json::json;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::rc::Rc;
 use uuid::Uuid;
@@ -21,11 +21,21 @@ use uuid::Uuid;
 struct Shell {
     bridge: Connection,
     overlay: Option<(i64, WindowHandle<Overlay>)>,
-    settings: Option<WindowHandle<Settings>>,
+    settings: Option<(i64, WindowHandle<Settings>)>,
     colors: Palette,
     theme: String,
     setup: bool,
     metrics: bool,
+}
+
+struct Restart(Rc<Cell<bool>>);
+impl Global for Restart {}
+
+impl Restart {
+    fn request(cx: &mut App) {
+        cx.global::<Self>().0.set(true);
+        cx.quit();
+    }
 }
 
 impl Shell {
@@ -36,12 +46,12 @@ impl Shell {
             self.overlay = None;
             self.bridge.send(json!({"cmd":"closed","session":session}));
         }
-        if self
-            .settings
-            .is_some_and(|surface| surface.window_id() == id)
+        if let Some((request, surface)) = self.settings
+            && surface.window_id() == id
         {
             self.settings = None;
-            self.bridge.send(json!({"cmd":"settings_closed"}));
+            self.bridge
+                .send(json!({"cmd":"settings_closed","request":request}));
         }
     }
 }
@@ -84,6 +94,8 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     )
     .init();
     let (mut service, bridge, events) = platform::connect(&args)?;
+    let restart = Rc::new(Cell::new(false));
+    let restart_request = Restart(restart.clone());
     let shell = Rc::new(RefCell::new(Shell {
         bridge: bridge.clone(),
         overlay: None,
@@ -97,6 +109,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         .with_assets(DesktopIcons)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
+            cx.set_global(restart_request);
             let state = shell.clone();
             cx.on_window_closed(move |cx, id| {
                 let state = state.clone();
@@ -119,7 +132,11 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             .detach();
         });
     bridge.close();
-    Ok(service.wait()?.success())
+    let stopped = service.wait()?.success();
+    if stopped && restart.get() {
+        args.relaunch()?;
+    }
+    Ok(stopped)
 }
 
 async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
@@ -130,7 +147,7 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             dark,
             setup,
         } => {
-            if version != 1 {
+            if version != 2 {
                 eprintln!("Desktop Collections: incompatible platform protocol {version}");
                 let _ = cx.update(|app| app.quit());
                 return;
@@ -146,10 +163,30 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             cx.update(|app| style::warm_icons(app, &theme, &icons));
             warm_renderer(cx).await;
         }
-        Event::OpenSettings => show_settings(shell, cx).await,
+        Event::OpenSettings { request, toggle } => show_settings(shell, cx, request, toggle).await,
+        Event::Appearance { dark, theme } => {
+            let (settings, overlay, colors) = {
+                let mut shell = shell.borrow_mut();
+                shell.colors = Palette::new(dark);
+                shell.theme.clone_from(&theme);
+                (shell.settings, shell.overlay, shell.colors)
+            };
+            cx.update(|app| {
+                if let Some((_, handle)) = settings {
+                    let _ = handle.update(app, |settings, _, cx| {
+                        settings.set_appearance(colors, theme.clone(), cx)
+                    });
+                }
+                if let Some((_, handle)) = overlay {
+                    let _ = handle.update(app, |overlay, _, cx| {
+                        overlay.set_appearance(colors, theme, cx)
+                    });
+                }
+            });
+        }
         other => {
             let settings = shell.borrow().settings;
-            if let Some(handle) = settings {
+            if let Some((_, handle)) = settings {
                 let _ = cx.update(move |app| {
                     handle.update(app, |settings, _, cx| match other {
                         Event::Settings(state) => settings.update(*state, cx),
@@ -292,7 +329,7 @@ async fn show_overlay(shell: &Rc<RefCell<Shell>>, update: OverlayUpdate, cx: &mu
         .send(json!({"cmd":"closed","session":session}));
 }
 
-async fn show_settings(shell: &Rc<RefCell<Shell>>, cx: &mut AsyncApp) {
+async fn show_settings(shell: &Rc<RefCell<Shell>>, cx: &mut AsyncApp, request: i64, toggle: bool) {
     let existing = shell.borrow().settings;
     let (bridge, palette, theme, setup) = {
         let shell = shell.borrow();
@@ -303,40 +340,57 @@ async fn show_settings(shell: &Rc<RefCell<Shell>>, cx: &mut AsyncApp) {
             shell.setup,
         )
     };
-    if let Some(handle) = existing {
-        let _ = cx.update(|app| handle.update(app, |_, window, _| window.activate_window()));
-    } else {
-        let settings_bridge = bridge.clone();
-        let task = cx.update(move |cx| {
-            cx.open_window(
-                WindowOptions {
-                    app_id: Some(APP_ID.into()),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some("Desktop Collections".into()),
-                        ..Default::default()
-                    }),
-                    window_decorations: Some(WindowDecorations::Server),
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                        None,
-                        size(px(980.0), px(720.0)),
-                        cx,
-                    ))),
-                    window_min_size: Some(size(px(680.0), px(450.0))),
-                    ..Default::default()
-                },
-                move |window, cx| {
-                    cx.new(|cx| Settings::new(settings_bridge, palette, theme, setup, window, cx))
-                },
-            )
-        });
-        match task.await {
-            Ok(handle) => shell.borrow_mut().settings = Some(handle),
-            Err(error) => {
-                eprintln!("Desktop Collections: could not open Settings ({error})");
-                bridge.send(json!({"cmd":"settings_closed"}));
-                return;
+    if let Some((_, handle)) = existing {
+        shell.borrow_mut().settings = Some((request, handle));
+        if cx
+            .update(|app| {
+                handle.update(app, |_, window, _| {
+                    if toggle {
+                        window.remove_window();
+                    } else {
+                        window.activate_window();
+                    }
+                })
+            })
+            .is_ok()
+        {
+            if !toggle {
+                bridge.send(json!({"cmd":"settings_ready","request":request}));
             }
+            return;
+        }
+        shell.borrow_mut().settings = None;
+    }
+    let settings_bridge = bridge.clone();
+    let task = cx.update(move |cx| {
+        cx.open_window(
+            WindowOptions {
+                app_id: Some(APP_ID.into()),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Desktop Collections".into()),
+                    ..Default::default()
+                }),
+                window_decorations: Some(WindowDecorations::Server),
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(980.0), px(720.0)),
+                    cx,
+                ))),
+                window_min_size: Some(size(px(680.0), px(450.0))),
+                ..Default::default()
+            },
+            move |window, cx| {
+                cx.new(|cx| Settings::new(settings_bridge, palette, theme, setup, window, cx))
+            },
+        )
+    });
+    match task.await {
+        Ok(handle) => shell.borrow_mut().settings = Some((request, handle)),
+        Err(error) => {
+            eprintln!("Desktop Collections: could not open Settings ({error})");
+            bridge.send(json!({"cmd":"settings_closed","request":request}));
+            return;
         }
     }
-    bridge.send(json!({"cmd":"settings_focus"}));
+    bridge.send(json!({"cmd":"settings_ready","request":request}));
 }

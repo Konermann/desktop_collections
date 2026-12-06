@@ -413,7 +413,7 @@ void Controller::shortcut(const QString &id)
     if (id == "switcher") {
         showSwitcher();
     } else if (id == "settings") {
-        showSettings();
+        toggleSettings();
     } else if (id == "restore") {
         restoreCollection();
     } else if (id == "next" || id == "previous") {

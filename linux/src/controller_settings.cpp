@@ -89,6 +89,7 @@ QVariantList Controller::apps() const
 QVariantMap Controller::options() const
 {
     return {{"quickMode", int(prefs.quickMode)}, {"groupWindows", prefs.groupWindows}, {"searchAll", prefs.searchAll},
+        {"appearance", appearanceName(prefs.appearance)},
         {"applyWhileBrowsing", prefs.applyWhileBrowsing}, {"reopen", prefs.reopen}, {"adaptive", prefs.adaptive},
         {"fit", prefs.fit}, {"track", prefs.track}, {"connectDuplicates", prefs.connectDuplicates},
         {"shortcutsEnabled", prefs.shortcutsEnabled}, {"browserFamily", prefs.browserFamily},
@@ -329,7 +330,8 @@ void Controller::setOption(const QString &key, const QVariant &value)
     // Round-trip through the same bounds and defaults as persisted settings.
     static const QSet<QString> keys{
         "groupWindows", "searchAll", "applyWhileBrowsing", "reopen", "adaptive", "fit", "track",
-        "connectDuplicates", "browserFamily", "browserFallback", "sanitize", "usageMin", "usageMax", "iconMin", "iconMax"
+        "connectDuplicates", "browserFamily", "browserFallback", "sanitize", "usageMin", "usageMax", "iconMin", "iconMax",
+        "appearance"
     };
     if (key == "quickMode") {
         prefs.quickMode = static_cast<QuickMode>(std::clamp(value.toInt(), 0, 2));

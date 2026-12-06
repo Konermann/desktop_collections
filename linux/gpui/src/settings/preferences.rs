@@ -1,5 +1,5 @@
 use super::{Settings, widgets::*};
-use crate::platform::{Diagnostics, Shortcut};
+use crate::platform::{Appearance, Diagnostics, Shortcut};
 use crate::style::{BOLD, icon};
 use gpui::{AnyElement, ClipboardItem, Context, Keystroke, div, prelude::*, px};
 use serde_json::json;
@@ -75,6 +75,16 @@ impl Settings {
                 .child(secondary("Controls how Desktop Collections participates in your Plasma session.", p))
                 .child(toggle("start-at-login", "Start Desktop Collections at Login", self.setup.autostart, self.setup_available && self.setup.installed,
                     json!({"cmd":"setup","feature":"autostart","on":!self.setup.autostart}), self, cx))
+                .child(row().flex_wrap().child(heading("Appearance")).children([
+                    (Appearance::System, "system", "System"),
+                    (Appearance::Light, "light", "Light"),
+                    (Appearance::Dark, "dark", "Dark"),
+                ].into_iter().map(|(choice, value, label)| {
+                    let selected = options.appearance == choice;
+                    button(format!("appearance-{value}"), label, selected, true, p, cx, move |me, _, _| {
+                        me.send(json!({"cmd":"option","key":"appearance","value":value}));
+                    }).aria_selected(selected).child(label)
+                })))
                 .when(!self.setup.installed, |element| element.child(secondary("Running from a build. Install per user to manage startup and KDE link defaults.", p)))
                 .child(row().child(command("general-kcm", "⌨  Open Keyboard Settings", true,
                     json!({"cmd":"open_kcm","panel":"kcm_keys"}), self, cx))))
@@ -118,9 +128,11 @@ impl Settings {
                 .child(divider("App Launching", p))
                 .child(option_toggle("reopen", "Reopen Running Apps Without Visible Windows", options.reopen, self, cx)))
             .child(section(p)
-                .child(heading("Local Settings"))
+                .child(heading("Maintenance"))
                 .child(secondary(self.data.config_path.clone(), p))
                 .child(row().flex_wrap()
+                    .child(button("restart", "Restart Desktop Collections", false, true, p, cx,
+                        |_, _, cx| crate::Restart::request(cx)).child("Restart Desktop Collections"))
                     .child(command("open-local-settings", "Open Settings Folder", true, json!({"cmd":"open_config"}), self, cx))
                     .child(button("reset-options", "Reset Switcher Settings", self.confirmation == "reset-options", true, p, cx,
                         |me, _, cx| {

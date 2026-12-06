@@ -4,12 +4,14 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPalette>
 #include <QProcess>
+#include <QStyleHints>
 #include <QUrl>
 #include <cerrno>
 #include <csignal>
@@ -84,16 +86,47 @@ PresentationPipe::PresentationPipe(Controller &controller, const QString &setupP
     });
     connect(&controller, &Controller::settingsChanged, this, &PresentationPipe::scheduleSettings);
     connect(&controller, &Controller::settingsChanged, this, &PresentationPipe::maybeWarmup);
-    connect(&controller, &Controller::settingsRequested, this, [this] {
-        settingsFocusRequested = true;
-        settingsOpen = true;
-        send(QStringLiteral("open_settings"));
-        scheduleSettings();
-        runSetup();
+    connect(&controller, &Controller::settingsChanged, this, &PresentationPipe::refreshAppearance);
+    connect(&controller, &Controller::settingsRequested, this, [this](bool toggle) {
+        settingsReady = false;
+        send(QStringLiteral("open_settings"), {{"request", ++settingsRequest}, {"toggle", toggle}});
     });
-    const auto background = QGuiApplication::palette().color(QPalette::Window);
-    send(QStringLiteral("hello"), {{"version", 1}, {"theme", QIcon::themeName()},
-        {"dark", background.lightness() < 128}, {"setup", !setupPath.isEmpty()}});
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &PresentationPipe::refreshAppearance);
+    qGuiApp->installEventFilter(this);
+    lastDark = darkAppearance();
+    lastTheme = QIcon::themeName();
+    send(QStringLiteral("hello"), {{"version", 2}, {"theme", lastTheme},
+        {"dark", lastDark}, {"setup", !setupPath.isEmpty()}});
+}
+
+bool PresentationPipe::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == qGuiApp && event->type() == QEvent::ApplicationPaletteChange) {
+        refreshAppearance();
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+bool PresentationPipe::darkAppearance() const
+{
+    if (controller.appearance() != Appearance::System) {
+        return controller.appearance() == Appearance::Dark;
+    }
+    const auto scheme = QGuiApplication::styleHints()->colorScheme();
+    return scheme == Qt::ColorScheme::Unknown
+        ? QGuiApplication::palette().color(QPalette::Window).lightness() < 128
+        : scheme == Qt::ColorScheme::Dark;
+}
+
+void PresentationPipe::refreshAppearance()
+{
+    const auto dark = darkAppearance();
+    const auto theme = QIcon::themeName();
+    if (dark != lastDark || theme != lastTheme) {
+        lastDark = dark;
+        lastTheme = theme;
+        send(QStringLiteral("appearance"), {{"dark", dark}, {"theme", theme}});
+    }
 }
 
 PresentationPipe::~PresentationPipe()
@@ -202,12 +235,17 @@ void PresentationPipe::consume(const QJsonObject &command)
         }
         return;
     }
-    if (type == "settings_closed") {
-        settingsOpen = false;
-        settingsFocusRequested = false;
-    } else if (type == "settings_focus" && settingsFocusRequested) {
-        controller.focusExternalSettings(getppid());
-        settingsFocusRequested = false;
+    if (type == "settings_closed" || type == "settings_ready") {
+        if (settingsRequest == 0 || command.value("request").toInteger() != settingsRequest) {
+            return;
+        }
+        settingsOpen = type == "settings_ready";
+        if (settingsOpen && !settingsReady) {
+            settingsReady = true;
+            controller.focusExternalSettings(getppid());
+            scheduleSettings();
+            runSetup();
+        }
     } else if (type == "diagnostics") {
         send(QStringLiteral("diagnostics"), controller.diagnostics());
     } else if (type == "refresh_apps") {

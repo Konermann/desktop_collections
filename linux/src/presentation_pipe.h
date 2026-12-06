@@ -16,6 +16,9 @@ public:
     ~PresentationPipe() override;
 
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    bool darkAppearance() const;
+    void refreshAppearance();
     void scheduleOverlay(bool withRows = false);
     void scheduleSettings();
     void maybeWarmup();
@@ -37,7 +40,10 @@ private:
     bool settingsScheduled = false;
     bool setupRunning = false;
     bool warmupPending;
-    bool settingsFocusRequested = false;
+    qint64 settingsRequest = 0;
+    bool settingsReady = false;
+    bool lastDark = false;
+    QString lastTheme;
 };
 
 }
