@@ -27,3 +27,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Fedora GPUI frontend
+
+The Linux frontend builds the GPUI framework and its supporting Zed workspace crates from revision `ce8287d2db6a529656c58b26161187b499652caf` under Apache 2.0. [Upstream GPUI license](https://github.com/zed-industries/zed/blob/ce8287d2db6a529656c58b26161187b499652caf/crates/gpui/LICENSE-APACHE)
+
+The pinned Linux dependency graph includes `option-ext` under MPL 2.0 and uses the Apache 2.0 option for `self_cell`. [option-ext source and license](https://github.com/soc/option-ext) · [self_cell source and license](https://github.com/Voultapher/self_cell)

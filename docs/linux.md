@@ -1,5 +1,7 @@
 # Desktop Collections on Plasma Wayland
 
+For the Rust switcher and Settings interface, use the [GPUI build and rollback guide](linux-gpui.md). This guide documents the Qt edition.
+
 ## Architecture
 
 Desktop Collections runs as a per-user Qt Quick application. A LayerShellQt overlay gets keyboard focus from KWin only while the switcher is open. KDE Global Accelerator registers the optional switcher and collection actions. Desktop entries are indexed through KService and launched through KIO. KWin supplies individual window UUIDs and the current desktop on each output. The port keeps its own settings, collection IDs and usage data under the user's XDG directories.

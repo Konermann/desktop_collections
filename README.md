@@ -17,7 +17,7 @@ Desktop Collections is an early-stage personal macOS utility. It requires Access
 
 ## Fedora KDE
 
-The Plasma Wayland port provides the collection switcher, desktop and display assignments, local usage controls, and opt-in link routing. See the [Fedora KDE build, setup, and verification guide](docs/linux.md).
+The Plasma Wayland port includes a Rust and GPUI interface with the macOS switcher's layout and settings groups. The Qt edition remains available through the same reversible per-user installer. [GPUI build and setup](docs/linux-gpui.md) · [Qt build and setup](docs/linux.md)
 
 ## Known Limitations
 
