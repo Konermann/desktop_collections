@@ -535,23 +535,148 @@ impl Settings {
             }
         }
 
+        let feedback_banner = self.shortcut_feedback.clone().map(|fb| {
+            let target_label = shortcuts
+                .iter()
+                .find(|entry| entry.id == fb.id)
+                .map(|entry| entry.label.clone())
+                .unwrap_or_else(|| fb.id.clone());
+            let reassign_id = fb.id.clone();
+            let reassign_key = fb.key.clone();
+            let reassign_text = if enabled {
+                format!("Reassign to {target_label}")
+            } else {
+                format!("Save for {target_label}")
+            };
+            let reassign_tip = if enabled {
+                format!(
+                    "Remove {} from {} and assign it to {}.",
+                    fb.key,
+                    if fb.conflict_owner.is_empty() {
+                        "its current KDE shortcut"
+                    } else {
+                        &fb.conflict_owner
+                    },
+                    target_label
+                )
+            } else {
+                format!("Save {} for {} without modifying KDE shortcuts yet.", fb.key, target_label)
+            };
+            column()
+                .id("shortcut-feedback-banner")
+                .gap(px(8.0))
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(p.red.alpha(0.65))
+                .bg(p.red.alpha(0.12))
+                .px(px(12.0))
+                .py(px(9.0))
+                .child(
+                    div()
+                        .font_weight(BOLD)
+                        .text_color(p.text)
+                        .child(fb.error.clone()),
+                )
+                .child(
+                    row()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .when(fb.can_reassign && !fb.key.is_empty(), |el| {
+                            el.child(
+                                button(
+                                    "shortcut-reassign",
+                                    reassign_text.clone(),
+                                    true,
+                                    true,
+                                    p,
+                                    cx,
+                                    move |me, window, cx| {
+                                        me.shortcut_feedback = None;
+                                        me.focus.focus(window, cx);
+                                        me.send(json!({
+                                            "cmd": "shortcut",
+                                            "id": reassign_id,
+                                            "key": reassign_key,
+                                            "force": true
+                                        }));
+                                        cx.notify();
+                                    },
+                                )
+                                .tooltip(tooltip_view(reassign_tip, p))
+                                .child(reassign_text),
+                            )
+                        })
+                        .child(
+                            command(
+                                "shortcut-conflict-kcm",
+                                "Open KDE Shortcuts…",
+                                true,
+                                json!({"cmd":"open_kcm","panel":"kcm_keys"}),
+                                self,
+                                cx,
+                            )
+                            .tooltip(tooltip_view(
+                                "Open Plasma's Shortcuts settings to inspect or free conflicting bindings.",
+                                p,
+                            )),
+                        )
+                        .child(
+                            button(
+                                "shortcut-feedback-dismiss",
+                                "Dismiss",
+                                false,
+                                true,
+                                p,
+                                cx,
+                                |me, _, cx| {
+                                    me.shortcut_feedback = None;
+                                    me.notice.clear();
+                                    cx.notify();
+                                },
+                            )
+                            .child("Dismiss"),
+                        ),
+                )
+        });
+
         column()
             .gap(px(10.0))
             .child(
-                toggle(
-                    "shortcuts-enabled",
-                    "Enable Desktop Collections Shortcuts",
-                    enabled,
-                    self.data.ready,
-                    json!({"cmd":"shortcuts_enabled","on":!enabled}),
-                    self,
-                    cx,
-                )
-                .tooltip(tooltip_view(
-                    "Register or release Desktop Collections global shortcuts with KDE KGlobalAccel.",
-                    p,
-                )),
+                row()
+                    .justify_between()
+                    .flex_wrap()
+                    .gap(px(10.0))
+                    .child(
+                        toggle(
+                            "shortcuts-enabled",
+                            "Enable Desktop Collections Shortcuts",
+                            enabled,
+                            self.data.ready,
+                            json!({"cmd":"shortcuts_enabled","on":!enabled}),
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "Register or release Desktop Collections global shortcuts with KDE KGlobalAccel.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        command(
+                            "shortcuts-open-kcm",
+                            "Open KDE Shortcuts…",
+                            true,
+                            json!({"cmd":"open_kcm","panel":"kcm_keys"}),
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "Open Plasma's global Shortcuts settings to inspect or change KDE bindings.",
+                            p,
+                        )),
+                    ),
             )
+            .when_some(feedback_banner, |el, banner| el.child(banner))
             .child(heading("Collection Navigation"))
             .children(nav_rows)
             .child(
@@ -587,6 +712,8 @@ impl Settings {
                         ))
                         .child(if self.show_direct {
                             "Hide individual shortcuts".to_owned()
+                        } else if direct_prefix.is_empty() {
+                            "Unassigned … Edit".to_owned()
                         } else {
                             format!("{direct_prefix} … Edit")
                         }),
@@ -596,7 +723,7 @@ impl Settings {
             .child(heading("Desktop Collections"))
             .children(app_rows)
             .child(secondary(
-                "Click a binding to record it. Use Type… for chords already intercepted by Plasma.",
+                "Click a binding to record a shortcut, or click Type… to enter chords intercepted by Plasma (such as Meta+Tab or Meta+Ctrl+Up).",
                 p,
             ))
             .into_any_element()
@@ -612,143 +739,195 @@ impl Settings {
         let id = entry.id.clone();
         let recorder = id.clone();
         let typed = id.clone();
-        let binding = if self.recording == id {
-            "Press keys…".to_owned()
+        let reset_id = id.clone();
+        let reset_default = entry.default.clone();
+        let clear_id = id.clone();
+        let is_recording = self.recording == id;
+        let binding = if is_recording {
+            "Press keys… (Esc cancels)".to_owned()
         } else if entry.key.is_empty() {
             "Unassigned".to_owned()
         } else {
             entry.key.clone()
         };
         let manual = self.manual_shortcut == id;
-        let manual_input = manual.then(|| {
-            self.text_input(
-                format!("shortcut-text-{id}"),
-                FieldTarget::ShortcutText(id.clone()),
-                &entry.key,
-                "Type shortcut",
-                "Meta+Tab",
-                Some("Type a KDE shortcut such as Meta+Tab or Ctrl+Meta+Up, then press Enter.".into()),
-                false,
-                false,
-                window,
-                cx,
-            )
+        let manual_row = manual.then(|| {
+            let entity = self.manual_shortcut_field(&id, &entry.key, window, cx);
+            let apply_entity = entity.clone();
+            row()
+                .pl(px(230.0))
+                .gap(px(8.0))
+                .flex_wrap()
+                .child(div().w(px(210.0)).child(entity))
+                .child(
+                    button(
+                        format!("apply-shortcut-{id}"),
+                        "Apply shortcut",
+                        true,
+                        true,
+                        p,
+                        cx,
+                        move |_, _, cx| {
+                            apply_entity.update(cx, |field, cx| field.submit_now(cx));
+                        },
+                    )
+                    .tooltip(tooltip_view("Apply the typed shortcut (Enter).", p))
+                    .child("Apply"),
+                )
+                .child(
+                    button(
+                        format!("cancel-shortcut-{id}"),
+                        "Cancel typing shortcut",
+                        false,
+                        true,
+                        p,
+                        cx,
+                        |me, window, cx| {
+                            me.manual_shortcut.clear();
+                            me.shortcut_feedback = None;
+                            me.focus.focus(window, cx);
+                            cx.notify();
+                        },
+                    )
+                    .tooltip(tooltip_view("Cancel without changing this shortcut (Esc).", p))
+                    .child("Cancel"),
+                )
+                .child(secondary("Enter to apply · Esc to cancel", p))
         });
         let tip = shortcut_tooltip(&id, &entry.default);
-        let unavailable = self.data.options.shortcuts_enabled && !entry.assigned && !entry.key.is_empty();
+        let unavailable = (self.data.options.shortcuts_enabled && !entry.assigned && !entry.key.is_empty())
+            || !entry.conflict.is_empty();
         let conflict_tip = if entry.conflict.is_empty() {
             format!(
-                "{} is unavailable in KDE. Free it in Keyboard Settings or choose another key.",
+                "{} is unavailable in KDE. Free it in KDE Shortcuts or choose another key.",
                 entry.key
             )
         } else {
             format!(
-                "{}. Free it in KDE Keyboard Settings or choose another shortcut here.",
+                "{}. Reassign it here, free it in KDE Shortcuts, or choose another key.",
                 entry.conflict
             )
         };
-        row()
-            .gap(px(10.0))
-            .flex_wrap()
+        column()
+            .gap(px(6.0))
             .child(
-                div()
-                    .id(format!("shortcut-label-{id}"))
-                    .w(px(220.0))
-                    .font_weight(BOLD)
-                    .tooltip(tooltip_view(tip.clone(), p))
-                    .child(entry.label.clone()),
+                row()
+                    .gap(px(10.0))
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .id(format!("shortcut-label-{id}"))
+                            .w(px(220.0))
+                            .font_weight(BOLD)
+                            .tooltip(tooltip_view(tip.clone(), p))
+                            .child(entry.label.clone()),
+                    )
+                    .child(
+                        button(
+                            format!("record-{id}"),
+                            format!("Record {}", entry.label),
+                            is_recording,
+                            true,
+                            p,
+                            cx,
+                            move |me, window, cx| {
+                                me.manual_shortcut.clear();
+                                me.shortcut_feedback = None;
+                                me.notice.clear();
+                                if me.recording == recorder {
+                                    me.recording.clear();
+                                } else {
+                                    me.recording.clone_from(&recorder);
+                                }
+                                me.focus.focus(window, cx);
+                                cx.notify();
+                            },
+                        )
+                        .w(px(210.0))
+                        .h(px(29.0))
+                        .border_color(if is_recording { p.blue } else { p.line })
+                        .rounded(px(4.0))
+                        .font_family("monospace")
+                        .when(!is_recording, move |el| el.tooltip(tooltip_view(tip, p)))
+                        .child(binding),
+                    )
+                    .child(
+                        button(
+                            format!("type-{id}"),
+                            "Type shortcut",
+                            manual,
+                            true,
+                            p,
+                            cx,
+                            move |me, window, cx| {
+                                me.toggle_manual_shortcut(typed.clone(), window, cx);
+                            },
+                        )
+                        .tooltip(tooltip_view(
+                            "Type a shortcut manually if Plasma intercepts it before recording.",
+                            p,
+                        ))
+                        .child("Type…"),
+                    )
+                    .child(
+                        button(
+                            format!("reset-{id}"),
+                            format!("Reset {}", entry.label),
+                            false,
+                            entry.key != entry.default,
+                            p,
+                            cx,
+                            move |me, window, cx| {
+                                me.recording.clear();
+                                me.manual_shortcut.clear();
+                                me.shortcut_feedback = None;
+                                me.focus.focus(window, cx);
+                                me.send(json!({"cmd":"shortcut","id":reset_id,"key":reset_default}));
+                                cx.notify();
+                            },
+                        )
+                        .tooltip(tooltip_view(
+                            format!("Restore default shortcut ({}).", entry.default),
+                            p,
+                        ))
+                        .child("↺"),
+                    )
+                    .child(
+                        button(
+                            format!("clear-{id}"),
+                            format!("Clear {}", entry.label),
+                            false,
+                            !entry.key.is_empty(),
+                            p,
+                            cx,
+                            move |me, window, cx| {
+                                me.recording.clear();
+                                me.manual_shortcut.clear();
+                                me.shortcut_feedback = None;
+                                me.focus.focus(window, cx);
+                                me.send(json!({"cmd":"shortcut","id":clear_id,"key":""}));
+                                cx.notify();
+                            },
+                        )
+                        .tooltip(tooltip_view("Disable this shortcut.", p))
+                        .child("×"),
+                    )
+                    .when(unavailable, |element| {
+                        element.child(
+                            div()
+                                .id(format!("conflict-{id}"))
+                                .text_color(p.red)
+                                .text_size(px(12.0))
+                                .tooltip(tooltip_view(conflict_tip, p))
+                                .child(if entry.conflict.is_empty() {
+                                    "Unavailable".to_owned()
+                                } else {
+                                    entry.conflict.clone()
+                                }),
+                        )
+                    }),
             )
-            .child(
-                button(
-                    format!("record-{id}"),
-                    format!("Record {}", entry.label),
-                    self.recording == id,
-                    true,
-                    p,
-                    cx,
-                    move |me, _, cx| {
-                        me.manual_shortcut.clear();
-                        me.recording.clone_from(&recorder);
-                        me.notice.clear();
-                        cx.notify();
-                    },
-                )
-                .w(px(210.0))
-                .h(px(29.0))
-                .border_color(p.line)
-                .rounded(px(4.0))
-                .font_family("monospace")
-                .tooltip(tooltip_view(tip, p))
-                .child(binding),
-            )
-            .child(
-                button(
-                    format!("type-{id}"),
-                    "Type shortcut",
-                    manual,
-                    true,
-                    p,
-                    cx,
-                    move |me, _, cx| {
-                        me.recording.clear();
-                        me.manual_shortcut = if me.manual_shortcut == typed {
-                            String::new()
-                        } else {
-                            typed.clone()
-                        };
-                        cx.notify();
-                    },
-                )
-                .tooltip(tooltip_view(
-                    "Type a shortcut manually if Plasma intercepts it before recording.",
-                    p,
-                ))
-                .child("Type…"),
-            )
-            .child(
-                command(
-                    format!("reset-{id}"),
-                    "↺",
-                    entry.key != entry.default,
-                    json!({"cmd":"shortcut","id":id,"key":entry.default}),
-                    self,
-                    cx,
-                )
-                .aria_label(format!("Reset {}", entry.label))
-                .tooltip(tooltip_view(
-                    format!("Restore default shortcut ({}).", entry.default),
-                    p,
-                )),
-            )
-            .child(
-                command(
-                    format!("clear-{id}"),
-                    "×",
-                    !entry.key.is_empty(),
-                    json!({"cmd":"shortcut","id":id,"key":""}),
-                    self,
-                    cx,
-                )
-                .aria_label(format!("Clear {}", entry.label))
-                .tooltip(tooltip_view("Disable this shortcut.", p)),
-            )
-            .when(unavailable, |element| {
-                element.child(
-                    div()
-                        .id(format!("conflict-{id}"))
-                        .text_color(p.red)
-                        .text_size(px(12.0))
-                        .tooltip(tooltip_view(conflict_tip, p))
-                        .child(if entry.conflict.is_empty() {
-                            "Unavailable".to_owned()
-                        } else {
-                            entry.conflict.clone()
-                        }),
-                )
-            })
-            .when_some(manual_input, |element, field| {
-                element.child(div().w(px(210.0)).child(field))
-            })
+            .when_some(manual_row, |element, editor| element.child(editor))
             .into_any_element()
     }
 
@@ -1365,6 +1544,9 @@ fn diagnostic_text(data: &Diagnostics, output: &str, desktop: &str, window: &str
 pub fn portable_key(key: &Keystroke) -> Option<String> {
     let modifiers = key.modifiers;
     let mut parts = Vec::new();
+    if modifiers.platform {
+        parts.push("Meta");
+    }
     if modifiers.control {
         parts.push("Ctrl");
     }
@@ -1373,9 +1555,6 @@ pub fn portable_key(key: &Keystroke) -> Option<String> {
     }
     if modifiers.shift {
         parts.push("Shift");
-    }
-    if modifiers.platform {
-        parts.push("Meta");
     }
     if parts.is_empty() {
         return None;
@@ -1387,7 +1566,8 @@ pub fn portable_key(key: &Keystroke) -> Option<String> {
         "space" => "Space".to_owned(),
         "pageup" => "PgUp".to_owned(),
         "pagedown" => "PgDown".to_owned(),
-        "left" | "right" | "up" | "down" | "home" | "end" | "delete" => {
+        "left" | "right" | "up" | "down" | "home" | "end" | "delete" | "insert" | "print"
+        | "pause" => {
             let mut letters = key.key.chars();
             format!(
                 "{}{}",
@@ -1395,15 +1575,30 @@ pub fn portable_key(key: &Keystroke) -> Option<String> {
                 letters.as_str()
             )
         }
-        code if code.len() == 1 && code.as_bytes()[0].is_ascii_alphanumeric() => {
-            code.to_ascii_uppercase()
-        }
         code if code
             .strip_prefix('f')
             .and_then(|code| code.parse::<u8>().ok())
             .is_some_and(|number| (1..=24).contains(&number)) =>
         {
             code.to_ascii_uppercase()
+        }
+        code if code.chars().count() == 1 => {
+            let ch = code.chars().next()?;
+            if ch.is_control() || ch.is_whitespace() {
+                return None;
+            }
+            if ch.is_ascii_alphabetic() {
+                ch.to_ascii_uppercase().to_string()
+            } else if ch.is_alphabetic() {
+                let upper: String = ch.to_uppercase().collect();
+                if upper.chars().count() == 1 {
+                    upper
+                } else {
+                    ch.to_string()
+                }
+            } else {
+                ch.to_string()
+            }
         }
         _ => return None,
     };
@@ -1422,11 +1617,23 @@ mod tests {
         );
         assert_eq!(
             portable_key(&Keystroke::parse("ctrl-super-up").unwrap()).as_deref(),
-            Some("Ctrl+Meta+Up")
+            Some("Meta+Ctrl+Up")
         );
         assert_eq!(
             portable_key(&Keystroke::parse("ctrl-pageup").unwrap()).as_deref(),
             Some("Ctrl+PgUp")
+        );
+        assert_eq!(
+            portable_key(&Keystroke::parse("super-!").unwrap()).as_deref(),
+            Some("Meta+!")
+        );
+        assert_eq!(
+            portable_key(&Keystroke::parse("super-+").unwrap()).as_deref(),
+            Some("Meta++")
+        );
+        assert_eq!(
+            portable_key(&Keystroke::parse("ctrl-alt-insert").unwrap()).as_deref(),
+            Some("Ctrl+Alt+Insert")
         );
         assert_eq!(portable_key(&Keystroke::parse("tab").unwrap()), None);
     }

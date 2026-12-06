@@ -572,14 +572,27 @@ void Controller::setOption(const QString &key, const QVariant &value)
     changedPreferences();
 }
 
-void Controller::changeShortcut(const QString &id, const QString &key)
+void Controller::changeShortcut(const QString &id, const QString &key, bool force)
 {
-    if (shortcuts.change(id, key.trimmed())) {
-        prefs.shortcuts.insert(id, key.trimmed());
+    const auto result = shortcuts.change(id, key.trimmed(), force, prefs.shortcuts);
+    if (result.ok) {
+        if (!result.displacedId.isEmpty()) {
+            prefs.shortcuts.insert(result.displacedId, QString());
+        }
+        prefs.shortcuts.insert(id, result.key);
         preferenceTimer.start(200);
         setNotice(QString());
         Q_EMIT settingsChanged();
     }
+    Q_EMIT shortcutResult(QVariantMap{
+        {"ok", result.ok},
+        {"id", result.id},
+        {"key", result.key},
+        {"error", result.error},
+        {"conflictOwner", result.conflictOwner},
+        {"conflictAction", result.conflictAction},
+        {"canReassign", result.canReassign},
+    });
 }
 
 void Controller::enableShortcuts(bool enabled)

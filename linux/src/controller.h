@@ -105,7 +105,7 @@ public:
     Q_INVOKABLE void editApp(const QString &id, const QString &field, const QVariant &value);
     Q_INVOKABLE void assignApp(const QString &app, const QString &collection, bool assigned);
     Q_INVOKABLE void setOption(const QString &key, const QVariant &value);
-    Q_INVOKABLE void changeShortcut(const QString &id, const QString &key);
+    Q_INVOKABLE void changeShortcut(const QString &id, const QString &key, bool force = false);
     Q_INVOKABLE void enableShortcuts(bool enabled);
     Q_INVOKABLE void clearUsage(const QString &app = {});
     Q_INVOKABLE void addLink(const QString &app);
@@ -123,6 +123,7 @@ signals:
     void settingsChanged();
     void actionFailed(const QString &message);
     void settingsRequested(bool toggle);
+    void shortcutResult(const QVariantMap &result);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;

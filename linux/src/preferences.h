@@ -16,6 +16,7 @@ ReadJson readJson(const QString &path);
 Preferences parsePreferences(const QJsonObject &object);
 QJsonObject preferencesJson(const Preferences &preferences);
 QString appearanceName(Appearance appearance);
+QString normalizeShortcutText(const QString &key);
 QHash<QString, QString> defaultShortcuts();
 
 class LocalFiles : public QObject {

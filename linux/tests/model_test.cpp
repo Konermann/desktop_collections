@@ -302,7 +302,15 @@ private slots:
     void usesUpdatedShortcutDefaultsAndAutoManageOptions() {
         const auto defaults = dc::defaultShortcuts();
         QCOMPARE(defaults.value("switcher"), "Meta+Tab");
-        QCOMPARE(defaults.value("settings"), "Ctrl+Meta+Up");
+        QCOMPARE(defaults.value("settings"), "Meta+Ctrl+Up");
+        QCOMPARE(defaults.value("previous"), "Meta+Ctrl+F5");
+        QCOMPARE(dc::normalizeShortcutText("Ctrl+Meta+Up"), "Meta+Ctrl+Up");
+        QCOMPARE(dc::normalizeShortcutText("  super + tab  "), "Meta+Tab");
+        QCOMPARE(dc::normalizeShortcutText("Control+Shift+pageup"), "Ctrl+Shift+PgUp");
+        QCOMPARE(dc::normalizeShortcutText("Meta++"), "Meta++");
+        QCOMPARE(dc::normalizeShortcutText("Meta + +"), "Meta++");
+        QCOMPARE(dc::normalizeShortcutText("win+enter"), "Meta+Return");
+        QCOMPARE(dc::normalizeShortcutText(""), "");
         const auto empty = dc::parsePreferences({});
         QVERIFY(empty.autoManageDesktops);
         QVERIFY(empty.keepRunningInBackground);
@@ -312,6 +320,8 @@ private slots:
         const auto restored = dc::parsePreferences(dc::preferencesJson(modified));
         QVERIFY(!restored.autoManageDesktops);
         QVERIFY(!restored.keepRunningInBackground);
+        const auto legacyOrder = dc::parsePreferences({{"shortcuts", QJsonObject{{"settings", "Ctrl+Meta+Up"}}}});
+        QCOMPARE(legacyOrder.shortcuts.value("settings"), "Meta+Ctrl+Up");
     }
 
     void plansDesktopReconciliationAndResetsAssignments() {

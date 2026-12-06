@@ -28,13 +28,22 @@ Use the installed launcher to run one interface at a time. If an existing instan
 
 ## Per-user install and rollback
 
+For day-to-day rebuilds from a checkout (compile both C++ and Rust in Toolbx, run unit tests, stage the updated binaries, and automatically restart Desktop Collections):
+
+```sh
+./linux/rebuild.sh            # rebuild, test, install, and restart in background
+./linux/rebuild.sh --settings # same, and reopen Settings after restarting
+```
+
+To stage binaries manually without rebuilding:
+
 ```sh
 linux/setup.py install-gpui build/gpui-target/release/desktop-collections-gpui \
   build/linux-gpui-platform/desktop-collections
 linux/setup.py frontend gpui
 ```
 
-Open **Desktop Collections** from the Plasma application launcher. `install-gpui` stages the new executables and saves the previous Qt executable if one is installed. `frontend gpui` stops the current session instance and selects the Rust frontend for the existing launcher. Startup and link handler changes are available as explicit switches in Settings. Existing shortcut configuration is read from the same settings files and KDE component.
+Open **Desktop Collections** from the Plasma application launcher. `install-gpui` stages the new executables and saves the previous Qt executable if one is installed. If Desktop Collections is already running, `install-gpui` and `install` automatically stop and restart it with the newly installed binary (use `--restart` to force starting/restarting even when stopped, `--settings` to open Settings on restart, or `--no-restart` to stage only). `linux/setup.py restart [--settings]` restarts the installed instance on demand. `frontend gpui` stops the current session instance and selects the Rust frontend for the existing launcher. Startup and link handler changes are available as explicit switches in Settings. Existing shortcut configuration is read from the same settings files and KDE component.
 
 The application launcher and `--settings` open or raise Settings. The configured **Open Settings** shortcut toggles the window while the switcher service stays available. Closing Settings keeps the background service running by default; turn off **Keep Running in Background When Closing Settings** in **General → Maintenance** to make closing the window exit both frontend and companion, or use **Quit** in the Settings navigation bar, `Ctrl+Q`, or **Quit Desktop Collections** in Maintenance to exit completely at any time. **Restart Desktop Collections** in General closes the running frontend and its companion, then starts the same installed build and opens Settings. For an update with GPUI already selected, quit the running instance, stage the frontend and companion from the same checkout, and open the launcher again.
 
@@ -67,7 +76,7 @@ The comparisons use the project's macOS AppKit and SwiftUI reference captures fr
 | Workspace · App Switcher | Running and installed app grids with hover highlights and tooltips, multi-app assignment, Quick Access, Search Only, named collection membership, Window per Collection, All Desktops, hidden apps and an app inspector. The inspector edits the display name, app ID/class match and supported desktop-entry new-window action. |
 | Workspace · Activity | Local tracking, total and last activation, accent-colored app usage bars and a seven-day count chart with row hover highlights and tooltips. Existing usage files retain their counts. Dates are populated from new activations. Clear can remove one app's weights or the whole local history. |
 | Preferences · General | Per-user startup, KDE settings links, **Automatically Manage Virtual Desktops**, navigation and window policies, Quick Access display mode, both size ranges with live themed previews, **Keep Running in Background When Closing Settings**, restart, explicit **Quit Desktop Collections**, and switcher preference reset. Appearance defaults to System and follows the live Plasma scheme. Light and Dark apply to both surfaces and persist across restart. |
-| Preferences · Shortcuts | Record, type, clear, and restore each binding. The companion checks KDE reservations and reports the exact conflicting KDE action inline. Each of the ten direct collection bindings is editable. Defaults are `Meta+Tab` for the switcher and `Ctrl+Meta+Up` for Open Settings (which toggles the window). |
+| Preferences · Shortcuts | Record, type, clear, and restore each binding, plus an **Open KDE Shortcuts…** button. Clicking **Type…** auto-focuses and selects an inline editor (accepting `Super`/`Win`/`Control` aliases and normalizing to KDE's canonical `Meta+Ctrl+…` spelling). Recording supports shifted symbols, punctuation, function/navigation keys, and non-ASCII keys. When a requested chord conflicts with KDE or another Desktop Collections action, an inline callout names the conflicting owner/action and offers explicit **Reassign**, **Open KDE Shortcuts…**, or **Dismiss** without silently overwriting KDE bindings. Defaults are `Meta+Tab` for the switcher and `Meta+Ctrl+Up` for Open Settings (which toggles the window). |
 | Preferences · Link Routing | Explicit reversible handler installation for web, the three supported editor schemes, and application links. Browser and editor choices follow the active collection. The existing validation policy remains configurable. |
 | Advanced · Space Diagnostics | KWin capabilities, activity, active window, exact window IDs, desktop assignments, output geometry and scale. The displayed view supports filters, refresh, copy, and KDE's Virtual Desktops panel. |
 

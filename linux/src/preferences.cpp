@@ -42,17 +42,118 @@ QJsonObject objectFrom(const QHash<QString, QString> &list)
 }
 }
 
+QString normalizeShortcutText(const QString &raw)
+{
+    const auto trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    QStringList tokens;
+    QString current;
+    for (int i = 0; i < trimmed.size(); ++i) {
+        const QChar ch = trimmed.at(i);
+        if (ch == QLatin1Char('+')) {
+            const auto part = current.trimmed();
+            if (!part.isEmpty()) {
+                tokens.append(part);
+                current.clear();
+            } else if (!tokens.isEmpty() && i == trimmed.size() - 1) {
+                tokens.append(QStringLiteral("+"));
+                current.clear();
+            } else {
+                return trimmed;
+            }
+        } else {
+            current.append(ch);
+        }
+    }
+    if (!current.trimmed().isEmpty()) {
+        tokens.append(current.trimmed());
+    }
+    if (tokens.isEmpty()) {
+        return {};
+    }
+
+    bool meta = false;
+    bool ctrl = false;
+    bool alt = false;
+    bool shift = false;
+    QStringList keys;
+    for (const auto &token : tokens) {
+        const auto lower = token.toLower();
+        if (lower == QLatin1String("meta") || lower == QLatin1String("super")
+            || lower == QLatin1String("win") || lower == QLatin1String("windows")
+            || lower == QLatin1String("mod4") || lower == QLatin1String("cmd")
+            || lower == QLatin1String("command")) {
+            meta = true;
+        } else if (lower == QLatin1String("ctrl") || lower == QLatin1String("control")
+                   || lower == QLatin1String("ctl")) {
+            ctrl = true;
+        } else if (lower == QLatin1String("alt") || lower == QLatin1String("option")
+                   || lower == QLatin1String("opt")) {
+            alt = true;
+        } else if (lower == QLatin1String("shift")) {
+            shift = true;
+        } else {
+            QString key = token;
+            if (lower == QLatin1String("plus")) key = QStringLiteral("+");
+            else if (lower == QLatin1String("minus")) key = QStringLiteral("-");
+            else if (lower == QLatin1String("enter") || lower == QLatin1String("return")) key = QStringLiteral("Return");
+            else if (lower == QLatin1String("tab")) key = QStringLiteral("Tab");
+            else if (lower == QLatin1String("backtab")) key = QStringLiteral("Backtab");
+            else if (lower == QLatin1String("space") || lower == QLatin1String("spacebar")) key = QStringLiteral("Space");
+            else if (lower == QLatin1String("backspace") || lower == QLatin1String("bs")) key = QStringLiteral("Backspace");
+            else if (lower == QLatin1String("del") || lower == QLatin1String("delete")) key = QStringLiteral("Delete");
+            else if (lower == QLatin1String("ins") || lower == QLatin1String("insert")) key = QStringLiteral("Insert");
+            else if (lower == QLatin1String("esc") || lower == QLatin1String("escape")) key = QStringLiteral("Esc");
+            else if (lower == QLatin1String("pgup") || lower == QLatin1String("pageup") || lower == QLatin1String("prior")) key = QStringLiteral("PgUp");
+            else if (lower == QLatin1String("pgdown") || lower == QLatin1String("pagedown") || lower == QLatin1String("next")) key = QStringLiteral("PgDown");
+            else if (lower == QLatin1String("home")) key = QStringLiteral("Home");
+            else if (lower == QLatin1String("end")) key = QStringLiteral("End");
+            else if (lower == QLatin1String("left")) key = QStringLiteral("Left");
+            else if (lower == QLatin1String("right")) key = QStringLiteral("Right");
+            else if (lower == QLatin1String("up")) key = QStringLiteral("Up");
+            else if (lower == QLatin1String("down")) key = QStringLiteral("Down");
+            else if (lower == QLatin1String("print") || lower == QLatin1String("prtsc") || lower == QLatin1String("printscreen")) key = QStringLiteral("Print");
+            else if (lower == QLatin1String("pause")) key = QStringLiteral("Pause");
+            else if (lower.startsWith(QLatin1Char('f')) && lower.size() <= 3) {
+                bool ok = false;
+                const int num = lower.mid(1).toInt(&ok);
+                if (ok && num >= 1 && num <= 24) {
+                    key = QStringLiteral("F%1").arg(num);
+                }
+            } else if (key.size() == 1 && key.at(0).isLetter()) {
+                const auto upper = key.toUpper();
+                if (upper.size() == 1) {
+                    key = upper;
+                }
+            }
+            keys.append(key);
+        }
+    }
+    if (keys.size() != 1) {
+        return trimmed;
+    }
+    QStringList result;
+    if (meta) result.append(QStringLiteral("Meta"));
+    if (ctrl) result.append(QStringLiteral("Ctrl"));
+    if (alt) result.append(QStringLiteral("Alt"));
+    if (shift) result.append(QStringLiteral("Shift"));
+    result.append(keys.first());
+    return result.join(QLatin1Char('+'));
+}
+
 QHash<QString, QString> defaultShortcuts()
 {
     QHash<QString, QString> result{
         {QStringLiteral("switcher"), QStringLiteral("Meta+Tab")},
-        {QStringLiteral("previous"), QStringLiteral("Ctrl+Meta+F5")},
-        {QStringLiteral("next"), QStringLiteral("Ctrl+Meta+F6")},
-        {QStringLiteral("restore"), QStringLiteral("Ctrl+Meta+Home")},
-        {QStringLiteral("settings"), QStringLiteral("Ctrl+Meta+Up")}
+        {QStringLiteral("previous"), QStringLiteral("Meta+Ctrl+F5")},
+        {QStringLiteral("next"), QStringLiteral("Meta+Ctrl+F6")},
+        {QStringLiteral("restore"), QStringLiteral("Meta+Ctrl+Home")},
+        {QStringLiteral("settings"), QStringLiteral("Meta+Ctrl+Up")}
     };
     for (int i = 1; i <= 10; ++i) {
-        result.insert(QStringLiteral("collection-%1").arg(i), QStringLiteral("Ctrl+Meta+%1").arg(i % 10));
+        result.insert(QStringLiteral("collection-%1").arg(i), QStringLiteral("Meta+Ctrl+%1").arg(i % 10));
     }
     return result;
 }
@@ -89,7 +190,7 @@ Preferences parsePreferences(const QJsonObject &object)
     result.shortcuts = defaultShortcuts();
     const auto savedShortcuts = strings(object.value("shortcuts").toObject());
     for (auto it = result.shortcuts.begin(); it != result.shortcuts.end(); ++it) {
-        it.value() = savedShortcuts.value(it.key(), it.value());
+        it.value() = normalizeShortcutText(savedShortcuts.value(it.key(), it.value()));
     }
     result.active = textField(object, "active");
     const auto mode = textField(object, "quickMode");

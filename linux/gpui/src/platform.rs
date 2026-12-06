@@ -224,6 +224,7 @@ pub enum Event {
     Notice {
         text: String,
     },
+    ShortcutResult(ShortcutResult),
 }
 
 #[derive(Default, Deserialize)]
@@ -402,6 +403,18 @@ pub struct Shortcut {
     pub default: String,
     pub assigned: bool,
     pub conflict: String,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ShortcutResult {
+    pub ok: bool,
+    pub id: String,
+    pub key: String,
+    pub error: String,
+    pub conflict_owner: String,
+    pub conflict_action: String,
+    pub can_reassign: bool,
 }
 
 #[derive(Clone, Default, Deserialize)]

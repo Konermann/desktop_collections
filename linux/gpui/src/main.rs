@@ -227,11 +227,14 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             let settings = shell.borrow().settings;
             if let Some((_, handle)) = settings {
                 let _ = cx.update(move |app| {
-                    handle.update(app, |settings, _, cx| match other {
+                    handle.update(app, |settings, window, cx| match other {
                         Event::Settings(state) => settings.update(*state, cx),
                         Event::Diagnostics(state) => settings.set_diagnostics(state, cx),
                         Event::Setup(state) => settings.set_setup(state, cx),
                         Event::Notice { text } => settings.set_notice(text, cx),
+                        Event::ShortcutResult(result) => {
+                            settings.set_shortcut_result(result, window, cx)
+                        }
                         _ => {}
                     })
                 });

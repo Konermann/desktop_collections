@@ -39,6 +39,7 @@ pub struct TextField {
     palette: Palette,
     live: bool,
     compact: bool,
+    submit_on_blur: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -82,7 +83,7 @@ impl TextField {
             this.is_selecting = false;
             this.blink_task = None;
             this.cursor_visible = false;
-            if !this.live && this.dirty {
+            if !this.live && this.dirty && this.submit_on_blur {
                 this.dirty = false;
                 let value = this.content.clone();
                 this.baseline.clone_from(&value);
@@ -104,6 +105,7 @@ impl TextField {
             palette,
             live,
             compact,
+            submit_on_blur: true,
             selected_range: len..len,
             selection_reversed: false,
             marked_range: None,
@@ -169,6 +171,15 @@ impl TextField {
         self.redo_stack.clear();
         self.focus_handle.focus(window, cx);
         window.prevent_default();
+        self.reset_blink(cx);
+    }
+
+    pub fn set_submit_on_blur(&mut self, value: bool) {
+        self.submit_on_blur = value;
+    }
+
+    pub fn focus_only(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_handle.focus(window, cx);
         self.reset_blink(cx);
     }
 

@@ -4,7 +4,7 @@ mod text_field;
 mod widgets;
 mod workspace;
 
-use crate::platform::{Connection, Diagnostics, Preferences, Setup};
+use crate::platform::{Connection, Diagnostics, Preferences, Setup, ShortcutResult};
 use crate::style::{BOLD, Palette};
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, KeyDownEvent, Render, ScrollHandle, SharedString,
@@ -101,6 +101,7 @@ pub struct Settings {
     open_menu: String,
     recording: String,
     manual_shortcut: String,
+    shortcut_feedback: Option<ShortcutResult>,
     preview_fit: bool,
     confirmation: String,
     drag: Option<SliderDrag>,
@@ -145,6 +146,7 @@ impl Settings {
             open_menu: String::new(),
             recording: String::new(),
             manual_shortcut: String::new(),
+            shortcut_feedback: None,
             preview_fit: false,
             confirmation: String::new(),
             drag: None,
@@ -191,19 +193,45 @@ impl Settings {
         cx.notify();
     }
 
+    pub fn set_shortcut_result(
+        &mut self,
+        result: ShortcutResult,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if result.ok {
+            if self.manual_shortcut == result.id {
+                self.manual_shortcut.clear();
+                self.focus.focus(window, cx);
+            }
+            self.shortcut_feedback = None;
+        } else {
+            let keep_open = self.manual_shortcut == result.id;
+            self.shortcut_feedback = Some(result);
+            if keep_open
+                && let Some(field) = self.fields.get(&format!("shortcut-text-{}", self.manual_shortcut))
+            {
+                field.update(cx, |field, cx| field.focus_only(window, cx));
+            }
+        }
+        cx.notify();
+    }
+
     fn send(&self, command: Value) {
         self.bridge.send(command);
     }
 
-    fn page(&mut self, next: Page, cx: &mut Context<Self>) {
+    fn page(&mut self, next: Page, window: &mut Window, cx: &mut Context<Self>) {
         if self.page != next {
             self.page = next;
             self.scroll.set_offset(point(px(0.0), px(0.0)));
             self.open_menu.clear();
             self.recording.clear();
             self.manual_shortcut.clear();
+            self.shortcut_feedback = None;
             self.confirmation.clear();
             self.renaming_collection = None;
+            self.focus.focus(window, cx);
             if next == Page::Diagnostics {
                 self.send(json!({"cmd":"diagnostics"}));
             }
@@ -272,6 +300,92 @@ impl Settings {
                 )
             })
             .into_any_element()
+    }
+
+    pub(super) fn manual_shortcut_field(
+        &mut self,
+        id: &str,
+        current: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextField> {
+        let key = format!("shortcut-text-{id}");
+        let p = self.palette;
+        let tip: SharedString =
+            "Type a KDE shortcut such as Meta+Tab or Meta+Ctrl+Up, then press Enter.".into();
+        if let Some(existing) = self.fields.get(&key) {
+            existing.update(cx, |field, _| {
+                field.set_submit_on_blur(false);
+                field.sync(
+                    current,
+                    "Type shortcut",
+                    "Meta+Tab",
+                    Some(tip.clone()),
+                    p,
+                    window,
+                );
+            });
+            existing.clone()
+        } else {
+            let created = cx.new(|cx| {
+                let mut field = TextField::new(
+                    current,
+                    "Type shortcut",
+                    "Meta+Tab",
+                    false,
+                    false,
+                    p,
+                    window,
+                    cx,
+                );
+                field.set_submit_on_blur(false);
+                field.sync(
+                    current,
+                    "Type shortcut",
+                    "Meta+Tab",
+                    Some(tip.clone()),
+                    p,
+                    window,
+                );
+                field
+            });
+            let event_target = FieldTarget::ShortcutText(id.to_owned());
+            cx.subscribe_in(&created, window, move |me, _, event, window, cx| {
+                me.handle_field_event(event_target.clone(), event, window, cx);
+            })
+            .detach();
+            self.fields.insert(key, created.clone());
+            created
+        }
+    }
+
+    pub(super) fn toggle_manual_shortcut(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.recording.clear();
+        self.shortcut_feedback = None;
+        if self.manual_shortcut == id {
+            self.manual_shortcut.clear();
+            self.focus.focus(window, cx);
+            cx.notify();
+            return;
+        }
+        let current = self
+            .data
+            .shortcuts
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.key.clone())
+            .unwrap_or_default();
+        self.manual_shortcut.clone_from(&id);
+        let entity = self.manual_shortcut_field(&id, &current, window, cx);
+        entity.update(cx, |field, cx| {
+            field.focus_and_select_all(&current, window, cx);
+        });
+        cx.notify();
     }
 
     fn start_collection_rename(
@@ -371,12 +485,14 @@ impl Settings {
                 self.send(json!({"cmd":"app_edit","id":id,"field":"match","value":value}));
             }
             (FieldTarget::ShortcutText(id), TextFieldEvent::Submit(value)) => {
+                self.shortcut_feedback = None;
                 self.send(json!({"cmd":"shortcut","id":id,"key":value}));
-                self.manual_shortcut.clear();
                 cx.notify();
             }
             (FieldTarget::ShortcutText(_), TextFieldEvent::Cancel) => {
                 self.manual_shortcut.clear();
+                self.shortcut_feedback = None;
+                self.focus.focus(window, cx);
                 cx.notify();
             }
             _ => {}
@@ -388,14 +504,24 @@ impl Settings {
             return;
         }
         let key = &event.keystroke;
-        if key.key == "escape" {
+        if key.key == "escape" && key.modifiers == gpui::Modifiers::default() {
             self.recording.clear();
+            self.shortcut_feedback = None;
         } else if let Some(binding) = preferences::portable_key(key) {
             let id = std::mem::take(&mut self.recording);
+            self.shortcut_feedback = None;
             self.send(json!({"cmd":"shortcut","id":id,"key":binding}));
         } else {
-            self.notice =
-                "Press a key with Ctrl, Meta, Alt, or Shift. Escape cancels recording.".into();
+            self.shortcut_feedback = Some(ShortcutResult {
+                ok: false,
+                id: self.recording.clone(),
+                key: String::new(),
+                error: "Press a key together with Meta, Ctrl, Alt, or Shift. Press Escape to cancel."
+                    .into(),
+                conflict_owner: String::new(),
+                conflict_action: String::new(),
+                can_reassign: false,
+            });
         }
         cx.stop_propagation();
         cx.notify();
@@ -460,7 +586,7 @@ impl Settings {
                                     true,
                                     palette,
                                     cx,
-                                    move |me, _, cx| me.page(page, cx),
+                                    move |me, window, cx| me.page(page, window, cx),
                                 )
                                 .bg(if selected {
                                     palette.accent

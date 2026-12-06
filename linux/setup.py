@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 
 APP_ID = "io.github.Konermann.DesktopCollections"
 APP_FILE = APP_ID + ".desktop"
@@ -84,26 +85,32 @@ def remove_managed(path):
         path.unlink()
 
 
-def install(binary):
+def install(binary, restart=None, settings=False):
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError(f"Build the executable first. Missing executable {binary}.")
     if BINARY.exists() and not owned_launcher(MENU):
         raise ValueError(f"A file already exists at {BINARY}.")
     if MENU.exists() and not owned_launcher(MENU):
         raise ValueError(f"{MENU} already belongs to another installation.")
+    was_running = is_running()
     atomic_write(BINARY, binary.read_bytes(), 0o755)
     managed_write(MENU, launcher("Desktop Collections", "--settings", "Categories=Utility;\n"))
-    print(f"Installed {BINARY}")
+    should_restart = was_running if restart is None else restart
+    if should_restart:
+        restart_app(settings=settings, was_running=was_running)
+    else:
+        print(f"Installed {BINARY}")
 
 
-def install_gpui(frontend, companion):
+def install_gpui(frontend, companion, restart=None, settings=False):
     for binary in (frontend, companion):
         if not binary.is_file() or not os.access(binary, os.X_OK):
             raise ValueError(f"Build the executable first. Missing executable {binary}.")
+    was_running = is_running()
     if not owned_launcher(MENU):
         if any(path.exists() for path in (QT_BINARY, GPUI_BINARY, PLATFORM, SETUP)):
             raise ValueError("A Desktop Collections runtime already exists in the install directory.")
-        install(companion)
+        install(companion, restart=False)
     if not QT_BINARY.exists():
         if not BINARY.is_file() or BINARY.is_symlink():
             raise ValueError("The installed Qt executable is missing. Run install first.")
@@ -111,7 +118,17 @@ def install_gpui(frontend, companion):
     atomic_write(PLATFORM, companion.read_bytes(), 0o755)
     atomic_write(GPUI_BINARY, frontend.read_bytes(), 0o755)
     atomic_write(SETUP, Path(__file__).read_bytes(), 0o755)
-    print("GPUI is installed. Select it with the frontend gpui command.")
+    gpui_selected = BINARY.is_symlink() and BINARY.readlink() == Path(GPUI_BINARY.name)
+    should_restart = was_running if restart is None else restart
+    if restart is True and not gpui_selected:
+        select_frontend("gpui")
+        gpui_selected = True
+    if should_restart:
+        restart_app(settings=settings, was_running=was_running)
+    elif gpui_selected:
+        print("GPUI is installed.")
+    else:
+        print("GPUI is installed. Select it with the frontend gpui command.")
 
 
 def select_frontend(name):
@@ -121,6 +138,7 @@ def select_frontend(name):
     if BINARY.is_symlink() and BINARY.readlink() == Path(target.name):
         return
     run_app("--quit")
+    wait_until_stopped()
     with tempfile.TemporaryDirectory(dir=BINARY.parent) as staging:
         link = Path(staging) / BINARY.name
         link.symlink_to(target.name)
@@ -130,6 +148,78 @@ def select_frontend(name):
 
 def owned_launcher(path):
     return path.exists() and MARKER in read(path).splitlines()
+
+
+def busctl_cmd(*args):
+    address = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    if address:
+        return ["busctl", f"--address={address}", *args]
+    return ["busctl", "--user", *args]
+
+
+def is_running():
+    try:
+        result = subprocess.run(
+            busctl_cmd(
+                "call",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "GetNameOwner",
+                "s",
+                APP_ID,
+            ),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return result.returncode == 0 and bool(result.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def wait_until_stopped(timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not is_running():
+            return True
+        time.sleep(0.05)
+    return not is_running()
+
+
+def wait_until_running(timeout=3.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if is_running():
+            return True
+        time.sleep(0.05)
+    return is_running()
+
+
+def restart_app(settings=False, was_running=None):
+    if not owned_launcher(MENU) or not BINARY.exists():
+        raise ValueError("Install Desktop Collections first.")
+    running = is_running() if was_running is None else (was_running or is_running())
+    if running:
+        try:
+            run_app("--quit")
+        except subprocess.SubprocessError:
+            pass
+        wait_until_stopped()
+    flag = "--settings" if settings else "--daemon"
+    subprocess.Popen(
+        [str(BINARY), flag],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    started = wait_until_running()
+    verb = "Restarted" if running else "Started"
+    if started:
+        print(f"{verb} Desktop Collections ({flag}).")
+    else:
+        print(f"{verb} Desktop Collections ({flag}); waiting for session service.")
 
 
 def run_app(*flags):
@@ -271,11 +361,23 @@ def uninstall():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("install").add_argument("binary", type=Path)
+    inst = commands.add_parser("install")
+    inst.add_argument("binary", type=Path)
+    inst.add_argument("--restart", action=argparse.BooleanOptionalAction, default=None,
+                      help="Restart Desktop Collections after installing (default: auto if running).")
+    inst.add_argument("--settings", action="store_true",
+                      help="Open Settings when restarting.")
     gpui = commands.add_parser("install-gpui")
     gpui.add_argument("frontend", type=Path)
     gpui.add_argument("companion", type=Path)
+    gpui.add_argument("--restart", action=argparse.BooleanOptionalAction, default=None,
+                      help="Restart Desktop Collections after installing (default: auto if running).")
+    gpui.add_argument("--settings", action="store_true",
+                      help="Open Settings when restarting.")
     commands.add_parser("frontend").add_argument("name", choices=("qt", "gpui"))
+    rest = commands.add_parser("restart")
+    rest.add_argument("--settings", action="store_true",
+                      help="Open Settings after restarting.")
     commands.add_parser("status")
     commands.add_parser("uninstall")
     commands.add_parser("shortcuts").add_argument("state", choices=("on", "off"))
@@ -289,11 +391,13 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX)
             match args.command:
                 case "install":
-                    install(args.binary)
+                    install(args.binary, restart=args.restart, settings=args.settings)
                 case "install-gpui":
-                    install_gpui(args.frontend, args.companion)
+                    install_gpui(args.frontend, args.companion, restart=args.restart, settings=args.settings)
                 case "frontend":
                     select_frontend(args.name)
+                case "restart":
+                    restart_app(settings=args.settings)
                 case "status":
                     status()
                 case "uninstall":

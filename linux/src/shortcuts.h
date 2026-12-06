@@ -9,13 +9,25 @@ class QAction;
 
 namespace dc {
 
+struct ShortcutChangeResult {
+    bool ok = false;
+    QString id;
+    QString key;
+    QString error;
+    QString conflictOwner;
+    QString conflictAction;
+    QString displacedId;
+    bool canReassign = false;
+};
+
 class Shortcuts : public QObject {
     Q_OBJECT
 public:
     explicit Shortcuts(QObject *parent = nullptr);
     void enable(const QHash<QString, QString> &preferences);
     void disable();
-    bool change(const QString &id, const QString &key);
+    ShortcutChangeResult change(const QString &id, const QString &key, bool force,
+                                const QHash<QString, QString> &preferences);
     QVariantList fields(const QHash<QString, QString> &preferences) const;
     QString message() const { return lastError; }
     bool matchesSwitcher(int key, Qt::KeyboardModifiers modifiers) const;

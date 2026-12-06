@@ -91,6 +91,11 @@ PresentationPipe::PresentationPipe(Controller &controller, const QString &setupP
         settingsReady = false;
         send(QStringLiteral("open_settings"), {{"request", ++settingsRequest}, {"toggle", toggle}});
     });
+    connect(&controller, &Controller::shortcutResult, this, [this](const QVariantMap &result) {
+        if (settingsOpen) {
+            send(QStringLiteral("shortcut_result"), result);
+        }
+    });
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &PresentationPipe::refreshAppearance);
     qGuiApp->installEventFilter(this);
     lastDark = darkAppearance();
@@ -302,7 +307,7 @@ void PresentationPipe::consume(const QJsonObject &command)
     } else if (type == "option_reset") {
         controller.resetOptions();
     } else if (type == "shortcut") {
-        controller.changeShortcut(field("id"), field("key"));
+        controller.changeShortcut(field("id"), field("key"), command.value("force").toBool());
     } else if (type == "shortcuts_enabled") {
         controller.enableShortcuts(command.value("on").toBool());
     } else if (type == "usage_clear") {
