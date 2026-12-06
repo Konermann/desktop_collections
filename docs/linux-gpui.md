@@ -36,7 +36,7 @@ linux/setup.py frontend gpui
 
 Open **Desktop Collections** from the Plasma application launcher. `install-gpui` stages the new executables and saves the previous Qt executable if one is installed. `frontend gpui` stops the current session instance and selects the Rust frontend for the existing launcher. Startup and link handler changes are available as explicit switches in Settings. Existing shortcut configuration is read from the same settings files and KDE component.
 
-The application launcher and `--settings` open or raise Settings. The configured **Open Settings** shortcut toggles the window while the switcher service stays available. **Restart Desktop Collections** in General closes the running frontend and its companion, then starts the same installed build and opens Settings. For an update with GPUI already selected, quit the running instance, stage the frontend and companion from the same checkout, and open the launcher again.
+The application launcher and `--settings` open or raise Settings. The configured **Open Settings** shortcut toggles the window while the switcher service stays available. Closing Settings keeps the background service running by default; turn off **Keep Running in Background When Closing Settings** in **General → Maintenance** to make closing the window exit both frontend and companion, or use **Quit** in the Settings navigation bar, `Ctrl+Q`, or **Quit Desktop Collections** in Maintenance to exit completely at any time. **Restart Desktop Collections** in General closes the running frontend and its companion, then starts the same installed build and opens Settings. For an update with GPUI already selected, quit the running instance, stage the frontend and companion from the same checkout, and open the launcher again.
 
 To return to the saved Qt executable, run `linux/setup.py frontend qt` and open the same launcher. Switch to GPUI again with `linux/setup.py frontend gpui`. Uninstall with `linux/setup.py uninstall` to release this application's shortcuts, remove the managed files and restore the link defaults it still owns. `linux/setup.py links-disable` restores all the link defaults, and `linux/setup.py links-disable web` restores only the web defaults.
 
@@ -51,9 +51,9 @@ To return to the saved Qt executable, run `linux/setup.py frontend qt` and open 
 
 The companion runs without loading a QML engine when GPUI owns the interface. It uses nonblocking, bounded JSON messages over private close-on-exec pipes. Search updates carry rows when needed and selection updates carry the current position. Display state, installed app discovery and file writes use the existing KDE service. GPUI loads themed icons through its background asset executor. Theme lookup uses installed desktop icon themes and local image files.
 
-KWin owns the exclusive keyboard focus for the switcher's layer surface. The companion keeps the KGlobalAccel component and registers the user's effective binding. Ctrl+Meta+Tab is the default when no switcher shortcut has been configured. Alt+Tab continues to belong to KWin when reserved. The frontend targets the connector by its GPUI display UUID and starts with KWin's logical output geometry. The device registry supplies the fractional scale labels in Settings. When the switcher dismisses, the frontend acknowledges the surface closure before the companion restores focus or activates the exact window. Secondary click shields use the existing LayerShellQt adapter.
+KWin owns the exclusive keyboard focus for the switcher's layer surface. The companion keeps the KGlobalAccel component and registers the user's effective binding. `Meta+Tab` is the default switcher shortcut and `Ctrl+Meta+Up` is the default Settings shortcut when no shortcuts have been configured. Desktop Collections never overwrites existing KDE bindings; if KWin already reserves `Meta+Tab` (Walk Through Windows) or `Ctrl+Meta+Up` (Switch One Desktop Up), Settings reports the exact KWin conflict inline so the user can either free the binding in KDE Keyboard Shortcuts or assign another chord. Alt+Tab continues to belong to KWin when reserved. The frontend targets the connector by its GPUI display UUID and starts with KWin's logical output geometry. The device registry supplies the fractional scale labels in Settings. When the switcher dismisses, the frontend destroys the `zwlr_layer_surface_v1` role, unmaps the surface, and acknowledges closure before the companion restores focus or activates the exact window, while retaining the underlying `wl_surface`, viewport, fractional-scale handle, and WGPU swapchain/atlas in a single-slot pool for the next open. Secondary click shields use the existing LayerShellQt adapter.
 
-The pinned GPUI build is Zed revision `ce8287d2db6a529656c58b26161187b499652caf`. Its Linux crates and the local WGPU renderer change use Apache 2.0. The dependency lockfile records the remaining crate versions. The app code remains MIT. [Third-party notices](../THIRD_PARTY_NOTICES.md) · [Renderer changes](../linux/gpui/vendor/gpui_wgpu/README.md) · [Pinned GPUI source](https://github.com/zed-industries/zed/tree/ce8287d2db6a529656c58b26161187b499652caf/crates/gpui) · [KWin TabBox source](https://github.com/KDE/kwin/tree/master/src/tabbox) · [Plasma Wayland protocols](https://invent.kde.org/libraries/plasma-wayland-protocols/-/tree/master/src/protocols)
+The pinned GPUI build is Zed revision `ce8287d2db6a529656c58b26161187b499652caf`. Its Linux crates and the local WGPU renderer and Wayland platform backend changes use Apache 2.0. The dependency lockfile records the remaining crate versions. The app code remains MIT. [Third-party notices](../THIRD_PARTY_NOTICES.md) · [Renderer changes](../linux/gpui/vendor/gpui_wgpu/README.md) · [Linux backend changes](../linux/gpui/vendor/gpui_linux/README.md) · [Pinned GPUI source](https://github.com/zed-industries/zed/tree/ce8287d2db6a529656c58b26161187b499652caf/crates/gpui) · [KWin TabBox source](https://github.com/KDE/kwin/tree/master/src/tabbox) · [Plasma Wayland protocols](https://invent.kde.org/libraries/plasma-wayland-protocols/-/tree/master/src/protocols)
 
 ## Interface coverage
 
@@ -61,17 +61,17 @@ The comparisons use the project's macOS AppKit and SwiftUI reference captures fr
 
 | Surface | Linux behavior |
 | --- | --- |
-| Collection switcher | The active row is centered with quieter neighbors, optional Quick Access and connecting lines, themed icons, keyboard positions, exact desktop/output codes and the selected window context. Red marks remote placement or a cross-collection result. Green marks a local window with a different usual assignment. Blue marks a running Quick Access app. |
+| Collection switcher | The active row is centered with quieter neighbors, optional Quick Access and connecting lines, themed icons, keyboard positions, exact desktop/output codes, hover feedback with contextual tooltips, and the selected window context. Red marks remote placement or a cross-collection result. Green marks a local window with a different usual assignment. Blue marks a running Quick Access app. |
 | Keyboard and pointer | The KDE shortcut opens or advances the persistent overlay. Tab, Shift+Tab, arrows, wheel and 1–0 navigate. Alt selects Quick Access and Alt+number selects a position in it. Characters filter the active row and Backspace edits the filter. Enter or click activates. Escape restores focus. Pointer hover follows actual motion. |
-| Workspace · Collections | Add, remove, rename, reorder, apply, cycle and restore collections. Independent KWin desktops get per-output assignments. Shared mode shows a single desktop assignment and offers a separate switcher output. |
-| Workspace · App Switcher | Running and installed app grids, multi-app assignment, Quick Access, Search Only, named collection membership, Window per Collection, All Desktops, hidden apps and an app inspector. The inspector edits the display name, app ID/class match and supported desktop-entry new-window action. |
-| Workspace · Activity | Local tracking, total and last activation, app usage weights and a seven-day count chart. Existing usage files retain their counts. Dates are populated from new activations. Clear can remove one app's weights or the whole local history. |
-| Preferences · General | Per-user startup, KDE settings links, navigation and window policies, Quick Access display mode, both size ranges with live themed previews, restart, and switcher preference reset. Appearance defaults to System and follows the live Plasma scheme. Light and Dark apply to both surfaces and persist across restart. |
-| Preferences · Shortcuts | Record, type, clear, and restore each binding. The companion checks KDE reservations and reports collisions. Each of the ten direct collection bindings is editable. The Open Settings shortcut toggles the window. |
+| Workspace · Collections | Add, remove, double-click inline rename (or `✎` toolbar button), reorder, apply, cycle and restore collections. Native KWin virtual desktop automation (`Refresh Displays`, `Reset Desktop Assignments`, and `Match Virtual Desktops` / equalize) aligns KWin's desktop count and assignments in both shared and independent-output modes. Text inputs support accurate cursor positioning, drag/word/triple-click selection, horizontal scrolling, clipboard/primary selection, word navigation, and undo/redo. |
+| Workspace · App Switcher | Running and installed app grids with hover highlights and tooltips, multi-app assignment, Quick Access, Search Only, named collection membership, Window per Collection, All Desktops, hidden apps and an app inspector. The inspector edits the display name, app ID/class match and supported desktop-entry new-window action. |
+| Workspace · Activity | Local tracking, total and last activation, accent-colored app usage bars and a seven-day count chart with row hover highlights and tooltips. Existing usage files retain their counts. Dates are populated from new activations. Clear can remove one app's weights or the whole local history. |
+| Preferences · General | Per-user startup, KDE settings links, **Automatically Manage Virtual Desktops**, navigation and window policies, Quick Access display mode, both size ranges with live themed previews, **Keep Running in Background When Closing Settings**, restart, explicit **Quit Desktop Collections**, and switcher preference reset. Appearance defaults to System and follows the live Plasma scheme. Light and Dark apply to both surfaces and persist across restart. |
+| Preferences · Shortcuts | Record, type, clear, and restore each binding. The companion checks KDE reservations and reports the exact conflicting KDE action inline. Each of the ten direct collection bindings is editable. Defaults are `Meta+Tab` for the switcher and `Ctrl+Meta+Up` for Open Settings (which toggles the window). |
 | Preferences · Link Routing | Explicit reversible handler installation for web, the three supported editor schemes, and application links. Browser and editor choices follow the active collection. The existing validation policy remains configurable. |
 | Advanced · Space Diagnostics | KWin capabilities, activity, active window, exact window IDs, desktop assignments, output geometry and scale. The displayed view supports filters, refresh, copy, and KDE's Virtual Desktops panel. |
 
-KWin manages its desktop count through the native Virtual Desktops panel. GPUI's reset control covers switcher preferences. App-window creation uses specific desktop entry actions when available. Launch and placement use KWin's observed map, desktop and active-window events. Browser-profile support follows installed Linux desktop entries and their declared identities.
+KWin virtual desktops can be managed automatically via `org_kde_plasma_virtual_desktop_management` when **Automatically Manage Virtual Desktops** is enabled (default), or manually through the Collections toolbar actions and Plasma's Virtual Desktops panel. GPUI's reset control covers switcher preferences. App-window creation uses specific desktop entry actions when available. Launch and placement use KWin's observed map, desktop and active-window events. Browser-profile support follows installed Linux desktop entries and their declared identities.
 
 ## Fedora verification
 
@@ -85,49 +85,56 @@ The installed release opened through the desktop entry in both Breeze Light and 
 
 With independent KWin desktops enabled, the 1.25× overlay restored the originating XWayland window on Escape and on a click on the other output. The stock KDE Alt+Tab binding still reached the next Wayland window. The same daemon followed an output scale change to 1.7× and back in the virtual session.
 
+The latest release pass also verified all eight feature additions in the disposable KWin 6.8.4 session: hover states and tooltips across Settings tabs, toolbar actions, Activity rows, and switcher tiles; automatic KWin virtual desktop creation/removal on collection add/remove, **Match Virtual Desktops** equalization in both shared (5 → 3) and independent-output (3 → 6 → 3) modes, and toggling auto-management off; full `TextField` editing (caret placement, Home/End, Ctrl+C/X/V/A/Z/Shift+Z/Backspace, Shift+End, mouse drag selection) and double-click inline collection rename (Enter commit, Escape cancel, plus `✎` button); explicit quit via top-bar **Quit**, `Ctrl+Q`, General Maintenance **Quit Desktop Collections**, and closing Settings with **Keep Running in Background When Closing Settings** turned off (confirming both frontend and companion exit and release D-Bus); default `Meta+Tab` and `Ctrl+Meta+Up` bindings with exact inline KWin conflict detection and live activation when those KWin bindings are freed in the disposable session; and accent-colored Activity progress bars in both Dark and Light appearances.
+
 An unlocked physical-output pass and an interactive screen reader pass remain open. The switcher and settings controls expose accessible roles, names, selection and toggle states.
 
 ### Performance
 
-The comparison used release binaries for GPUI `3b63eb69cb66e0f6f8f88d65a79c2586c15e0422`, the updated GPUI build, and the retained Qt edition. Each ran on the same KWin 6.8.4 session, synthetic native Wayland and XWayland windows, and registered shortcut. The workstation's live Wayland session reported NVIDIA OpenGL ES on the RTX 3070 Ti with driver 620.73.04, a DP-3 output at 1.7×, and SELinux enforcing. The timed test used the two virtual 60 Hz outputs described above. GPUI selected the same GPU through Vulkan. Qt Quick used EGL/OpenGL.
+The comparison used release binaries for the previous GPUI build (`0c2b645`), the updated GPUI build, and the retained Qt edition (`desktop-collections-qt`). Each ran back-to-back on the same disposable KWin 6.8.4 session, synthetic native Wayland and XWayland windows, and registered shortcut. The workstation's host session reported Fedora 45, NVIDIA OpenGL ES on the RTX 3070 Ti with driver 620.73.04, and SELinux enforcing. The timed tests used the two virtual 60 Hz outputs (`Virtual-0` at 1800 × 1125 / 1× and `Virtual-1` at 1440 × 900 / 1.25×, plus live 1.7× scaling at 1059 × 662). GPUI selected the RTX 3070 Ti through Vulkan (without probing OpenGL/EGL when Vulkan succeeds). Qt Quick used EGL/OpenGL.
 
-| First nonempty buffer | 3b63eb6 GPUI | Updated GPUI | Retained Qt |
+| Shortcut / launch to first nonempty buffer | Previous GPUI (`0c2b645`) | Updated GPUI | Retained Qt |
 | --- | ---: | ---: | ---: |
-| Warm 1×, median / p95, 20 opens | 42.9 / 45.1 ms | **31.1 / 33.4 ms** | 5.9 / 6.1 ms |
-| Warm 1.25×, median / p95, 20 opens | 95.7 / 100.7 ms | **35.7 / 38.7 ms** | 6.3 / 6.5 ms |
-| First daemon shortcut at 1× / 1.25×, one run per scale | 50.4 / 66.6 ms | 39.9 / 42.1 ms | 69.1 / 77.4 ms |
-| Process-cold `--switcher` at 1× / 1.25×, median of three per scale | 289.6 / 328.2 ms | 290.9 / 314.9 ms | 380.0 / 407.3 ms |
+| Warm 1×, median / p95, 20 opens | 22.88 / 25.32 ms | **2.73 / 3.51 ms** | 5.46 / 55.68 ms |
+| Warm 1.25×, median / p95, 20 opens | 27.33 / 31.29 ms | **3.03 / 8.83 ms** | 5.86 / 6.33 ms |
+| Warm 1.7×, median / p95, 20 opens | 26.56 / 27.78 ms | **3.00 / 3.51 ms** | 5.80 / 6.72 ms |
+| Warm cross-output alternating (1× ↔ 1.25×), median / p95, 20 opens | 23.56 / 25.55 ms | **2.73 / 2.94 ms** | 5.90 / 6.22 ms |
+| First daemon shortcut at 1× / 1.25× / 1.7× | 33.50 / 41.15 / 42.21 ms | **6.88 / 9.98 / 10.17 ms** | 66.76 / 76.03 / 75.53 ms |
+| Process-cold `--switcher` at 1× / 1.25×, median of 5 per scale | 307.8 / 320.6 ms | **247.8 / 267.2 ms** | 391.6 / 392.5 ms |
+| Warm daemon `--settings`, median / p95 (5 opens) | 78.2 / 171.9 ms | **72.5 / 87.1 ms** | 167.8 ms (first open) |
+| Process-cold `--settings`, median of 3 | 315.3 ms | **256.1 ms** | 379.6 ms |
 
-These runs used Wayland protocol logging. The start was key delivery through KWin's authorized virtual input or, for a cold launch, the time immediately before process execution. The end was the first buffer-bearing commit of the keyboard-exclusive layer. Daemon tests waited for KWin and catalog discovery and GPU initialization. The process-cold runs reused the workstation's existing filesystem and driver caches. GPUI's built-in first-frame marker precedes surface submission. Qt records its marker on `frameSwapped`. The protocol boundary gives all three builds the same comparison point.
+These runs used Wayland protocol logging (`WAYLAND_DEBUG=client`). The start was key delivery through KWin's authorized virtual input or, for a cold launch, the timestamp immediately before process execution. The end was the first buffer-bearing commit of the keyboard-exclusive layer (or `xdg_toplevel` for Settings). Daemon tests waited for KWin, catalog discovery, and GPU warmup. GPUI's internal `first_frame_us` markers across all 20 warm opens per mode showed **1.72 / 2.00 ms** at 1×, **1.81 / 2.20 ms** at 1.25×, **1.82 / 2.13 ms** at 1.7×, and **1.72 / 1.88 ms** cross-output (vs 13.57–16.02 ms median previously and 5.01–5.53 ms in Qt).
 
-KWin's installed **Scale** effect was active during the entrance of the original layer type. With a pipeline-cache prototype at 1×, the panel began to appear after 23–35 ms and reached its final captured color after 218–228 ms across four opens. Unloading the candidate effects in the private session made the same build reach full opacity at its first sampled frame, after 26–41 ms. With the effects loaded, the switcher and its click shields now request KWin's utility surface type. Four sampled openings with that type reached full opacity after 31–40 ms in the scope-only build. The normal Settings window still triggered Scale in the same run. [KWin layer types](https://raw.githubusercontent.com/KDE/kwin/Plasma/6.8/src/layershellv1window.cpp) · [KWin Scale effect](https://raw.githubusercontent.com/KDE/kwin/Plasma/6.8/src/plugins/scale/package/contents/code/main.js)
+KWin's installed **Scale** effect was active during the entrance of the original layer type. The switcher and its click shields request KWin's `utility` layer scope so the overlay appears immediately at full opacity while ordinary Settings windows still animate normally. [KWin layer types](https://raw.githubusercontent.com/KDE/kwin/Plasma/6.8/src/layershellv1window.cpp) · [KWin Scale effect](https://raw.githubusercontent.com/KDE/kwin/Plasma/6.8/src/plugins/scale/package/contents/code/main.js)
 
-| Warm shortcut to first buffer, median | 1× | 1.25× |
+| Optimization progression (warm shortcut → first buffer, median) | 1× | 1.25× |
 | --- | ---: | ---: |
-| Baseline | 42.9 ms | 95.7 ms |
-| Utility type | 42.8 ms | 94.0 ms |
-| Utility type and shared GPU pipelines | 32.5 ms | 83.0 ms |
-| Also defer swapchain configuration until the first draw | 31.1 ms | 35.7 ms |
+| `3b63eb6` baseline GPUI | 42.9 ms | 95.7 ms |
+| Utility scope + shared GPU pipelines + deferred swapchain (`0c2b645`, re-measured) | 22.9 ms | 27.3 ms |
+| + Pooled layer-shell surface/renderer, immediate commit flush, immediate pipe push, Vulkan-first init & font warmup | **2.73 ms** | **3.03 ms** |
 
-Each intermediate build used 20 warm opens per scale. Client preparation reached the layer request in about 1.5 ms in both GPUI editions. Pipeline creation was repeated on each open in the baseline. The new renderer shares those immutable objects on the existing device. On the fractional output, KWin delivered initial scale changes before the first layer configure. Deferring the swapchain let GPUI use the settled logical size and scale for the first draw. At 1.25×, the final warm medians for layer request to empty commit, empty commit to configure, and configure to first buffer were 6.5, 7.2 and 20.7 ms. The daemon prepares the GPU device and bounded icon assets ahead of the shortcut. Each dismissal releases the keyboard role, Wayland surface, and swapchain.
+Pooling the `wl_surface`, `wp_viewport`, `wp_fractional_scale_v1`, and `WgpuRenderer` (while still destroying `zwlr_layer_surface_v1` and attaching a null buffer on dismiss) eliminated repeated `vkCreateWaylandSurfaceKHR`, `get_capabilities` registry/dmabuf roundtrips, `vkCreateSwapchainKHR`, and glyph/icon atlas uploads. Warm phase medians at 1.25× dropped from 0.99 / 6.67 / 6.63 / 13.40 ms (`key→role`, `role→commit`, `commit→configure`, `configure→buffer`) to **0.97 / 0.05 / 1.14 / 0.84 ms**. Pre-sizing the warmup swapchain to the active display's physical pixels and pre-resolving UI font faces during daemon idle reduced even the first daemon shortcut from 33.5–41.2 ms down to **6.88–9.98 ms**. Probing Vulkan before falling back to OpenGL cut cold `--switcher` startup by 17–20% and avoided loading EGL/GL libraries into resident memory. Thin LTO and symbol stripping reduced the GPUI release binary from **41 MiB to 28 MiB** (-31.7%).
 
-| Input-to-buffer measurement, 1× / 1.25× | 3b63eb6 GPUI | Updated GPUI | Retained Qt |
+| Interaction, activation & binary size | Previous GPUI (`0c2b645`) | Updated GPUI | Retained Qt |
 | --- | ---: | ---: | ---: |
-| Isolated arrow to next buffer, median of 32 arrows per scale | 1.66 / 1.60 ms | 1.68 / 1.63 ms | 1.87 / 1.91 ms |
-| Isolated arrow to next buffer, p95 | 1.77 / 1.71 ms | 1.81 / 1.73 ms | 1.93 / 2.18 ms |
-| 60 Hz arrow burst, buffer interval median | 16.89 / 16.91 ms | 16.87 / 16.89 ms | 16.68 / 16.63 ms |
-| 60 Hz arrow burst, buffer interval p95 | 17.45 / 17.83 ms | 17.68 / 17.60 ms | 17.70 / 17.83 ms |
+| 60 Hz arrow burst highlight, median / p95 (60 keys) | 9.48 / 12.53 ms | **0.77 / 2.50 ms** | 12.37 / 14.72 ms |
+| 60 Hz arrow burst frame gap, median / p95 | 16.66 / 17.03 ms | **16.73 / 17.05 ms** | 16.71 / 17.02 ms |
+| Typed search highlight, median / p95 (20 keys) | 1.24 / 2.43 ms | **1.22 / 1.56 ms** | 1.06 / 10.58 ms |
+| Exact local XWayland focus, median / p95 (6 runs) | 4.08 / 5.37 ms | **1.55 / 1.90 ms** | 2.88 / 3.09 ms |
+| Exact remote Wayland focus, median / p95 (6 runs) | 4.70 / 4.93 ms | **1.95 / 2.20 ms** | 14.97 / 15.44 ms |
+| Release binary size (frontend + companion) | 41 + 1.4 MiB | **28 + 1.4 MiB** | 1.2 MiB |
 
-The arrow measurements used the next buffer-bearing commit of the open overlay. Each window produced 59–60 measured gaps during the 60-key burst. Four additional captures per scale sampled KWin's composed image alongside buffer traces. The first changed sample showed the panel's final color in each run, with upper bounds of 28–46 ms at 1× and 29–47 ms at 1.25× from the shortcut. Polling KWin for a screenshot can influence render scheduling. The virtual session leaves physical scanout latency unmeasured.
-
-| Activation and idle, 1× / 1.25× | 3b63eb6 GPUI | Updated GPUI | Retained Qt |
+| Memory lifecycle (combined PSS / Private_Dirty from `smaps_rollup`) | Previous GPUI (`0c2b645`) | Updated GPUI | Retained Qt |
 | --- | ---: | ---: | ---: |
-| Exact local XWayland focus, median | 9.0 / 9.2 ms | 8.5 / 8.6 ms | 3.1 / 3.1 ms |
-| Exact remote Wayland focus, median | 9.2 / 9.0 ms | 9.3 / 9.5 ms | 14.3 / 15.6 ms |
-| Idle CPU ticks over 15 seconds | 2 / 0 | 0 / 0 | 0 / 0 |
-| Idle proportional resident memory | 101.7 / 101.4 MiB | 98.4 / 98.8 MiB | 104.6 / 106.3 MiB |
+| Fresh idle daemon (post-warmup) | 90.1 / 55.0 MiB | **80.4 / 43.8 MiB** | 69.5 / 60.7 MiB |
+| Switcher open (20th open) | 103.0 / 59.2 MiB | **89.2 / 47.3 MiB** | 105.5 / 92.0 MiB |
+| Idle after 20 switcher opens | 99.0 / 59.2 MiB | **85.2 / 47.3 MiB** | 101.5 / 92.1 MiB |
+| Settings open (after browsing tabs) | 110.9 / 66.3 MiB | **103.6 / 53.6 MiB** | 106.9 / 97.2 MiB |
+| Idle after closing Settings (`malloc_trim(0)`) | 110.9 / 66.3 MiB | **101.2 / 51.1 MiB** | 106.9 / 97.2 MiB |
+| Idle CPU ticks over 15 s (post-Settings, 100 Hz) | 0 | 1 | 0 |
 
-Activation measures six selections at each scale from the controller accepting the selection to KWin confirming focus on the exact requested window. The remote native target also required a desktop change. Idle figures include the GPUI frontend and companion together or the single Qt process.
+Memory figures sum the GPUI frontend and companion processes together (or the single Qt process). Trimming initial per-surface GPU instance buffers from 2 MiB to 256 KiB, avoiding eager OpenGL/EGL loading, and calling `malloc_trim(0)` after Settings closes lowered combined Private_Dirty memory by **11.2–15.2 MiB** versus the previous GPUI build and by **44–46 MiB** versus the retained Qt build across steady-state usage. The virtual session leaves physical scanout latency unmeasured.
 
 ### Preview captures
 

@@ -45,7 +45,7 @@ build/linux/desktop-collections --switcher
 
 Use **Collections** to set names, order, desktops, and the optional switcher display. Use **Applications** to assign desktop entries, set Quick Access or Search Only, hide an app, choose a New Window action, or override its name. **Switcher** holds display, sizing and local activity preferences. **Shortcuts** enables bindings and accepts a single key with modifiers per action.
 
-KWin's shared desktop mode applies the default desktop across outputs. With independent desktops enabled in Plasma, a collection can override the native desktop on each connected output. The switcher opens on the preferred display, the previously focused window's display, or the primary display. Display overrides are keyed by KWin output name, and native desktops are keyed by UUID. Use Plasma's Virtual Desktops settings to create and remove native desktops. Use **Restore** to reapply a collection after manual desktop changes.
+KWin's shared desktop mode applies the default desktop across outputs. With independent desktops enabled in Plasma, a collection can override the native desktop on each connected output. The switcher opens on the preferred display, the previously focused window's display, or the primary display. Display overrides are keyed by KWin output name, and native desktops are keyed by UUID. When **Automatically Manage Virtual Desktops** is enabled (default), adding or removing collections creates or removes KWin virtual desktops via `org_kde_plasma_virtual_desktop_management`; you can also match desktops, reset assignments, or open Plasma's Virtual Desktops settings directly. Use **Restore** to reapply a collection after manual desktop changes.
 
 ## Per-user setup and rollback
 
@@ -57,7 +57,7 @@ python3 linux/setup.py shortcuts on
 python3 linux/setup.py autostart on
 ```
 
-Shortcut registration and startup at login are separate opt-ins. The default switcher shortcut is **Ctrl+Meta+Tab**. KDE retains its own **Alt+Tab** binding. The collection shortcuts use **Ctrl+Meta** with **F5/F6** for previous/next, **Home** for Restore, **End** for Settings, and **1–9, 0** for direct selection. A conflicting key can be changed in Desktop Collections or Plasma's Shortcuts settings.
+Shortcut registration and startup at login are separate opt-ins. The default switcher shortcut is **Meta+Tab**. KDE retains its own **Alt+Tab** binding. The collection shortcuts use **Ctrl+Meta** with **F5/F6** for previous/next, **Home** for Restore, **Up** for Settings, and **1–9, 0** for direct selection. A conflicting KDE binding (such as KWin's default `Meta+Tab` or `Ctrl+Meta+Up`) is reported inline rather than overwritten and can be freed in Plasma's Shortcuts settings or rebound in Desktop Collections.
 
 Optional handler groups can be enabled individually after configuring routing targets in **Links**.
 
