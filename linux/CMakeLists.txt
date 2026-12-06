@@ -23,6 +23,7 @@ target_include_directories(collections-model PUBLIC src)
 
 add_library(collections-kwin STATIC src/kwin.cpp)
 qt6_generate_wayland_protocol_client_sources(collections-kwin FILES
+    "${PLASMA_WAYLAND_PROTOCOLS_DIR}/kde-output-device-v2.xml"
     "${PLASMA_WAYLAND_PROTOCOLS_DIR}/plasma-window-management.xml"
     "${PLASMA_WAYLAND_PROTOCOLS_DIR}/org-kde-plasma-virtual-desktop.xml"
 )
@@ -30,7 +31,8 @@ target_link_libraries(collections-kwin PUBLIC collections-model Qt6::Gui Qt6::DB
     PRIVATE Qt6::WaylandClient PkgConfig::Wayland)
 
 qt_add_executable(desktop-collections
-    src/main.cpp src/controller.cpp src/controller_activation.cpp src/controller_settings.cpp
+    src/main.cpp src/controller.cpp src/controller_activation.cpp src/controller_presentation.cpp src/controller_settings.cpp
+    src/presentation_pipe.cpp
     src/applications.cpp src/shortcuts.cpp
 )
 target_link_libraries(desktop-collections PRIVATE

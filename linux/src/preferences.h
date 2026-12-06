@@ -2,6 +2,7 @@
 
 #include "model.h"
 #include <QJsonObject>
+#include <QDate>
 #include <QThreadPool>
 
 namespace dc {
@@ -36,6 +37,11 @@ public:
     QJsonObject json() const;
     int count(const QString &app) const;
     int maximum() const;
+    qint64 lastUsed(const QString &app) const;
+    qint64 lastActivation() const { return last; }
+    int total() const { return activations; }
+    int tracked() const { return counts.size(); }
+    int activity(const QDate &date) const { return days.value(date); }
     void record(const QString &app);
     void clear();
     void remove(const QString &app);
@@ -44,6 +50,10 @@ private:
     QString key(const QString &app) const;
     QString salt;
     QHash<QString, int> counts;
+    QHash<QString, qint64> timestamps;
+    QHash<QDate, int> days;
+    qint64 last = 0;
+    int activations = 0;
 };
 
 }

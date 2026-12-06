@@ -1,4 +1,5 @@
 #include "kwin.h"
+#include "qwayland-kde-output-device-v2.h"
 #include "qwayland-org-kde-plasma-virtual-desktop.h"
 #include "qwayland-plasma-window-management.h"
 
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <map>
+#include <vector>
 #include <wayland-client.h>
 
 namespace dc {
@@ -28,6 +30,8 @@ using WindowProtocol = QtWayland::org_kde_plasma_window;
 using WindowManagerProtocol = QtWayland::org_kde_plasma_window_management;
 using DesktopProtocol = QtWayland::org_kde_plasma_virtual_desktop;
 using DesktopManagerProtocol = QtWayland::org_kde_plasma_virtual_desktop_management;
+using OutputRegistryProtocol = QtWayland::kde_output_device_registry_v2;
+using OutputProtocol = QtWayland::kde_output_device_v2;
 
 QString windowOutput(const QRect &geometry)
 {
@@ -226,6 +230,42 @@ struct KWin::Private {
         void org_kde_plasma_virtual_desktop_management_done() override { owner.schedule(); }
     };
 
+    struct Output : OutputProtocol {
+        Private &owner;
+        QString name;
+        double scale = 1.0;
+        bool removed = false;
+
+        Output(Private &owner, struct ::kde_output_device_v2 *device)
+            : OutputProtocol(device), owner(owner) {}
+        ~Output() override { release(); }
+
+        void kde_output_device_v2_name(const QString &value) override { name = value; }
+        void kde_output_device_v2_scale(wl_fixed_t value) override { scale = wl_fixed_to_double(value); }
+        void kde_output_device_v2_mode(struct ::kde_output_device_mode_v2 *mode) override
+        {
+            // Version 21 mode objects have no release request. The client only
+            // needs the output scale, so discard the local mode proxy.
+            ::kde_output_device_mode_v2_destroy(mode);
+        }
+        void kde_output_device_v2_done() override { owner.schedule(); }
+        void kde_output_device_v2_removed() override
+        {
+            removed = true;
+            owner.schedule();
+        }
+    };
+
+    struct OutputRegistry : OutputRegistryProtocol {
+        Private &owner;
+        explicit OutputRegistry(Private &owner) : owner(owner) {}
+
+        void kde_output_device_registry_v2_output(struct ::kde_output_device_v2 *output) override
+        {
+            owner.outputs.push_back(std::make_unique<Output>(owner, output));
+        }
+    };
+
     KWin &q;
     QTimer notify;
     wl_display *display = nullptr;
@@ -234,8 +274,10 @@ struct KWin::Private {
     std::unique_ptr<QSocketNotifier> writeWatcher;
     WindowManager windowManager{*this};
     DesktopManager desktopManager{*this};
+    OutputRegistry outputRegistry{*this};
     std::map<QString, std::unique_ptr<WindowProxy>> windows;
     std::map<QString, std::unique_ptr<DesktopProxy>> desktops;
+    std::vector<std::unique_ptr<Output>> outputs;
     QSet<QString> removedDesktops;
     QHash<QString, QString> desktopByOutput;
     KConfigWatcher::Ptr configWatcher;
@@ -255,6 +297,7 @@ struct KWin::Private {
         notify.setSingleShot(true);
         QObject::connect(&notify, &QTimer::timeout, &q, [this] {
             std::erase_if(windows, [](const auto &entry) { return entry.second->removed; });
+            std::erase_if(outputs, [](const auto &entry) { return entry->removed; });
             for (const auto &id : std::as_const(removedDesktops)) {
                 desktops.erase(id);
             }
@@ -307,6 +350,8 @@ struct KWin::Private {
                 } else if (iface == QByteArrayView(DesktopManagerProtocol::interface()->name) && version >= 2) {
                     self.desktopGlobal = name;
                     self.desktopManager.init(registry, name, std::min(version, 4u));
+                } else if (iface == QByteArrayView(OutputRegistryProtocol::interface()->name) && version >= 21) {
+                    self.outputRegistry.init(registry, name, 21);
                 }
                 self.schedule();
             },
@@ -354,6 +399,11 @@ struct KWin::Private {
         if (display) {
             windows.clear();
             desktops.clear();
+            outputs.clear();
+            if (outputRegistry.isInitialized()) {
+                outputRegistry.stop();
+                ::kde_output_device_registry_v2_destroy(outputRegistry.object());
+            }
             if (windowManager.isInitialized()) {
                 ::org_kde_plasma_window_management_destroy(windowManager.object());
             }
@@ -454,6 +504,11 @@ Workspace KWin::workspace() const
         }
     }
     workspace.legacyDesktop = d->legacy;
+    for (const auto &output : d->outputs) {
+        if (!output->name.isEmpty() && output->scale > 0) {
+            workspace.outputScales.insert(output->name, output->scale);
+        }
+    }
     workspace.activity = d->activity;
     workspace.independentOutputs = d->independent && d->desktopGlobal && d->desktopManager.version() >= 4;
     return workspace;
@@ -519,6 +574,14 @@ bool KWin::focus(const QString &id)
     found->second->set_state(WindowManagerProtocol::state_active, WindowManagerProtocol::state_active);
     d->flush();
     return true;
+}
+
+bool KWin::focusSettingsWindow(qint64 pid)
+{
+    const auto window = std::ranges::find_if(d->windows, [pid](const auto &entry) {
+        return entry.second->state.pid == pid && entry.second->state.appId == desktopFileId && entry.second->ready();
+    });
+    return window != d->windows.end() && focus(window->first);
 }
 
 bool KWin::move(const QString &id, const QString &desktop)

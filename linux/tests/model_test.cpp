@@ -250,6 +250,31 @@ private slots:
         QCOMPARE(dc::usageScale(0, 0, 0.8, 1.25), 1.0);
     }
 
+    void migratesUsageWithoutInventingDates() {
+        dc::Usage source;
+        source.load({});
+        source.record(editorId);
+        auto legacy = source.json();
+        legacy.remove("lastUsed");
+        legacy.remove("lastActivation");
+        legacy.remove("days");
+        legacy.remove("activations");
+        dc::Usage restored;
+        restored.load(legacy);
+        QCOMPARE(restored.count(editorId), 1);
+        QCOMPARE(restored.total(), 1);
+        QCOMPARE(restored.lastUsed(editorId), 0);
+        QCOMPARE(restored.activity(QDate::currentDate()), 0);
+        restored.record(editorId);
+        source.load(restored.json());
+        QCOMPARE(source.total(), 2);
+        QCOMPARE(source.activity(QDate::currentDate()), 1);
+        QVERIFY(source.lastUsed(editorId) > 0);
+        source.clear();
+        QCOMPARE(source.total(), 0);
+        QCOMPARE(source.activity(QDate::currentDate()), 0);
+    }
+
     void roundTripsCollectionAssignmentsAndShortcuts() {
         auto prefs = preferences();
         prefs.collections[0].desktopsByOutput.insert("DP-2", "two");

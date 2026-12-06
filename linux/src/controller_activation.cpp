@@ -65,7 +65,7 @@ void Controller::startActivation(const Item &item, const QUrl &payload, bool lin
     }
 
     operation = request;
-    if (activation.kind != ActivationKind::Focus && visible && overlay->isActive()) {
+    if (activation.kind != ActivationKind::Focus && visible && overlay && overlay->isActive()) {
         const quint32 serial = KWaylandExtras::lastInputSerial(overlay);
         if (serial != 0) {
             operation->phase = Phase::Token;
@@ -112,7 +112,7 @@ void Controller::sendDesktops()
     }
     pendingTimer.start(switchTimeout);
     const auto serial = request.serial;
-    QTimer::singleShot(0, this, [this, serial] {
+    afterPresentation([this, serial] {
         if (!operation || operation->serial != serial || operation->phase != Phase::Preparing) {
             return;
         }

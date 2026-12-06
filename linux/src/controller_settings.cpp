@@ -2,8 +2,11 @@
 #include "links.h"
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QDir>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QLocale>
 #include <QScreen>
 #include <algorithm>
 
@@ -53,7 +56,9 @@ QVariantList Controller::outputs() const
         const auto desktop = work.visibleDesktops.value(id);
         if (!desktop.isEmpty()) {
             result.append(QVariantMap{{"id", id}, {"name", id}, {"desktop", work.desktopName(desktop)},
-                {"scale", screen->devicePixelRatio()}});
+                {"desktopId", desktop}, {"scale", work.outputScales.value(id)},
+                {"width", screen->geometry().width()}, {"height", screen->geometry().height()},
+                {"primary", screen == QGuiApplication::primaryScreen()}});
         }
     }
     return result;
@@ -89,6 +94,101 @@ QVariantMap Controller::options() const
         {"shortcutsEnabled", prefs.shortcutsEnabled}, {"browserFamily", prefs.browserFamily},
         {"browserFallback", prefs.browserFallback}, {"sanitize", prefs.sanitize}, {"usageMin", prefs.usageMin},
         {"usageMax", prefs.usageMax}, {"iconMin", prefs.iconMin}, {"iconMax", prefs.iconMax}};
+}
+
+QVariantMap Controller::settingsState() const
+{
+    auto applications = apps();
+    QVariantList used;
+    const auto dateString = [](qint64 value, const QString &format) {
+        return value > 0 ? QLocale().toString(QDateTime::fromMSecsSinceEpoch(value), format) : QString();
+    };
+    for (auto &row : applications) {
+        auto app = row.toMap();
+        const auto id = app.value("id").toString();
+        const auto rule = appRule(id);
+        const auto count = rule.value("usage").toInt();
+        if (count > 0) {
+            used.append(QVariantMap{{"id", id}, {"name", app.value("name")}, {"count", count},
+                {"date", dateString(usage.lastUsed(id), QStringLiteral("d MMM"))}});
+        }
+        app.insert("rule", rule);
+        app.insert("configured", prefs.apps.contains(id));
+        row = app;
+    }
+    std::stable_sort(used.begin(), used.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value("count").toInt() > b.toMap().value("count").toInt();
+    });
+    QVariantList recent;
+    const auto today = QDate::currentDate();
+    for (int day = -6; day <= 0; ++day) {
+        const auto date = today.addDays(day);
+        recent.append(QVariantMap{{"name", QLocale().toString(date, QStringLiteral("ddd"))},
+            {"date", QLocale().toString(date, QStringLiteral("d MMM"))}, {"count", usage.activity(date)}});
+    }
+    auto fields = shortcutFields();
+    const auto defaults = defaultShortcuts();
+    for (auto &field : fields) {
+        auto entry = field.toMap();
+        entry.insert("default", defaults.value(entry.value("id").toString()));
+        field = entry;
+    }
+    return {{"collections", collections()}, {"desktops", desktops()}, {"outputs", outputs()},
+        {"apps", applications}, {"shortcuts", fields}, {"links", appLinks()}, {"options", options()},
+        {"active", prefs.active}, {"configPath", configPath()}, {"notice", notice()},
+        {"ready", ready()}, {"independent", independentOutputs()}, {"outOfSync", outOfSync()},
+        {"usage", QVariantMap{{"total", usage.total()}, {"tracked", usage.tracked()}, {"apps", used},
+            {"last", dateString(usage.lastActivation(), QStringLiteral("d MMM yyyy 'at' HH:mm"))}, {"recent", recent}}}};
+}
+
+QVariantMap Controller::diagnostics() const
+{
+    QVariantList windows;
+    const auto active = kwin.activeWindow();
+    for (const auto &window : running.windows) {
+        windows.append(QVariantMap{{"id", window.id}, {"app", running.appForWindow.value(window.id)},
+            {"title", window.title}, {"output", window.output}, {"desktops", window.desktops},
+            {"activities", QStringList(window.activities.begin(), window.activities.end())},
+            {"active", active.id == window.id}, {"movable", window.movable},
+            {"sticky", window.sticky}, {"minimized", window.minimized}});
+    }
+    return {{"ready", kwin.ready()}, {"activity", work.activity}, {"independent", independentOutputs()},
+        {"active", active.id}, {"desktops", desktops()}, {"outputs", outputs()}, {"windows", windows},
+        {"collection", activeName()}, {"outOfSync", outOfSync()}};
+}
+
+void Controller::refreshApplications()
+{
+    applications.refresh();
+}
+
+void Controller::assignApps(const QStringList &apps, const QStringList &collections, bool quick, bool searchOnly)
+{
+    for (const auto &app : apps) {
+        if (!canEditApp(app)) {
+            continue;
+        }
+        auto &rule = prefs.apps[app];
+        rule.quick |= quick;
+        rule.searchOnly |= searchOnly;
+        for (const auto &id : collections) {
+            if (findCollection(prefs, id)) {
+                rule.collections.insert(id);
+            }
+        }
+    }
+    changedPreferences();
+}
+
+void Controller::resetOptions()
+{
+    auto json = preferencesJson(prefs);
+    for (const auto &key : {"quickMode", "groupWindows", "searchAll", "applyWhileBrowsing", "reopen",
+                           "adaptive", "fit", "track", "connectDuplicates", "usageMin", "usageMax", "iconMin", "iconMax"}) {
+        json.remove(QString::fromLatin1(key));
+    }
+    prefs = parsePreferences(json);
+    changedPreferences();
 }
 
 void Controller::addCollection()

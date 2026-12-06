@@ -8,6 +8,7 @@
 #include <QQueue>
 #include <QTimer>
 #include <QVariantMap>
+#include <functional>
 
 class QQuickWindow;
 class QScreen;
@@ -41,6 +42,20 @@ public:
     Controller(const QString &directory, bool metrics, const QString &capture, QObject *parent = nullptr);
     ~Controller() override;
     void setWindows(QQuickWindow *overlay, QQuickWindow *settings);
+    void useExternalPresentation();
+    QVariantMap presentation() const;
+    QVariantMap overlayState(bool includeRows) const;
+    QVariantMap settingsState() const;
+    QVariantMap diagnostics() const;
+    void presentationFocus(qint64 session, bool active);
+    void presentationClosed(qint64 session);
+    void presentationKey(const QString &key, Qt::KeyboardModifiers modifiers, const QString &text, qint64 received);
+    void presentationModifiers(Qt::KeyboardModifiers modifiers);
+    void presentationWheel(int delta);
+    void refreshApplications();
+    void assignApps(const QStringList &apps, const QStringList &collections, bool quick, bool searchOnly);
+    void resetOptions();
+    void focusExternalSettings(qint64 pid);
 
     QVariantList rows() const { return viewRows; }
     QVariantMap selection() const;
@@ -49,6 +64,7 @@ public:
     int selectedIndex() const { return selected.index; }
     bool shown() const { return visible; }
     bool ready() const;
+    bool canPresent() const { return ready() && !kwin.locked(); }
     QString notice() const { return message; }
     QVariantList collections() const;
     QVariantList desktops() const;
@@ -100,6 +116,7 @@ signals:
     void noticeChanged();
     void settingsChanged();
     void actionFailed(const QString &message);
+    void settingsRequested(const QString &token);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -143,6 +160,10 @@ private:
     void setNotice(const QString &notice);
     void setVisible(bool visible);
     void hideShields();
+    void openShields(QScreen *screen);
+    void waitForOverlayFocus();
+    void afterPresentation(std::function<void()> action);
+    void focusChanged(bool active);
     void shortcut(const QString &id);
     bool keyPress(int key, Qt::KeyboardModifiers modifiers, const QString &text);
     void markHighlight();
@@ -179,6 +200,7 @@ private:
     QPointer<QScreen> overlayOutput;
     QPointer<QQuickWindow> settings;
     QList<QWindow *> shields;
+    QList<std::function<void()>> afterClose;
     QTimer pendingTimer;
     QTimer preferenceTimer;
     QTimer usageTimer;
@@ -193,6 +215,8 @@ private:
     QQueue<QString> queuedLinks;
     QString capturePath;
     bool metrics = false;
+    bool externalPresentation = false;
+    bool awaitingPresentationClose = false;
     bool visible = false;
     bool focused = false;
     bool wantSwitcher = false;
@@ -212,6 +236,8 @@ private:
     qint64 inputStarted = 0;
     qint64 highlightStarted = 0;
     qint64 prevFrame = 0;
+    qint64 settingsFocusPid = 0;
+    qint64 settingsFocusUntil = 0;
 };
 
 }

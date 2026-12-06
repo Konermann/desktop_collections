@@ -64,7 +64,28 @@ QVariantMap itemMap(const Item &item, const Preferences &prefs, const Usage &usa
         {"collection", item.collection}, {"suggested", item.suggested}, {"canMove", item.canMove},
         {"running", item.running}, {"local", item.local}, {"allDesktops", item.allDesktops},
         {"canLaunch", item.canLaunch}, {"quick", item.quick && prefs.connectDuplicates},
+        {"perCollection", item.perCollection},
         {"scale", prefs.adaptive && prefs.track ? usageScale(usage.count(item.app), maximum, prefs.usageMin, prefs.usageMax) : 1}};
+}
+
+QString compactLocation(const Window &window, const QStringList &outputs, const Workspace &work, const QString &target = {})
+{
+    const auto index = outputs.indexOf(window.output);
+    auto label = index >= 0 ? QStringLiteral("M%1").arg(index + 1) : QString();
+    if (window.sticky && target.isEmpty()) {
+        return label.isEmpty() ? QStringLiteral("All Desktops") : label + QStringLiteral(" · All Desktops");
+    }
+    const auto ids = target.isEmpty() ? window.desktops : QStringList{target};
+    for (const auto &id : ids) {
+        const auto desk = std::ranges::find(work.desktops, id, &Desktop::id);
+        if (desk != work.desktops.end()) {
+            if (!label.isEmpty()) {
+                label += QLatin1Char(' ');
+            }
+            label += QStringLiteral("D%1").arg(desk - work.desktops.begin() + 1);
+        }
+    }
+    return label;
 }
 }
 
@@ -142,16 +163,7 @@ void Controller::setWindows(QQuickWindow *switcher, QQuickWindow *window)
     overlay->installEventFilter(this);
     overlay->setPersistentGraphics(true);
     overlay->setPersistentSceneGraph(true);
-    connect(overlay, &QWindow::activeChanged, this, [this] {
-        if (!visible) {
-            return;
-        }
-        if (overlay->isActive()) {
-            focused = true;
-        } else if (focused && (!operation || operation->phase != Phase::Token)) {
-            cancel(false);
-        }
-    });
+    connect(overlay, &QWindow::activeChanged, this, [this] { focusChanged(overlay->isActive()); });
     connect(overlay, &QWindow::visibleChanged, this, [this](bool shown) {
         if (!shown && visible) {
             cancel(false);
@@ -210,6 +222,9 @@ void Controller::rebuild()
     }
     Q_EMIT settingsChanged();
     continueOperation();
+    if (settingsFocusUntil > now()) {
+        focusExternalSettings(settingsFocusPid);
+    }
 
     if (ready() && !readyObserved) {
         readyObserved = true;
@@ -217,7 +232,7 @@ void Controller::rebuild()
             qInfo().noquote() << "dc ready windows" << running.windows.size() << "outputs" << work.visibleDesktops.size();
         }
     }
-    if (ready() && wantSwitcher && overlay) {
+    if (ready() && wantSwitcher && (overlay || externalPresentation)) {
         wantSwitcher = false;
         showSwitcher();
     }
@@ -228,6 +243,10 @@ void Controller::regenerateRows()
 {
     viewRows.clear();
     const auto maximum = usage.maximum();
+    QStringList outputIds;
+    for (const auto *screen : QGuiApplication::screens()) {
+        outputIds.append(screen->name());
+    }
     for (const auto &id : model.visibleRows(selected.row, selected.base)) {
         const auto *row = model.row(id);
         const auto items = id == selected.row ? selected.items : model.items(id, selected.base, {});
@@ -239,10 +258,44 @@ void Controller::regenerateRows()
                     mapped.insert("destination", target->name);
                 }
             }
+            if (item.local && !item.suggested.isEmpty()) {
+                mapped.insert("unexpected", true);
+            }
+            if (const auto window = running.windows.constFind(item.window); window != running.windows.cend()) {
+                mapped.insert("compactLocation", compactLocation(window.value(), outputIds, work));
+                if (!item.suggested.isEmpty()) {
+                    if (const auto *target = findCollection(prefs, item.moveCollection.isEmpty() ? item.collection : item.moveCollection)) {
+                        const auto desktop = targetDesktop(*target, work, window->output);
+                        if (!desktop.isEmpty()) {
+                            mapped.insert("compactSuggested", compactLocation(window.value(), outputIds, work, desktop));
+                        }
+                    }
+                }
+            }
             cards.append(mapped);
         }
+        QString position;
+        if (const auto *collection = findCollection(prefs, id)) {
+            QSet<QString> shown;
+            QStringList parts;
+            for (const auto *screen : QGuiApplication::screens()) {
+                const auto output = screen->name();
+                const auto desktop = targetDesktop(*collection, work, output);
+                if (!desktop.isEmpty() && !shown.contains(desktop)) {
+                    shown.insert(desktop);
+                    const auto desk = std::ranges::find(work.desktops, desktop, &Desktop::id);
+                    if (desk != work.desktops.end()) {
+                        parts.append(QStringLiteral("D%1").arg(desk - work.desktops.begin() + 1));
+                    }
+                }
+            }
+            position = QString::number(collectionIndex(prefs, id) + 1);
+            if (!parts.isEmpty()) {
+                position += QStringLiteral(" – ") + parts.join(QLatin1Char(' '));
+            }
+        }
         viewRows.append(QVariantMap{{"id", id}, {"label", row ? row->name : QStringLiteral("Quick Access")},
-            {"items", cards}, {"current", id == selected.row}, {"quick", id == quickRow}});
+            {"items", cards}, {"position", position}, {"current", id == selected.row}, {"quick", id == quickRow}});
     }
     Q_EMIT rowsChanged();
     Q_EMIT selectionChanged();
@@ -280,7 +333,9 @@ void Controller::showSettingsWithToken(const QString &token)
     if (visible) {
         cancel(false);
     }
-    if (settings) {
+    if (externalPresentation) {
+        Q_EMIT settingsRequested(token);
+    } else if (settings) {
         settings->show();
         settings->raise();
         if (!token.isEmpty()) {
@@ -313,7 +368,11 @@ void Controller::showSwitcher()
         }
         return;
     }
-    if (!ready() || !overlay || prefs.active.isEmpty()) {
+    if (awaitingPresentationClose) {
+        wantSwitcher = true;
+        return;
+    }
+    if (!ready() || (!overlay && !externalPresentation) || prefs.active.isEmpty()) {
         wantSwitcher = true;
         QTimer::singleShot(2000, this, [this] {
             if (wantSwitcher) {
@@ -363,6 +422,14 @@ void Controller::showSwitcher()
     focused = false;
     setNotice(QString());
     regenerateRows();
+    if (externalPresentation) {
+        overlayOutput = screen;
+        openShields(screen);
+        setVisible(true);
+        waitForOverlayFocus();
+        return;
+    }
+
     // A layer surface's output is fixed at creation time.
     if (overlayOutput != screen) {
         overlay->destroy();
@@ -371,6 +438,14 @@ void Controller::showSwitcher()
     overlay->setScreen(screen);
     overlay->resize(screen->size());
     setupLayer(overlay, screen, LayerShellQt::Window::KeyboardInteractivityExclusive);
+    openShields(screen);
+    setVisible(true);
+    overlay->show();
+    waitForOverlayFocus();
+}
+
+void Controller::openShields(QScreen *screen)
+{
     for (auto *other : QGuiApplication::screens()) {
         if (other != screen && work.visibleDesktops.contains(other->name())) {
             auto *shield = new ClickShield;
@@ -382,10 +457,12 @@ void Controller::showSwitcher()
             shield->show();
         }
     }
-    setVisible(true);
-    overlay->show();
-    QTimer::singleShot(750, this, [this, opened = openStarted] {
-        if (visible && openStarted == opened && !focused) {
+}
+
+void Controller::waitForOverlayFocus()
+{
+    QTimer::singleShot(750, this, [this, opened = lastOpened] {
+        if (visible && lastOpened == opened && !focused) {
             cancel(false);
             setNotice(QStringLiteral("KWin did not give the switcher keyboard focus."));
         }
@@ -417,14 +494,27 @@ void Controller::cancel(bool restore)
         operation.reset();
         pendingTimer.stop();
     }
+    awaitingPresentationClose = externalPresentation;
     setVisible(false);
-    overlay->hide();
+    if (overlay) {
+        overlay->hide();
+    }
     hideShields();
+    if (awaitingPresentationClose) {
+        const auto session = lastOpened;
+        QTimer::singleShot(750, this, [this, session] {
+            if (awaitingPresentationClose && session == lastOpened) {
+                afterClose.clear();
+                awaitingPresentationClose = false;
+                setNotice(QStringLiteral("The switcher did not confirm that its surface closed."));
+            }
+        });
+    }
     if (restore && kwin.ready() && !kwin.locked() && work.activity == previousActivity) {
         const auto origin = previous;
         const auto desktops = previousDesktops;
         const auto collection = previousCollection;
-        QTimer::singleShot(0, this, [this, origin, desktops, collection] {
+        afterPresentation([this, origin, desktops, collection] {
             if (!visible && work.activity == previousActivity) {
                 if (prefs.applyWhileBrowsing && !desktops.isEmpty()) {
                     kwin.applyDesktops(desktops);
@@ -436,7 +526,7 @@ void Controller::cancel(bool restore)
             }
         });
     }
-    QTimer::singleShot(0, this, &Controller::processLinks);
+    afterPresentation([this] { processLinks(); });
 }
 
 void Controller::screenRemoved()

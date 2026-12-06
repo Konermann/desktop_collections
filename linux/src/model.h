@@ -21,6 +21,7 @@ struct Desktop {
 struct Workspace {
     QList<Desktop> desktops;
     QHash<QString, QString> visibleDesktops;
+    QHash<QString, double> outputScales;
     QString legacyDesktop;
     QString activity;
     bool independentOutputs = false;

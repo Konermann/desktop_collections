@@ -20,6 +20,7 @@ public:
 
     bool applyDesktops(const QHash<QString, QString> &targets);
     bool focus(const QString &id);
+    bool focusSettingsWindow(qint64 pid);
     bool move(const QString &id, const QString &desktop);
     bool pin(const QString &id);
 

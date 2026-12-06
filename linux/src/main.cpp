@@ -1,4 +1,5 @@
 #include "controller.h"
+#include "presentation_pipe.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -16,6 +17,7 @@
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QUrl>
+#include <memory>
 
 namespace {
 const auto objectPath = QStringLiteral("/DesktopCollections");
@@ -96,7 +98,9 @@ int main(int argc, char **argv)
         {"quit", "Quit the existing instance."},
         {"route", "Handle a collection-aware link.", "url"},
         {"metrics", "Emit local timing samples and renderer information."},
-        {"capture-overlay", "Save the first overlay frame in a disposable test session.", "path"}
+        {"capture-overlay", "Save the first overlay frame in a disposable test session.", "path"},
+        {"frontend-pipe", "Run the platform service for the GPUI frontend."},
+        {"setup-program", "Use the given Desktop Collections setup program.", "path"}
     });
     parser.process(app);
     if (parser.isSet("metrics")) {
@@ -149,17 +153,24 @@ int main(int argc, char **argv)
         qCritical("Could not register the Desktop Collections session object.");
         return 2;
     }
-    QQuickStyle::setFallbackStyle(QStringLiteral("Fusion"));
-    QQmlApplicationEngine engine;
-    engine.addImageProvider(QStringLiteral("appicon"), new Icons);
-    engine.rootContext()->setContextProperty(QStringLiteral("dc"), &controller);
-    engine.loadFromModule(QStringLiteral("DesktopCollections"), QStringLiteral("Switcher"));
-    engine.loadFromModule(QStringLiteral("DesktopCollections"), QStringLiteral("Settings"));
-    const auto roots = engine.rootObjects();
-    if (roots.size() != 2 || !qobject_cast<QQuickWindow *>(roots[0]) || !qobject_cast<QQuickWindow *>(roots[1])) {
-        return 2;
+    std::unique_ptr<QQmlApplicationEngine> engine;
+    std::unique_ptr<dc::PresentationPipe> presentation;
+    if (parser.isSet("frontend-pipe")) {
+        presentation = std::make_unique<dc::PresentationPipe>(controller, parser.value("setup-program"),
+                                                             daemon && !open && !settings && !route);
+    } else {
+        QQuickStyle::setFallbackStyle(QStringLiteral("Fusion"));
+        engine = std::make_unique<QQmlApplicationEngine>();
+        engine->addImageProvider(QStringLiteral("appicon"), new Icons);
+        engine->rootContext()->setContextProperty(QStringLiteral("dc"), &controller);
+        engine->loadFromModule(QStringLiteral("DesktopCollections"), QStringLiteral("Switcher"));
+        engine->loadFromModule(QStringLiteral("DesktopCollections"), QStringLiteral("Settings"));
+        const auto roots = engine->rootObjects();
+        if (roots.size() != 2 || !qobject_cast<QQuickWindow *>(roots[0]) || !qobject_cast<QQuickWindow *>(roots[1])) {
+            return 2;
+        }
+        controller.setWindows(qobject_cast<QQuickWindow *>(roots[0]), qobject_cast<QQuickWindow *>(roots[1]));
     }
-    controller.setWindows(qobject_cast<QQuickWindow *>(roots[0]), qobject_cast<QQuickWindow *>(roots[1]));
 
     QMenu menu;
     menu.addAction(QStringLiteral("Open switcher"), &controller, &dc::Controller::showSwitcher);

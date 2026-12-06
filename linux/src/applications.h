@@ -15,6 +15,7 @@ public:
     explicit Applications(QObject *parent = nullptr);
     const QHash<QString, Application> &entries() const { return catalog.entries; }
     bool ready() const { return loaded; }
+    void refresh() { scan(); }
     QString newWindowAction(const QString &app, const QString &preferred) const;
     void launch(quint64 request, const QString &app, const QString &action, const QUrl &url, const QByteArray &startupId);
 

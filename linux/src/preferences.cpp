@@ -1,6 +1,7 @@
 #include "preferences.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -8,6 +9,7 @@
 #include <QSaveFile>
 #include <QUuid>
 #include <algorithm>
+#include <limits>
 
 namespace dc {
 namespace {
@@ -213,10 +215,28 @@ void Usage::load(const QJsonObject &object)
         return;
     }
     counts.clear();
+    timestamps.clear();
+    days.clear();
+    activations = 0;
     const auto saved = object.value("counts").toObject();
+    const auto times = object.value("lastUsed").toObject();
     for (auto it = saved.begin(); it != saved.end() && counts.size() < maxUsage; ++it) {
         if (it.key().size() == 64 && it.value().toInt() > 0) {
             counts.insert(it.key(), std::min(it.value().toInt(), 999));
+            activations += counts.value(it.key());
+            if (const auto time = times.value(it.key()).toInteger(); time > 0) {
+                timestamps.insert(it.key(), time);
+            }
+        }
+    }
+    activations = std::max(0, object.value("activations").toInt(activations));
+    last = std::max<qint64>(0, object.value("lastActivation").toInteger());
+    const auto history = object.value("days").toObject();
+    const auto today = QDate::currentDate();
+    for (auto it = history.begin(); it != history.end(); ++it) {
+        const auto day = QDate::fromString(it.key(), Qt::ISODate);
+        if (day.isValid() && day >= today.addDays(-30) && day <= today && it.value().toInt() > 0) {
+            days.insert(day, it.value().toInt());
         }
     }
 }
@@ -224,10 +244,19 @@ void Usage::load(const QJsonObject &object)
 QJsonObject Usage::json() const
 {
     QJsonObject saved;
+    QJsonObject times;
+    QJsonObject history;
     for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
         saved.insert(it.key(), it.value());
+        if (const auto time = timestamps.value(it.key()); time > 0) {
+            times.insert(it.key(), time);
+        }
     }
-    return {{"salt", salt}, {"counts", saved}};
+    for (auto it = days.cbegin(); it != days.cend(); ++it) {
+        history.insert(it.key().toString(Qt::ISODate), it.value());
+    }
+    return {{"salt", salt}, {"counts", saved}, {"lastUsed", times}, {"days", history},
+        {"lastActivation", last}, {"activations", activations}};
 }
 
 QString Usage::key(const QString &app) const
@@ -240,6 +269,11 @@ int Usage::count(const QString &app) const
     return counts.value(key(app));
 }
 
+qint64 Usage::lastUsed(const QString &app) const
+{
+    return timestamps.value(key(app));
+}
+
 int Usage::maximum() const
 {
     return counts.isEmpty() ? 0 : *std::max_element(counts.cbegin(), counts.cend());
@@ -250,7 +284,21 @@ void Usage::record(const QString &app)
     if (app.isEmpty() || app.startsWith(QLatin1String("window:"))) {
         return;
     }
-    if (++counts[key(app)] >= 1000) {
+    const auto identifier = key(app);
+    const auto date = QDate::currentDate();
+    last = QDateTime::currentMSecsSinceEpoch();
+    timestamps.insert(identifier, last);
+    if (activations < std::numeric_limits<int>::max()) {
+        ++activations;
+    }
+    auto &today = days[date];
+    if (today < std::numeric_limits<int>::max()) {
+        ++today;
+    }
+    days.removeIf([date](const QHash<QDate, int>::iterator &entry) {
+        return entry.key() < date.addDays(-30) || entry.key() > date;
+    });
+    if (++counts[identifier] >= 1000) {
         for (auto &count : counts) {
             count = std::max(1, count / 2);
         }
@@ -262,6 +310,7 @@ void Usage::record(const QString &app)
                 weakest = it;
             }
         }
+        timestamps.remove(weakest.key());
         counts.erase(weakest);
     }
 }
@@ -270,11 +319,16 @@ void Usage::clear()
 {
     salt = QUuid::createUuid().toString(QUuid::WithoutBraces);
     counts.clear();
+    timestamps.clear();
+    days.clear();
+    last = 0;
+    activations = 0;
 }
 
 void Usage::remove(const QString &app)
 {
     counts.remove(key(app));
+    timestamps.remove(key(app));
 }
 
 }
