@@ -15,6 +15,10 @@ It also routes web, VS Code, and allowlisted application links to the app varian
 
 Desktop Collections is an early-stage personal macOS utility. It requires Accessibility permission and uses configured Mission Control shortcuts to switch native Spaces.
 
+## Fedora KDE
+
+The Plasma Wayland port provides the collection switcher, desktop and display assignments, local usage controls, and opt-in link routing. See the [Fedora KDE build, setup, and verification guide](docs/linux.md).
+
 ## Known Limitations
 
 - Native-Space window movement is currently unavailable. Recent macOS changes broke the private movement interfaces, so Desktop Collections reports incorrect placement and suggests a target desktop instead of moving the window.
