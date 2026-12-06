@@ -109,7 +109,7 @@ bool Shortcuts::change(const QString &id, const QString &key)
     const auto binding = sequence(key);
     if (!defaults.contains(id) || (!key.isEmpty() && (binding.count() != 1
         || binding[0].key() == Qt::Key_unknown || binding[0].keyboardModifiers() == Qt::NoModifier))) {
-        lastError = QStringLiteral("Enter one key with a modifier, such as Ctrl+Meta+Tab.");
+        lastError = QStringLiteral("Enter one key with a modifier, such as Meta+Tab.");
     } else if (!binding.isEmpty()) {
         for (const auto &other : KGlobalAccel::globalShortcutsByKey(binding)) {
             if (other.componentUniqueName() != desktopFileId || other.uniqueName() != id) {
@@ -156,7 +156,23 @@ QVariantList Shortcuts::fields(const QHash<QString, QString> &preferences) const
                 value = actual.first().toString(QKeySequence::PortableText);
             }
         }
-        result.append(QVariantMap{{"id", id}, {"label", label}, {"key", value}, {"assigned", assigned}});
+        QString conflict;
+        if (!assigned && !value.isEmpty()) {
+            const auto binding = sequence(value);
+            if (!binding.isEmpty()) {
+                for (const auto &other : KGlobalAccel::globalShortcutsByKey(binding)) {
+                    if (other.componentUniqueName() != desktopFileId || other.uniqueName() != id) {
+                        conflict = QStringLiteral("Used by %1 (%2)")
+                            .arg(other.componentFriendlyName(), other.friendlyName());
+                        break;
+                    }
+                }
+                if (conflict.isEmpty() && !KGlobalAccel::isGlobalShortcutAvailable(binding, desktopFileId)) {
+                    conflict = QStringLiteral("Reserved by KDE");
+                }
+            }
+        }
+        result.append(QVariantMap{{"id", id}, {"label", label}, {"key", value}, {"assigned", assigned}, {"conflict", conflict}});
     }
     return result;
 }

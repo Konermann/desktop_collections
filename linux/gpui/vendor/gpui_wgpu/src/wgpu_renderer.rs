@@ -1,5 +1,6 @@
 // Desktop Collections modification under Apache-2.0.
-// Share immutable pipelines across surfaces and defer Wayland's first
+// Share immutable pipelines across surfaces, prefer Vulkan before probing GL,
+// support pooled Wayland layer-shell renderer reuse, and defer Wayland's first
 // swapchain allocation until its initial size and scale are available.
 
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
@@ -357,45 +358,73 @@ impl WgpuRenderer {
             .map_err(|e| anyhow::anyhow!("Failed to get window handle: {e}"))?;
         let raw_window_handle = window_handle.as_raw();
 
-        let target = wgpu::SurfaceTargetUnsafe::RawHandle {
+        let raw_target = || wgpu::SurfaceTargetUnsafe::RawHandle {
             // Fall back to the display handle already provided via InstanceDescriptor::display.
             raw_display_handle: None,
             raw_window_handle,
         };
 
-        // Use the existing context's instance if available, otherwise create a new one.
-        // The surface must be created with the same instance that will be used for
-        // adapter selection, otherwise wgpu will panic.
-        let instance = gpu_context
-            .borrow()
-            .as_ref()
-            .map(|ctx| ctx.instance.clone())
-            .unwrap_or_else(|| WgpuContext::instance(Some(Box::new(window.clone()))));
-
+        // Use the existing context's instance if available. On first initialization,
+        // probe Vulkan alone before falling back to GL so Wayland clients do not pay
+        // EGL/GL loader startup cost or resident memory when Vulkan succeeds.
         // Safety: The caller guarantees that the window handle is valid for the
-        // lifetime of this renderer. In practice, the RawWindow struct is created
-        // from the native window handles and the surface is dropped before the window.
-        let surface = unsafe {
-            instance
-                .create_surface_unsafe(target)
-                .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))?
+        // lifetime of this renderer.
+        let existing_instance = gpu_context.borrow().as_ref().map(|ctx| ctx.instance.clone());
+        let (surface, surface_configured) = if let Some(instance) = existing_instance {
+            let surface = unsafe {
+                instance
+                    .create_surface_unsafe(raw_target())
+                    .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))?
+            };
+            (surface, false)
+        } else {
+            let vulkan_instance = WgpuContext::instance_with_backends(
+                wgpu::Backends::VULKAN,
+                Some(Box::new(window.clone())),
+            );
+            let vulkan_attempt = unsafe { vulkan_instance.create_surface_unsafe(raw_target()) }
+                .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))
+                .and_then(|surface| {
+                    let context = WgpuContext::new(
+                        vulkan_instance.clone(),
+                        &surface,
+                        &config,
+                        compositor_gpu,
+                    )?;
+                    Ok((surface, context))
+                });
+            let (surface, context) = match vulkan_attempt {
+                Ok(ready) => ready,
+                Err(vulkan_err) => {
+                    log::info!(
+                        "Vulkan GPU initialization unavailable ({vulkan_err:#}); trying OpenGL fallback"
+                    );
+                    let fallback_instance = WgpuContext::instance_with_backends(
+                        wgpu::Backends::GL,
+                        Some(Box::new(window.clone())),
+                    );
+                    let surface = unsafe {
+                        fallback_instance
+                            .create_surface_unsafe(raw_target())
+                            .map_err(|e| anyhow::anyhow!("Failed to create surface: {e}"))?
+                    };
+                    let context = WgpuContext::new(
+                        fallback_instance,
+                        &surface,
+                        &config,
+                        compositor_gpu,
+                    )?;
+                    (surface, context)
+                }
+            };
+            *gpu_context.borrow_mut() = Some(context);
+            (surface, true)
         };
 
-        let mut ctx_ref = gpu_context.borrow_mut();
-        let surface_configured = ctx_ref.is_none();
-        let context = match ctx_ref.as_mut() {
-            Some(context) => {
-                context.check_compatible_with_surface(&surface)?;
-                context
-            }
-            None => ctx_ref.insert(WgpuContext::new(
-                instance,
-                &surface,
-                &config,
-                compositor_gpu,
-            )?),
-        };
-
+        let ctx_ref = gpu_context.borrow();
+        let context = ctx_ref
+            .as_ref()
+            .expect("gpu_context was initialized above");
         let atlas = Arc::new(WgpuAtlas::from_context(context));
 
         let initialization = if matches!(
@@ -1063,6 +1092,19 @@ impl WgpuRendererCore {
 }
 
 impl WgpuRenderer {
+    /// Updates target dimensions and alpha mode for a pooled Wayland surface
+    /// before its next configure cycle. Swapchain reconfiguration is deferred
+    /// until the first frame and skipped when the live configuration already matches.
+    pub fn prepare_for_reuse(&mut self, config: WgpuSurfaceConfig) {
+        self.configure_on_first_frame = true;
+        self.needs_redraw = false;
+        let width = (config.size.width.0.max(1) as u32).min(self.max_texture_size);
+        let height = (config.size.height.0.max(1) as u32).min(self.max_texture_size);
+        self.surface_config.width = width;
+        self.surface_config.height = height;
+        self.update_transparency(config.transparent);
+    }
+
     /// Records the new drawable size and updates an initialized surface.
     /// A deferred surface uses the latest size when its first frame is drawn.
     pub fn update_drawable_size(&mut self, size: Size<DevicePixels>) {
@@ -1211,11 +1253,19 @@ impl WgpuRenderer {
                 // Textures must be destroyed before the surface can be reconfigured.
                 drop(frame);
                 surface.configure(&core.resources.device, &self.surface_config);
-                return false;
+                match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(frame)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                    _ => return false,
+                }
             }
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 surface.configure(&core.resources.device, &self.surface_config);
-                return false;
+                match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(frame)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                    _ => return false,
+                }
             }
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
                 return false;
@@ -1297,7 +1347,7 @@ impl WgpuRendererCore {
             let max_instance_data_size = (u64::from(max_texture_dimension).pow(2)
                 * INSTANCE_TEXTURE_TEXEL_SIZE)
                 .min(MAX_INSTANCE_BUFFER_SIZE);
-            let initial_capacity = (2 * 1024 * 1024).min(max_instance_data_size);
+            let initial_capacity = (256 * 1024).min(max_instance_data_size);
             let (instance_data, capacity) =
                 Self::create_instance_texture(&device, initial_capacity, max_texture_dimension);
             (
@@ -1312,7 +1362,7 @@ impl WgpuRendererCore {
                 .max_buffer_size
                 .min(device.limits().max_storage_buffer_binding_size)
                 .min(MAX_INSTANCE_BUFFER_SIZE);
-            let initial_capacity = (2 * 1024 * 1024).min(max_buffer_size);
+            let initial_capacity = (256 * 1024).min(max_buffer_size);
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("instance_buffer"),
                 size: initial_capacity,

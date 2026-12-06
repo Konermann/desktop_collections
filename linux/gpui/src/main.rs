@@ -8,9 +8,10 @@ use crate::platform::{APP_ID, Arguments, Connection, Event, OverlayUpdate};
 use crate::settings::Settings;
 use crate::style::{DesktopIcons, Palette};
 use gpui::{
-    App, AppContext, AsyncApp, Bounds, Context, Global, IntoElement, QuitMode, Render,
-    TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowHandle, WindowId, WindowKind, WindowOptions, layer_shell::*, point, px, size,
+    App, AppContext, AsyncApp, Bounds, Context, Font, FontWeight, Global, IntoElement, QuitMode,
+    Render, TextRun, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowDecorations, WindowHandle, WindowId, WindowKind, WindowOptions, hsla, layer_shell::*,
+    point, px, size,
 };
 use serde_json::json;
 use std::cell::{Cell, RefCell};
@@ -26,6 +27,13 @@ struct Shell {
     theme: String,
     setup: bool,
     metrics: bool,
+    keep_running_in_background: bool,
+    settings_toggled_close: bool,
+}
+
+pub fn quit_app(bridge: &Connection, cx: &mut App) {
+    bridge.send(json!({"cmd":"quit"}));
+    cx.quit();
 }
 
 struct Restart(Rc<Cell<bool>>);
@@ -38,8 +46,20 @@ impl Restart {
     }
 }
 
+#[cfg(target_env = "gnu")]
+unsafe extern "C" {
+    fn malloc_trim(pad: libc::size_t) -> libc::c_int;
+}
+
+fn trim_heap() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        malloc_trim(0);
+    }
+}
+
 impl Shell {
-    fn closed(&mut self, id: WindowId) {
+    fn closed(&mut self, id: WindowId, cx: &mut App) {
         if let Some((session, surface)) = self.overlay
             && surface.window_id() == id
         {
@@ -50,8 +70,16 @@ impl Shell {
             && surface.window_id() == id
         {
             self.settings = None;
+            let toggled = std::mem::take(&mut self.settings_toggled_close);
             self.bridge
                 .send(json!({"cmd":"settings_closed","request":request}));
+            if !toggled && !self.keep_running_in_background {
+                quit_app(&self.bridge, cx);
+                return;
+            }
+            if self.overlay.is_none() {
+                trim_heap();
+            }
         }
     }
 }
@@ -104,6 +132,8 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         theme: "breeze".to_string(),
         setup: false,
         metrics: args.metrics,
+        keep_running_in_background: true,
+        settings_toggled_close: false,
     }));
     gpui_platform::application()
         .with_assets(DesktopIcons)
@@ -114,7 +144,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
             cx.on_window_closed(move |cx, id| {
                 let state = state.clone();
                 // GPUI calls the observer before dropping the platform surface.
-                cx.defer(move |_| state.borrow_mut().closed(id));
+                cx.defer(move |cx| state.borrow_mut().closed(id, cx));
             })
             .detach();
             cx.spawn(async move |cx: &mut AsyncApp| {
@@ -158,10 +188,15 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             shell.setup = setup;
         }
         Event::Overlay(update) => show_overlay(shell, *update, cx).await,
-        Event::Warmup { icons } => {
+        Event::Warmup {
+            icons,
+            width,
+            height,
+            scale,
+        } => {
             let theme = shell.borrow().theme.clone();
             cx.update(|app| style::warm_icons(app, &theme, &icons));
-            warm_renderer(cx).await;
+            warm_renderer(cx, width, height, scale).await;
         }
         Event::OpenSettings { request, toggle } => show_settings(shell, cx, request, toggle).await,
         Event::Appearance { dark, theme } => {
@@ -185,6 +220,10 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             });
         }
         other => {
+            if let Event::Settings(ref state) = other {
+                shell.borrow_mut().keep_running_in_background =
+                    state.options.keep_running_in_background;
+            }
             let settings = shell.borrow().settings;
             if let Some((_, handle)) = settings {
                 let _ = cx.update(move |app| {
@@ -209,9 +248,21 @@ impl Render for Warmup {
     }
 }
 
-async fn warm_renderer(cx: &mut AsyncApp) {
-    // At this pin Wayland initializes the shared WGPU device while creating
-    // the platform window. Drop the background role before presenting it.
+async fn warm_renderer(cx: &mut AsyncApp, width: f32, height: f32, scale: f32) {
+    // At this pin Wayland initializes the shared WGPU device and pre-configures
+    // the pooled layer surface swapchain while creating the platform window.
+    // Drop the background role before presenting it so nothing is ever mapped.
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    let warm_width = if width > 0.0 {
+        (width * scale).round().max(1.0)
+    } else {
+        1.0
+    };
+    let warm_height = if height > 0.0 {
+        (height * scale).round().max(1.0)
+    } else {
+        1.0
+    };
     let task = cx.update(|cx| {
         cx.open_window(
             WindowOptions {
@@ -220,7 +271,7 @@ async fn warm_renderer(cx: &mut AsyncApp) {
                 show: false,
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: point(px(0.0), px(0.0)),
-                    size: size(px(1.0), px(1.0)),
+                    size: size(px(warm_width), px(warm_height)),
                 })),
                 window_background: WindowBackgroundAppearance::Transparent,
                 kind: WindowKind::LayerShell(LayerShellOptions {
@@ -237,7 +288,31 @@ async fn warm_renderer(cx: &mut AsyncApp) {
         )
     });
     if let Ok(handle) = task.await {
-        let _ = cx.update(|cx| handle.update(cx, |_, window, _| window.remove_window()));
+        let _ = cx.update(|cx| {
+            handle.update(cx, |_, window, _| {
+                // Pre-resolve the UI font faces during daemon idle warmup so the
+                // very first switcher open does not pay fontconfig discovery latency.
+                let text_system = window.text_system();
+                for weight in [FontWeight::NORMAL, FontWeight::MEDIUM, FontWeight::BOLD] {
+                    let font = Font {
+                        family: "Inter".into(),
+                        weight,
+                        ..Default::default()
+                    };
+                    let _ = text_system.resolve_font(&font);
+                    let run = TextRun {
+                        len: 1,
+                        font,
+                        color: hsla(0.0, 0.0, 1.0, 1.0),
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    let _ = text_system.shape_line("A".into(), px(12.0), &[run], None);
+                }
+                window.remove_window();
+            })
+        });
     }
 }
 
@@ -343,7 +418,13 @@ async fn show_settings(shell: &Rc<RefCell<Shell>>, cx: &mut AsyncApp, request: i
         )
     };
     if let Some((_, handle)) = existing {
-        shell.borrow_mut().settings = Some((request, handle));
+        {
+            let mut shell = shell.borrow_mut();
+            shell.settings = Some((request, handle));
+            if toggle {
+                shell.settings_toggled_close = true;
+            }
+        }
         if cx
             .update(|app| {
                 handle.update(app, |_, window, _| {
@@ -361,7 +442,9 @@ async fn show_settings(shell: &Rc<RefCell<Shell>>, cx: &mut AsyncApp, request: i
             }
             return;
         }
-        shell.borrow_mut().settings = None;
+        let mut shell = shell.borrow_mut();
+        shell.settings = None;
+        shell.settings_toggled_close = false;
     }
     let settings_bridge = bridge.clone();
     let task = cx.update(move |cx| {

@@ -1,0 +1,5 @@
+# GPUI Linux platform backend
+
+This crate comes from Zed revision `ce8287d2db6a529656c58b26161187b499652caf` and is distributed under Apache 2.0. Its manifest resolves the original dependencies directly so Cargo can patch this crate inside the pinned GPUI dependency graph. [Upstream source](https://github.com/zed-industries/zed/tree/ce8287d2db6a529656c58b26161187b499652caf/crates/gpui_linux) · [License](LICENSE-APACHE)
+
+Desktop Collections retains a single pooled Wayland layer surface (`wl_surface`, `wp_viewport`, `wp_fractional_scale_v1`, and `WgpuRenderer`) when a `LayerShell` overlay window closes. Dismissal destroys the `zwlr_layer_surface_v1` role, attaches a null buffer, commits, and flushes immediately so KWin unmaps the overlay and releases exclusive keyboard focus without delay. Reopening a `LayerShell` window attaches a fresh `zwlr_layer_surface_v1` role to the retained surface, avoiding repeated Vulkan surface creation, Wayland registry/dmabuf capability roundtrips, swapchain allocations, and glyph/icon atlas rebuilds.

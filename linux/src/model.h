@@ -104,6 +104,8 @@ struct Preferences {
     bool shortcutsEnabled = false;
     bool browserFallback = true;
     bool sanitize = true;
+    bool autoManageDesktops = true;
+    bool keepRunningInBackground = true;
     double usageMin = 0.8;
     double usageMax = 1.25;
     int iconMin = 32;
@@ -195,6 +197,17 @@ QHash<QString, QString> desktopTargets(const Collection &collection, const Works
 QString matchingCollection(const Preferences &preferences, const Workspace &workspace);
 Activation resolveActivation(const Item &item, const Preferences &preferences,
                              const Workspace &workspace, const Inventory &inventory, bool allowBlocked = false);
+struct DesktopReconciliationPlan {
+    int targetCount = 1;
+    int additions = 0;
+    QStringList removals;
+};
+
+DesktopReconciliationPlan planDesktopReconciliation(const Workspace &workspace, int collectionCount, int outputCount,
+                                                    const QString &preferredRemovalDesktop = {},
+                                                    const QSet<QString> &referencedDesktops = {});
+void resetCollectionDesktopAssignments(Preferences &preferences, const Workspace &workspace,
+                                       const QStringList &orderedOutputs);
 int searchRank(const QString &text, const QString &query);
 double usageScale(int count, int maximum, double minimumScale, double maximumScale);
 

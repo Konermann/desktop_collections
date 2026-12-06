@@ -1,15 +1,15 @@
 use super::Settings;
 use crate::platform::Choice;
+pub use crate::style::tooltip_view;
 use crate::style::{BOLD, MEDIUM, Palette};
 use gpui::{
-    AccessibleAction, AnyElement, App, Bounds, ClipboardItem, Context, Div, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Role, SharedString, Stateful, Toggled,
-    Window, canvas, div, prelude::*, px, rgb,
+    AccessibleAction, AnyElement, App, Bounds, Context, Div, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Role, SharedString, Stateful, Toggled, Window, canvas,
+    div, prelude::*, px, rgb,
 };
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::rc::Rc;
-use unicode_segmentation::UnicodeSegmentation;
 
 pub fn row() -> Div {
     div().flex().items_center().gap(px(8.0))
@@ -112,6 +112,9 @@ pub fn button(
     .when(enabled && !active, move |control| {
         control.hover(move |style| style.bg(p.hover))
     })
+    .when(enabled && active, move |control| {
+        control.hover(move |style| style.bg(p.blue))
+    })
 }
 
 pub fn command(
@@ -152,10 +155,16 @@ pub fn toggle(
     })
     .rounded(px(5.0))
     .self_start()
+    .px(px(4.0))
+    .py(px(2.0))
+    .ml(px(-4.0))
     .gap(px(8.0))
     .role(Role::Switch)
     .aria_toggled(if on { Toggled::True } else { Toggled::False })
     .font_weight(MEDIUM)
+    .when(enabled, move |el| {
+        el.hover(move |style| style.bg(p.hover.alpha(0.45)))
+    })
     .child(
         div()
             .w(px(42.0))
@@ -204,9 +213,11 @@ pub fn choice(id: impl Into<String>, name: impl Into<String>) -> Choice {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn chooser(
     id: impl Into<String>,
     caption: impl Into<SharedString>,
+    tooltip: impl Into<SharedString>,
     current: &str,
     choices: Vec<Choice>,
     enabled: bool,
@@ -216,6 +227,7 @@ pub fn chooser(
 ) -> AnyElement {
     let p = me.palette;
     let id = id.into();
+    let tip = tooltip.into();
     let open = me.open_menu == id;
     let shown = choices
         .iter()
@@ -255,6 +267,7 @@ pub fn chooser(
             .aria_expanded(open)
             .aria_value(shown.clone())
             .justify_between()
+            .when(!tip.is_empty(), move |el| el.tooltip(tooltip_view(tip, p)))
             .child(div().min_w_0().truncate().child(shown))
             .child(if open { "⌃" } else { "⌄" }),
         )
@@ -295,244 +308,10 @@ pub fn chooser(
         .into_any_element()
 }
 
-pub struct Edit {
-    text: String,
-    cursor: usize,
-    anchor: usize,
-}
-
-impl Edit {
-    fn new(text: &str) -> Self {
-        Self {
-            text: text.to_owned(),
-            cursor: text.len(),
-            anchor: text.len(),
-        }
-    }
-
-    fn range(&self) -> std::ops::Range<usize> {
-        self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
-    }
-
-    fn left(&self) -> usize {
-        self.text[..self.cursor]
-            .grapheme_indices(true)
-            .last()
-            .map_or(0, |(offset, _)| offset)
-    }
-
-    fn right(&self) -> usize {
-        self.text[self.cursor..]
-            .grapheme_indices(true)
-            .nth(1)
-            .map_or(self.text.len(), |(offset, _)| self.cursor + offset)
-    }
-
-    fn replace(&mut self, text: &str) {
-        let range = self.range();
-        let addition: String = text
-            .chars()
-            .filter(|ch| !ch.is_control())
-            .take(255_usize.saturating_sub(
-                self.text.chars().count() - self.text[range.clone()].chars().count(),
-            ))
-            .collect();
-        self.cursor = range.start + addition.len();
-        self.anchor = self.cursor;
-        self.text.replace_range(range, &addition);
-    }
-
-    fn key(&mut self, event: &KeyDownEvent, cx: &mut App) -> bool {
-        let key = &event.keystroke;
-        let selection = self.range();
-        match key.key.as_str() {
-            "a" if key.modifiers.control => {
-                self.cursor = self.text.len();
-                self.anchor = 0;
-            }
-            "c" | "x" if key.modifiers.control => {
-                if !selection.is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        self.text[selection].to_owned(),
-                    ));
-                    if key.key == "x" {
-                        self.replace("");
-                    }
-                }
-            }
-            "v" if key.modifiers.control => {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    self.replace(&text);
-                }
-            }
-            "home" | "end" | "left" | "right" => {
-                self.cursor = match key.key.as_str() {
-                    "home" => 0,
-                    "end" => self.text.len(),
-                    "left" if !key.modifiers.shift && !selection.is_empty() => selection.start,
-                    "right" if !key.modifiers.shift && !selection.is_empty() => selection.end,
-                    "left" => self.left(),
-                    _ => self.right(),
-                };
-                if !key.modifiers.shift {
-                    self.anchor = self.cursor;
-                }
-            }
-            "backspace" | "delete" => {
-                if selection.is_empty() {
-                    self.anchor = if key.key == "backspace" {
-                        self.left()
-                    } else {
-                        self.right()
-                    };
-                }
-                self.replace("");
-            }
-            _ if !key.modifiers.alt && !key.modifiers.platform && !key.modifiers.control => {
-                let Some(text) = key.key_char.as_deref() else {
-                    return false;
-                };
-                if text.chars().any(|ch| ch.is_control()) {
-                    return false;
-                }
-                self.replace(text);
-            }
-            _ => return false,
-        }
-        true
-    }
-}
-
-pub fn input(
-    id: impl Into<String>,
-    initial: &str,
-    caption: &'static str,
-    placeholder: &'static str,
-    live: bool,
-    me: &Settings,
-    cx: &Context<Settings>,
-    change: impl Fn(&mut Settings, &str, &mut Context<Settings>) + 'static,
-) -> AnyElement {
-    let p = me.palette;
-    let id = id.into();
-    let seed = initial.to_string();
-    let edit = me.edits.get(&id);
-    let value = edit.map_or(initial, |draft| draft.text.as_str());
-    let key_id = id.clone();
-    let submit_id = id.clone();
-    let submit = Rc::new(change);
-    let save = submit.clone();
-    let field = div()
-        .id(id)
-        .role(Role::TextInput)
-        .aria_label(caption)
-        .aria_value(value.to_string())
-        .aria_placeholder(placeholder)
-        .tab_index(0)
-        .cursor_text()
-        .w_full()
-        .h(px(26.0))
-        .rounded(px(5.0))
-        .bg(p.well)
-        .border_1()
-        .border_color(p.line)
-        .focus(move |style| style.border_color(p.blue))
-        .px(px(7.0))
-        .flex()
-        .items_center()
-        .min_w_0()
-        .overflow_hidden()
-        .on_key_down(cx.listener(move |me, event: &KeyDownEvent, _, cx| {
-            let key = &event.keystroke.key;
-            if key == "escape" && me.edits.remove(&key_id).is_some() && !live {
-                cx.stop_propagation();
-                cx.notify();
-                return;
-            }
-            if key == "enter" && !live {
-                if let Some(edit) = me.edits.remove(&key_id) {
-                    submit(me, &edit.text, cx);
-                    cx.notify();
-                }
-                cx.stop_propagation();
-                return;
-            }
-            let edit = me
-                .edits
-                .entry(key_id.clone())
-                .or_insert_with(|| Edit::new(&seed));
-            if edit.key(event, cx) {
-                if live {
-                    let text = edit.text.clone();
-                    submit(me, &text, cx);
-                }
-                cx.stop_propagation();
-                cx.notify();
-            }
-        }));
-    let field = if let Some(edit) = edit {
-        let range = edit.range();
-        field.child(
-            div()
-                .flex()
-                .items_center()
-                .min_w_0()
-                .overflow_hidden()
-                .child(edit.text[..range.start].to_owned())
-                .when(!range.is_empty(), |element| {
-                    element.child(
-                        div()
-                            .bg(p.select)
-                            .child(edit.text[range.clone()].to_owned()),
-                    )
-                })
-                .when(range.is_empty(), |element| {
-                    element.child(div().w(px(1.0)).h(px(15.0)).bg(p.blue))
-                })
-                .child(edit.text[range.end..].to_owned()),
-        )
-    } else {
-        field.child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(if value.is_empty() { p.quiet } else { p.text })
-                .child(if value.is_empty() {
-                    placeholder.to_owned()
-                } else {
-                    value.to_owned()
-                }),
-        )
-    };
-    row()
-        .flex_1()
-        .min_w_0()
-        .child(field)
-        .when(!live && edit.is_some(), |element| {
-            element.child(
-                button(
-                    format!("save-{submit_id}"),
-                    "Save",
-                    false,
-                    true,
-                    p,
-                    cx,
-                    move |me, _, cx| {
-                        if let Some(edit) = me.edits.remove(&submit_id) {
-                            save(me, &edit.text, cx);
-                            cx.notify();
-                        }
-                    },
-                )
-                .child("Save"),
-            )
-        })
-        .into_any_element()
-}
-
 #[derive(Clone, Copy)]
 pub struct RangeValues {
     pub label: &'static str,
+    pub tooltip: &'static str,
     pub keys: [&'static str; 2],
     pub low: f32,
     pub high: f32,
@@ -594,6 +373,7 @@ pub fn range(values: RangeValues, width: f32, me: &Settings, cx: &Context<Settin
             .text_color(p.dim).child(values.label)
             .child(format!("{} – {}", values.format(values.values[0]), values.format(values.values[1]))))
         .child(div().id(values.label).relative().w_full().h(px(24.0)).cursor_pointer()
+            .tooltip(tooltip_view(values.tooltip, p))
             .on_mouse_down(MouseButton::Left, cx.listener(move |me, event: &MouseDownEvent, _, cx| {
                 let at = fraction(down_bounds.get(), event.position.x);
                 let side = usize::from((right - at).abs() < (left - at).abs());
@@ -614,13 +394,20 @@ pub fn range(values: RangeValues, width: f32, me: &Settings, cx: &Context<Settin
             .child(canvas(move |rect, _, _| bounds.set(rect), |_, _, _, _| {}).absolute().inset_0())
             .child(div().absolute().w_full().top(px(10.0)).h(px(4.0)).bg(p.line).rounded(px(2.0)))
             .child(div().absolute().left(gpui::relative(left)).w(gpui::relative(right-left))
-                .top(px(10.0)).h(px(4.0)).bg(p.blue))
+                .top(px(10.0)).h(px(4.0)).bg(p.accent))
             .children(values.keys.into_iter().enumerate().map(|(side, key)| {
                 let current = values.values[side];
+                let thumb_tip = if side == 0 {
+                    format!("Minimum {}: {}", values.label.to_lowercase(), values.format(current))
+                } else {
+                    format!("Maximum {}: {}", values.label.to_lowercase(), values.format(current))
+                };
                 div().id(key).role(Role::Slider).aria_label(format!("{} {}", values.label, if side == 0 { "minimum" } else { "maximum" }))
                     .aria_numeric_value(f64::from(current)).aria_min_numeric_value(f64::from(values.low))
                     .aria_max_numeric_value(f64::from(values.high)).aria_value(values.format(current))
                     .tab_index(0).focus_visible(move |style| style.bg(p.blue))
+                    .hover(move |style| style.bg(p.hover).border_color(p.accent))
+                    .tooltip(tooltip_view(thumb_tip, p))
                     .absolute().left(gpui::relative(position(current))).ml(px(-7.0)).top(px(5.0))
                     .size(px(14.0)).rounded(px(7.0)).border_1().border_color(p.blue).bg(p.well)
                     .on_key_down(cx.listener(move |me, event: &KeyDownEvent, _, cx| {

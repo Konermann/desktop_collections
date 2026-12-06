@@ -45,11 +45,11 @@ QJsonObject objectFrom(const QHash<QString, QString> &list)
 QHash<QString, QString> defaultShortcuts()
 {
     QHash<QString, QString> result{
-        {QStringLiteral("switcher"), QStringLiteral("Ctrl+Meta+Tab")},
+        {QStringLiteral("switcher"), QStringLiteral("Meta+Tab")},
         {QStringLiteral("previous"), QStringLiteral("Ctrl+Meta+F5")},
         {QStringLiteral("next"), QStringLiteral("Ctrl+Meta+F6")},
         {QStringLiteral("restore"), QStringLiteral("Ctrl+Meta+Home")},
-        {QStringLiteral("settings"), QStringLiteral("Ctrl+Meta+End")}
+        {QStringLiteral("settings"), QStringLiteral("Ctrl+Meta+Up")}
     };
     for (int i = 1; i <= 10; ++i) {
         result.insert(QStringLiteral("collection-%1").arg(i), QStringLiteral("Ctrl+Meta+%1").arg(i % 10));
@@ -112,6 +112,8 @@ Preferences parsePreferences(const QJsonObject &object)
     result.shortcutsEnabled = object.value("shortcutsEnabled").toBool();
     result.browserFallback = object.value("browserFallback").toBool(true);
     result.sanitize = object.value("sanitize").toBool(true);
+    result.autoManageDesktops = object.value("autoManageDesktops").toBool(true);
+    result.keepRunningInBackground = object.value("keepRunningInBackground").toBool(true);
     result.usageMin = std::clamp(object.value("usageMin").toDouble(0.8), 0.55, 1.0);
     result.usageMax = std::clamp(object.value("usageMax").toDouble(1.25), 1.0, 1.5);
     result.iconMin = std::clamp(object.value("iconMin").toInt(32), 20, 64);
@@ -196,6 +198,7 @@ QJsonObject preferencesJson(const Preferences &settings)
         {"adaptive", settings.adaptive}, {"fit", settings.fit}, {"track", settings.track},
         {"connectDuplicates", settings.connectDuplicates}, {"shortcutsEnabled", settings.shortcutsEnabled},
         {"browserFamily", settings.browserFamily}, {"browserFallback", settings.browserFallback}, {"sanitize", settings.sanitize},
+        {"autoManageDesktops", settings.autoManageDesktops}, {"keepRunningInBackground", settings.keepRunningInBackground},
         {"usageMin", settings.usageMin}, {"usageMax", settings.usageMax}, {"iconMin", settings.iconMin}, {"iconMax", settings.iconMax},
         {"shortcuts", objectFrom(settings.shortcuts)}, {"routes", objectFrom(settings.routes)}
     };

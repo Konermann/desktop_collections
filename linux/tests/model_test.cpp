@@ -298,6 +298,52 @@ private slots:
         QVERIFY(saved.apps.value(editorId).quick);
         QVERIFY(!saved.track);
     }
+
+    void usesUpdatedShortcutDefaultsAndAutoManageOptions() {
+        const auto defaults = dc::defaultShortcuts();
+        QCOMPARE(defaults.value("switcher"), "Meta+Tab");
+        QCOMPARE(defaults.value("settings"), "Ctrl+Meta+Up");
+        const auto empty = dc::parsePreferences({});
+        QVERIFY(empty.autoManageDesktops);
+        QVERIFY(empty.keepRunningInBackground);
+        dc::Preferences modified = empty;
+        modified.autoManageDesktops = false;
+        modified.keepRunningInBackground = false;
+        const auto restored = dc::parsePreferences(dc::preferencesJson(modified));
+        QVERIFY(!restored.autoManageDesktops);
+        QVERIFY(!restored.keepRunningInBackground);
+    }
+
+    void plansDesktopReconciliationAndResetsAssignments() {
+        auto work = workspace();
+        const auto addPlan = dc::planDesktopReconciliation(work, 5, 2);
+        QCOMPARE(addPlan.targetCount, 5);
+        QCOMPARE(addPlan.additions, 2);
+        QVERIFY(addPlan.removals.isEmpty());
+
+        const auto removePlan = dc::planDesktopReconciliation(work, 2, 2, "two", {"one", "three"});
+        QCOMPARE(removePlan.targetCount, 2);
+        QCOMPARE(removePlan.additions, 0);
+        QCOMPARE(removePlan.removals, QStringList({"two"}));
+
+        work.independentOutputs = true;
+        work.desktops = {{"d1", "D1", 0}, {"d2", "D2", 1}, {"d3", "D3", 2},
+                         {"d4", "D4", 3}, {"d5", "D5", 4}, {"d6", "D6", 5}};
+        const auto indiePlan = dc::planDesktopReconciliation(work, 3, 2);
+        QCOMPARE(indiePlan.targetCount, 6);
+        QCOMPARE(indiePlan.additions, 0);
+        QVERIFY(indiePlan.removals.isEmpty());
+
+        auto prefs = preferences();
+        dc::resetCollectionDesktopAssignments(prefs, work, {"DP-1", "DP-2"});
+        QCOMPARE(prefs.collections[0].desktop, "d1");
+        QCOMPARE(prefs.collections[0].desktopsByOutput.value("DP-1"), "d1");
+        QCOMPARE(prefs.collections[0].desktopsByOutput.value("DP-2"), "d4");
+        QCOMPARE(prefs.collections[1].desktopsByOutput.value("DP-1"), "d2");
+        QCOMPARE(prefs.collections[1].desktopsByOutput.value("DP-2"), "d5");
+        QCOMPARE(prefs.collections[2].desktopsByOutput.value("DP-1"), "d3");
+        QCOMPARE(prefs.collections[2].desktopsByOutput.value("DP-2"), "d6");
+    }
 };
 QTEST_GUILESS_MAIN(ModelTests)
 #include "model_test.moc"

@@ -59,6 +59,23 @@ QStringList Controller::warmupIcons() const
     return icons;
 }
 
+QVariantMap Controller::warmupState() const
+{
+    const auto *screen = QGuiApplication::primaryScreen();
+    if (!screen && !QGuiApplication::screens().isEmpty()) {
+        screen = QGuiApplication::screens().first();
+    }
+    const auto geometry = screen ? screen->geometry() : QRect();
+    double scale = 1.0;
+    if (screen) {
+        scale = work.outputScales.value(screen->name(), screen->devicePixelRatio());
+        if (scale <= 0.0) {
+            scale = 1.0;
+        }
+    }
+    return {{"icons", warmupIcons()}, {"width", geometry.width()}, {"height", geometry.height()}, {"scale", scale}};
+}
+
 void Controller::focusChanged(bool active)
 {
     if (!visible) {

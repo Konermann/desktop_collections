@@ -1,6 +1,7 @@
 use gpui::{
-    AnyElement, App, AssetSource, FontWeight, ImgResourceLoader, Resource, Rgba, SharedString,
-    StyledImage, div, img, prelude::*, px, rgb, rgba,
+    AnyElement, AnyView, App, AssetSource, BoxShadow, Context, FontWeight, ImgResourceLoader,
+    Render, Resource, Rgba, SharedString, StyledImage, Window, div, hsla, img, prelude::*, px, rgb,
+    rgba,
 };
 use std::borrow::Cow;
 use std::fs::OpenOptions;
@@ -74,6 +75,47 @@ impl Palette {
 
 pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
 pub const BOLD: FontWeight = FontWeight::BOLD;
+
+struct Tooltip {
+    text: SharedString,
+    palette: Palette,
+}
+
+impl Render for Tooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette;
+        div().pt(px(16.0)).pl(px(4.0)).child(
+            div()
+                .max_w(px(330.0))
+                .px(px(9.0))
+                .py(px(6.0))
+                .rounded(px(6.0))
+                .bg(p.well)
+                .border_1()
+                .border_color(p.line)
+                .text_color(p.text)
+                .text_size(px(11.5))
+                .line_height(px(15.5))
+                .font_family("Inter")
+                .shadow(vec![
+                    BoxShadow::new(px(0.0), px(4.0), hsla(0.0, 0.0, 0.0, 0.28))
+                        .blur_radius(px(12.0)),
+                ])
+                .child(self.text.clone()),
+        )
+    }
+}
+
+pub fn tooltip_view(
+    text: impl Into<SharedString>,
+    palette: Palette,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(move |_| Tooltip { text, palette }).into()
+    }
+}
 
 fn icon_source(theme: &str, name: &str) -> Resource {
     let theme = if theme.is_empty() { "breeze" } else { theme };

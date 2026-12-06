@@ -19,6 +19,7 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
     bool darkAppearance() const;
     void refreshAppearance();
+    void sendOverlayNow(bool withRows);
     void scheduleOverlay(bool withRows = false);
     void scheduleSettings();
     void maybeWarmup();

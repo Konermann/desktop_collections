@@ -111,9 +111,11 @@ Controller::Controller(const QString &directory, bool metrics, const QString &ca
     message = !settingsError.isEmpty() ? settingsError : usageError;
 
     pendingTimer.setSingleShot(true);
+    reconcileTimer.setSingleShot(true);
     preferenceTimer.setSingleShot(true);
     usageTimer.setSingleShot(true);
     connect(&pendingTimer, &QTimer::timeout, this, &Controller::timedOut);
+    connect(&reconcileTimer, &QTimer::timeout, this, [this] { finishDesktopReconciliation(true); });
     connect(&preferenceTimer, &QTimer::timeout, this, &Controller::savePreferences);
     connect(&usageTimer, &QTimer::timeout, this, &Controller::saveUsage);
     connect(&files, &LocalFiles::failure, this, &Controller::setNotice, Qt::QueuedConnection);
@@ -211,6 +213,7 @@ void Controller::rebuild()
     if (!findCollection(prefs, prefs.active)) {
         prefs.active = matchingCollection(prefs, work);
     }
+    continueDesktopReconciliation();
 
     running = dc::inventory(applications.entries(), kwin.windows(), prefs, work);
     model = buildModel(prefs, work, running);
@@ -440,8 +443,8 @@ void Controller::showSwitcher()
     regenerateRows();
     if (externalPresentation) {
         overlayOutput = screen;
-        openShields(screen);
         setVisible(true);
+        openShields(screen);
         waitForOverlayFocus();
         return;
     }

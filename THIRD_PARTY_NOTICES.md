@@ -32,6 +32,6 @@ SOFTWARE.
 
 The Linux frontend builds the GPUI framework and its supporting Zed workspace crates from revision `ce8287d2db6a529656c58b26161187b499652caf` under Apache 2.0. [Upstream GPUI license](https://github.com/zed-industries/zed/blob/ce8287d2db6a529656c58b26161187b499652caf/crates/gpui/LICENSE-APACHE)
 
-Desktop Collections carries a modified copy of the Apache-licensed GPUI WGPU renderer from the same revision. [Renderer changes and attribution](linux/gpui/vendor/gpui_wgpu/README.md) · [License](linux/gpui/vendor/gpui_wgpu/LICENSE-APACHE)
+Desktop Collections carries modified copies of the Apache-licensed GPUI WGPU renderer and GPUI Linux platform backend from the same revision. [Renderer changes and attribution](linux/gpui/vendor/gpui_wgpu/README.md) · [Renderer license](linux/gpui/vendor/gpui_wgpu/LICENSE-APACHE) · [Linux backend changes and attribution](linux/gpui/vendor/gpui_linux/README.md) · [Linux backend license](linux/gpui/vendor/gpui_linux/LICENSE-APACHE)
 
 The pinned Linux dependency graph includes `option-ext` under MPL 2.0 and uses the Apache 2.0 option for `self_cell`. [option-ext source and license](https://github.com/soc/option-ext) · [self_cell source and license](https://github.com/Voultapher/self_cell)

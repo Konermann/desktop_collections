@@ -280,6 +280,8 @@ struct KWin::Private {
     std::vector<std::unique_ptr<Output>> outputs;
     QSet<QString> removedDesktops;
     QHash<QString, QString> desktopByOutput;
+    KSharedConfig::Ptr kwinConfig;
+    QString kwinConfigPath;
     KConfigWatcher::Ptr configWatcher;
     QFileSystemWatcher configFileWatcher;
     QString legacy;
@@ -305,31 +307,18 @@ struct KWin::Private {
             flush();
             Q_EMIT this->q.changed();
         });
-        auto config = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
-        const auto configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        kwinConfig = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
+        kwinConfigPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
             + QStringLiteral("/kwinrc");
-        const auto updateConfig = [this, config, configPath] {
-            config->reparseConfiguration();
-            const auto mode = KConfigGroup(config, QStringLiteral("Windows"))
-                .readEntry("PerOutputVirtualDesktops", false);
-            if (mode != independent) {
-                independent = mode;
-                schedule();
-            }
-            if (QFileInfo::exists(configPath) && !configFileWatcher.files().contains(configPath)) {
-                configFileWatcher.addPath(configPath);
-            }
+        const auto updateConfig = [this] {
+            refreshConfig();
         };
         updateConfig();
-        configWatcher = KConfigWatcher::create(config);
+        configWatcher = KConfigWatcher::create(kwinConfig);
         QObject::connect(configWatcher.get(), &KConfigWatcher::configChanged, &q, updateConfig);
-        configFileWatcher.addPath(QFileInfo(configPath).absolutePath());
+        configFileWatcher.addPath(QFileInfo(kwinConfigPath).absolutePath());
         QObject::connect(&configFileWatcher, &QFileSystemWatcher::fileChanged, &q, updateConfig);
-        QObject::connect(&configFileWatcher, &QFileSystemWatcher::directoryChanged, &q, [this, configPath, updateConfig] {
-            if (!configFileWatcher.files().contains(configPath)) {
-                updateConfig();
-            }
-        });
+        QObject::connect(&configFileWatcher, &QFileSystemWatcher::directoryChanged, &q, updateConfig);
 
         if (QGuiApplication::platformName() != QLatin1String("wayland")) {
             return;
@@ -416,6 +405,23 @@ struct KWin::Private {
     }
 
     void schedule() { if (!notify.isActive()) notify.start(0); }
+
+    void refreshConfig()
+    {
+        if (!kwinConfig) {
+            return;
+        }
+        kwinConfig->reparseConfiguration();
+        const auto mode = KConfigGroup(kwinConfig, QStringLiteral("Windows"))
+            .readEntry("PerOutputVirtualDesktops", false);
+        if (mode != independent) {
+            independent = mode;
+            schedule();
+        }
+        if (QFileInfo::exists(kwinConfigPath) && !configFileWatcher.files().contains(kwinConfigPath)) {
+            configFileWatcher.addPath(kwinConfigPath);
+        }
+    }
     void disconnected()
     {
         connected = false;
@@ -563,6 +569,35 @@ bool KWin::applyDesktops(const QHash<QString, QString> &targets)
     }
     d->flush();
     return true;
+}
+
+bool KWin::createDesktop(const QString &name, int position)
+{
+    if (!ready() || locked() || !d->desktopManager.isInitialized() || d->desktops.size() >= 20) {
+        return false;
+    }
+    const auto label = name.trimmed().left(100);
+    d->desktopManager.request_create_virtual_desktop(
+        label.isEmpty() ? QStringLiteral("Desktop %1").arg(d->desktops.size() + 1) : label,
+        uint32_t(std::max(0, position)));
+    d->flush();
+    return true;
+}
+
+bool KWin::removeDesktop(const QString &id)
+{
+    if (!ready() || locked() || !d->desktopManager.isInitialized()
+        || !d->desktops.contains(id) || d->desktops.size() <= 1) {
+        return false;
+    }
+    d->desktopManager.request_remove_virtual_desktop(id);
+    d->flush();
+    return true;
+}
+
+void KWin::refreshConfig()
+{
+    d->refreshConfig();
 }
 
 bool KWin::focus(const QString &id)

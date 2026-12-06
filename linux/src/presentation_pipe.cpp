@@ -75,7 +75,7 @@ PresentationPipe::PresentationPipe(Controller &controller, const QString &setupP
     writer.setEnabled(false);
     connect(&reader, &QSocketNotifier::activated, this, &PresentationPipe::readCommands);
     connect(&writer, &QSocketNotifier::activated, this, &PresentationPipe::writePending);
-    connect(&controller, &Controller::shownChanged, this, [this] { scheduleOverlay(true); });
+    connect(&controller, &Controller::shownChanged, this, [this] { sendOverlayNow(true); });
     connect(&controller, &Controller::rowsChanged, this, [this] { scheduleOverlay(true); });
     connect(&controller, &Controller::selectionChanged, this, [this] { scheduleOverlay(); });
     connect(&controller, &Controller::noticeChanged, this, [this] {
@@ -141,7 +141,19 @@ void PresentationPipe::maybeWarmup()
 {
     if (warmupPending && controller.canPresent() && !controller.shown() && !settingsOpen) {
         warmupPending = false;
-        send(QStringLiteral("warmup"), {{"icons", controller.warmupIcons()}});
+        send(QStringLiteral("warmup"), controller.warmupState());
+    }
+}
+
+void PresentationPipe::sendOverlayNow(bool withRows)
+{
+    overlayScheduled = false;
+    const bool includeRows = rowsDirty || withRows;
+    rowsDirty = false;
+    if (controller.shown()) {
+        send(QStringLiteral("overlay"), controller.overlayState(includeRows));
+    } else {
+        send(QStringLiteral("overlay"), controller.presentation());
     }
 }
 
@@ -153,6 +165,9 @@ void PresentationPipe::scheduleOverlay(bool withRows)
     }
     overlayScheduled = true;
     QTimer::singleShot(0, this, [this] {
+        if (!overlayScheduled) {
+            return;
+        }
         overlayScheduled = false;
         if (controller.shown()) {
             send(QStringLiteral("overlay"), controller.overlayState(rowsDirty));
@@ -266,6 +281,14 @@ void PresentationPipe::consume(const QJsonObject &command)
         controller.stepCollection(command.value("offset").toInt() < 0 ? -1 : 1);
     } else if (type == "collection_restore") {
         controller.restoreCollection();
+    } else if (type == "collection_refresh_displays") {
+        controller.refreshDisplays();
+    } else if (type == "collection_reset_assignments") {
+        controller.resetDesktopAssignments();
+    } else if (type == "collection_equalize") {
+        controller.equalizeDesktops();
+    } else if (type == "quit") {
+        controller.quit();
     } else if (type == "app_edit") {
         controller.editApp(field("id"), field("field"), command.value("value").toVariant());
     } else if (type == "app_assign") {

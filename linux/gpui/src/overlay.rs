@@ -1,5 +1,5 @@
 use crate::platform::{Connection, Options, OverlayUpdate, Row, Tile, monotonic_micros};
-use crate::style::{BOLD, MEDIUM, Palette, icon};
+use crate::style::{BOLD, MEDIUM, Palette, icon, tooltip_view};
 use gpui::{
     AccessibleAction, AnyElement, Context, FocusHandle, KeyDownEvent, Modifiers, MouseMoveEvent,
     PathBuilder, Pixels, Point, Render, Rgba, Role, Window, canvas, div, point, prelude::*, px,
@@ -177,6 +177,23 @@ impl Overlay {
         } else {
             format!("{name}, {}, {placement}", tile.title)
         };
+        let tile_tooltip = {
+            let mut detail = Vec::new();
+            if !tile.title.is_empty() && tile.title != tile.name {
+                detail.push(tile.title.clone());
+            }
+            if let Some(ref target) = arrow {
+                detail.push(format!("{placement} {target}"));
+            } else {
+                detail.push(placement.to_owned());
+            }
+            if !tile.window.is_empty() {
+                detail.push("Enter or click to focus · Ctrl+M move · Ctrl+P pin".to_owned());
+            } else if tile.can_launch {
+                detail.push("Enter or click to launch".to_owned());
+            }
+            format!("{name}\n{}", detail.join("\n"))
+        };
         div().id(("switcher-item", index))
             .role(Role::ListBoxOption)
             .aria_label(accessible_name)
@@ -188,6 +205,10 @@ impl Overlay {
             .flex_shrink_0().flex().flex_col().items_center()
             .relative().rounded(px(if active { 12.0 } else { 10.0 }))
             .border_1().border_color(border).bg(background)
+            .when(!selected, move |element| {
+                element.hover(move |style| style.bg(color.select.alpha(0.22)))
+            })
+            .tooltip(tooltip_view(tile_tooltip, color))
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |me, event: &MouseMoveEvent, _, _| {
                 if me.pointer.is_some_and(|last| last != event.position) {
@@ -316,10 +337,21 @@ impl Render for Overlay {
             let active = row.id == self.state.selected_row;
             let bridge = self.bridge.clone();
             let id = row.id.clone();
+            let row_tip = if row.quick {
+                "Switch to Quick Access row (Alt).".to_owned()
+            } else if active {
+                format!("Active row: {}. Use ↑/↓ to browse collections.", row.label)
+            } else {
+                format!("Switch to {} collection row.", row.label)
+            };
             let row_title = div()
-                .id("row-title")
+                .id(format!("row-title-{}", row.id))
                 .role(Role::Button)
                 .cursor_pointer()
+                .px(px(6.0))
+                .rounded(px(4.0))
+                .hover(move |style| style.bg(color.hover.alpha(0.35)))
+                .tooltip(tooltip_view(row_tip, color))
                 .flex()
                 .items_baseline()
                 .justify_center()

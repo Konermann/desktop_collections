@@ -530,6 +530,87 @@ Activation resolveActivation(const Item &item, const Preferences &preferences,
     return { .kind = item.perCollection && !windows.isEmpty() ? ActivationKind::NewWindow : ActivationKind::Launch };
 }
 
+DesktopReconciliationPlan planDesktopReconciliation(const Workspace &workspace, int collectionCount, int outputCount,
+                                                    const QString &preferredRemovalDesktop,
+                                                    const QSet<QString> &referencedDesktops)
+{
+    const int outputs = workspace.independentOutputs ? std::max(1, outputCount) : 1;
+    const int target = std::clamp(std::max(1, collectionCount) * outputs, 1, 20);
+    DesktopReconciliationPlan plan{ .targetCount = target };
+    const int current = int(workspace.desktops.size());
+    if (current < target) {
+        plan.additions = target - current;
+        return plan;
+    }
+    const int needed = current - target;
+    if (needed <= 0 || current <= 1) {
+        return plan;
+    }
+
+    QSet<QString> active;
+    for (auto it = workspace.visibleDesktops.cbegin(); it != workspace.visibleDesktops.cend(); ++it) {
+        if (!it.value().isEmpty()) {
+            active.insert(it.value());
+        }
+    }
+    if (!workspace.legacyDesktop.isEmpty()) {
+        active.insert(workspace.legacyDesktop);
+    }
+
+    QStringList candidates;
+    const auto addCandidate = [&](const QString &id) {
+        if (!id.isEmpty() && workspace.hasDesktop(id) && !candidates.contains(id)) {
+            candidates.append(id);
+        }
+    };
+    if (!preferredRemovalDesktop.isEmpty() && !active.contains(preferredRemovalDesktop)
+        && !referencedDesktops.contains(preferredRemovalDesktop)) {
+        addCandidate(preferredRemovalDesktop);
+    }
+    for (int i = current - 1; i >= 0; --i) {
+        const auto &id = workspace.desktops[i].id;
+        if (!active.contains(id) && !referencedDesktops.contains(id)) {
+            addCandidate(id);
+        }
+    }
+    for (int i = current - 1; i >= 0; --i) {
+        const auto &id = workspace.desktops[i].id;
+        if (!active.contains(id)) {
+            addCandidate(id);
+        }
+    }
+    for (int i = current - 1; i >= 0; --i) {
+        addCandidate(workspace.desktops[i].id);
+    }
+
+    const int removable = std::min(needed, current - 1);
+    for (int i = 0; i < candidates.size() && plan.removals.size() < removable; ++i) {
+        plan.removals.append(candidates[i]);
+    }
+    return plan;
+}
+
+void resetCollectionDesktopAssignments(Preferences &preferences, const Workspace &workspace,
+                                       const QStringList &orderedOutputs)
+{
+    if (workspace.desktops.isEmpty() || preferences.collections.isEmpty()) {
+        return;
+    }
+    const int collections = int(preferences.collections.size());
+    const int desktops = int(workspace.desktops.size());
+    for (int i = 0; i < collections; ++i) {
+        auto &collection = preferences.collections[i];
+        collection.desktop = workspace.desktops[i % desktops].id;
+        collection.desktopsByOutput.clear();
+        if (workspace.independentOutputs && orderedOutputs.size() > 1) {
+            for (int m = 0; m < orderedOutputs.size(); ++m) {
+                const int slot = (m * collections + i) % desktops;
+                collection.desktopsByOutput.insert(orderedOutputs[m], workspace.desktops[slot].id);
+            }
+        }
+    }
+}
+
 double usageScale(int count, int maximum, double minimumScale, double maximumScale)
 {
     if (maximum <= 0) {

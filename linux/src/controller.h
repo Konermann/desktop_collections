@@ -48,6 +48,7 @@ public:
     QVariantMap settingsState() const;
     QVariantMap diagnostics() const;
     QStringList warmupIcons() const;
+    QVariantMap warmupState() const;
     void presentationFocus(qint64 session, bool active);
     void presentationClosed(qint64 session);
     void presentationKey(const QString &key, Qt::KeyboardModifiers modifiers, const QString &text, qint64 received);
@@ -97,6 +98,9 @@ public:
     Q_INVOKABLE void reorderCollection(const QString &id, int offset);
     Q_INVOKABLE void editCollection(const QString &id, const QString &field, const QString &value);
     Q_INVOKABLE void setOutputDesktop(const QString &id, const QString &output, const QString &desktop);
+    Q_INVOKABLE void refreshDisplays();
+    Q_INVOKABLE void resetDesktopAssignments();
+    Q_INVOKABLE void equalizeDesktops();
     Q_INVOKABLE QVariantMap appRule(const QString &id) const;
     Q_INVOKABLE void editApp(const QString &id, const QString &field, const QVariant &value);
     Q_INVOKABLE void assignApp(const QString &app, const QString &collection, bool assigned);
@@ -153,8 +157,23 @@ private:
         qint64 focusStarted = 0;
     };
 
+    struct DesktopReconcile {
+        int targetCount = 1;
+        int added = 0;
+        int removed = 0;
+        bool resetAssignments = false;
+        QString addedCollectionId;
+        QSet<QString> beforeDesktopIds;
+    };
+
     static qint64 now();
     static QString newId();
+    QStringList orderedOutputIds() const;
+    void startDesktopReconciliation(bool resetAssignments, const QString &preferredRemoval = {},
+                                    const QString &addedCollectionId = {});
+    void continueDesktopReconciliation();
+    void finishDesktopReconciliation(bool timedOut);
+    void repairMissingDesktops();
     void rebuild();
     void regenerateRows();
     void changedPreferences();
@@ -205,9 +224,11 @@ private:
     QList<QWindow *> shields;
     QList<std::function<void()>> afterClose;
     QTimer pendingTimer;
+    QTimer reconcileTimer;
     QTimer preferenceTimer;
     QTimer usageTimer;
     std::optional<Operation> operation;
+    std::optional<DesktopReconcile> desktopReconcile;
     Window previous;
     QHash<QString, QString> previousDesktops;
     QString previousCollection;

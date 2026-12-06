@@ -1,18 +1,20 @@
 mod navigation;
 mod preferences;
+mod text_field;
 mod widgets;
 mod workspace;
 
 use crate::platform::{Connection, Diagnostics, Preferences, Setup};
 use crate::style::{BOLD, Palette};
 use gpui::{
-    AnyElement, Context, FocusHandle, KeyDownEvent, Render, ScrollHandle, Window, div, point,
-    prelude::*, px,
+    AnyElement, Context, Entity, FocusHandle, KeyDownEvent, Render, ScrollHandle, SharedString,
+    Window, div, point, prelude::*, px,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-use widgets::{Edit, SliderDrag, button, row};
+use text_field::{TextField, TextFieldEvent};
+use widgets::{SliderDrag, button, row, tooltip_view};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -37,6 +39,39 @@ impl Page {
             Self::Diagnostics => "Space Diagnostics",
         }
     }
+
+    fn help(self) -> &'static str {
+        match self {
+            Self::Collections => "Create, rename, reorder, assign, and apply desktop collections.",
+            Self::Apps => {
+                "Choose which apps appear in each collection and configure app-switching behavior."
+            }
+            Self::Activity => "Review app-switcher usage and manage tracked activity data.",
+            Self::General => {
+                "Configure startup, switcher behavior, desktop automation, and maintenance actions."
+            }
+            Self::Shortcuts => {
+                "Customize global shortcuts for collections, Desktop Collections, and the app switcher."
+            }
+            Self::Links => {
+                "Route web, VS Code, and approved application links through the active desktop collection."
+            }
+            Self::Diagnostics => {
+                "Inspect KWin virtual desktops, display mappings, windows, and diagnostics."
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum FieldTarget {
+    CollectionName(String),
+    InlineCollectionName(String),
+    AppFilter,
+    AppAlias(String),
+    AppMatch(String),
+    ShortcutText(String),
+    LinkFilter,
 }
 
 pub struct Settings {
@@ -55,13 +90,14 @@ pub struct Settings {
     page: Page,
     notice: String,
     collection: String,
+    renaming_collection: Option<String>,
     inspected_app: String,
     installed_apps: bool,
     app_filter: String,
     link_filter: String,
     highlights: BTreeSet<String>,
     targets: BTreeSet<String>,
-    edits: BTreeMap<String, Edit>,
+    fields: BTreeMap<String, Entity<TextField>>,
     open_menu: String,
     recording: String,
     manual_shortcut: String,
@@ -98,13 +134,14 @@ impl Settings {
             page: Page::Collections,
             notice: String::new(),
             collection: String::new(),
+            renaming_collection: None,
             inspected_app: String::new(),
             installed_apps: false,
             app_filter: String::new(),
             link_filter: String::new(),
             highlights: BTreeSet::new(),
             targets: BTreeSet::new(),
-            edits: BTreeMap::new(),
+            fields: BTreeMap::new(),
             open_menu: String::new(),
             recording: String::new(),
             manual_shortcut: String::new(),
@@ -122,6 +159,11 @@ impl Settings {
             .any(|entry| entry.id == self.collection)
         {
             self.collection = data.active.clone();
+        }
+        if let Some(renaming) = &self.renaming_collection
+            && !data.collections.iter().any(|entry| entry.id == *renaming)
+        {
+            self.renaming_collection = None;
         }
         self.notice.clone_from(&data.notice);
         self.data = data;
@@ -161,10 +203,183 @@ impl Settings {
             self.recording.clear();
             self.manual_shortcut.clear();
             self.confirmation.clear();
+            self.renaming_collection = None;
             if next == Page::Diagnostics {
                 self.send(json!({"cmd":"diagnostics"}));
             }
             cx.notify();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text_input(
+        &mut self,
+        key: String,
+        target: FieldTarget,
+        initial: &str,
+        caption: &'static str,
+        placeholder: &'static str,
+        tooltip: Option<SharedString>,
+        live: bool,
+        compact: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.palette;
+        let entity = if let Some(existing) = self.fields.get(&key) {
+            existing.update(cx, |field, _| {
+                field.sync(initial, caption, placeholder, tooltip, p, window);
+            });
+            existing.clone()
+        } else {
+            let created = cx.new(|cx| {
+                let mut field =
+                    TextField::new(initial, caption, placeholder, live, compact, p, window, cx);
+                field.sync(initial, caption, placeholder, tooltip, p, window);
+                field
+            });
+            let event_target = target.clone();
+            cx.subscribe_in(&created, window, move |me, _, event, window, cx| {
+                me.handle_field_event(event_target.clone(), event, window, cx);
+            })
+            .detach();
+            self.fields.insert(key.clone(), created.clone());
+            created
+        };
+
+        let show_save = !live && !compact && entity.read(cx).is_dirty();
+        let save_entity = entity.clone();
+        row()
+            .flex_1()
+            .min_w_0()
+            .child(entity)
+            .when(show_save, move |el| {
+                let save_entity = save_entity.clone();
+                el.child(
+                    button(
+                        format!("save-{key}"),
+                        "Save",
+                        false,
+                        true,
+                        p,
+                        cx,
+                        move |_, _, cx| {
+                            save_entity.update(cx, |field, cx| field.submit_now(cx));
+                        },
+                    )
+                    .tooltip(tooltip_view("Save this field.", p))
+                    .child("Save"),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn start_collection_rename(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(name) = self
+            .data
+            .collections
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.name.clone())
+        else {
+            return;
+        };
+        self.collection.clone_from(&id);
+        self.renaming_collection = Some(id.clone());
+        self.open_menu.clear();
+        self.confirmation.clear();
+        let key = format!("inline-rename-{id}");
+        let p = self.palette;
+        let entity = if let Some(existing) = self.fields.get(&key) {
+            existing.clone()
+        } else {
+            let created = cx.new(|cx| {
+                TextField::new(&name, "Rename collection", "Collection name", false, true, p, window, cx)
+            });
+            let event_target = FieldTarget::InlineCollectionName(id.clone());
+            cx.subscribe_in(&created, window, move |me, _, event, window, cx| {
+                me.handle_field_event(event_target.clone(), event, window, cx);
+            })
+            .detach();
+            self.fields.insert(key, created.clone());
+            created
+        };
+        entity.update(cx, |field, cx| {
+            field.focus_and_select_all(&name, window, cx);
+        });
+        cx.notify();
+    }
+
+    fn handle_field_event(
+        &mut self,
+        target: FieldTarget,
+        event: &TextFieldEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match (target, event) {
+            (FieldTarget::AppFilter, TextFieldEvent::Change(text)) => {
+                self.app_filter.clone_from(text);
+                cx.notify();
+            }
+            (FieldTarget::LinkFilter, TextFieldEvent::Change(text)) => {
+                self.link_filter.clone_from(text);
+                cx.notify();
+            }
+            (FieldTarget::CollectionName(id), TextFieldEvent::Submit(name)) => {
+                let trimmed = name.trim();
+                if trimmed.is_empty() {
+                    self.notice = "Collection names cannot be empty.".into();
+                } else {
+                    self.send(json!({"cmd":"collection_edit","id":id,"field":"name","value":trimmed}));
+                }
+                cx.notify();
+            }
+            (FieldTarget::InlineCollectionName(id), TextFieldEvent::Submit(name)) => {
+                self.renaming_collection = None;
+                let trimmed = name.trim();
+                let current = self
+                    .data
+                    .collections
+                    .iter()
+                    .find(|entry| entry.id == id)
+                    .map(|entry| entry.name.as_str())
+                    .unwrap_or("");
+                if trimmed.is_empty() {
+                    self.notice = "Collection names cannot be empty.".into();
+                } else if trimmed != current {
+                    self.send(json!({"cmd":"collection_edit","id":id,"field":"name","value":trimmed}));
+                    self.notice = "Renamed collection.".into();
+                }
+                self.focus.focus(window, cx);
+                cx.notify();
+            }
+            (FieldTarget::InlineCollectionName(_), TextFieldEvent::Cancel) => {
+                self.renaming_collection = None;
+                self.focus.focus(window, cx);
+                cx.notify();
+            }
+            (FieldTarget::AppAlias(id), TextFieldEvent::Submit(value)) => {
+                self.send(json!({"cmd":"app_edit","id":id,"field":"name","value":value}));
+            }
+            (FieldTarget::AppMatch(id), TextFieldEvent::Submit(value)) => {
+                self.send(json!({"cmd":"app_edit","id":id,"field":"match","value":value}));
+            }
+            (FieldTarget::ShortcutText(id), TextFieldEvent::Submit(value)) => {
+                self.send(json!({"cmd":"shortcut","id":id,"key":value}));
+                self.manual_shortcut.clear();
+                cx.notify();
+            }
+            (FieldTarget::ShortcutText(_), TextFieldEvent::Cancel) => {
+                self.manual_shortcut.clear();
+                cx.notify();
+            }
+            _ => {}
         }
     }
 
@@ -211,7 +426,7 @@ impl Settings {
             .flex()
             .flex_wrap()
             .gap(px(14.0))
-            .items_start()
+            .items_end()
             .px(px(20.0))
             .pt(px(16.0))
             .pb(px(10.0))
@@ -256,6 +471,7 @@ impl Settings {
                                 .px(px(8.0))
                                 .role(gpui::Role::Tab)
                                 .aria_selected(selected)
+                                .tooltip(tooltip_view(page.help(), palette))
                                 .child(navigation::icon(
                                     page,
                                     if selected {
@@ -268,16 +484,50 @@ impl Settings {
                             })),
                     )
             }))
+            .child(
+                div().ml_auto().flex().items_center().child(
+                    button(
+                        "nav-quit",
+                        "Quit Desktop Collections",
+                        false,
+                        true,
+                        palette,
+                        cx,
+                        |me, _, cx| crate::quit_app(&me.bridge, cx),
+                    )
+                    .bg(palette.surface)
+                    .border_color(palette.line)
+                    .h(px(30.0))
+                    .px(px(10.0))
+                    .text_color(palette.dim)
+                    .hover(move |style| {
+                        style
+                            .bg(palette.red.alpha(0.16))
+                            .border_color(palette.red.alpha(0.6))
+                            .text_color(palette.red)
+                    })
+                    .tooltip(tooltip_view(
+                        "Quit Desktop Collections completely (Ctrl+Q). Closing the window only hides Settings while keeping the switcher running.",
+                        palette,
+                    ))
+                    .child("⏻  Quit"),
+                ),
+            )
     }
 
-    fn page_body(&self, width: f32, cx: &Context<Self>) -> AnyElement {
+    fn page_body(
+        &mut self,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match self.page {
-            Page::Collections => self.collections(width, cx),
-            Page::Apps => self.apps(cx),
+            Page::Collections => self.collections(width, window, cx),
+            Page::Apps => self.apps(window, cx),
             Page::Activity => self.activity(cx),
             Page::General => self.general(width, cx),
-            Page::Shortcuts => self.shortcuts(cx),
-            Page::Links => self.links(cx),
+            Page::Shortcuts => self.shortcuts(window, cx),
+            Page::Links => self.links(window, cx),
             Page::Diagnostics => self.diagnostics(cx),
         }
     }
@@ -288,6 +538,7 @@ impl Render for Settings {
         let palette = self.palette;
         let width = f32::from(window.viewport_size().width);
         let margin = if width > 820.0 { 38.0 } else { 23.0 };
+        let body = self.page_body(width - 2.0 * margin, window, cx);
         div()
             .id("settings")
             .size_full()
@@ -304,6 +555,10 @@ impl Render for Settings {
             )
             .on_key_down(cx.listener(|me, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
+                    "q" if event.keystroke.modifiers.control => {
+                        crate::quit_app(&me.bridge, cx);
+                        cx.stop_propagation();
+                    }
                     "tab" => {
                         if event.keystroke.modifiers.shift {
                             window.focus_prev(cx)
@@ -359,7 +614,7 @@ impl Render for Settings {
                                     .line_height(px(19.0))
                                     .child(self.page.title()),
                             )
-                            .child(self.page_body(width - 2.0 * margin, cx)),
+                            .child(body),
                     ),
             )
             .when(!self.notice.is_empty(), |element| {

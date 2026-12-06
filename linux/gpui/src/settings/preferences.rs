@@ -1,7 +1,7 @@
-use super::{Settings, widgets::*};
+use super::{FieldTarget, Settings, widgets::*};
 use crate::platform::{Appearance, Diagnostics, Shortcut};
 use crate::style::{BOLD, icon};
-use gpui::{AnyElement, ClipboardItem, Context, Keystroke, div, prelude::*, px};
+use gpui::{AnyElement, ClipboardItem, Context, Keystroke, Window, div, prelude::*, px};
 use serde_json::json;
 use std::fmt::Write;
 
@@ -11,6 +11,7 @@ impl Settings {
         let options = &self.data.options;
         let fit = RangeValues {
             label: "Fit-to-space range",
+            tooltip: "Adjust the minimum and maximum app icon sizes when fitting icons to available space.",
             keys: ["iconMin", "iconMax"],
             low: 20.0,
             high: 80.0,
@@ -24,6 +25,7 @@ impl Settings {
         };
         let usage = RangeValues {
             label: "Usage-based range",
+            tooltip: "Adjust how much frequently used app icons grow and less-used icons shrink.",
             keys: ["usageMin", "usageMax"],
             low: 0.55,
             high: 1.5,
@@ -70,115 +72,500 @@ impl Settings {
                 ),
             ]
         };
-        column().gap(px(12.0))
-            .child(section(p)
-                .child(secondary("Controls how Desktop Collections participates in your Plasma session.", p))
-                .child(toggle("start-at-login", "Start Desktop Collections at Login", self.setup.autostart, self.setup_available && self.setup.installed,
-                    json!({"cmd":"setup","feature":"autostart","on":!self.setup.autostart}), self, cx))
-                .child(row().flex_wrap().child(heading("Appearance")).children([
-                    (Appearance::System, "system", "System"),
-                    (Appearance::Light, "light", "Light"),
-                    (Appearance::Dark, "dark", "Dark"),
-                ].into_iter().map(|(choice, value, label)| {
-                    let selected = options.appearance == choice;
-                    button(format!("appearance-{value}"), label, selected, true, p, cx, move |me, _, _| {
-                        me.send(json!({"cmd":"option","key":"appearance","value":value}));
-                    }).aria_selected(selected).child(label)
-                })))
-                .when(!self.setup.installed, |element| element.child(secondary("Running from a build. Install per user to manage startup and KDE link defaults.", p)))
-                .child(row().child(command("general-kcm", "⌨  Open Keyboard Settings", true,
-                    json!({"cmd":"open_kcm","panel":"kcm_keys"}), self, cx))))
-            .child(section(p)
-                .child(secondary(if self.data.independent { "KWin uses a separate active desktop on each output. Assign them in Collections." }
-                    else { "KWin shares the active desktop across its outputs. Collections use that shared desktop." }, p))
-                .child(row().child(command("general-desktops", "Open Virtual Desktop Settings", true,
-                    json!({"cmd":"open_kcm","panel":"kcm_kwin_virtualdesktops"}), self, cx))))
-            .child(section(p)
-                .child(secondary(format!("Configure the {} switcher.", active), p))
-                .child(divider("Navigation & Selection", p))
-                .child(option_toggle("searchAll", "Search All Collections", options.search_all, self, cx))
-                .child(toggle("browse-desktops", "Change Collections Only After App Selection", !options.apply_while_browsing, true,
-                    json!({"cmd":"option","key":"applyWhileBrowsing","value":!options.apply_while_browsing}), self, cx))
-                .child(option_toggle("groupWindows", "Show Individual Windows for Multi-window Apps", options.group_windows, self, cx))
-                .child(divider("Icon Sizing", p))
-                .child(option_toggle("fit", "Resize Icons to Fit Available Space", options.fit, self, cx))
-                .child(option_toggle("adaptive", "Adapt App Icon Size to Usage", options.adaptive, self, cx))
-                .child(row().flex_wrap().gap(px(5.0)).pt(px(3.0))
-                    .child(secondary("Preview", p))
-                    .child(button("usage-preview", "Usage-based sizing", !self.preview_fit, true, p, cx,
-                        |me, _, cx| { me.preview_fit = false; cx.notify(); }).child("Usage"))
-                    .child(button("fit-preview", "Fit-to-space sizing", self.preview_fit, true, p, cx,
-                        |me, _, cx| { me.preview_fit = true; cx.notify(); }).child("Fit to Space")))
-                .child(row().w(px(preview_width)).gap(px(0.0)).h(px(131.0)).children(previews.into_iter().map(|(name, size, value)| {
-                    column().flex_1().gap(px(3.0)).items_center().justify_center()
-                        .child(div().h(px(91.0)).flex().items_center().justify_center()
-                            .child(icon(&self.theme, "utilities-terminal", "Terminal", size, 1.0, p)))
-                        .child(div().text_size(px(11.0)).font_weight(BOLD).text_color(p.dim).child(format!("{name} {value}")))
-                })))
-                .child(range(fit, preview_width, self, cx))
-                .child(range(usage, preview_width, self, cx))
-                .child(divider("Quick Access", p))
-                .child(row().w_full().max_w(px(492.0)).items_start().child(div().w(px(144.0)).child("Quick Access Apps"))
-                    .child(chooser("quick-mode", "Quick Access display", &options.quick_mode.to_string(),
-                        mode.into_iter().map(|(id, name)| choice(id, name)).collect(), true, self, cx,
-                        |me, mode, _| if let Ok(value) = mode.parse::<i32>() {
-                            me.send(json!({"cmd":"option","key":"quickMode","value":value}));
-                        })))
-                .child(option_toggle("connectDuplicates", "Connect Quick Access Window Copies", options.connect_duplicates, self, cx))
-                .child(divider("App Launching", p))
-                .child(option_toggle("reopen", "Reopen Running Apps Without Visible Windows", options.reopen, self, cx)))
-            .child(section(p)
-                .child(heading("Maintenance"))
-                .child(secondary(self.data.config_path.clone(), p))
-                .child(row().flex_wrap()
-                    .child(button("restart", "Restart Desktop Collections", false, true, p, cx,
-                        |_, _, cx| crate::Restart::request(cx)).child("Restart Desktop Collections"))
-                    .child(command("open-local-settings", "Open Settings Folder", true, json!({"cmd":"open_config"}), self, cx))
-                    .child(button("reset-options", "Reset Switcher Settings", self.confirmation == "reset-options", true, p, cx,
-                        |me, _, cx| {
-                            if me.confirmation == "reset-options" {
-                                me.send(json!({"cmd":"option_reset"}));
-                                me.confirmation.clear();
-                            } else {
-                                me.confirmation = "reset-options".to_owned();
-                            }
-                            cx.notify();
-                        }).child(if self.confirmation == "reset-options" { "Confirm Reset" } else { "Reset Switcher Settings" }))))
+        column()
+            .gap(px(12.0))
+            .child(
+                section(p)
+                    .child(secondary(
+                        "Controls how Desktop Collections participates in your Plasma session.",
+                        p,
+                    ))
+                    .child(
+                        toggle(
+                            "start-at-login",
+                            "Start Desktop Collections at Login",
+                            self.setup.autostart,
+                            self.setup_available && self.setup.installed,
+                            json!({"cmd":"setup","feature":"autostart","on":!self.setup.autostart}),
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "Add or remove Desktop Collections from Plasma autostart.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        row().flex_wrap().child(heading("Appearance")).children(
+                            [
+                                (
+                                    Appearance::System,
+                                    "system",
+                                    "System",
+                                    "Follow the live Plasma color scheme.",
+                                ),
+                                (
+                                    Appearance::Light,
+                                    "light",
+                                    "Light",
+                                    "Always use the light appearance for Settings and the switcher.",
+                                ),
+                                (
+                                    Appearance::Dark,
+                                    "dark",
+                                    "Dark",
+                                    "Always use the dark appearance for Settings and the switcher.",
+                                ),
+                            ]
+                            .into_iter()
+                            .map(|(choice, value, label, tip)| {
+                                let selected = options.appearance == choice;
+                                button(
+                                    format!("appearance-{value}"),
+                                    label,
+                                    selected,
+                                    true,
+                                    p,
+                                    cx,
+                                    move |me, _, _| {
+                                        me.send(
+                                            json!({"cmd":"option","key":"appearance","value":value}),
+                                        );
+                                    },
+                                )
+                                .aria_selected(selected)
+                                .tooltip(tooltip_view(tip, p))
+                                .child(label)
+                            }),
+                        ),
+                    )
+                    .when(!self.setup.installed, |element| {
+                        element.child(secondary(
+                            "Running from a build. Install per user to manage startup and KDE link defaults.",
+                            p,
+                        ))
+                    })
+                    .child(
+                        row().child(
+                            command(
+                                "general-kcm",
+                                "Open Keyboard Settings",
+                                true,
+                                json!({"cmd":"open_kcm","panel":"kcm_keys"}),
+                                self,
+                                cx,
+                            )
+                            .tooltip(tooltip_view(
+                                "Open KDE Plasma's Keyboard Shortcuts settings.",
+                                p,
+                            )),
+                        ),
+                    ),
+            )
+            .child(
+                section(p)
+                    .child(secondary(
+                        if self.data.independent {
+                            "Desktop Collections keeps KWin's virtual desktop count aligned with your collections across independent outputs by default."
+                        } else {
+                            "Desktop Collections keeps KWin's virtual desktop count aligned with your collection count by default."
+                        },
+                        p,
+                    ))
+                    .child(
+                        option_toggle(
+                            "autoManageDesktops",
+                            "Automatically Manage Virtual Desktops",
+                            options.auto_manage_desktops,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Automatically create or remove KWin virtual desktops when adding or removing collections.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        row().child(
+                            command(
+                                "general-desktops",
+                                "Open Virtual Desktop Settings",
+                                true,
+                                json!({"cmd":"open_kcm","panel":"kcm_kwin_virtualdesktops"}),
+                                self,
+                                cx,
+                            )
+                            .tooltip(tooltip_view(
+                                "Open KDE Plasma's Virtual Desktops settings.",
+                                p,
+                            )),
+                        ),
+                    ),
+            )
+            .child(
+                section(p)
+                    .child(secondary(format!("Configure the {} switcher.", active), p))
+                    .child(divider("Navigation & Selection", p))
+                    .child(
+                        option_toggle(
+                            "searchAll",
+                            "Search All Collections",
+                            options.search_all,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Search every collection while typing in the switcher. Current-collection and Quick Access matches remain preferred.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        toggle(
+                            "browse-desktops",
+                            "Change Collections Only After App Selection",
+                            !options.apply_while_browsing,
+                            true,
+                            json!({"cmd":"option","key":"applyWhileBrowsing","value":!options.apply_while_browsing}),
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Turn this off to switch desktops immediately while browsing collections with Up and Down.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        option_toggle(
+                            "groupWindows",
+                            "Show Individual Windows for Multi-window Apps",
+                            options.group_windows,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "List each open window separately in the switcher instead of grouping windows by application.",
+                            p,
+                        )),
+                    )
+                    .child(divider("Icon Sizing", p))
+                    .child(
+                        option_toggle(
+                            "fit",
+                            "Resize Icons to Fit Available Space",
+                            options.fit,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Grow the selected collection's icons when space is available, while preserving the number of icons that fit on each row.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        option_toggle(
+                            "adaptive",
+                            "Adapt App Icon Size to Usage",
+                            options.adaptive,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Frequently used app icons grow and less-used icons shrink within the selected range.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .gap(px(5.0))
+                            .pt(px(3.0))
+                            .child(secondary("Preview", p))
+                            .child(
+                                button(
+                                    "usage-preview",
+                                    "Usage-based sizing",
+                                    !self.preview_fit,
+                                    true,
+                                    p,
+                                    cx,
+                                    |me, _, cx| {
+                                        me.preview_fit = false;
+                                        cx.notify();
+                                    },
+                                )
+                                .tooltip(tooltip_view(
+                                    "Preview minimum, normal, and maximum icon sizes from usage weighting.",
+                                    p,
+                                ))
+                                .child("Usage"),
+                            )
+                            .child(
+                                button(
+                                    "fit-preview",
+                                    "Fit-to-space sizing",
+                                    self.preview_fit,
+                                    true,
+                                    p,
+                                    cx,
+                                    |me, _, cx| {
+                                        me.preview_fit = true;
+                                        cx.notify();
+                                    },
+                                )
+                                .tooltip(tooltip_view(
+                                    "Preview minimum, normal, and maximum icon sizes from fit-to-space scaling.",
+                                    p,
+                                ))
+                                .child("Fit to Space"),
+                            ),
+                    )
+                    .child(row().w(px(preview_width)).gap(px(0.0)).h(px(131.0)).children(
+                        previews.into_iter().map(|(name, size, value)| {
+                            column()
+                                .flex_1()
+                                .gap(px(3.0))
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .h(px(91.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(icon(
+                                            &self.theme,
+                                            "utilities-terminal",
+                                            "Terminal",
+                                            size,
+                                            1.0,
+                                            p,
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .font_weight(BOLD)
+                                        .text_color(p.dim)
+                                        .child(format!("{name} {value}")),
+                                )
+                        }),
+                    ))
+                    .child(range(fit, preview_width, self, cx))
+                    .child(range(usage, preview_width, self, cx))
+                    .child(divider("Quick Access", p))
+                    .child(
+                        row()
+                            .w_full()
+                            .max_w(px(492.0))
+                            .items_start()
+                            .child(div().w(px(144.0)).child("Quick Access Apps"))
+                            .child(chooser(
+                                "quick-mode",
+                                "Quick Access display",
+                                "Choose whether Quick Access is hidden, merged into collections, or shown as a separate row.",
+                                &options.quick_mode.to_string(),
+                                mode.into_iter().map(|(id, name)| choice(id, name)).collect(),
+                                true,
+                                self,
+                                cx,
+                                |me, mode, _| {
+                                    if let Ok(value) = mode.parse::<i32>() {
+                                        me.send(
+                                            json!({"cmd":"option","key":"quickMode","value":value}),
+                                        );
+                                    }
+                                },
+                            )),
+                    )
+                    .child(
+                        option_toggle(
+                            "connectDuplicates",
+                            "Connect Quick Access Window Copies",
+                            options.connect_duplicates,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Draw a blue line between matching Quick Access and current-collection windows.",
+                            p,
+                        )),
+                    )
+                    .child(divider("App Launching", p))
+                    .child(
+                        option_toggle(
+                            "reopen",
+                            "Reopen Running Apps Without Visible Windows",
+                            options.reopen,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Selecting a running app without a visible normal window sends a reopen request.",
+                            p,
+                        )),
+                    ),
+            )
+            .child(
+                section(p)
+                    .child(heading("Maintenance"))
+                    .child(secondary(self.data.config_path.clone(), p))
+                    .child(
+                        option_toggle(
+                            "keepRunningInBackground",
+                            "Keep Running in Background When Closing Settings",
+                            options.keep_running_in_background,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Turn off so closing the Settings window completely quits Desktop Collections and stops its background service.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .child(
+                                button(
+                                    "restart",
+                                    "Restart Desktop Collections",
+                                    false,
+                                    true,
+                                    p,
+                                    cx,
+                                    |_, _, cx| crate::Restart::request(cx),
+                                )
+                                .tooltip(tooltip_view("Quit and reopen Desktop Collections.", p))
+                                .child("Restart Desktop Collections"),
+                            )
+                            .child(
+                                button(
+                                    "quit-app",
+                                    "Quit Desktop Collections",
+                                    false,
+                                    true,
+                                    p,
+                                    cx,
+                                    |me, _, cx| crate::quit_app(&me.bridge, cx),
+                                )
+                                .text_color(p.red)
+                                .hover(move |style| {
+                                    style
+                                        .bg(p.red.alpha(0.18))
+                                        .border_color(p.red.alpha(0.6))
+                                })
+                                .tooltip(tooltip_view(
+                                    "Completely close Desktop Collections and stop its background service and global shortcuts (Ctrl+Q).",
+                                    p,
+                                ))
+                                .child("Quit Desktop Collections"),
+                            )
+                            .child(
+                                command(
+                                    "open-local-settings",
+                                    "Open Settings Folder",
+                                    true,
+                                    json!({"cmd":"open_config"}),
+                                    self,
+                                    cx,
+                                )
+                                .tooltip(tooltip_view(
+                                    "Open the folder containing settings.json and usage.json.",
+                                    p,
+                                )),
+                            )
+                            .child(
+                                button(
+                                    "reset-options",
+                                    "Reset Switcher Settings",
+                                    self.confirmation == "reset-options",
+                                    true,
+                                    p,
+                                    cx,
+                                    |me, _, cx| {
+                                        if me.confirmation == "reset-options" {
+                                            me.send(json!({"cmd":"option_reset"}));
+                                            me.confirmation.clear();
+                                        } else {
+                                            me.confirmation = "reset-options".to_owned();
+                                        }
+                                        cx.notify();
+                                    },
+                                )
+                                .tooltip(tooltip_view(
+                                    "Restore behavior preferences to their defaults while preserving collections and apps.",
+                                    p,
+                                ))
+                                .child(if self.confirmation == "reset-options" {
+                                    "Confirm Reset"
+                                } else {
+                                    "Reset Switcher Settings"
+                                }),
+                            ),
+                    ),
+            )
             .into_any_element()
     }
 
-    pub fn shortcuts(&self, cx: &Context<Self>) -> AnyElement {
+    pub fn shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let enabled = self.data.options.shortcuts_enabled;
-        let find = |id: &str| self.data.shortcuts.iter().find(|entry| entry.id == id);
+        let shortcuts = self.data.shortcuts.clone();
+        let find = |id: &str| shortcuts.iter().find(|entry| entry.id == id).cloned();
         let direct_prefix = find("collection-1")
-            .map(|entry| entry.key.as_str())
-            .unwrap_or("");
+            .map(|entry| entry.key)
+            .unwrap_or_default();
+
+        let mut nav_rows = Vec::new();
+        for id in ["previous", "next", "restore"] {
+            if let Some(entry) = find(id) {
+                nav_rows.push(self.shortcut(&entry, window, cx));
+            }
+        }
+        let mut direct_rows = Vec::new();
+        if self.show_direct {
+            for entry in shortcuts.iter().filter(|e| e.id.starts_with("collection-")) {
+                direct_rows.push(self.shortcut(entry, window, cx));
+            }
+        }
+        let mut app_rows = Vec::new();
+        for id in ["settings", "switcher"] {
+            if let Some(entry) = find(id) {
+                app_rows.push(self.shortcut(&entry, window, cx));
+            }
+        }
+
         column()
             .gap(px(10.0))
-            .child(toggle(
-                "shortcuts-enabled",
-                "Enable Desktop Collections Shortcuts",
-                enabled,
-                self.data.ready,
-                json!({"cmd":"shortcuts_enabled","on":!enabled}),
-                self,
-                cx,
-            ))
-            .child(heading("Collection Navigation"))
-            .children(
-                ["previous", "next", "restore"]
-                    .into_iter()
-                    .filter_map(find)
-                    .map(|key| self.shortcut(key, cx)),
+            .child(
+                toggle(
+                    "shortcuts-enabled",
+                    "Enable Desktop Collections Shortcuts",
+                    enabled,
+                    self.data.ready,
+                    json!({"cmd":"shortcuts_enabled","on":!enabled}),
+                    self,
+                    cx,
+                )
+                .tooltip(tooltip_view(
+                    "Register or release Desktop Collections global shortcuts with KDE KGlobalAccel.",
+                    p,
+                )),
             )
+            .child(heading("Collection Navigation"))
+            .children(nav_rows)
             .child(
                 row()
                     .gap(px(10.0))
                     .child(
                         div()
+                            .id("direct-collections-label")
                             .w(px(220.0))
                             .font_weight(BOLD)
+                            .tooltip(tooltip_view(
+                                "Open Collections 1 through 9 with the matching number. Use 0 for Collection 10.",
+                                p,
+                            ))
                             .child("Direct Collection 1…10"),
                     )
                     .child(
@@ -194,6 +581,10 @@ impl Settings {
                                 cx.notify();
                             },
                         )
+                        .tooltip(tooltip_view(
+                            "Open Collections 1 through 9 with the matching number. Use 0 for Collection 10.",
+                            p,
+                        ))
                         .child(if self.show_direct {
                             "Hide individual shortcuts".to_owned()
                         } else {
@@ -201,22 +592,9 @@ impl Settings {
                         }),
                     ),
             )
-            .when(self.show_direct, |element| {
-                element.children(
-                    self.data
-                        .shortcuts
-                        .iter()
-                        .filter(|entry| entry.id.starts_with("collection-"))
-                        .map(|key| self.shortcut(key, cx)),
-                )
-            })
+            .children(direct_rows)
             .child(heading("Desktop Collections"))
-            .children(
-                ["settings", "switcher"]
-                    .into_iter()
-                    .filter_map(find)
-                    .map(|key| self.shortcut(key, cx)),
-            )
+            .children(app_rows)
             .child(secondary(
                 "Click a binding to record it. Use Type… for chords already intercepted by Plasma.",
                 p,
@@ -224,7 +602,12 @@ impl Settings {
             .into_any_element()
     }
 
-    fn shortcut(&self, entry: &Shortcut, cx: &Context<Self>) -> impl IntoElement {
+    fn shortcut(
+        &mut self,
+        entry: &Shortcut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = self.palette;
         let id = entry.id.clone();
         let recorder = id.clone();
@@ -237,13 +620,42 @@ impl Settings {
             entry.key.clone()
         };
         let manual = self.manual_shortcut == id;
+        let manual_input = manual.then(|| {
+            self.text_input(
+                format!("shortcut-text-{id}"),
+                FieldTarget::ShortcutText(id.clone()),
+                &entry.key,
+                "Type shortcut",
+                "Meta+Tab",
+                Some("Type a KDE shortcut such as Meta+Tab or Ctrl+Meta+Up, then press Enter.".into()),
+                false,
+                false,
+                window,
+                cx,
+            )
+        });
+        let tip = shortcut_tooltip(&id, &entry.default);
+        let unavailable = self.data.options.shortcuts_enabled && !entry.assigned && !entry.key.is_empty();
+        let conflict_tip = if entry.conflict.is_empty() {
+            format!(
+                "{} is unavailable in KDE. Free it in Keyboard Settings or choose another key.",
+                entry.key
+            )
+        } else {
+            format!(
+                "{}. Free it in KDE Keyboard Settings or choose another shortcut here.",
+                entry.conflict
+            )
+        };
         row()
             .gap(px(10.0))
             .flex_wrap()
             .child(
                 div()
+                    .id(format!("shortcut-label-{id}"))
                     .w(px(220.0))
                     .font_weight(BOLD)
+                    .tooltip(tooltip_view(tip.clone(), p))
                     .child(entry.label.clone()),
             )
             .child(
@@ -266,6 +678,7 @@ impl Settings {
                 .border_color(p.line)
                 .rounded(px(4.0))
                 .font_family("monospace")
+                .tooltip(tooltip_view(tip, p))
                 .child(binding),
             )
             .child(
@@ -286,6 +699,10 @@ impl Settings {
                         cx.notify();
                     },
                 )
+                .tooltip(tooltip_view(
+                    "Type a shortcut manually if Plasma intercepts it before recording.",
+                    p,
+                ))
                 .child("Type…"),
             )
             .child(
@@ -297,7 +714,11 @@ impl Settings {
                     self,
                     cx,
                 )
-                .aria_label(format!("Reset {}", entry.label)),
+                .aria_label(format!("Reset {}", entry.label))
+                .tooltip(tooltip_view(
+                    format!("Restore default shortcut ({}).", entry.default),
+                    p,
+                )),
             )
             .child(
                 command(
@@ -308,32 +729,43 @@ impl Settings {
                     self,
                     cx,
                 )
-                .aria_label(format!("Clear {}", entry.label)),
+                .aria_label(format!("Clear {}", entry.label))
+                .tooltip(tooltip_view("Disable this shortcut.", p)),
             )
-            .when(
-                self.data.options.shortcuts_enabled && !entry.assigned && !entry.key.is_empty(),
-                |element| element.child(secondary("Unavailable", p)),
-            )
-            .when(manual, |element| {
-                element.child(div().w(px(210.0)).child(input(
-                    format!("shortcut-text-{id}"),
-                    &entry.key,
-                    "Type shortcut",
-                    "Ctrl+Meta+Tab",
-                    false,
-                    self,
-                    cx,
-                    move |me, value, cx| {
-                        me.send(json!({"cmd":"shortcut","id":id,"key":value}));
-                        me.manual_shortcut.clear();
-                        cx.notify();
-                    },
-                )))
+            .when(unavailable, |element| {
+                element.child(
+                    div()
+                        .id(format!("conflict-{id}"))
+                        .text_color(p.red)
+                        .text_size(px(12.0))
+                        .tooltip(tooltip_view(conflict_tip, p))
+                        .child(if entry.conflict.is_empty() {
+                            "Unavailable".to_owned()
+                        } else {
+                            entry.conflict.clone()
+                        }),
+                )
             })
+            .when_some(manual_input, |element, field| {
+                element.child(div().w(px(210.0)).child(field))
+            })
+            .into_any_element()
     }
 
-    pub fn links(&self, cx: &Context<Self>) -> AnyElement {
+    pub fn links(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
+        let link_filter_input = self.text_input(
+            "link-filter".to_owned(),
+            FieldTarget::LinkFilter,
+            &self.link_filter.clone(),
+            "Find an application",
+            "Find an application",
+            Some("Filter installed applications to allow as Desktop Collections link targets.".into()),
+            true,
+            false,
+            window,
+            cx,
+        );
         let options = &self.data.options;
         let ready = self.setup_available && self.setup.installed;
         let families = [
@@ -358,7 +790,7 @@ impl Settings {
             .take(60)
             .map(|app| choice(app.id.clone(), app.name.clone()))
             .collect();
-        let link_switch = |feature: &'static str, name: &'static str, enabled: bool| {
+        let link_switch = |feature: &'static str, name: &'static str, enabled: bool, tip: &'static str| {
             toggle(
                 format!("links-{feature}"),
                 name,
@@ -368,6 +800,7 @@ impl Settings {
                 self,
                 cx,
             )
+            .tooltip(tooltip_view(tip, p))
         };
         let links = |editor: bool| {
             let field = if editor { "editor" } else { "browser" };
@@ -380,58 +813,244 @@ impl Settings {
                         .map(|app| choice(app.id.clone(), app.name.clone())),
                 )
                 .collect();
-            column().gap(px(5.0)).max_w(px(558.0)).children(self.data.collections.iter().map(|entry| {
-                let id = entry.id.clone();
-                row().items_start()
-                    .child(div().w(px(171.0)).pt(px(3.0)).font_weight(BOLD).text_right().truncate().child(entry.name.clone()))
-                    .child(chooser(format!("{field}-{id}"), format!("{} {}", entry.name, field),
-                        if editor { &entry.editor } else { &entry.browser }, choices.clone(), true, self, cx,
-                        move |me, value, _| me.send(json!({"cmd":"collection_edit","id":id,"field":field,"value":value}))))
-            }))
+            column().gap(px(5.0)).max_w(px(558.0)).children(self.data.collections.iter().map(
+                |entry| {
+                    let id = entry.id.clone();
+                    let tip = if editor {
+                        format!(
+                            "Choose an exact compatible editor for {}, or use automatic collection routing.",
+                            entry.name
+                        )
+                    } else {
+                        format!(
+                            "Choose an exact browser app for {}, or use automatic collection routing.",
+                            entry.name
+                        )
+                    };
+                    row()
+                        .items_start()
+                        .child(
+                            div()
+                                .w(px(171.0))
+                                .pt(px(3.0))
+                                .font_weight(BOLD)
+                                .text_right()
+                                .truncate()
+                                .child(entry.name.clone()),
+                        )
+                        .child(chooser(
+                            format!("{field}-{id}"),
+                            format!("{} {}", entry.name, field),
+                            tip,
+                            if editor { &entry.editor } else { &entry.browser },
+                            choices.clone(),
+                            true,
+                            self,
+                            cx,
+                            move |me, value, _| {
+                                me.send(json!({"cmd":"collection_edit","id":id,"field":field,"value":value}));
+                            },
+                        ))
+                },
+            ))
         };
-        column().gap(px(12.0))
-            .when(!ready, |element| element.child(secondary("Install Desktop Collections per user to change default link handlers from this page.", p)))
-            .child(section(p)
-                .child(secondary("Route HTTP and HTTPS links to a browser selected for the active collection.", p))
-                .child(link_switch("web", "Route Web Links by Collection", self.setup.web))
-                .child(row().max_w(px(500.0)).items_start().child(div().w(px(171.0)).text_right().child("Default Browser Family"))
-                    .child(chooser("browser-family", "Default Browser Family", &options.browser_family,
-                        families.into_iter().map(|(id, name)| choice(id, name)).collect(), true, self, cx,
-                        |me, value, _| me.send(json!({"cmd":"option","key":"browserFamily","value":value})))))
-                .child(option_toggle("browserFallback", "Use Another Browser Assigned to the Collection", options.browser_fallback, self, cx))
-                .child(secondary(handler_status(self.setup.web, &self.setup.browser), p))
-                .child(row().child(heading("Collection Browsers")).child(command("refresh-browsers", "Refresh Browsers",
-                    true, json!({"cmd":"refresh_apps"}), self, cx)))
-                .child(links(false)))
-            .child(section(p)
-                .child(secondary("Route VS Code, VSCodium, and Cursor links to the editor selected for the active collection.", p))
-                .child(link_switch("editor", "Route Editor Links by Collection", self.setup.editor))
-                .child(secondary(handler_status(self.setup.editor, &self.setup.editor_handler), p))
-                .child(row().child(heading("Collection Editors")).child(command("refresh-editors", "Refresh Editors",
-                    true, json!({"cmd":"refresh_apps"}), self, cx)))
-                .child(links(true)))
-            .child(section(p)
-                .child(heading("Application Links"))
-                .child(link_switch("application", "Handle desktop-collections:// Links", self.setup.application))
-                .child(row().w_full().max_w(px(595.0)).items_start().child(div().w(px(208.0)).child(input("link-filter",
-                    &self.link_filter, "Find an application", "Find an application", true, self, cx,
-                    |me, value, cx| { me.link_filter = value.to_owned(); cx.notify(); })))
-                    .child(chooser("add-link", "Add application link", "", candidates, true, self, cx,
-                        |me, app, _| me.send(json!({"cmd":"link_add","app":app})))))
-                .children(self.data.links.iter().map(|link| {
-                    let url = format!("desktop-collections://open/{}", link.id);
-                    row().child(div().w(px(180.0)).truncate().child(link.name.clone()))
-                        .child(button(format!("copy-link-{}", link.id), "Copy link", false, true, p, cx, move |me, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
-                            me.set_notice("Application link copied.".into(), cx);
-                        }).child("Copy Link"))
-                        .child(command(format!("remove-link-{}", link.id), "Remove", true,
-                            json!({"cmd":"link_remove","id":link.id}), self, cx))
-                })))
-            .child(section(p)
-                .child(heading("Security"))
-                .child(option_toggle("sanitize", "Validate Editor and Application Link Payloads", options.sanitize, self, cx))
-                .child(secondary("Validates remote editor authorities and checks application link payloads against registered URL schemes.", p)))
+        column()
+            .gap(px(12.0))
+            .when(!ready, |element| {
+                element.child(secondary(
+                    "Install Desktop Collections per user to change default link handlers from this page.",
+                    p,
+                ))
+            })
+            .child(
+                section(p)
+                    .child(secondary(
+                        "Route HTTP and HTTPS links to a browser selected for the active collection.",
+                        p,
+                    ))
+                    .child(link_switch(
+                        "web",
+                        "Route Web Links by Collection",
+                        self.setup.web,
+                        "Make Desktop Collections the HTTP and HTTPS handler and route links using the active collection.",
+                    ))
+                    .child(
+                        row()
+                            .max_w(px(500.0))
+                            .items_start()
+                            .child(div().w(px(171.0)).text_right().child("Default Browser Family"))
+                            .child(chooser(
+                                "browser-family",
+                                "Default Browser Family",
+                                "Choose the browser family Desktop Collections should look for in every collection before considering other assigned browsers.",
+                                &options.browser_family,
+                                families
+                                    .into_iter()
+                                    .map(|(id, name)| choice(id, name))
+                                    .collect(),
+                                true,
+                                self,
+                                cx,
+                                |me, value, _| {
+                                    me.send(json!({"cmd":"option","key":"browserFamily","value":value}));
+                                },
+                            )),
+                    )
+                    .child(
+                        option_toggle(
+                            "browserFallback",
+                            "Use Another Browser Assigned to the Collection",
+                            options.browser_fallback,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "When the preferred browser family is unavailable in a collection, use another browser assigned to that collection before falling back outside it.",
+                            p,
+                        )),
+                    )
+                    .child(secondary(
+                        handler_status(self.setup.web, &self.setup.browser),
+                        p,
+                    ))
+                    .child(
+                        row().child(heading("Collection Browsers")).child(
+                            command(
+                                "refresh-browsers",
+                                "Refresh Browsers",
+                                true,
+                                json!({"cmd":"refresh_apps"}),
+                                self,
+                                cx,
+                            )
+                            .tooltip(tooltip_view("Rescan installed browsers.", p)),
+                        ),
+                    )
+                    .child(links(false)),
+            )
+            .child(
+                section(p)
+                    .child(secondary(
+                        "Route VS Code, VSCodium, and Cursor links to the editor selected for the active collection.",
+                        p,
+                    ))
+                    .child(link_switch(
+                        "editor",
+                        "Route Editor Links by Collection",
+                        self.setup.editor,
+                        "Make Desktop Collections the vscode://, vscodium://, and cursor:// handler and select a compatible editor using the active collection.",
+                    ))
+                    .child(secondary(
+                        handler_status(self.setup.editor, &self.setup.editor_handler),
+                        p,
+                    ))
+                    .child(
+                        row().child(heading("Collection Editors")).child(
+                            command(
+                                "refresh-editors",
+                                "Refresh Editors",
+                                true,
+                                json!({"cmd":"refresh_apps"}),
+                                self,
+                                cx,
+                            )
+                            .tooltip(tooltip_view(
+                                "Rescan installed VS Code, VSCodium, and Cursor apps.",
+                                p,
+                            )),
+                        ),
+                    )
+                    .child(links(true)),
+            )
+            .child(
+                section(p)
+                    .child(heading("Application Links"))
+                    .child(link_switch(
+                        "application",
+                        "Handle desktop-collections:// Links",
+                        self.setup.application,
+                        "Register Desktop Collections as the desktop-collections:// link handler for allowlisted apps.",
+                    ))
+                    .child(
+                        row()
+                            .w_full()
+                            .max_w(px(595.0))
+                            .items_start()
+                            .child(div().w(px(208.0)).child(link_filter_input))
+                            .child(chooser(
+                                "add-link",
+                                "Add application link",
+                                "Choose an application to permit as a Desktop Collections link target.",
+                                "",
+                                candidates,
+                                true,
+                                self,
+                                cx,
+                                |me, app, _| me.send(json!({"cmd":"link_add","app":app})),
+                            )),
+                    )
+                    .children(self.data.links.iter().map(|link| {
+                        let url = format!("desktop-collections://open/{}", link.id);
+                        let copy_tip = format!(
+                            "Copy a link that opens {} in the active collection.",
+                            link.name
+                        );
+                        let remove_tip =
+                            format!("Stop allowing links to target {}.", link.name);
+                        row()
+                            .child(div().w(px(180.0)).truncate().child(link.name.clone()))
+                            .child(
+                                button(
+                                    format!("copy-link-{}", link.id),
+                                    "Copy link",
+                                    false,
+                                    true,
+                                    p,
+                                    cx,
+                                    move |me, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            url.clone(),
+                                        ));
+                                        me.set_notice("Application link copied.".into(), cx);
+                                    },
+                                )
+                                .tooltip(tooltip_view(copy_tip, p))
+                                .child("Copy Link"),
+                            )
+                            .child(
+                                command(
+                                    format!("remove-link-{}", link.id),
+                                    "Remove",
+                                    true,
+                                    json!({"cmd":"link_remove","id":link.id}),
+                                    self,
+                                    cx,
+                                )
+                                .tooltip(tooltip_view(remove_tip, p)),
+                            )
+                    })),
+            )
+            .child(
+                section(p)
+                    .child(heading("Security"))
+                    .child(
+                        option_toggle(
+                            "sanitize",
+                            "Validate Editor and Application Link Payloads",
+                            options.sanitize,
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "On by default. Restrict editor links and generic payloads to URL forms declared safe for the selected application.",
+                            p,
+                        )),
+                    )
+                    .child(secondary(
+                        "Validates remote editor authorities and checks application link payloads against registered URL schemes.",
+                        p,
+                    )),
+            )
             .into_any_element()
     }
 
@@ -473,6 +1092,7 @@ impl Settings {
                     .child(chooser(
                         "diag-output",
                         "Display",
+                        "Filter diagnostic output by display.",
                         &self.diagnostics_output,
                         outputs,
                         true,
@@ -492,6 +1112,7 @@ impl Settings {
                     .child(chooser(
                         "diag-desktop",
                         "Desktop",
+                        "Filter diagnostic output by virtual desktop.",
                         &self.diagnostics_desktop,
                         desktops,
                         true,
@@ -511,6 +1132,7 @@ impl Settings {
                     .child(chooser(
                         "diag-window",
                         "Window",
+                        "Filter diagnostic output to a specific KWin window.",
                         &self.diagnostics_window,
                         windows,
                         true,
@@ -547,14 +1169,20 @@ impl Settings {
             .child(
                 row().justify_between().child(heading("Output")).child(
                     row()
-                        .child(command(
-                            "diagnostic-refresh",
-                            "Refresh",
-                            true,
-                            json!({"cmd":"diagnostics"}),
-                            self,
-                            cx,
-                        ))
+                        .child(
+                            command(
+                                "diagnostic-refresh",
+                                "Refresh",
+                                true,
+                                json!({"cmd":"diagnostics"}),
+                                self,
+                                cx,
+                            )
+                            .tooltip(tooltip_view(
+                                "Refresh live KWin display, virtual desktop, and window diagnostics.",
+                                p,
+                            )),
+                        )
                         .child(
                             button(
                                 "diagnostic-copy",
@@ -568,6 +1196,10 @@ impl Settings {
                                     me.set_notice("Diagnostic output copied.".into(), cx);
                                 },
                             )
+                            .tooltip(tooltip_view(
+                                "Copy the current diagnostics output to the clipboard.",
+                                p,
+                            ))
                             .child("Copy Output"),
                         ),
                 ),
@@ -592,25 +1224,49 @@ impl Settings {
             .child(
                 row()
                     .flex_wrap()
-                    .child(command(
-                        "diagnostic-kcm",
-                        "Open KDE Virtual Desktops",
-                        true,
-                        json!({"cmd":"open_kcm","panel":"kcm_kwin_virtualdesktops"}),
-                        self,
-                        cx,
-                    ))
-                    .child(command(
-                        "diagnostic-local",
-                        "Open Local Settings",
-                        true,
-                        json!({"cmd":"open_config"}),
-                        self,
-                        cx,
-                    )),
+                    .child(
+                        command(
+                            "diagnostic-kcm",
+                            "Open KDE Virtual Desktops",
+                            true,
+                            json!({"cmd":"open_kcm","panel":"kcm_kwin_virtualdesktops"}),
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "Open KDE Plasma's Virtual Desktops settings.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        command(
+                            "diagnostic-local",
+                            "Open Local Settings",
+                            true,
+                            json!({"cmd":"open_config"}),
+                            self,
+                            cx,
+                        )
+                        .tooltip(tooltip_view(
+                            "Open the local Desktop Collections configuration directory.",
+                            p,
+                        )),
+                    ),
             )
             .into_any_element()
     }
+}
+
+fn shortcut_tooltip(id: &str, default: &str) -> String {
+    let base = match id {
+        "previous" => "Set the shortcut that switches to the previous desktop collection.",
+        "next" => "Set the shortcut that switches to the next desktop collection.",
+        "restore" => "Set the shortcut that restores the active collection's desktop assignments.",
+        "settings" => "Set the shortcut that shows or hides the Desktop Collections settings window.",
+        "switcher" => "Set the shortcut that opens or advances the Desktop Collections app switcher.",
+        _ => "Set the direct shortcut for this desktop collection.",
+    };
+    format!("{base} Default: {default}.")
 }
 
 fn handler_status(enabled: bool, previous: &str) -> String {
@@ -760,8 +1416,14 @@ mod tests {
     use super::*;
     #[test]
     fn shortcut_spelling_matches_kde() {
-        let key = Keystroke::parse("ctrl-super-tab").expect("GPUI key");
-        assert_eq!(portable_key(&key).as_deref(), Some("Ctrl+Meta+Tab"));
+        assert_eq!(
+            portable_key(&Keystroke::parse("super-tab").unwrap()).as_deref(),
+            Some("Meta+Tab")
+        );
+        assert_eq!(
+            portable_key(&Keystroke::parse("ctrl-super-up").unwrap()).as_deref(),
+            Some("Ctrl+Meta+Up")
+        );
         assert_eq!(
             portable_key(&Keystroke::parse("ctrl-pageup").unwrap()).as_deref(),
             Some("Ctrl+PgUp")

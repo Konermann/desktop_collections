@@ -93,7 +93,10 @@ QVariantMap Controller::options() const
         {"applyWhileBrowsing", prefs.applyWhileBrowsing}, {"reopen", prefs.reopen}, {"adaptive", prefs.adaptive},
         {"fit", prefs.fit}, {"track", prefs.track}, {"connectDuplicates", prefs.connectDuplicates},
         {"shortcutsEnabled", prefs.shortcutsEnabled}, {"browserFamily", prefs.browserFamily},
-        {"browserFallback", prefs.browserFallback}, {"sanitize", prefs.sanitize}, {"usageMin", prefs.usageMin},
+        {"browserFallback", prefs.browserFallback}, {"sanitize", prefs.sanitize},
+        {"autoManageDesktops", prefs.autoManageDesktops},
+        {"keepRunningInBackground", prefs.keepRunningInBackground},
+        {"usageMin", prefs.usageMin},
         {"usageMax", prefs.usageMax}, {"iconMin", prefs.iconMin}, {"iconMax", prefs.iconMax}};
 }
 
@@ -185,11 +188,213 @@ void Controller::resetOptions()
 {
     auto json = preferencesJson(prefs);
     for (const auto &key : {"quickMode", "groupWindows", "searchAll", "applyWhileBrowsing", "reopen",
-                           "adaptive", "fit", "track", "connectDuplicates", "usageMin", "usageMax", "iconMin", "iconMax"}) {
+                           "adaptive", "fit", "track", "connectDuplicates", "autoManageDesktops",
+                           "usageMin", "usageMax", "iconMin", "iconMax"}) {
         json.remove(QString::fromLatin1(key));
     }
     prefs = parsePreferences(json);
     changedPreferences();
+}
+
+QStringList Controller::orderedOutputIds() const
+{
+    QStringList result;
+    for (const auto *screen : QGuiApplication::screens()) {
+        if (work.visibleDesktops.contains(screen->name())) {
+            result.append(screen->name());
+        }
+    }
+    return result;
+}
+
+void Controller::repairMissingDesktops()
+{
+    if (work.desktops.isEmpty()) {
+        return;
+    }
+    for (int i = 0; i < prefs.collections.size(); ++i) {
+        auto &collection = prefs.collections[i];
+        if (!work.hasDesktop(collection.desktop)) {
+            collection.desktop = work.desktops[i % work.desktops.size()].id;
+        }
+        for (auto it = collection.desktopsByOutput.begin(); it != collection.desktopsByOutput.end();) {
+            if (!work.hasDesktop(it.value())) {
+                it = collection.desktopsByOutput.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+}
+
+void Controller::startDesktopReconciliation(bool resetAssignments, const QString &preferredRemoval,
+                                            const QString &addedCollectionId)
+{
+    if (desktopReconcile) {
+        setNotice(QStringLiteral("Virtual desktop reconciliation is already running."));
+        return;
+    }
+    if (!kwin.ready() || kwin.locked()) {
+        if (resetAssignments) {
+            setNotice(QStringLiteral("Waiting for KWin before managing virtual desktops."));
+        }
+        return;
+    }
+    const auto ordered = orderedOutputIds();
+    QSet<QString> referenced;
+    if (!resetAssignments) {
+        for (const auto &collection : prefs.collections) {
+            if (!collection.desktop.isEmpty()) {
+                referenced.insert(collection.desktop);
+            }
+            for (const auto &desktop : collection.desktopsByOutput) {
+                if (!desktop.isEmpty()) {
+                    referenced.insert(desktop);
+                }
+            }
+        }
+    }
+    const auto plan = planDesktopReconciliation(work, int(prefs.collections.size()), int(ordered.size()),
+                                                preferredRemoval, referenced);
+    if (plan.additions == 0 && plan.removals.isEmpty()) {
+        if (resetAssignments) {
+            resetCollectionDesktopAssignments(prefs, work, ordered);
+            changedPreferences();
+            setNotice(QStringLiteral("Virtual desktops already match %1 collection(s). Desktop assignments were reset.")
+                          .arg(prefs.collections.size()));
+        }
+        return;
+    }
+
+    QSet<QString> beforeIds;
+    for (const auto &desktop : work.desktops) {
+        beforeIds.insert(desktop.id);
+    }
+    const auto *addedCollection = addedCollectionId.isEmpty() ? nullptr : findCollection(prefs, addedCollectionId);
+    int added = 0;
+    for (int i = 0; i < plan.additions; ++i) {
+        const auto name = (plan.additions == 1 && addedCollection)
+            ? addedCollection->name
+            : QStringLiteral("Desktop %1").arg(work.desktops.size() + i + 1);
+        if (kwin.createDesktop(name, int(work.desktops.size()) + i)) {
+            ++added;
+        }
+    }
+    int removed = 0;
+    for (const auto &id : plan.removals) {
+        if (kwin.removeDesktop(id)) {
+            ++removed;
+        }
+    }
+    if (added == 0 && removed == 0) {
+        setNotice(QStringLiteral("KWin did not accept the virtual desktop changes."));
+        return;
+    }
+    desktopReconcile = DesktopReconcile{
+        .targetCount = int(work.desktops.size()) + added - removed,
+        .added = added,
+        .removed = removed,
+        .resetAssignments = resetAssignments,
+        .addedCollectionId = addedCollectionId,
+        .beforeDesktopIds = beforeIds
+    };
+    reconcileTimer.start(2500);
+    setNotice(QStringLiteral("Updating KWin virtual desktops…"));
+}
+
+void Controller::continueDesktopReconciliation()
+{
+    if (!desktopReconcile || !kwin.ready()) {
+        return;
+    }
+    if (work.desktops.size() == desktopReconcile->targetCount) {
+        finishDesktopReconciliation(false);
+    }
+}
+
+void Controller::finishDesktopReconciliation(bool timedOut)
+{
+    if (!desktopReconcile) {
+        return;
+    }
+    reconcileTimer.stop();
+    const auto state = *std::exchange(desktopReconcile, std::nullopt);
+    const auto ordered = orderedOutputIds();
+    if (state.resetAssignments) {
+        resetCollectionDesktopAssignments(prefs, work, ordered);
+    } else if (!state.addedCollectionId.isEmpty()) {
+        QStringList created;
+        for (const auto &desktop : work.desktops) {
+            if (!state.beforeDesktopIds.contains(desktop.id)) {
+                created.append(desktop.id);
+            }
+        }
+        const int idx = collectionIndex(prefs, state.addedCollectionId);
+        if (idx >= 0 && !created.isEmpty()) {
+            auto &collection = prefs.collections[idx];
+            collection.desktop = created.first();
+            if (work.independentOutputs && ordered.size() > 1) {
+                for (int m = 0; m < ordered.size(); ++m) {
+                    collection.desktopsByOutput.insert(ordered[m], created[m % created.size()]);
+                }
+            }
+        }
+    }
+    repairMissingDesktops();
+    preferenceTimer.start(200);
+    const auto summary = QStringLiteral("Added %1, removed %2.").arg(state.added).arg(state.removed);
+    if (timedOut) {
+        setNotice(QStringLiteral("KWin reported %1 virtual desktop(s); expected %2. %3")
+                      .arg(work.desktops.size()).arg(state.targetCount).arg(summary));
+        rebuild();
+    } else if (state.resetAssignments) {
+        setNotice(QStringLiteral("Matched %1 virtual desktop(s) to %2 collection(s) and reset assignments. %3")
+                      .arg(work.desktops.size()).arg(prefs.collections.size()).arg(summary));
+    } else {
+        setNotice(QStringLiteral("Matched %1 virtual desktop(s) to %2 collection(s). %3")
+                      .arg(work.desktops.size()).arg(prefs.collections.size()).arg(summary));
+    }
+}
+
+void Controller::refreshDisplays()
+{
+    kwin.refreshConfig();
+    work = kwin.workspace();
+    const auto ordered = orderedOutputIds();
+    if (work.independentOutputs && ordered.size() > 1 && !work.desktops.isEmpty()) {
+        const int collections = int(prefs.collections.size());
+        const int desktops = int(work.desktops.size());
+        for (int i = 0; i < collections; ++i) {
+            auto &collection = prefs.collections[i];
+            for (int m = 0; m < ordered.size(); ++m) {
+                if (!collection.desktopsByOutput.contains(ordered[m])
+                    || !work.hasDesktop(collection.desktopsByOutput.value(ordered[m]))) {
+                    const int slot = (m * collections + i) % desktops;
+                    collection.desktopsByOutput.insert(ordered[m], work.desktops[slot].id);
+                }
+            }
+        }
+    }
+    repairMissingDesktops();
+    changedPreferences();
+    setNotice(QStringLiteral("Displays refreshed."));
+}
+
+void Controller::resetDesktopAssignments()
+{
+    if (work.desktops.isEmpty() || prefs.collections.isEmpty()) {
+        return;
+    }
+    resetCollectionDesktopAssignments(prefs, work, orderedOutputIds());
+    changedPreferences();
+    setNotice(QStringLiteral("Reset desktop assignments for %1 collection(s).").arg(prefs.collections.size()));
+}
+
+void Controller::equalizeDesktops()
+{
+    kwin.refreshConfig();
+    work = kwin.workspace();
+    startDesktopReconciliation(true);
 }
 
 void Controller::addCollection()
@@ -197,22 +402,43 @@ void Controller::addCollection()
     if (prefs.collections.size() >= 64) {
         return;
     }
-    const auto desktop = work.legacyDesktop.isEmpty() && !work.desktops.isEmpty()
-        ? work.desktops.first().id : work.legacyDesktop;
-    prefs.collections.append(Collection{ .id = newId(),
+    QSet<QString> used;
+    for (const auto &entry : prefs.collections) {
+        used.insert(entry.desktop);
+    }
+    QString desktop;
+    for (const auto &candidate : work.desktops) {
+        if (!used.contains(candidate.id)) {
+            desktop = candidate.id;
+            break;
+        }
+    }
+    if (desktop.isEmpty()) {
+        desktop = work.legacyDesktop.isEmpty() && !work.desktops.isEmpty()
+            ? work.desktops.first().id : work.legacyDesktop;
+    }
+    const auto id = newId();
+    prefs.collections.append(Collection{ .id = id,
         .name = QStringLiteral("Collection %1").arg(prefs.collections.size() + 1), .desktop = desktop });
     changedPreferences();
+    if (prefs.autoManageDesktops) {
+        startDesktopReconciliation(false, {}, id);
+    }
 }
 
 void Controller::removeCollection(const QString &id)
 {
     const auto index = collectionIndex(prefs, id);
     if (index >= 0 && prefs.collections.size() > 1) {
+        const auto removedDesktop = prefs.collections[index].desktop;
         prefs.collections.removeAt(index);
         for (auto &rule : prefs.apps) {
             rule.collections.remove(id);
         }
         changedPreferences();
+        if (prefs.autoManageDesktops) {
+            startDesktopReconciliation(false, removedDesktop);
+        }
     }
 }
 
@@ -330,7 +556,8 @@ void Controller::setOption(const QString &key, const QVariant &value)
     // Round-trip through the same bounds and defaults as persisted settings.
     static const QSet<QString> keys{
         "groupWindows", "searchAll", "applyWhileBrowsing", "reopen", "adaptive", "fit", "track",
-        "connectDuplicates", "browserFamily", "browserFallback", "sanitize", "usageMin", "usageMax", "iconMin", "iconMax",
+        "connectDuplicates", "browserFamily", "browserFallback", "sanitize", "autoManageDesktops",
+        "keepRunningInBackground", "usageMin", "usageMax", "iconMin", "iconMax",
         "appearance"
     };
     if (key == "quickMode") {

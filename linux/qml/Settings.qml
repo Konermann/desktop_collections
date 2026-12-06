@@ -448,7 +448,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: "Use one modified key such as Ctrl+Meta+Tab. An empty field disables that action."
+                    text: "Use one modified key such as Meta+Tab. An empty field disables that action."
                 }
                 Repeater {
                     model: dc.shortcutFields

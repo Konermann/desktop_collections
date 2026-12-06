@@ -202,6 +202,12 @@ pub enum Event {
     },
     Warmup {
         icons: Vec<String>,
+        #[serde(default)]
+        width: f32,
+        #[serde(default)]
+        height: f32,
+        #[serde(default)]
+        scale: f32,
     },
     Overlay(Box<OverlayUpdate>),
     OpenSettings {
@@ -293,6 +299,8 @@ pub struct Options {
     pub browser_family: String,
     pub browser_fallback: bool,
     pub sanitize: bool,
+    pub auto_manage_desktops: bool,
+    pub keep_running_in_background: bool,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Deserialize)]
@@ -393,6 +401,7 @@ pub struct Shortcut {
     pub key: String,
     pub default: String,
     pub assigned: bool,
+    pub conflict: String,
 }
 
 #[derive(Clone, Default, Deserialize)]

@@ -1864,7 +1864,6 @@ dependencies = [
 [[package]]
 name = "gpui_linux"
 version = "0.1.0"
-source = "git+https://github.com/zed-industries/zed?rev=ce8287d2db6a529656c58b26161187b499652caf#ce8287d2db6a529656c58b26161187b499652caf"
 dependencies = [
  "accesskit",
  "accesskit_unix",
