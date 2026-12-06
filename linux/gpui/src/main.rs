@@ -296,7 +296,9 @@ async fn show_overlay(shell: &Rc<RefCell<Shell>>, update: OverlayUpdate, cx: &mu
                 window_background: WindowBackgroundAppearance::Transparent,
                 inactive_frame_interval: None,
                 kind: WindowKind::LayerShell(LayerShellOptions {
-                    namespace: "desktop-collections".into(),
+                    // Same KWin window type as the click shields. The overlay
+                    // appears at full opacity without the normal-window scale-in.
+                    namespace: "utility".into(),
                     layer: Layer::Overlay,
                     anchor: Anchor::all(),
                     keyboard_interactivity: KeyboardInteractivity::Exclusive,

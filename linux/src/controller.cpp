@@ -24,7 +24,9 @@ namespace {
 void setupLayer(QWindow *window, QScreen *screen, LayerShellQt::Window::KeyboardInteractivity keyboard)
 {
     auto *layer = LayerShellQt::Window::get(window);
-    layer->setScope(QStringLiteral("desktop-collections"));
+    // KWin's utility scope keeps the switcher and its click shields out of the
+    // normal-window Scale effect while retaining the overlay layer and focus.
+    layer->setScope(QStringLiteral("utility"));
     layer->setLayer(LayerShellQt::Window::LayerOverlay);
     layer->setExclusiveZone(-1);
     layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorBottom,
