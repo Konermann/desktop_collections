@@ -1,0 +1,399 @@
+#include "controller.h"
+#include "links.h"
+
+#include <QClipboard>
+#include <QDir>
+#include <QGuiApplication>
+#include <QScreen>
+#include <algorithm>
+
+namespace dc {
+
+QString Controller::activeName() const
+{
+    const auto *collection = findCollection(prefs, prefs.active);
+    return collection ? collection->name : QStringLiteral("No collection");
+}
+
+bool Controller::outOfSync() const
+{
+    const auto *collection = findCollection(prefs, prefs.active);
+    return kwin.ready() && collection && !desktopsReached(desktopTargets(*collection, work));
+}
+
+QVariantList Controller::collections() const
+{
+    QVariantList result;
+    for (const auto &collection : prefs.collections) {
+        QVariantMap assignments;
+        for (auto it = collection.desktopsByOutput.cbegin(); it != collection.desktopsByOutput.cend(); ++it) {
+            assignments.insert(it.key(), it.value());
+        }
+        result.append(QVariantMap{{"id", collection.id}, {"name", collection.name}, {"desktop", collection.desktop},
+            {"output", collection.output}, {"assignments", assignments}, {"browser", collection.browser},
+            {"editor", collection.editor}, {"active", collection.id == prefs.active}});
+    }
+    return result;
+}
+
+QVariantList Controller::desktops() const
+{
+    QVariantList result;
+    for (const auto &desktop : work.desktops) {
+        result.append(QVariantMap{{"id", desktop.id}, {"name", desktop.name}});
+    }
+    return result;
+}
+
+QVariantList Controller::outputs() const
+{
+    QVariantList result;
+    for (const auto *screen : QGuiApplication::screens()) {
+        const auto id = screen->name();
+        const auto desktop = work.visibleDesktops.value(id);
+        if (!desktop.isEmpty()) {
+            result.append(QVariantMap{{"id", id}, {"name", id}, {"desktop", work.desktopName(desktop)},
+                {"scale", screen->devicePixelRatio()}});
+        }
+    }
+    return result;
+}
+
+QVariantList Controller::apps() const
+{
+    QList<QVariantMap> sorted;
+    for (auto it = running.apps.cbegin(); it != running.apps.cend(); ++it) {
+        if (!it->listed && !prefs.apps.contains(it.key()) && !running.windowsForApp.contains(it.key())) {
+            continue;
+        }
+        const auto rule = prefs.apps.value(it.key());
+        sorted.append({{"id", it.key()}, {"name", rule.name.isEmpty() ? it->name : rule.name}, {"icon", it->icon},
+            {"running", running.windowsForApp.contains(it.key())}, {"launchable", it->canLaunch},
+            {"browser", isBrowser(it.value())}, {"editor", !editorScheme(it.value()).isEmpty()}});
+    }
+    std::sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) {
+        return QString::localeAwareCompare(a.value("name").toString(), b.value("name").toString()) < 0;
+    });
+    QVariantList result;
+    for (const auto &app : sorted) {
+        result.append(app);
+    }
+    return result;
+}
+
+QVariantMap Controller::options() const
+{
+    return {{"quickMode", int(prefs.quickMode)}, {"groupWindows", prefs.groupWindows}, {"searchAll", prefs.searchAll},
+        {"applyWhileBrowsing", prefs.applyWhileBrowsing}, {"reopen", prefs.reopen}, {"adaptive", prefs.adaptive},
+        {"fit", prefs.fit}, {"track", prefs.track}, {"connectDuplicates", prefs.connectDuplicates},
+        {"shortcutsEnabled", prefs.shortcutsEnabled}, {"browserFamily", prefs.browserFamily},
+        {"browserFallback", prefs.browserFallback}, {"sanitize", prefs.sanitize}, {"usageMin", prefs.usageMin},
+        {"usageMax", prefs.usageMax}, {"iconMin", prefs.iconMin}, {"iconMax", prefs.iconMax}};
+}
+
+void Controller::addCollection()
+{
+    if (prefs.collections.size() >= 64) {
+        return;
+    }
+    const auto desktop = work.legacyDesktop.isEmpty() && !work.desktops.isEmpty()
+        ? work.desktops.first().id : work.legacyDesktop;
+    prefs.collections.append(Collection{ .id = newId(),
+        .name = QStringLiteral("Collection %1").arg(prefs.collections.size() + 1), .desktop = desktop });
+    changedPreferences();
+}
+
+void Controller::removeCollection(const QString &id)
+{
+    const auto index = collectionIndex(prefs, id);
+    if (index >= 0 && prefs.collections.size() > 1) {
+        prefs.collections.removeAt(index);
+        for (auto &rule : prefs.apps) {
+            rule.collections.remove(id);
+        }
+        changedPreferences();
+    }
+}
+
+void Controller::reorderCollection(const QString &id, int offset)
+{
+    const auto index = collectionIndex(prefs, id);
+    const auto next = index + (offset < 0 ? -1 : 1);
+    if (index >= 0 && next >= 0 && next < prefs.collections.size()) {
+        prefs.collections.move(index, next);
+        changedPreferences();
+    }
+}
+
+void Controller::editCollection(const QString &id, const QString &field, const QString &value)
+{
+    const auto index = collectionIndex(prefs, id);
+    if (index < 0) {
+        return;
+    }
+    auto &collection = prefs.collections[index];
+    if (field == "name" && !value.trimmed().isEmpty()) {
+        collection.name = value.trimmed().left(80);
+    } else if (field == "desktop" && work.hasDesktop(value)) {
+        collection.desktop = value;
+    } else if (field == "output" && (value.isEmpty() || work.visibleDesktops.contains(value))) {
+        collection.output = value;
+    } else if (field == "browser" && (value.isEmpty() || isBrowser(running.apps.value(value)))) {
+        collection.browser = value;
+    } else if (field == "editor" && (value.isEmpty() || !editorScheme(running.apps.value(value)).isEmpty())) {
+        collection.editor = value;
+    } else {
+        return;
+    }
+    changedPreferences();
+}
+
+void Controller::setOutputDesktop(const QString &id, const QString &output, const QString &desktop)
+{
+    const auto index = collectionIndex(prefs, id);
+    if (index >= 0 && work.visibleDesktops.contains(output) && (desktop.isEmpty() || work.hasDesktop(desktop))) {
+        auto &target = prefs.collections[index].desktopsByOutput;
+        if (desktop.isEmpty()) {
+            target.remove(output);
+        } else {
+            target.insert(output, desktop);
+        }
+        changedPreferences();
+    }
+}
+
+bool Controller::canEditApp(const QString &id) const
+{
+    return running.apps.contains(id) && !id.isEmpty() && id.size() <= 255 && !id.startsWith(QLatin1String("window:"))
+        && (prefs.apps.contains(id) || prefs.apps.size() < 2048);
+}
+
+QVariantMap Controller::appRule(const QString &id) const
+{
+    const auto rule = prefs.apps.value(id);
+    QVariantList actions{QVariantMap{{"id", ""}, {"name", "Automatic"}}};
+    const auto available = running.apps.value(id).actions;
+    for (auto it = available.cbegin(); it != available.cend(); ++it) {
+        actions.append(QVariantMap{{"id", it.key()}, {"name", it.value()}});
+    }
+    return {{"name", rule.name}, {"match", rule.match}, {"quick", rule.quick}, {"searchOnly", rule.searchOnly},
+        {"blocked", rule.blocked}, {"perCollection", rule.perCollection}, {"allDesktops", rule.allDesktops},
+        {"newWindowAction", rule.newWindowAction}, {"actions", actions}, {"editable", canEditApp(id)},
+        {"collections", QStringList(rule.collections.begin(), rule.collections.end())}, {"usage", usage.count(id)}};
+}
+
+void Controller::editApp(const QString &id, const QString &field, const QVariant &value)
+{
+    if (!canEditApp(id)) {
+        return;
+    }
+    auto rule = prefs.apps.value(id);
+    if (field == "name") {
+        rule.name = value.toString().trimmed().left(100);
+    } else if (field == "match" && running.apps.value(id).canLaunch) {
+        rule.match = value.toString().trimmed().left(255);
+    } else if (field == "newWindowAction" && (value.toString().isEmpty() || running.apps.value(id).actions.contains(value.toString()))) {
+        rule.newWindowAction = value.toString();
+    } else if (field == "quick") {
+        rule.quick = value.toBool();
+    } else if (field == "searchOnly") {
+        rule.searchOnly = value.toBool();
+    } else if (field == "blocked") {
+        rule.blocked = value.toBool();
+    } else if (field == "perCollection") {
+        rule.perCollection = value.toBool();
+    } else if (field == "allDesktops") {
+        rule.allDesktops = value.toBool();
+    } else {
+        return;
+    }
+    prefs.apps.insert(id, rule);
+    changedPreferences();
+}
+
+void Controller::assignApp(const QString &app, const QString &collection, bool assigned)
+{
+    if (!canEditApp(app) || !findCollection(prefs, collection)) {
+        return;
+    }
+    if (assigned) {
+        prefs.apps[app].collections.insert(collection);
+    } else {
+        prefs.apps[app].collections.remove(collection);
+    }
+    changedPreferences();
+}
+
+void Controller::setOption(const QString &key, const QVariant &value)
+{
+    // Round-trip through the same bounds and defaults as persisted settings.
+    static const QSet<QString> keys{
+        "groupWindows", "searchAll", "applyWhileBrowsing", "reopen", "adaptive", "fit", "track",
+        "connectDuplicates", "browserFamily", "browserFallback", "sanitize", "usageMin", "usageMax", "iconMin", "iconMax"
+    };
+    if (key == "quickMode") {
+        prefs.quickMode = static_cast<QuickMode>(std::clamp(value.toInt(), 0, 2));
+    } else if (keys.contains(key)) {
+        auto json = preferencesJson(prefs);
+        json.insert(key, QJsonValue::fromVariant(value));
+        prefs = parsePreferences(json);
+    } else {
+        return;
+    }
+    changedPreferences();
+}
+
+void Controller::changeShortcut(const QString &id, const QString &key)
+{
+    if (shortcuts.change(id, key.trimmed())) {
+        prefs.shortcuts.insert(id, key.trimmed());
+        preferenceTimer.start(200);
+        setNotice(QString());
+        Q_EMIT settingsChanged();
+    }
+}
+
+void Controller::enableShortcuts(bool enabled)
+{
+    if (prefs.shortcutsEnabled && enabled) {
+        return;
+    }
+    prefs.shortcutsEnabled = enabled;
+    if (enabled) {
+        shortcuts.enable(prefs.shortcuts);
+    } else {
+        shortcuts.disable();
+    }
+    savePreferences();
+    Q_EMIT settingsChanged();
+}
+
+void Controller::changedPreferences()
+{
+    preferenceTimer.start(200);
+    rebuild();
+}
+
+void Controller::savePreferences()
+{
+    if (settingsError.isEmpty()) {
+        files.save(QStringLiteral("settings.json"), preferencesJson(prefs));
+    } else {
+        setNotice(settingsError);
+    }
+}
+
+void Controller::saveUsage()
+{
+    if (usageError.isEmpty()) {
+        files.save(QStringLiteral("usage.json"), usage.json());
+    }
+}
+
+void Controller::markUsed(const QString &app)
+{
+    if (prefs.track) {
+        usage.record(app);
+        usageTimer.start(500);
+        Q_EMIT settingsChanged();
+    }
+}
+
+void Controller::clearUsage(const QString &app)
+{
+    if (app.isEmpty()) {
+        usage.clear();
+        usageError.clear();
+    } else {
+        usage.remove(app);
+    }
+    saveUsage();
+    Q_EMIT settingsChanged();
+}
+
+void Controller::setCollectionActive(const QString &id)
+{
+    if (findCollection(prefs, id) && prefs.active != id) {
+        prefs.active = id;
+        preferenceTimer.start(200);
+        Q_EMIT settingsChanged();
+    }
+}
+
+void Controller::setNotice(const QString &notice)
+{
+    if (message != notice) {
+        message = notice;
+        Q_EMIT noticeChanged();
+    }
+}
+
+QVariantList Controller::appLinks() const
+{
+    QVariantList result;
+    for (auto it = prefs.routes.cbegin(); it != prefs.routes.cend(); ++it) {
+        const auto name = running.apps.value(it.value()).name;
+        result.append(QVariantMap{{"id", it.key()}, {"app", it.value()}, {"name", name.isEmpty() ? it.value() : name}});
+    }
+    return result;
+}
+
+void Controller::addLink(const QString &app)
+{
+    if (running.apps.value(app).canLaunch && !prefs.routes.values().contains(app) && prefs.routes.size() < 256) {
+        prefs.routes.insert(newId(), app);
+        changedPreferences();
+    }
+}
+
+void Controller::removeLink(const QString &id)
+{
+    if (prefs.routes.remove(id)) {
+        changedPreferences();
+    }
+}
+
+void Controller::copyLink(const QString &id)
+{
+    if (prefs.routes.contains(id)) {
+        QGuiApplication::clipboard()->setText(QStringLiteral("desktop-collections://open/") + id);
+        setNotice(QStringLiteral("Application link copied."));
+    }
+}
+
+void Controller::route(const QString &url)
+{
+    if (url.size() <= 16384 && queuedLinks.size() < 32 && !(kwin.ready() && kwin.locked())) {
+        queuedLinks.enqueue(url);
+        processLinks();
+    }
+}
+
+void Controller::processLinks()
+{
+    if (!ready() || kwin.locked() || visible || operation || queuedLinks.isEmpty()) {
+        return;
+    }
+    const auto url = queuedLinks.dequeue();
+    const auto state = readJson(QDir(configPath()).filePath(QStringLiteral("links-state.json")));
+    QHash<QString, QString> fallbacks;
+    const auto previous = state.object.value("fallbacks").toObject();
+    for (auto it = previous.begin(); it != previous.end(); ++it) {
+        fallbacks.insert(it.key(), it.value().toString());
+    }
+    const auto link = routeLink(url, prefs, running, fallbacks);
+    if (!link.error.isEmpty()) {
+        setNotice(link.error);
+        QTimer::singleShot(0, this, &Controller::processLinks);
+        return;
+    }
+    const auto app = running.apps.value(link.app);
+    const auto rule = prefs.apps.value(link.app);
+    startActivation(Item{ .app = app.id, .name = rule.name.isEmpty() ? app.name : rule.name,
+        .collection = link.collection, .perCollection = rule.perCollection }, link.payload, true);
+    if (!operation) {
+        QTimer::singleShot(0, this, &Controller::processLinks);
+    }
+}
+
+}

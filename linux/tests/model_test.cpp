@@ -1,0 +1,268 @@
+#include "links.h"
+#include "model.h"
+#include "preferences.h"
+
+#include <QtTest>
+#include <QJsonDocument>
+
+namespace {
+const dc::Collection first{.id = "alpha", .name = "Studio", .desktop = "one"};
+const dc::Collection second{.id = "beta", .name = "Research", .desktop = "two"};
+const dc::Collection third{.id = "gamma", .name = "Review", .desktop = "three"};
+const QString editorId = QStringLiteral("org.example.Editor.desktop");
+const QString webId = QStringLiteral("org.example.Web.desktop");
+const QString notesId = QStringLiteral("org.example.Notes.desktop");
+
+dc::Preferences preferences()
+{
+    auto prefs = dc::parsePreferences({});
+    prefs.collections = {first, second, third};
+    prefs.active = first.id;
+    return prefs;
+}
+
+dc::Workspace workspace()
+{
+    return {.desktops = {{"one", "Desktop 1", 0}, {"two", "Desktop 2", 1}, {"three", "Desktop 3", 2}},
+        .visibleDesktops = {{"DP-1", "one"}, {"DP-2", "one"}}, .legacyDesktop = "one", .activity = "activity"};
+}
+
+QHash<QString, dc::Application> entries()
+{
+    return {
+        {editorId, {.id = editorId, .name = "Café Editor", .schemes = {"vscodium"}, .canLaunch = true}},
+        {webId, {.id = webId, .name = "Web Browser", .schemes = {"http", "https"}, .canLaunch = true}},
+        {notesId, {.id = notesId, .name = "Notes", .canLaunch = true}}
+    };
+}
+
+dc::Window window(QString id, QString app, QString desktop = "one")
+{
+    return {.id = id, .appId = app, .title = "Duplicate", .output = "DP-1",
+        .desktops = {desktop}, .pid = 100, .movable = true};
+}
+}
+
+class ModelTests : public QObject {
+    Q_OBJECT
+private slots:
+    void ranksFoldedQueries() {
+        QCOMPARE(dc::searchRank("Café", "cafe"), 0);
+        QCOMPARE(dc::searchRank("Test Editor", "edi"), 1);
+        QCOMPARE(dc::searchRank("Code Writer", "iter"), 2);
+        QCOMPARE(dc::searchRank("Visual Studio Code", "vsc"), 3);
+        QCOMPARE(dc::searchRank("Editor", "cloud"), -1);
+    }
+
+    void matchesExactVariantsAndRejectsSharedAliases() {
+        auto apps = entries();
+        const auto prof = QStringLiteral("org.example.Editor.Profile.desktop");
+        apps[prof] = {.id = prof, .name = "Editor Personal", .startupClass = "EditorShared", .canLaunch = true};
+        apps[editorId].startupClass = "EditorShared";
+        auto unresolved = window("window-1", "EditorShared");
+        QCOMPARE(dc::resolveApp(unresolved, apps, {}), "kwin:editorshared");
+        auto exact = window("window-2", prof);
+        exact.resourceName = "EditorShared";
+        QCOMPARE(dc::resolveApp(exact, apps, {}), prof);
+        const QHash<QString, dc::AppRule> rules{{prof, {.match = "PersonalClass"}}};
+        auto variant = window("window-3", editorId);
+        variant.resourceName = "PersonalClass";
+        QCOMPARE(dc::resolveApp(variant, apps, rules), prof);
+    }
+
+    void quickAndSearchOnlyStayIndependentOfMembership() {
+        auto prefs = preferences();
+        prefs.apps[webId].quick = true;
+        prefs.apps[webId].collections = {first.id};
+        prefs.apps[editorId].searchOnly = true;
+        const auto work = workspace();
+        const auto state = dc::inventory(entries(), {}, prefs, work);
+        auto model = dc::buildModel(prefs, work, state);
+        QCOMPARE(model.row(first.id)->items.size(), 1);
+        QCOMPARE(model.quick[first.id].first().app, webId);
+        QVERIFY(model.row(second.id)->items.isEmpty());
+        QCOMPARE(model.items(first.id, first.id, "cafe").first().app, editorId);
+        QCOMPARE(model.visibleRows(first.id, first.id), QList<QString>({dc::quickRow, third.id, first.id, second.id}));
+        prefs.quickMode = dc::QuickMode::Hidden;
+        model = dc::buildModel(prefs, work, state);
+        QVERIFY(!model.visibleRows(first.id, first.id).contains(dc::quickRow));
+        QCOMPARE(model.items(second.id, second.id, "web").first().app, webId);
+        prefs.quickMode = dc::QuickMode::Merged;
+        model = dc::buildModel(prefs, work, state);
+        QCOMPARE(model.row(second.id)->items.first().app, webId);
+    }
+
+    void resolvesRemoteSearchAndPreservesDuplicateTitles() {
+        auto prefs = preferences();
+        prefs.groupWindows = true;
+        prefs.apps[editorId].collections = {second.id};
+        const auto work = workspace();
+        const auto opener = window("a", editorId, "two");
+        const auto twin = window("b", editorId, "two");
+        const auto state = dc::inventory(entries(), {{"a", opener}, {"b", twin}}, prefs, work);
+        const auto model = dc::buildModel(prefs, work, state);
+        const auto results = model.items(first.id, first.id, "cafe");
+        QCOMPARE(results.size(), 2);
+        QCOMPARE(results.first().collection, second.id);
+        QCOMPARE(results.last().window, "b");
+        QVERIFY(results.first().token() != results.last().token());
+        QCOMPARE(dc::resolveActivation(results.last(), prefs, work, state).window, "b");
+    }
+
+    void keepsStaleInsteadOfRetargeting() {
+        auto prefs = preferences();
+        prefs.apps[editorId].collections = {first.id};
+        const auto work = workspace();
+        auto selected = window("selected", editorId);
+        selected.focusOrder = 5;
+        auto sibling = window("sibling", editorId);
+        auto state = dc::inventory(entries(), {{selected.id, selected}, {sibling.id, sibling}}, prefs, work);
+        dc::Selection selection;
+        selection.open(dc::buildModel(prefs, work, state), first.id);
+        QCOMPARE(selection.selected->window, selected.id);
+        state = dc::inventory(entries(), {{sibling.id, sibling}}, prefs, work);
+        selection.refresh(dc::buildModel(prefs, work, state));
+        QCOMPARE(selection.selected->window, selected.id);
+        QCOMPARE(dc::resolveActivation(*selection.selected, prefs, work, state).kind, dc::ActivationKind::Unavailable);
+        QVERIFY(selection.advance(1));
+        QCOMPARE(selection.selected->window, sibling.id);
+    }
+
+    void usesNewlyMappedWindowInsteadOfLaunchingAgain() {
+        auto prefs = preferences();
+        prefs.apps[notesId].collections = {first.id};
+        prefs.apps[notesId].perCollection = true;
+        const auto work = workspace();
+        const auto remote = window("remote", notesId, "two");
+        auto state = dc::inventory(entries(), {{remote.id, remote}}, prefs, work);
+        const auto item = dc::buildModel(prefs, work, state).rows.first().items.first();
+        QVERIFY(item.window.isEmpty());
+        QCOMPARE(dc::resolveActivation(item, prefs, work, state).kind, dc::ActivationKind::NewWindow);
+        const auto local = window("local", notesId);
+        state = dc::inventory(entries(), {{remote.id, remote}, {local.id, local}}, prefs, work);
+        QCOMPARE(dc::resolveActivation(item, prefs, work, state).window, local.id);
+    }
+
+    void detectsActualDesktopAndActivityMembership() {
+        auto prefs = preferences();
+        auto work = workspace();
+        prefs.collections[0].desktopsByOutput.insert("DP-2", "two");
+        prefs.apps[editorId].searchOnly = true;
+        auto local = window("local", editorId, "two");
+        local.output = "DP-2";
+        auto hidden = window("hidden", editorId);
+        hidden.activities = {"other"};
+        QVERIFY(!dc::localWindow(local, prefs.collections[0], work));
+        work.independentOutputs = true;
+        work.visibleDesktops["DP-2"] = "two";
+        QVERIFY(dc::localWindow(local, prefs.collections[0], work));
+        QCOMPARE(dc::desktopTargets(prefs.collections[0], work), work.visibleDesktops);
+        QCOMPARE(dc::matchingCollection(prefs, work), first.id);
+        const auto state = dc::inventory(entries(), {{local.id, local}, {hidden.id, hidden}}, prefs, work);
+        QVERIFY(!state.appForWindow.contains(hidden.id));
+        QCOMPARE(dc::buildModel(prefs, work, state).rows.first().items.first().window, local.id);
+        local.sticky = true;
+        QVERIFY(dc::localWindow(local, third, work));
+    }
+
+    void suggestsAssignedPlacementForAnUnexpectedWindow() {
+        auto prefs = preferences();
+        prefs.apps[editorId].collections = {second.id};
+        const auto work = workspace();
+        const auto misplaced = window("misplaced", editorId, "one");
+        const auto state = dc::inventory(entries(), {{misplaced.id, misplaced}}, prefs, work);
+        const auto model = dc::buildModel(prefs, work, state);
+        const auto item = model.row(first.id)->items.first();
+        QCOMPARE(item.collection, first.id);
+        QCOMPARE(item.moveCollection, second.id);
+        QCOMPARE(item.suggested, "Desktop 2");
+        QVERIFY(item.canMove);
+    }
+
+    void remembersStableSelectionAcrossRowsAndSearch() {
+        auto prefs = preferences();
+        prefs.apps[editorId].collections = {first.id};
+        prefs.apps[webId].quick = true;
+        prefs.apps[notesId].collections = {first.id, second.id};
+        const auto work = workspace();
+        const auto model = dc::buildModel(prefs, work, dc::inventory(entries(), {}, prefs, work));
+        dc::Selection selection;
+        selection.open(model, first.id);
+        QCOMPARE(selection.selected->app, editorId);
+        QVERIFY(selection.advance(-1));
+        QCOMPARE(selection.selected->app, notesId);
+        selection.selectRow(model, dc::quickRow);
+        QCOMPARE(selection.selected->app, webId);
+        QCOMPARE(selection.base, first.id);
+        selection.selectRow(model, first.id);
+        QCOMPARE(selection.selected->app, notesId);
+        selection.search(model, "cafe");
+        QCOMPARE(selection.selected->app, editorId);
+        selection.search(model, QString());
+        QCOMPARE(selection.selected->app, notesId);
+    }
+
+    void hidesBlockedAppsAndShowsUnassignedFirst() {
+        auto prefs = preferences();
+        prefs.apps[editorId] = {.collections = {second.id}, .blocked = true};
+        const auto blocked = window("blocked", editorId);
+        const auto unknown = window("unknown", "org.example.Unknown");
+        const auto work = workspace();
+        const auto model = dc::buildModel(prefs, work,
+            dc::inventory(entries(), {{blocked.id, blocked}, {unknown.id, unknown}}, prefs, work));
+        QCOMPARE(model.rows.first().items.first().window, unknown.id);
+        QVERIFY(model.rows[1].items.isEmpty());
+        QVERIFY(model.items(first.id, first.id, "cafe").isEmpty());
+    }
+
+    void validatesLinksAndRewritesEditorScheme() {
+        auto prefs = preferences();
+        prefs.collections[0].editor = editorId;
+        prefs.collections[0].browser = webId;
+        const QString route = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
+        prefs.routes.insert(route, webId);
+        const auto state = dc::inventory(entries(), {}, prefs, workspace());
+        QCOMPARE(dc::routeLink("vscode://file/project/test.cpp:5:3", prefs, state, {}).payload.scheme(), "vscodium");
+        QVERIFY(!dc::routeLink("vscode://file/%2e%2e/test", prefs, state, {}).error.isEmpty());
+        QVERIFY(!dc::routeLink("vscode://vscode-remote/dev-container+test/path", prefs, state, {}).error.isEmpty());
+        QVERIFY(!dc::routeLink("vscode://file/path%0a", prefs, state, {}).error.isEmpty());
+        const auto base = "desktop-collections://open/" + route;
+        QCOMPARE(dc::routeLink(base + "?url=https%3A%2F%2Fexample.test", prefs, state, {}).app, webId);
+        QVERIFY(!dc::routeLink(base + "?url=file%3A%2F%2F%2Ftmp%2Ftest", prefs, state, {}).error.isEmpty());
+        QVERIFY(!dc::routeLink(base + "?collection=alpha&collection=beta", prefs, state, {}).error.isEmpty());
+        QVERIFY(!dc::routeLink(base + "?url=desktop-collections%3A%2F%2Fopen%2Ffoo", prefs, state, {}).error.isEmpty());
+    }
+
+    void keepsUsageLocalAndBounded() {
+        dc::Usage usage;
+        usage.load({});
+        for (int i = 0; i < 1040; ++i) {
+            usage.record(editorId);
+        }
+        QVERIFY(usage.count(editorId) < 1000);
+        for (int i = 0; i < 400; ++i) {
+            usage.record(QString::number(i));
+        }
+        QCOMPARE(usage.json().value("counts").toObject().size(), 256);
+        QVERIFY(!QJsonDocument(usage.json()).toJson().contains(editorId.toUtf8()));
+        usage.remove(editorId);
+        QCOMPARE(usage.count(editorId), 0);
+        QCOMPARE(dc::usageScale(0, 0, 0.8, 1.25), 1.0);
+    }
+
+    void roundTripsCollectionAssignmentsAndShortcuts() {
+        auto prefs = preferences();
+        prefs.collections[0].desktopsByOutput.insert("DP-2", "two");
+        prefs.shortcuts["switcher"] = "";
+        prefs.apps[editorId] = {.collections = {second.id}, .name = "Code Work", .quick = true};
+        prefs.track = false;
+        const auto saved = dc::parsePreferences(dc::preferencesJson(prefs));
+        QCOMPARE(saved.collections.first().desktopsByOutput.value("DP-2"), "two");
+        QCOMPARE(saved.shortcuts.value("switcher"), "");
+        QCOMPARE(saved.apps.value(editorId).name, "Code Work");
+        QVERIFY(saved.apps.value(editorId).quick);
+        QVERIFY(!saved.track);
+    }
+};
+QTEST_GUILESS_MAIN(ModelTests)
+#include "model_test.moc"
