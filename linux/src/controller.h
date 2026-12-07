@@ -51,7 +51,7 @@ public:
     QVariantMap warmupState() const;
     void presentationFocus(qint64 session, bool active);
     void presentationClosed(qint64 session);
-    void presentationKey(const QString &key, Qt::KeyboardModifiers modifiers, const QString &text, qint64 received);
+    void presentationKey(const QString &key, Qt::KeyboardModifiers modifiers, const QString &text, qint64 received, bool inhibited = false);
     void presentationModifiers(Qt::KeyboardModifiers modifiers);
     void presentationWheel(int delta);
     void refreshApplications();
@@ -188,7 +188,7 @@ private:
     void afterPresentation(std::function<void()> action);
     void focusChanged(bool active);
     void shortcut(const QString &id);
-    bool keyPress(int key, Qt::KeyboardModifiers modifiers, const QString &text);
+    bool keyPress(int key, Qt::KeyboardModifiers modifiers, const QString &text, bool inhibited = false);
     void markHighlight();
     void frame(qint64 timestamp);
     void screenRemoved();

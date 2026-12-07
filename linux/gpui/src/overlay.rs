@@ -9,6 +9,14 @@ use serde_json::json;
 use std::cell::Cell;
 use std::rc::Rc;
 
+unsafe extern "C" {
+    fn dc_gpui_wayland_shortcuts_inhibited() -> bool;
+}
+
+fn shortcuts_inhibited() -> bool {
+    unsafe { dc_gpui_wayland_shortcuts_inhibited() }
+}
+
 pub struct Overlay {
     bridge: Connection,
     session: i64,
@@ -90,7 +98,7 @@ impl Overlay {
         let key = &event.keystroke;
         self.bridge.send(json!({
             "cmd":"key", "session":self.session, "key":key.key, "mods":modifier_bits(key.modifiers),
-            "text":key.key_char, "received":monotonic_micros(),
+            "text":key.key_char, "received":monotonic_micros(), "inhibited":shortcuts_inhibited(),
         }));
     }
 

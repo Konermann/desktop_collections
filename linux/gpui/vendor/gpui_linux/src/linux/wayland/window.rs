@@ -23,6 +23,7 @@ use wayland_client::{
     protocol::{wl_callback, wl_output, wl_seat, wl_surface},
 };
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1;
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
 use wayland_protocols::xdg::decoration::zv1::client::zxdg_toplevel_decoration_v1;
 use wayland_protocols::xdg::shell::client::xdg_popup;
@@ -45,7 +46,7 @@ use gpui::{
     PromptLevel, RequestFrameOptions, ResizeEdge, Scene, Size, Tiling, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
     WindowKind, WindowParams, WindowVisibility,
-    layer_shell::{Anchor, LayerShellNotSupportedError},
+    layer_shell::{Anchor, KeyboardInteractivity, LayerShellNotSupportedError},
     popup::PopupOptions,
     px, size,
 };
@@ -329,8 +330,26 @@ impl WaylandSurfaceState {
                 Self::apply_exclusive_edge(&layer_surface, options.anchor, exclusive_edge);
             }
 
+            let shortcuts_inhibitor =
+                if options.keyboard_interactivity == KeyboardInteractivity::Exclusive {
+                    globals
+                        .keyboard_shortcuts_inhibit_manager
+                        .as_ref()
+                        .map(|manager| {
+                            manager.inhibit_shortcuts(
+                                surface,
+                                &globals.seat,
+                                &globals.qh,
+                                surface.id(),
+                            )
+                        })
+                } else {
+                    None
+                };
+
             return Ok(WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
                 layer_surface,
+                shortcuts_inhibitor,
                 anchor: options.anchor,
             }));
         }
@@ -441,6 +460,7 @@ pub struct WaylandXdgSurfaceState {
 
 pub struct WaylandLayerSurfaceState {
     layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    shortcuts_inhibitor: Option<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1>,
     anchor: Anchor,
 }
 
@@ -657,7 +677,15 @@ impl WaylandSurfaceState {
                 toplevel.destroy();
                 xdg_surface.destroy();
             }
-            WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState { layer_surface, .. }) => {
+            WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
+                layer_surface,
+                shortcuts_inhibitor,
+                ..
+            }) => {
+                if let Some(inhibitor) = shortcuts_inhibitor.take() {
+                    super::client::set_shortcuts_inhibited(false);
+                    inhibitor.destroy();
+                }
                 layer_surface.destroy();
             }
             WaylandSurfaceState::Popup(WaylandPopupSurfaceState {

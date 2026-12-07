@@ -241,7 +241,8 @@ void PresentationPipe::consume(const QJsonObject &command)
             return;
         } else if (type == "key") {
             controller.presentationKey(field("key", 32), modifiers(command.value("mods").toInt()),
-                                       field("text", 32), command.value("received").toInteger());
+                                       field("text", 32), command.value("received").toInteger(),
+                                       command.value("inhibited").toBool());
         } else if (type == "modifiers") {
             controller.presentationModifiers(modifiers(command.value("mods").toInt()));
         } else if (type == "wheel") {

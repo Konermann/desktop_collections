@@ -642,7 +642,7 @@ void Controller::hover(const QString &row, const QString &token)
     }
 }
 
-bool Controller::keyPress(int key, Qt::KeyboardModifiers mods, const QString &text)
+bool Controller::keyPress(int key, Qt::KeyboardModifiers mods, const QString &text, bool inhibited)
 {
     if (mods == Qt::ControlModifier && key == Qt::Key_M) {
         moveSelection();
@@ -653,6 +653,9 @@ bool Controller::keyPress(int key, Qt::KeyboardModifiers mods, const QString &te
         return true;
     }
     if (shortcuts.matchesSwitcher(key, mods)) {
+        if (inhibited && selected.advance(1)) {
+            markHighlight();
+        }
         return true;
     }
     if (key == Qt::Key_Alt && !alt) {

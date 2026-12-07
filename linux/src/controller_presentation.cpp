@@ -136,7 +136,7 @@ void Controller::presentationClosed(qint64 session)
     }
 }
 
-void Controller::presentationKey(const QString &key, Qt::KeyboardModifiers modifiers, const QString &text, qint64 received)
+void Controller::presentationKey(const QString &key, Qt::KeyboardModifiers modifiers, const QString &text, qint64 received, bool inhibited)
 {
     if (!visible) {
         return;
@@ -158,7 +158,7 @@ void Controller::presentationKey(const QString &key, Qt::KeyboardModifiers modif
     }
     const auto time = now();
     const QScopedValueRollback input(inputStarted, received <= time && received > time - 2000000 ? received : time);
-    keyPress(nativeKey, modifiers, text);
+    keyPress(nativeKey, modifiers, text, inhibited);
 }
 
 void Controller::presentationModifiers(Qt::KeyboardModifiers modifiers)
