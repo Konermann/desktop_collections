@@ -1,0 +1,121 @@
+name: Linux CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "linux/**"
+      - "shared/**"
+      - "scripts/check_sensitive_data.sh"
+      - "scripts/check_versions.py"
+      - "scripts/validate_shared_fixtures.py"
+      - ".github/workflows/linux-ci.yml"
+  pull_request:
+    paths:
+      - "linux/**"
+      - "shared/**"
+      - "scripts/check_sensitive_data.sh"
+      - "scripts/check_versions.py"
+      - "scripts/validate_shared_fixtures.py"
+      - ".github/workflows/linux-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Linux Fedora 45 lint, tests, release build, and packaging
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    container:
+      image: registry.fedoraproject.org/fedora:45
+    steps:
+      - name: Install Fedora KDE and Rust build dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            git \
+            python3 \
+            ShellCheck \
+            tar \
+            gzip \
+            cmake \
+            ninja-build \
+            gcc \
+            gcc-c++ \
+            pkgconf-pkg-config \
+            qt6-qtbase-devel \
+            qt6-qtdeclarative-devel \
+            qt6-qtwayland-devel \
+            wayland-devel \
+            plasma-wayland-protocols-devel \
+            layer-shell-qt-devel \
+            kf6-kconfig-devel \
+            kf6-kglobalaccel-devel \
+            kf6-kio-devel \
+            kf6-kservice-devel \
+            kf6-kwindowsystem-devel \
+            fontconfig-devel \
+            vulkan-loader-devel \
+            libxkbcommon-devel \
+            libxcb-devel \
+            rust \
+            cargo \
+            rustfmt \
+            clippy
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configure git safe directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache Cargo registry and build target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/gpui-cargo/registry/index
+            build/gpui-cargo/registry/cache
+            build/gpui-cargo/git/db
+            build/gpui-target
+          key: linux-fedora45-cargo-${{ hashFiles('linux/gpui/Cargo.lock') }}
+          restore-keys: |
+            linux-fedora45-cargo-
+
+      - name: Run Linux quality gate
+        env:
+          CARGO_HOME: ${{ github.workspace }}/build/gpui-cargo
+          DC_CARGO_OFFLINE: "0"
+        run: bash linux/scripts/check_quality.sh
+
+      - name: Verify reproducible Linux release archive packaging
+        run: bash linux/scripts/package_release.sh
+
+  security-audit:
+    name: Rust dependency security audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache cargo-audit binary
+        id: cache-audit
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-0.23.0
+
+      - name: Install pinned cargo-audit
+        if: steps.cache-audit.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-audit --version 0.23.0
+
+      - name: Audit Linux GPUI Cargo.lock against RustSec
+        run: cargo audit --file linux/gpui/Cargo.lock

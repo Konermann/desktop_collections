@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "description": "Shared link-routing and sanitization test vectors verified by platform unit tests.",
+  "editorCases": [
+    {
+      "name": "valid_vscode_file_url_rewrites_to_vscodium",
+      "url": "vscode://file/project/File.swift:10:2",
+      "sanitize": true,
+      "expectValid": true,
+      "expectedScheme": "vscodium"
+    },
+    {
+      "name": "valid_vscode_settings_url",
+      "url": "vscode://settings/editor.wordWrap",
+      "sanitize": true,
+      "expectValid": true,
+      "expectedScheme": "vscodium"
+    },
+    {
+      "name": "valid_vscode_ssh_remote_url",
+      "url": "vscode://vscode-remote/ssh-remote+server/srv/projects/sample",
+      "sanitize": true,
+      "expectValid": true,
+      "expectedScheme": "vscodium"
+    },
+    {
+      "name": "reject_vscode_parent_traversal",
+      "url": "vscode://file/%2e%2e/secret",
+      "sanitize": true,
+      "expectValid": false
+    },
+    {
+      "name": "reject_vscode_devcontainer_remote",
+      "url": "vscode://vscode-remote/dev-container+test/path",
+      "sanitize": true,
+      "expectValid": false
+    },
+    {
+      "name": "reject_vscode_newline_control_char",
+      "url": "vscode://file/project/path%0a",
+      "sanitize": true,
+      "expectValid": false
+    }
+  ],
+  "appLinkCases": [
+    {
+      "name": "valid_allowlisted_https_payload",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=https%3A%2F%2Fexample.test%2Fdocs",
+      "sanitize": true,
+      "expectValid": true
+    },
+    {
+      "name": "reject_undeclared_file_scheme_payload",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=file%3A%2F%2F%2Ftmp%2Ftest",
+      "sanitize": true,
+      "expectValid": false
+    },
+    {
+      "name": "reject_duplicate_collection_parameter",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?collection=alpha&collection=beta",
+      "sanitize": true,
+      "expectValid": false
+    },
+    {
+      "name": "reject_recursive_desktop_collections_payload",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=desktop-collections%3A%2F%2Fopen%2F11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "sanitize": true,
+      "expectValid": false
+    }
+  ]
+}

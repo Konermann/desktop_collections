@@ -1,33 +1,82 @@
-# Releasing
+# Versioning and Release Process
 
-Desktop Collections releases are arm64-only, Developer ID signed, hardened, notarized, and stapled. GitHub Actions publishes a ZIP and SHA-256 checksum when a version tag is pushed.
+Desktop Collections releases **macOS** and **Linux** independently using [Semantic Versioning 2.0.0](https://semver.org/) from a single authoritative `main` branch.
 
-## Repository Secrets
+## Single Source of Truth & Tags
 
-Configure these Actions secrets before creating a release:
+| Platform | Version File | Synced Manifests | Changelog | Tag Format |
+| --- | --- | --- | --- | --- |
+| **macOS** | [`macos/VERSION`](../macos/VERSION) | `macos/Resources/DesktopCollections-Info.plist` (`CFBundleShortVersionString`, also stamped by `macos/build.sh`) | [`macos/CHANGELOG.md`](../macos/CHANGELOG.md) | `macos-vX.Y.Z` |
+| **Linux** | [`linux/VERSION`](../linux/VERSION) | `linux/CMakeLists.txt` (reads `VERSION` directly), `linux/gpui/Cargo.toml`, `linux/gpui/Cargo.lock` | [`linux/CHANGELOG.md`](../linux/CHANGELOG.md) | `linux-vX.Y.Z` |
 
-- `MACOS_CERTIFICATE`: base64-encoded Developer ID Application `.p12`.
-- `MACOS_CERTIFICATE_PASSWORD`: password used when exporting the `.p12`.
-- `KEYCHAIN_PASSWORD`: temporary CI keychain password.
-- `DEVELOPER_ID_APPLICATION`: complete signing identity, such as `Developer ID Application: Name (TEAMID)`.
-- `APPLE_ID`: Apple ID used for notarization.
-- `APPLE_TEAM_ID`: Apple Developer team identifier.
-- `APPLE_APP_SPECIFIC_PASSWORD`: app-specific password for notarization.
+### Release Channels
+- **Stable channel**: `X.Y.Z` (tags `macos-vX.Y.Z`, `linux-vX.Y.Z`). Published as a standard GitHub Release.
+- **Prerelease channels**: explicit `alpha`, `beta`, or `rc` suffixes:
+  - `X.Y.Z-alpha.N`
+  - `X.Y.Z-beta.N`
+  - `X.Y.Z-rc.N`
+  - Tags `macos-vX.Y.Z-rc.1`, `linux-vX.Y.Z-beta.1`, etc. Release workflows automatically mark these GitHub Releases with `--prerelease`.
 
-Do not commit certificates, passwords, API keys, or provisioning profiles. The repository ignores common signing-material formats.
+Both release workflows strictly verify that the pushed tag matches the platform's `VERSION` file and has a populated `## [X.Y.Z]` entry in its `CHANGELOG.md`.
 
-## Publish a Version
+## Step-by-Step Release Procedure
 
-1. Update and verify release notes as needed.
-2. Run `sh scripts/check_quality.sh` locally.
-3. Create and push a semantic version tag, for example `v0.1.0`.
-4. Watch the Release workflow finish signing, notarizing, stapling, and publishing the app.
-5. Download the published ZIP and verify first launch on a Mac that has not trusted a development build.
+1. **Bump version on a short-lived release-prep branch from `main`**:
+   ```sh
+   git checkout main && git pull --ff-only origin main
+   git checkout -b release/linux-0.2.0
+   python3 scripts/bump_version.py linux 0.2.0
+   ```
+   (Use `macos` instead of `linux` for macOS releases, or e.g. `0.2.0-rc.1` for a prerelease.)
+2. **Finalize changelog notes**:
+   Review and curate the new `## [X.Y.Z] - YYYY-MM-DD` section in `macos/CHANGELOG.md` or `linux/CHANGELOG.md`.
+3. **Verify locally and merge via Pull Request**:
+   ```sh
+   python3 scripts/check_versions.py --platform all --require-changelog
+   # Run the platform quality gate (macos/scripts/check_quality.sh or linux/scripts/check_quality.sh)
+   ```
+   Push the branch, open a PR into `main`, wait for CI checks to pass, and merge.
+4. **Create and push the annotated release tag on the merged `main` commit**:
+   ```sh
+   git checkout main && git pull --ff-only origin main
+   git tag -a linux-v0.2.0 -m "Desktop Collections for Linux 0.2.0"
+   git push origin linux-v0.2.0
+   ```
+   (For macOS: `macos-v0.2.0`.)
+5. **Monitor the automated release pipeline**:
+   - Pushing `macos-v*` triggers `.github/workflows/macos-release.yml`.
+   - Pushing `linux-v*` triggers `.github/workflows/linux-release.yml`.
+   - Both workflows can also be re-run manually via `workflow_dispatch` for an existing tag.
 
-The workflow takes the user-facing version from the tag and the bundle build number from the GitHub Actions run number. It can also be run manually for an existing tag.
+## Generated Artifacts & Release Notes
 
-## Entitlements
+Each release automatically publishes:
+- **Release notes**: extracted from `<platform>/CHANGELOG.md` plus a scoped commit summary since the previous `<platform>-v*` tag via `scripts/extract_release_notes.py`.
+- **macOS artifacts**:
+  - `Desktop-Collections-macos-<version>-arm64.zip` (Developer ID signed, hardened runtime, notarized, and stapled)
+  - `Desktop-Collections-macos-<version>-arm64.zip.sha256`
+- **Linux artifacts**:
+  - `desktop-collections-linux-<version>-x86_64.tar.gz` (reproducible archive containing `bin/desktop-collections-gpui`, `bin/desktop-collections-platform`, `bin/desktop-collections-setup`, `install.sh`, licenses, and changelog)
+  - `desktop-collections-linux-<version>-x86_64.tar.gz.sha256`
+  - `desktop-collections-linux-<version>-x86_64.tar.gz.sha256.asc` (optional detached GPG signature when GPG secrets are configured)
 
-The release uses the hardened runtime and `Resources/DesktopCollections.entitlements`. The Apple Events entitlement is required because collection-aware link and new-window routing sends typed URL or reopen events to user-selected applications.
+## Signing & Notarization Prerequisites
 
-Desktop Collections is not App Sandbox enabled. It is distributed directly because Accessibility integration and the undocumented native Spaces diagnostics are incompatible with the Mac App Store sandbox model.
+### macOS (Required for `macos-release.yml`)
+Configure these GitHub Actions repository secrets before tagging `macos-v*`:
+- `MACOS_CERTIFICATE`: base64-encoded Developer ID Application `.p12`
+- `MACOS_CERTIFICATE_PASSWORD`: password for the `.p12`
+- `KEYCHAIN_PASSWORD`: ephemeral CI keychain password
+- `DEVELOPER_ID_APPLICATION`: full signing identity (`Developer ID Application: Name (TEAMID)`)
+- `APPLE_ID`: Apple ID for `notarytool`
+- `APPLE_TEAM_ID`: Apple Developer Team ID
+- `APPLE_APP_SPECIFIC_PASSWORD`: app-specific password for notarization
+
+If any required macOS secret is missing, `macos-release.yml` fails fast with the exact list of missing secrets rather than publishing an unsigned or unnotarized macOS binary. See [`macos/docs/releasing.md`](../macos/docs/releasing.md) for entitlements and certificate details.
+
+### Linux (Optional Detached Checksum Signing for `linux-release.yml`)
+Linux release archives always include verified `SHA-256` checksums. To also attach an ASCII-armored detached GPG signature (`.sha256.asc`), configure:
+- `LINUX_GPG_PRIVATE_KEY`: ASCII-armored GPG private signing key
+- `LINUX_GPG_PASSPHRASE`: passphrase for the signing key (if encrypted)
+
+If `LINUX_GPG_PRIVATE_KEY` is omitted, `linux-release.yml` logs a notice and publishes the archive and `.sha256` checksum without `.asc`.

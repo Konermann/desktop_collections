@@ -1,0 +1,7 @@
+# GPUI Linux platform backend
+
+This crate comes from Zed revision `ce8287d2db6a529656c58b26161187b499652caf` and is distributed under Apache 2.0. Its manifest resolves the original dependencies directly so Cargo can patch this crate inside the pinned GPUI dependency graph. [Upstream source](https://github.com/zed-industries/zed/tree/ce8287d2db6a529656c58b26161187b499652caf/crates/gpui_linux) · [License](LICENSE-APACHE)
+
+Desktop Collections retains a single pooled Wayland layer surface (`wl_surface`, `wp_viewport`, `wp_fractional_scale_v1`, and `WgpuRenderer`) when a `LayerShell` overlay window closes. Dismissal destroys the `zwlr_layer_surface_v1` role (and any active `zwp_keyboard_shortcuts_inhibitor_v1`), attaches a null buffer, commits, and flushes immediately so KWin unmaps the overlay and releases exclusive keyboard focus without delay. Reopening a `LayerShell` window attaches a fresh `zwlr_layer_surface_v1` role to the retained surface, avoiding repeated Vulkan surface creation, Wayland registry/dmabuf capability roundtrips, swapchain allocations, and glyph/icon atlas rebuilds.
+
+For `LayerShell` surfaces with `KeyboardInteractivity::Exclusive`, this backend also binds `zwp_keyboard_shortcuts_inhibit_manager_v1` and attaches a `zwp_keyboard_shortcuts_inhibitor_v1` while the overlay is open so KWin delivers modifier/shortcut keys (such as bare `Meta` or repeated `Meta+Tab`) directly to the overlay instead of triggering Plasma's Application Launcher, releasing inhibition automatically on dismissal.
