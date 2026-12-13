@@ -157,7 +157,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                let _ = cx.update(|app| app.quit());
+                cx.update(|app| app.quit());
             })
             .detach();
         });
@@ -179,7 +179,7 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
         } => {
             if version != 2 {
                 eprintln!("Desktop Collections: incompatible platform protocol {version}");
-                let _ = cx.update(|app| app.quit());
+                cx.update(|app| app.quit());
                 return;
             }
             let mut shell = shell.borrow_mut();

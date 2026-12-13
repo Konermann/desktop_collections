@@ -13,7 +13,7 @@ use gpui::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-use text_field::{TextField, TextFieldEvent};
+use text_field::{TextField, TextFieldEvent, TextFieldOptions};
 use widgets::{SliderDrag, button, row, tooltip_view};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -263,8 +263,15 @@ impl Settings {
             existing.clone()
         } else {
             let created = cx.new(|cx| {
-                let mut field =
-                    TextField::new(initial, caption, placeholder, live, compact, p, window, cx);
+                let mut field = TextField::new(
+                    initial,
+                    caption,
+                    placeholder,
+                    TextFieldOptions { live, compact },
+                    p,
+                    window,
+                    cx,
+                );
                 field.sync(initial, caption, placeholder, tooltip, p, window);
                 field
             });
@@ -334,8 +341,7 @@ impl Settings {
                     current,
                     "Type shortcut",
                     "Meta+Tab",
-                    false,
-                    false,
+                    TextFieldOptions::default(),
                     p,
                     window,
                     cx,
@@ -414,8 +420,10 @@ impl Settings {
                     &name,
                     "Rename collection",
                     "Collection name",
-                    false,
-                    true,
+                    TextFieldOptions {
+                        compact: true,
+                        ..Default::default()
+                    },
                     p,
                     window,
                     cx,

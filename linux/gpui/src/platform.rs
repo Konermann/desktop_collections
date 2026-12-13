@@ -109,10 +109,10 @@ impl Connection {
     }
 
     pub fn send(&self, command: Value) {
-        if let Err(error) = self.0.try_send(command) {
-            if error.is_full() {
-                eprintln!("Desktop Collections: the KDE request queue is full.");
-            }
+        if let Err(error) = self.0.try_send(command)
+            && error.is_full()
+        {
+            eprintln!("Desktop Collections: the KDE request queue is full.");
         }
     }
 }
@@ -125,9 +125,9 @@ impl Service {
     }
 }
 
-pub fn connect(
-    options: &Arguments,
-) -> io::Result<(Service, Connection, Receiver<Result<Event, String>>)> {
+pub type EventReceiver = Receiver<Result<Event, String>>;
+
+pub fn connect(options: &Arguments) -> io::Result<(Service, Connection, EventReceiver)> {
     let mut command = Command::new(&options.platform);
     command.arg("--frontend-pipe").args(&options.forward);
     if let Some(setup) = &options.setup {

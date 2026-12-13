@@ -262,9 +262,11 @@ impl Render for Overlay {
             .iter()
             .map(|row| {
                 let active = row.id == self.state.selected_row;
-                let selected = active
-                    .then_some(self.state.selected_index.max(0) as usize)
-                    .unwrap_or(0);
+                let selected = if active {
+                    self.state.selected_index.max(0) as usize
+                } else {
+                    0
+                };
                 layout(row.items.len(), active, selected, max_width)
             })
             .collect();

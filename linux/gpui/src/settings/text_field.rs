@@ -64,17 +64,23 @@ impl Focusable for TextField {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct TextFieldOptions {
+    pub live: bool,
+    pub compact: bool,
+}
+
 impl TextField {
     pub fn new(
         initial: &str,
         caption: impl Into<SharedString>,
         placeholder: impl Into<SharedString>,
-        live: bool,
-        compact: bool,
+        options: TextFieldOptions,
         palette: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let TextFieldOptions { live, compact } = options;
         let focus_handle = cx.focus_handle();
         let focus_sub = cx.on_focus(&focus_handle, window, |this, _, cx| {
             this.reset_blink(cx);
@@ -1012,7 +1018,7 @@ impl Render for TextField {
         let p = self.palette;
         let focused = self.focus_handle.is_focused(window);
         let tooltip = self.tooltip_text.clone();
-        let field = div()
+        div()
             .id(("text-field", cx.entity_id().as_u64()))
             .role(Role::TextInput)
             .aria_label(self.caption.clone())
@@ -1044,8 +1050,7 @@ impl Render for TextField {
             .when_some(tooltip, move |el, tip| {
                 el.tooltip(crate::style::tooltip_view(tip, p))
             })
-            .child(TextElement { input: cx.entity() });
-        field
+            .child(TextElement { input: cx.entity() })
     }
 }
 

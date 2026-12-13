@@ -33,7 +33,7 @@ run_in_env() {
 cd "$REPO_ROOT"
 
 echo "==> Checking diff whitespace"
-git diff --check
+git --no-pager diff --check
 
 echo "==> Checking tracked sensitive data"
 sh "$REPO_ROOT/scripts/check_sensitive_data.sh"
