@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR="$MACOS_DIR/build/LogicTests"
 MODULE_CACHE_DIR="$MACOS_DIR/build/ModuleCache"
 TEST_BINARY="$BUILD_DIR/DesktopCollectionsLogicTests"

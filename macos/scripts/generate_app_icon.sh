@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 SOURCE_FILE="$MACOS_DIR/scripts/AppIconGenerator.swift"
 OUTPUT_FILE="$MACOS_DIR/Resources/DesktopCollections.icns"
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/desktop-collections-icon.XXXXXX")

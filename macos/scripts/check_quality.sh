@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-REPO_ROOT=$(CDPATH= cd -- "$MACOS_DIR/.." && pwd)
+MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+REPO_ROOT=$(CDPATH='' cd -- "$MACOS_DIR/.." && pwd)
 cd "$REPO_ROOT"
 
 echo "==> Checking AppDelegate ownership"

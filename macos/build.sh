@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_ROOT=$(CDPATH= cd -- "$MACOS_DIR/.." && pwd)
+MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH='' cd -- "$MACOS_DIR/.." && pwd)
 BUILD_DIR="$MACOS_DIR/build"
 APP_DIR="$BUILD_DIR/Desktop Collections.app"
 CONTENTS_DIR="$APP_DIR/Contents"

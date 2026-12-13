@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 APP_DIR=${1:-"$MACOS_DIR/build/Desktop Collections.app"}
 EXECUTABLE="$APP_DIR/Contents/MacOS/Desktop Collections"
 INFO_PLIST="$APP_DIR/Contents/Info.plist"
