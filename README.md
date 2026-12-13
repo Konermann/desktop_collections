@@ -1,36 +1,38 @@
 # Desktop Collections
 
-Desktop Collections keeps native macOS Spaces coordinated across every display. Group one desktop from each monitor into a named collection, move between whole work contexts with one shortcut, and use a collection-aware app switcher without replacing macOS Spaces.
+Desktop Collections coordinates native virtual desktops across connected displays, groups apps into named collections with a fast collection-aware app switcher, and routes web, editor, and allowlisted application links to the active collection's targets—all locally with no accounts or telemetry.
 
-It also routes web, VS Code, and allowlisted application links to the app variant assigned to the active collection. Everything is configured locally from a menu-bar app.
+## Platforms
+
+Desktop Collections is a cross-platform monorepo with independent native implementations:
+
+| Platform | Directory | Stack | Version & Tag | Documentation |
+| --- | --- | --- | --- | --- |
+| **macOS** (Apple Silicon, macOS 13+) | [`macos/`](macos/) | Swift, AppKit, SwiftUI | [`macos/VERSION`](macos/VERSION) · `macos-vX.Y.Z` | [Install](macos/docs/installation.md) · [User Guide](macos/docs/documentation.md) · [Changelog](macos/CHANGELOG.md) |
+| **Linux** (KDE Plasma Wayland / Fedora) | [`linux/`](linux/) | C++/Qt/KF6 companion + Rust/GPUI frontend (Qt fallback) | [`linux/VERSION`](linux/VERSION) · `linux-vX.Y.Z` | [GPUI Guide](linux/docs/linux-gpui.md) · [Qt Guide](linux/docs/linux.md) · [Changelog](linux/CHANGELOG.md) |
 
 ## Highlights
 
-- Named, reorderable desktop collections across multiple monitors.
-- Global shortcuts for cycling, restoring, and directly selecting collections.
-- An Option+Tab switcher grouped by collection and Quick Access.
-- Exact handling of normal apps, Parall shortcuts, and window-per-collection apps.
-- Collection-aware browser, VS Code, and secure application-link routing.
-- Local-only usage statistics with optional adaptive icon sizing.
+- **Named, reorderable desktop collections** coordinated across every connected monitor, with optional automatic native desktop management and **Restore**.
+- **Collection-aware app switcher** (`Option+Tab` on macOS, `Meta+Tab` on Linux) with active and neighboring collection rows, independent Quick Access (`separate`, `merged`, `hidden`), Search Only apps, blocklists, diacritic-folded ranked search, and placement indicators.
+- **Window per Collection** and exact app/profile identity matching.
+- **Collection-aware link routing** for Web (`http`/`https`), VS Code/VSCodium/Cursor, and allowlisted `desktop-collections://` links with incoming URL sanitization.
+- **Local-only privacy**: salted/fingerprinted usage statistics for optional adaptive icon sizing, zero network services. See [Privacy](PRIVACY.md).
 
-Desktop Collections is an early-stage personal macOS utility. It requires Accessibility permission and uses configured Mission Control shortcuts to switch native Spaces.
+## Repository Layout
 
-## Fedora KDE
-
-The Plasma Wayland port includes a Rust and GPUI interface with the macOS switcher's layout and settings groups. The Qt edition remains available through the same reversible per-user installer. [GPUI build and setup](docs/linux-gpui.md) · [Qt build and setup](docs/linux.md)
-
-## Known Limitations
-
-- Native-Space window movement is currently unavailable. Recent macOS changes broke the private movement interfaces, so Desktop Collections reports incorrect placement and suggests a target desktop instead of moving the window.
-- Spaces diagnostics use undocumented macOS interfaces that may change between system releases.
-- Release builds currently target Apple Silicon Macs only.
+- [`macos/`](macos/) — Native macOS app, logic tests, resources, build/quality scripts, and macOS docs.
+- [`linux/`](linux/) — Native KDE Plasma Wayland companion, Rust/GPUI frontend, Qt fallback UI, unit tests, installer (`linux/setup.py`), packaging/quality scripts, and Linux docs.
+- [`shared/`](shared/) — Shared behavioral specifications ([`shared/specs/`](shared/specs/)), language-neutral test fixtures ([`shared/fixtures/`](shared/fixtures/)), and shared brand icon ([`shared/assets/icon.svg`](shared/assets/icon.svg)).
+- [`scripts/`](scripts/) — Cross-platform repo validation, SemVer bumping/checking, and release-notes generation.
+- [`docs/`](docs/) — Cross-platform [Architecture](docs/architecture.md), [Development](docs/development.md), and [Releasing](docs/releasing.md) guides.
 
 ## Start Here
 
-- [Installation](docs/installation.md)
-- [User documentation](docs/documentation.md)
-- [Privacy](PRIVACY.md)
-- [Release process](docs/releasing.md)
-- [Code quality and development notes](docs/code-quality.md)
+- [Architecture overview](docs/architecture.md)
+- [Development & testing guide](docs/development.md)
+- [Contributing & branch workflow](CONTRIBUTING.md)
+- [Versioning & release process](docs/releasing.md)
+- [Privacy](PRIVACY.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
-Desktop Collections is available under the [MIT License](LICENSE), Copyright (c) 2026 Henning Konermann. Its native Spaces API is adapted from Hammerspoon; see [Third-Party Notices](THIRD_PARTY_NOTICES.md).
+Desktop Collections is available under the [MIT License](LICENSE), Copyright (c) 2026 Henning Konermann.

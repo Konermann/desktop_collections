@@ -1,0 +1,41 @@
+name: macOS CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "macos/**"
+      - "shared/**"
+      - "scripts/check_sensitive_data.sh"
+      - "scripts/check_versions.py"
+      - ".github/workflows/macos-ci.yml"
+  pull_request:
+    paths:
+      - "macos/**"
+      - "shared/**"
+      - "scripts/check_sensitive_data.sh"
+      - "scripts/check_versions.py"
+      - ".github/workflows/macos-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: macOS lint, tests, build, and bundle checks
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run macOS quality gate
+        env:
+          DESKTOP_COLLECTIONS_ALLOW_ADHOC: "1"
+        run: sh macos/scripts/check_quality.sh

@@ -1,0 +1,70 @@
+# Development and Testing Guide
+
+This guide covers day-to-day development, local testing, and quality checks across the Desktop Collections monorepo.
+
+## Branching & Pull Requests
+1. Sync `main` and create a short-lived branch from it:
+   ```sh
+   git checkout main
+   git pull --ff-only origin main
+   git checkout -b feat/my-change
+   ```
+2. Keep commits focused and avoid unrelated functional changes.
+3. Run the repo-wide checks and the quality gate for each affected platform before opening a PR.
+4. Merge into `main` only after PR CI checks pass, then delete the merged short-lived branch.
+
+## Repository-Wide Checks
+Run from the repository root:
+
+```sh
+sh scripts/check_sensitive_data.sh
+python3 scripts/check_versions.py --platform all --require-changelog
+python3 scripts/validate_shared_fixtures.py
+git diff --check
+```
+
+`Repository CI` (`.github/workflows/repo-ci.yml`) runs these checks plus `py_compile`, `sh -n`/`bash -n`, `shellcheck`, and release-notes extraction on every PR and push to `main`.
+
+## macOS Development (`macos/`)
+Requirements: Apple Silicon Mac, macOS 13+, Apple Command Line Tools, and a local signing identity (`Desktop Collections Local Code Signing`) or explicit `DESKTOP_COLLECTIONS_ALLOW_ADHOC=1`.
+
+```sh
+# Fast logic test suite
+sh macos/scripts/run_logic_tests.sh
+
+# Build macos/build/Desktop Collections.app
+./macos/build.sh
+
+# Full local macOS quality gate (architecture rules, 500-line check, tests, build, bundle check)
+sh macos/scripts/check_quality.sh
+```
+
+See [`macos/docs/installation.md`](../macos/docs/installation.md) and [`macos/docs/code-quality.md`](../macos/docs/code-quality.md) for local signing setup and Swift code-quality rules.
+
+## Linux Development (`linux/`)
+Requirements: Fedora 45 (or compatible KDE Plasma 6 Wayland environment) with a rootless `desktop-collections-dev` Toolbx (or matching Fedora container) containing Qt 6, KF6, LayerShellQt, Plasma Wayland Protocols, CMake/Ninja, and Rust/Cargo.
+
+```sh
+# Full Linux quality gate (formatting, linting, CMake + CTest, Cargo release build + tests, security & version checks)
+bash linux/scripts/check_quality.sh
+
+# Format Rust sources
+cargo fmt --manifest-path linux/gpui/Cargo.toml
+
+# Build reproducible versioned Linux release tarball + SHA-256 checksum
+bash linux/scripts/package_release.sh
+
+# Local Toolbx rebuild, unit test, install, and automatic restart on the workstation
+./linux/rebuild.sh
+./linux/rebuild.sh --settings
+```
+
+Routine GUI verification on Linux should run in a disposable `kwin_wayland --virtual --no-lockscreen --xwayland` session with temporary `XDG_*` directories and a private session D-Bus so production shortcuts, MIME handlers, and desktop settings remain untouched.
+
+See [`linux/docs/linux-gpui.md`](../linux/docs/linux-gpui.md) and [`linux/docs/linux.md`](../linux/docs/linux.md) for full Linux setup, rollback, parity, and benchmark details.
+
+## Shared Specifications & Fixtures (`shared/`)
+When changing cross-platform user-facing behavior (such as search ranking, link sanitization, or collection/activity semantics):
+1. Update the relevant specification in [`shared/specs/`](../shared/specs/).
+2. Update or add test vectors in [`shared/fixtures/`](../shared/fixtures/) and verify with `python3 scripts/validate_shared_fixtures.py`.
+3. Ensure both platforms' tests reflect the updated behavior.
