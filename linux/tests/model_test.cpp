@@ -354,6 +354,70 @@ private slots:
         QCOMPARE(prefs.collections[2].desktopsByOutput.value("DP-1"), "d3");
         QCOMPARE(prefs.collections[2].desktopsByOutput.value("DP-2"), "d6");
     }
+
+    void matchesSharedLinkAndSearchFixtures() {
+        const QString fixturesDir = QStringLiteral(DC_SHARED_FIXTURES_DIR);
+
+        // 1. Validate shared link-routing and sanitization vectors
+        const auto linkJson = dc::readJson(fixturesDir + "/link-routing-cases.json");
+        QVERIFY2(linkJson.error.isEmpty(), qPrintable(linkJson.error));
+        auto prefs = preferences();
+        prefs.collections[0].editor = editorId;
+        prefs.collections[0].browser = webId;
+        const auto state = dc::inventory(entries(), {}, prefs, workspace());
+        for (const auto &entry : linkJson.object.value("editorCases").toArray()) {
+            const auto item = entry.toObject();
+            prefs.sanitize = item.value("sanitize").toBool(true);
+            const auto routed = dc::routeLink(item.value("url").toString(), prefs, state, {});
+            if (item.value("expectValid").toBool()) {
+                QVERIFY2(routed.error.isEmpty(), qPrintable(item.value("name").toString() + ": " + routed.error));
+                QCOMPARE(routed.payload.scheme(), item.value("expectedScheme").toString());
+            } else {
+                QVERIFY2(!routed.error.isEmpty(), qPrintable("Expected rejection for " + item.value("name").toString()));
+            }
+        }
+        for (const auto &entry : linkJson.object.value("appLinkCases").toArray()) {
+            const auto item = entry.toObject();
+            const auto routeId = item.value("routeId").toString();
+            prefs.routes.insert(routeId, webId);
+            prefs.sanitize = item.value("sanitize").toBool(true);
+            const auto url = QStringLiteral("desktop-collections://open/") + routeId + item.value("query").toString();
+            const auto routed = dc::routeLink(url, prefs, state, {});
+            if (item.value("expectValid").toBool()) {
+                QVERIFY2(routed.error.isEmpty(), qPrintable(item.value("name").toString() + ": " + routed.error));
+                QCOMPARE(routed.app, webId);
+            } else {
+                QVERIFY2(!routed.error.isEmpty(), qPrintable("Expected rejection for " + item.value("name").toString()));
+            }
+        }
+
+        // 2. Validate shared search-ranking and diacritic-folding vectors
+        const auto searchJson = dc::readJson(fixturesDir + "/search-ranking-cases.json");
+        QVERIFY2(searchJson.error.isEmpty(), qPrintable(searchJson.error));
+        for (const auto &entry : searchJson.object.value("cases").toArray()) {
+            const auto item = entry.toObject();
+            QHash<QString, dc::Application> fixtureEntries;
+            dc::Preferences searchPrefs = preferences();
+            int idx = 0;
+            for (const auto &candidate : item.value("candidates").toArray()) {
+                const auto id = QStringLiteral("org.example.app%1.desktop").arg(idx++);
+                fixtureEntries.insert(id, {.id = id, .name = candidate.toString(), .canLaunch = true, .listed = true});
+                searchPrefs.apps[id] = {.collections = {first.id}};
+            }
+            const auto work = workspace();
+            const auto model = dc::buildModel(searchPrefs, work, dc::inventory(fixtureEntries, {}, searchPrefs, work));
+            const auto results = model.items(first.id, first.id, item.value("query").toString());
+            QStringList actualNames;
+            for (const auto &result : results) {
+                actualNames.append(result.name);
+            }
+            QStringList expectedNames;
+            for (const auto &expected : item.value("expectedOrder").toArray()) {
+                expectedNames.append(expected.toString());
+            }
+            QCOMPARE(actualNames, expectedNames);
+        }
+    }
 };
 QTEST_GUILESS_MAIN(ModelTests)
 #include "model_test.moc"

@@ -789,14 +789,18 @@ impl Settings {
                             cx.notify();
                         },
                     )
-                    .tooltip(tooltip_view("Cancel without changing this shortcut (Esc).", p))
+                    .tooltip(tooltip_view(
+                        "Cancel without changing this shortcut (Esc).",
+                        p,
+                    ))
                     .child("Cancel"),
                 )
                 .child(secondary("Enter to apply · Esc to cancel", p))
         });
         let tip = shortcut_tooltip(&id, &entry.default);
-        let unavailable = (self.data.options.shortcuts_enabled && !entry.assigned && !entry.key.is_empty())
-            || !entry.conflict.is_empty();
+        let unavailable =
+            (self.data.options.shortcuts_enabled && !entry.assigned && !entry.key.is_empty())
+                || !entry.conflict.is_empty();
         let conflict_tip = if entry.conflict.is_empty() {
             format!(
                 "{} is unavailable in KDE. Free it in KDE Shortcuts or choose another key.",
@@ -882,7 +886,9 @@ impl Settings {
                                 me.manual_shortcut.clear();
                                 me.shortcut_feedback = None;
                                 me.focus.focus(window, cx);
-                                me.send(json!({"cmd":"shortcut","id":reset_id,"key":reset_default}));
+                                me.send(
+                                    json!({"cmd":"shortcut","id":reset_id,"key":reset_default}),
+                                );
                                 cx.notify();
                             },
                         )
@@ -939,7 +945,10 @@ impl Settings {
             &self.link_filter.clone(),
             "Find an application",
             "Find an application",
-            Some("Filter installed applications to allow as Desktop Collections link targets.".into()),
+            Some(
+                "Filter installed applications to allow as Desktop Collections link targets."
+                    .into(),
+            ),
             true,
             false,
             window,
@@ -969,18 +978,19 @@ impl Settings {
             .take(60)
             .map(|app| choice(app.id.clone(), app.name.clone()))
             .collect();
-        let link_switch = |feature: &'static str, name: &'static str, enabled: bool, tip: &'static str| {
-            toggle(
-                format!("links-{feature}"),
-                name,
-                enabled,
-                ready,
-                json!({"cmd":"setup","feature":feature,"on":!enabled}),
-                self,
-                cx,
-            )
-            .tooltip(tooltip_view(tip, p))
-        };
+        let link_switch =
+            |feature: &'static str, name: &'static str, enabled: bool, tip: &'static str| {
+                toggle(
+                    format!("links-{feature}"),
+                    name,
+                    enabled,
+                    ready,
+                    json!({"cmd":"setup","feature":feature,"on":!enabled}),
+                    self,
+                    cx,
+                )
+                .tooltip(tooltip_view(tip, p))
+            };
         let links = |editor: bool| {
             let field = if editor { "editor" } else { "browser" };
             let choices: Vec<_> = std::iter::once(choice("", "Automatic"))
@@ -1441,8 +1451,12 @@ fn shortcut_tooltip(id: &str, default: &str) -> String {
         "previous" => "Set the shortcut that switches to the previous desktop collection.",
         "next" => "Set the shortcut that switches to the next desktop collection.",
         "restore" => "Set the shortcut that restores the active collection's desktop assignments.",
-        "settings" => "Set the shortcut that shows or hides the Desktop Collections settings window.",
-        "switcher" => "Set the shortcut that opens or advances the Desktop Collections app switcher.",
+        "settings" => {
+            "Set the shortcut that shows or hides the Desktop Collections settings window."
+        }
+        "switcher" => {
+            "Set the shortcut that opens or advances the Desktop Collections app switcher."
+        }
         _ => "Set the direct shortcut for this desktop collection.",
     };
     format!("{base} Default: {default}.")

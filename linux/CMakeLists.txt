@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
-project(DesktopCollections VERSION 0.1.0 LANGUAGES C CXX)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" DC_VERSION_RAW)
+string(STRIP "${DC_VERSION_RAW}" DC_VERSION_FULL)
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" DC_CMAKE_VERSION "${DC_VERSION_FULL}")
+if(NOT DC_CMAKE_VERSION)
+    message(FATAL_ERROR "Invalid semantic version in linux/VERSION: '${DC_VERSION_FULL}'")
+endif()
+project(DesktopCollections VERSION ${DC_CMAKE_VERSION} LANGUAGES C CXX)
+add_compile_definitions(DESKTOP_COLLECTIONS_VERSION="${DC_VERSION_FULL}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,5 +56,8 @@ if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(collections-tests tests/model_test.cpp)
     target_link_libraries(collections-tests PRIVATE collections-model Qt6::Test)
+    target_compile_definitions(collections-tests PRIVATE
+        DC_SHARED_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../shared/fixtures"
+    )
     add_test(NAME collections-model COMMAND collections-tests)
 endif()

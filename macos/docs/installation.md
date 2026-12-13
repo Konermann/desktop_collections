@@ -32,11 +32,11 @@ Building from source additionally requires the Apple command line tools.
 From the repository checkout:
 
 ```sh
-./build.sh
-open "build/Desktop Collections.app"
+./macos/build.sh
+open "macos/build/Desktop Collections.app"
 ```
 
-The app bundle is created at `build/Desktop Collections.app`. Move that bundle to Applications if you want to run it from a stable installed location.
+The app bundle is created at `macos/build/Desktop Collections.app`. Move that bundle to Applications if you want to run it from a stable installed location.
 
 On first launch:
 
@@ -63,12 +63,12 @@ Create a stable local certificate once:
 4. Set Certificate Type to `Code Signing`.
 5. Enable **Let me override defaults**, continue through the remaining defaults, and create it in the login keychain.
 
-`./build.sh` uses that identity automatically. To select another identity, set `DESKTOP_COLLECTIONS_CODESIGN_IDENTITY` or put its name on the first line of the ignored `.desktop-collections-codesign-identity` file.
+`./macos/build.sh` uses that identity automatically. To select another identity, set `DESKTOP_COLLECTIONS_CODESIGN_IDENTITY` or put its name on the first line of the ignored `macos/.desktop-collections-codesign-identity` (or repo-root `.desktop-collections-codesign-identity`) file.
 
 The build fails when the configured identity is unavailable instead of silently changing the app identity. For a disposable build, opt into ad-hoc signing explicitly:
 
 ```sh
-DESKTOP_COLLECTIONS_ALLOW_ADHOC=1 ./build.sh
+DESKTOP_COLLECTIONS_ALLOW_ADHOC=1 ./macos/build.sh
 ```
 
 Sandboxed development tools may need permission to run the build outside their sandbox so `codesign` can access the login Keychain.
@@ -78,19 +78,19 @@ Sandboxed development tools may need permission to run the build outside their s
 Run the fast logic suite:
 
 ```sh
-sh scripts/run_logic_tests.sh
+sh macos/scripts/run_logic_tests.sh
 ```
 
 Run the complete local quality gate, including a signed app build:
 
 ```sh
-sh scripts/check_quality.sh
+sh macos/scripts/check_quality.sh
 ```
 
 For CI or another intentionally ad-hoc environment:
 
 ```sh
-DESKTOP_COLLECTIONS_ALLOW_ADHOC=1 sh scripts/check_quality.sh
+DESKTOP_COLLECTIONS_ALLOW_ADHOC=1 sh macos/scripts/check_quality.sh
 ```
 
-Release maintainers should also read [Releasing](releasing.md).
+Release maintainers should also read [macOS Releasing](releasing.md) and the [cross-platform release guide](../../docs/releasing.md).

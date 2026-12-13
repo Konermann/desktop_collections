@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-SOURCE_FILE="$ROOT_DIR/scripts/AppIconGenerator.swift"
-OUTPUT_FILE="$ROOT_DIR/Resources/DesktopCollections.icns"
+MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+SOURCE_FILE="$MACOS_DIR/scripts/AppIconGenerator.swift"
+OUTPUT_FILE="$MACOS_DIR/Resources/DesktopCollections.icns"
 WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/desktop-collections-icon.XXXXXX")
-MODULE_CACHE_DIR="$ROOT_DIR/build/IconModuleCache"
+MODULE_CACHE_DIR="$MACOS_DIR/build/IconModuleCache"
 
 cleanup() {
   rm -rf "$WORK_DIR"

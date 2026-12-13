@@ -1,8 +1,13 @@
 build/
+macos/build/
+linux/build/
+dist/
 .DS_Store
 .desktop-collections-*
 docs/plans/
 *.dmg
+__pycache__/
+*.pyc
 
 # Local configuration and runtime data
 .env
@@ -25,6 +30,8 @@ debug.log
 *.pem
 *.pfx
 *.provisionprofile
+*.asc
+*.sig
 
 # Local Xcode and Swift build state
 .build/

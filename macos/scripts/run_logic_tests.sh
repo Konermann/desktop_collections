@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-BUILD_DIR="$ROOT_DIR/build/LogicTests"
-MODULE_CACHE_DIR="$ROOT_DIR/build/ModuleCache"
+MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+BUILD_DIR="$MACOS_DIR/build/LogicTests"
+MODULE_CACHE_DIR="$MACOS_DIR/build/ModuleCache"
 TEST_BINARY="$BUILD_DIR/DesktopCollectionsLogicTests"
-SOURCE_ROOT="$ROOT_DIR/Sources/DesktopCollections"
+SOURCE_ROOT="$MACOS_DIR/Sources/DesktopCollections"
 
 mkdir -p "$BUILD_DIR" "$MODULE_CACHE_DIR"
 
@@ -68,6 +68,6 @@ swiftc \
   "$SOURCE_ROOT"/Switcher/Placement/SwitcherPlacementStatusFormatter.swift \
   "$SOURCE_ROOT"/Switcher/Placement/SwitcherUnexpectedPlacementFormatter.swift \
   "$SOURCE_ROOT"/Switcher/Layout/SwitcherRowDisplayPlanner.swift \
-  "$ROOT_DIR"/Tests/DesktopCollectionsLogicTests/*.swift
+  "$MACOS_DIR"/Tests/DesktopCollectionsLogicTests/*.swift
 
 "$TEST_BINARY"

@@ -1,11 +1,12 @@
 #!/bin/sh
 set -eu
 
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-APP_DIR=${1:-"$ROOT_DIR/build/Desktop Collections.app"}
+MACOS_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+APP_DIR=${1:-"$MACOS_DIR/build/Desktop Collections.app"}
 EXECUTABLE="$APP_DIR/Contents/MacOS/Desktop Collections"
 INFO_PLIST="$APP_DIR/Contents/Info.plist"
 ICON_FILE="$APP_DIR/Contents/Resources/DesktopCollections.icns"
+VERSION_FILE="$MACOS_DIR/VERSION"
 ENTITLEMENTS=$(mktemp "${TMPDIR:-/tmp}/desktop-collections-entitlements.XXXXXX")
 SIGNATURE_ERROR=$(mktemp "${TMPDIR:-/tmp}/desktop-collections-signature.XXXXXX")
 
@@ -30,6 +31,13 @@ if [ "$bundle_identifier" != "io.github.konermann.desktopcollections" ]; then
   exit 1
 fi
 
+expected_version="${DESKTOP_COLLECTIONS_VERSION:-$(tr -d '[:space:]' < "$VERSION_FILE")}"
+bundle_version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$INFO_PLIST")
+if [ "$bundle_version" != "$expected_version" ]; then
+  echo "error: bundle version $bundle_version does not match expected $expected_version" >&2
+  exit 1
+fi
+
 if ! /usr/bin/codesign --verify --deep --strict "$APP_DIR" 2>"$SIGNATURE_ERROR"; then
   if [ "${DESKTOP_COLLECTIONS_REQUIRE_TRUSTED_SIGNATURE:-0}" = "1" ] || \
       ! /usr/bin/grep -q 'CSSMERR_TP_NOT_TRUSTED' "$SIGNATURE_ERROR"; then
@@ -50,4 +58,4 @@ if ! /usr/bin/codesign -d --verbose=4 "$APP_DIR" 2>&1 | /usr/bin/grep -q 'flags=
   exit 1
 fi
 
-echo "Verified arm64 release bundle: $APP_DIR"
+echo "Verified arm64 release bundle ($bundle_version): $APP_DIR"

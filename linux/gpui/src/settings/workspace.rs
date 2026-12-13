@@ -112,11 +112,7 @@ impl Settings {
                         "Double-click to rename. Use ↑ and ↓ to reorder collections.",
                         p,
                     ))
-                    .child(format!(
-                        "{}{}",
-                        if active { "●  " } else { "" },
-                        entry.name
-                    ))
+                    .child(format!("{}{}", if active { "●  " } else { "" }, entry.name))
                     .into_any_element()
             };
             table_rows.push(
@@ -137,9 +133,7 @@ impl Settings {
                     .border_color(rgb(0).alpha(0.0))
                     .focus_visible(move |style| style.border_color(p.blue))
                     .bg(if chosen { p.hover } else { p.well })
-                    .when(!chosen, move |el| {
-                        el.hover(move |style| style.bg(p.raised))
-                    })
+                    .when(!chosen, move |el| el.hover(move |style| style.bg(p.raised)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |me, event: &MouseDownEvent, window, cx| {
@@ -884,44 +878,35 @@ impl Settings {
                              name: &'static str,
                              text: &'static str,
                              is_on: fn(&Application) -> bool| {
+            let tiles = self
+                .data
+                .apps
+                .iter()
+                .filter(|app| {
+                    app.rule.editable
+                        && !app.rule.blocked
+                        && (app.running
+                            || app.configured
+                            || apps.iter().any(|entry| entry.id == app.id))
+                })
+                .take(72)
+                .map(|app| {
+                    let id = app.id.clone();
+                    let checked = is_on(app);
+                    let tip = if checked {
+                        format!("{}\n{}\nClick to turn off {name}.", app.name, app.id)
+                    } else {
+                        format!("{}\n{}\nClick to enable {name}.", app.name, app.id)
+                    };
+                    app_tile(key, app, checked, tip, self, cx, move |me, _, _| {
+                        let cmd = json!({"cmd":"app_edit","id":id,"field":key,"value":!checked});
+                        me.send(cmd);
+                    })
+                });
             section(p)
                 .child(heading(name))
                 .child(secondary(text, p))
-                .child(
-                    row().flex_wrap().items_start().gap(px(9.0)).children(
-                        self.data
-                            .apps
-                            .iter()
-                            .filter(|app| {
-                                app.rule.editable
-                                    && !app.rule.blocked
-                                    && (app.running
-                                        || app.configured
-                                        || apps.iter().any(|entry| entry.id == app.id))
-                            })
-                            .take(72)
-                            .map(|app| {
-                                let id = app.id.clone();
-                                let checked = is_on(app);
-                                let tip = if checked {
-                                    format!(
-                                        "{}\n{}\nClick to turn off {name}.",
-                                        app.name, app.id
-                                    )
-                                } else {
-                                    format!(
-                                        "{}\n{}\nClick to enable {name}.",
-                                        app.name, app.id
-                                    )
-                                };
-                                app_tile(key, app, checked, tip, self, cx, move |me, _, _| {
-                                    me.send(
-                                        json!({"cmd":"app_edit","id":id,"field":key,"value":!checked}),
-                                    );
-                                })
-                            }),
-                    ),
-                )
+                .child(row().flex_wrap().items_start().gap(px(9.0)).children(tiles))
         };
         column()
             .gap(px(12.0))
@@ -1479,11 +1464,13 @@ fn chart(
                             },
                         )
                         .tooltip(tooltip_view(clear_tip, p))
-                        .child(if me.confirmation == format!("usage-{}", entry.id) {
-                            "Confirm"
-                        } else {
-                            "×"
-                        }),
+                        .child(
+                            if me.confirmation == format!("usage-{}", entry.id) {
+                                "Confirm"
+                            } else {
+                                "×"
+                            },
+                        ),
                     )
                 })
         }))

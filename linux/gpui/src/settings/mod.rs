@@ -209,7 +209,9 @@ impl Settings {
             let keep_open = self.manual_shortcut == result.id;
             self.shortcut_feedback = Some(result);
             if keep_open
-                && let Some(field) = self.fields.get(&format!("shortcut-text-{}", self.manual_shortcut))
+                && let Some(field) = self
+                    .fields
+                    .get(&format!("shortcut-text-{}", self.manual_shortcut))
             {
                 field.update(cx, |field, cx| field.focus_only(window, cx));
             }
@@ -388,12 +390,7 @@ impl Settings {
         cx.notify();
     }
 
-    fn start_collection_rename(
-        &mut self,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn start_collection_rename(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self
             .data
             .collections
@@ -413,7 +410,16 @@ impl Settings {
             existing.clone()
         } else {
             let created = cx.new(|cx| {
-                TextField::new(&name, "Rename collection", "Collection name", false, true, p, window, cx)
+                TextField::new(
+                    &name,
+                    "Rename collection",
+                    "Collection name",
+                    false,
+                    true,
+                    p,
+                    window,
+                    cx,
+                )
             });
             let event_target = FieldTarget::InlineCollectionName(id.clone());
             cx.subscribe_in(&created, window, move |me, _, event, window, cx| {
@@ -450,7 +456,9 @@ impl Settings {
                 if trimmed.is_empty() {
                     self.notice = "Collection names cannot be empty.".into();
                 } else {
-                    self.send(json!({"cmd":"collection_edit","id":id,"field":"name","value":trimmed}));
+                    self.send(
+                        json!({"cmd":"collection_edit","id":id,"field":"name","value":trimmed}),
+                    );
                 }
                 cx.notify();
             }
@@ -467,7 +475,9 @@ impl Settings {
                 if trimmed.is_empty() {
                     self.notice = "Collection names cannot be empty.".into();
                 } else if trimmed != current {
-                    self.send(json!({"cmd":"collection_edit","id":id,"field":"name","value":trimmed}));
+                    self.send(
+                        json!({"cmd":"collection_edit","id":id,"field":"name","value":trimmed}),
+                    );
                     self.notice = "Renamed collection.".into();
                 }
                 self.focus.focus(window, cx);
@@ -516,8 +526,9 @@ impl Settings {
                 ok: false,
                 id: self.recording.clone(),
                 key: String::new(),
-                error: "Press a key together with Meta, Ctrl, Alt, or Shift. Press Escape to cancel."
-                    .into(),
+                error:
+                    "Press a key together with Meta, Ctrl, Alt, or Shift. Press Escape to cancel."
+                        .into(),
                 conflict_owner: String::new(),
                 conflict_action: String::new(),
                 can_reassign: false,
@@ -641,12 +652,7 @@ impl Settings {
             )
     }
 
-    fn page_body(
-        &mut self,
-        width: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn page_body(&mut self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.page {
             Page::Collections => self.collections(width, window, cx),
             Page::Apps => self.apps(window, cx),

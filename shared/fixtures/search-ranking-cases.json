@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "description": "Shared switcher search ranking and diacritic-folding test vectors.",
+  "cases": [
+    {
+      "name": "prefix_word_prefix_substring_ordering",
+      "query": "code",
+      "candidates": [
+        "Encode",
+        "Visual Studio Code",
+        "Code Runner"
+      ],
+      "expectedOrder": [
+        "Code Runner",
+        "Visual Studio Code",
+        "Encode"
+      ]
+    },
+    {
+      "name": "diacritic_and_case_folding",
+      "query": "cafe",
+      "candidates": [
+        "Browser",
+        "Café Notes"
+      ],
+      "expectedOrder": [
+        "Café Notes"
+      ]
+    },
+    {
+      "name": "subsequence_fallback_after_substring",
+      "query": "vsc",
+      "candidates": [
+        "Visual Studio Code",
+        "VSCodium"
+      ],
+      "expectedOrder": [
+        "VSCodium",
+        "Visual Studio Code"
+      ]
+    }
+  ]
+}
