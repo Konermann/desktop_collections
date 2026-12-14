@@ -34,6 +34,7 @@ use uuid::Uuid;
 const SWITCH_TIMEOUT: Duration = Duration::from_millis(900);
 const FOCUS_TIMEOUT: Duration = Duration::from_millis(280);
 const LAUNCH_TIMEOUT: Duration = Duration::from_millis(8000);
+const LINK_WINDOW_TIMEOUT: Duration = Duration::from_millis(2500);
 const TOKEN_TIMEOUT: Duration = Duration::from_millis(180);
 const RECONCILE_TIMEOUT: Duration = Duration::from_millis(2500);
 const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
@@ -143,6 +144,7 @@ struct Operation {
     label: String,
     launch_action: String,
     url: String,
+    fallback_app: String,
     token: String,
     desktops: HashMap<String, String>,
     before_launch: HashSet<String>,
@@ -152,6 +154,8 @@ struct Operation {
     follow_focus: bool,
     browsing: bool,
     link: bool,
+    deliver_url_after_focus: bool,
+    url_handed_off: bool,
     adjusted: bool,
     focus_retried: bool,
     started: i64,
@@ -267,7 +271,7 @@ struct Controller {
     message: String,
     settings_error: String,
     usage_error: String,
-    queued_links: VecDeque<String>,
+    queued_links: VecDeque<(String, String)>,
     shutting_down: bool,
 
     // Deadlines (all zero-polling via smol::Timer)
@@ -430,7 +434,7 @@ impl Controller {
             self.show_switcher();
         }
         if let Some(url) = self.args.route.clone() {
-            self.route(&url);
+            self.route(&url, &startup_token);
         }
 
         // 5. Main reactive loop
@@ -685,7 +689,7 @@ impl Controller {
             ServiceEvent::OpenSwitcher => self.show_switcher(),
             ServiceEvent::OpenSettings(token) => self.show_settings_with_token(&token),
             ServiceEvent::EnableShortcuts(enabled) => self.enable_shortcuts(enabled).await,
-            ServiceEvent::RouteLink(url) => self.route(&url),
+            ServiceEvent::RouteLink { url, token } => self.route(&url, &token),
             ServiceEvent::RestoreCollection => self.restore_collection(),
             ServiceEvent::Quit => self.request_quit(),
             ServiceEvent::SystemDarkChanged(dark) => {
@@ -1287,7 +1291,7 @@ impl Controller {
             return;
         };
         if activate {
-            self.start_activation(item, String::new(), false);
+            self.start_activation(item, String::new(), false, String::new(), String::new());
             return;
         }
         self.choose_row(row);
@@ -1428,31 +1432,37 @@ impl Controller {
 
     fn activate_selection(&mut self) {
         if let Some(item) = self.selected.selected.clone() {
-            self.start_activation(item, String::new(), false);
+            self.start_activation(item, String::new(), false, String::new(), String::new());
         } else {
             self.cancel(true);
         }
     }
 
-    fn start_activation(&mut self, item: Item, payload: String, link: bool) {
+    fn start_activation(
+        &mut self,
+        item: Item,
+        payload: String,
+        link: bool,
+        caller_token: String,
+        fallback_app: String,
+    ) {
         if !self.ready() || self.kwin_snapshot.locked {
             return;
         }
         let Some(collection) = find_collection(&self.prefs, &item.collection).cloned() else {
             self.set_notice("Choose an available collection.");
+            if link && !self.visible {
+                dbus_service::send_desktop_notification("Choose an available collection.");
+            }
             return;
         };
-        let activation = if payload.is_empty() {
-            resolve_activation(&item, &self.prefs, &self.work, &self.running, link)
-        } else {
-            model::Activation {
-                kind: ActivationKind::Launch,
-                window: String::new(),
-                error: String::new(),
-            }
-        };
+        let mut activation =
+            resolve_activation(&item, &self.prefs, &self.work, &self.running, link);
         if activation.kind == ActivationKind::Unavailable {
             self.set_notice(&activation.error);
+            if link && !self.visible {
+                dbus_service::send_desktop_notification(&activation.error);
+            }
             return;
         }
 
@@ -1491,6 +1501,8 @@ impl Controller {
         }
 
         let mut launch_action = String::new();
+        let mut deliver_url_after_focus =
+            activation.kind == ActivationKind::Focus && !payload.is_empty();
         if activation.kind == ActivationKind::NewWindow {
             let preferred = self
                 .prefs
@@ -1499,7 +1511,16 @@ impl Controller {
                 .map(|r| r.new_window_action.as_str())
                 .unwrap_or("");
             launch_action = self.catalog.new_window_action(&item.app, preferred);
-            if launch_action.is_empty() && !self.prefs.reopen {
+            if !payload.is_empty() {
+                if launch_action.is_empty() {
+                    activation.kind = ActivationKind::Launch;
+                } else if !self
+                    .catalog
+                    .new_window_action_accepts_url(&item.app, &launch_action)
+                {
+                    deliver_url_after_focus = true;
+                }
+            } else if launch_action.is_empty() && !self.prefs.reopen {
                 self.set_notice("Choose a New Window action or enable reopen in Settings.");
                 return;
             }
@@ -1523,7 +1544,8 @@ impl Controller {
             label,
             launch_action,
             url: payload,
-            token: String::new(),
+            fallback_app,
+            token: caller_token,
             desktops,
             before_launch: HashSet::new(),
             launch_origin: String::new(),
@@ -1532,6 +1554,8 @@ impl Controller {
             follow_focus: true,
             browsing: false,
             link,
+            deliver_url_after_focus,
+            url_handed_off: false,
             adjusted,
             focus_retried: false,
             started: monotonic_micros(),
@@ -1573,6 +1597,7 @@ impl Controller {
             label: collection.name,
             launch_action: String::new(),
             url: String::new(),
+            fallback_app: String::new(),
             token: String::new(),
             desktops,
             before_launch: HashSet::new(),
@@ -1582,6 +1607,8 @@ impl Controller {
             follow_focus: true,
             browsing,
             link: false,
+            deliver_url_after_focus: false,
+            url_handed_off: false,
             adjusted: false,
             focus_retried: false,
             started: monotonic_micros(),
@@ -1676,13 +1703,22 @@ impl Controller {
                 }
             }
             Phase::Focus => {
-                let (target_window, adjusted, label, focus_started) = {
+                let (
+                    target_window,
+                    adjusted,
+                    label,
+                    focus_started,
+                    deliver_after_focus,
+                    url_handed_off,
+                ) = {
                     let op = self.operation.as_ref().expect("op present");
                     (
                         op.target_window.clone(),
                         op.adjusted,
                         op.label.clone(),
                         op.focus_started,
+                        op.deliver_url_after_focus,
+                        op.url_handed_off,
                     )
                 };
                 let active_id = self
@@ -1694,7 +1730,13 @@ impl Controller {
                     if self.metrics {
                         eprintln!("dc focus_ack_us {}", monotonic_micros() - focus_started);
                     }
-                    let msg = if adjusted {
+                    if deliver_after_focus {
+                        self.launch_url_delivery();
+                        return;
+                    }
+                    let msg = if url_handed_off {
+                        format!("Handed the link to {label}.")
+                    } else if adjusted {
                         format!(
                             "Focused {label} on its actual desktop. Restore reapplies the collection."
                         )
@@ -1703,7 +1745,13 @@ impl Controller {
                     };
                     self.finish(&msg, true);
                 } else if !self.running.windows.contains_key(&target_window) {
-                    self.finish("That window closed before it could be focused.", false);
+                    if deliver_after_focus {
+                        self.launch_url_delivery();
+                    } else if url_handed_off {
+                        self.finish(&format!("Handed the link to {label}."), true);
+                    } else {
+                        self.finish("That window closed before it could be focused.", false);
+                    }
                 }
             }
             Phase::Launch => {
@@ -1712,7 +1760,15 @@ impl Controller {
                     .active_window()
                     .map(|w| w.id.clone())
                     .unwrap_or_default();
-                let (app_id, job_finished, launch_pid, before_launch, collection_id, label) = {
+                let (
+                    app_id,
+                    job_finished,
+                    launch_pid,
+                    before_launch,
+                    collection_id,
+                    label,
+                    url_handed_off,
+                ) = {
                     let op = self.operation.as_mut().expect("op present");
                     let window_ids = self
                         .running
@@ -1733,13 +1789,18 @@ impl Controller {
                         op.before_launch.clone(),
                         op.collection.clone(),
                         op.label.clone(),
+                        op.url_handed_off,
                     )
                 };
                 if !job_finished {
                     return;
                 }
                 let Some(collection) = find_collection(&self.prefs, &collection_id).cloned() else {
-                    self.finish("The launch collection is unavailable.", false);
+                    if url_handed_off {
+                        self.finish(&format!("Handed the link to {label}."), true);
+                    } else {
+                        self.finish("The launch collection is unavailable.", false);
+                    }
                     return;
                 };
                 let window_ids = self
@@ -1769,35 +1830,46 @@ impl Controller {
                 }
                 let candidates = if by_pid.is_empty() { fresh } else { by_pid };
                 if candidates.len() != 1 {
-                    self.finish(
-                        &format!(
-                            "{label} opened several windows. Select the window you want from the switcher."
-                        ),
-                        false,
-                    );
+                    if url_handed_off {
+                        self.finish(&format!("Handed the link to {label}."), true);
+                    } else {
+                        self.finish(
+                            &format!(
+                                "{label} opened several windows. Select the window you want from the switcher."
+                            ),
+                            false,
+                        );
+                    }
                     return;
                 }
                 let target_id = candidates[0].clone();
                 let Some(window) = self.running.windows.get(&target_id).cloned() else {
                     return;
                 };
-                let (follow_focus, desktops_map) = {
+                let (follow_focus, desktops_map, deliver_after_focus) = {
                     let op = self.operation.as_mut().expect("op present");
                     op.target_window.clone_from(&target_id);
-                    (op.follow_focus, op.desktops.clone())
+                    (
+                        op.follow_focus,
+                        op.desktops.clone(),
+                        op.deliver_url_after_focus,
+                    )
                 };
                 let desktops_ok = self.desktops_reached(&desktops_map);
-                if !follow_focus || !desktops_ok {
-                    let where_text = if window.sticky {
-                        "All Desktops".to_string()
+                if (!follow_focus || !desktops_ok) && !deliver_after_focus {
+                    let msg = if url_handed_off {
+                        format!("Handed the link to {label}.")
                     } else {
-                        self.work
-                            .desktop_name(window.desktops.first().map(String::as_str).unwrap_or(""))
+                        let where_text = if window.sticky {
+                            "All Desktops".to_string()
+                        } else {
+                            self.work.desktop_name(
+                                window.desktops.first().map(String::as_str).unwrap_or(""),
+                            )
+                        };
+                        format!("{label} opened. Its window is on {where_text}.")
                     };
-                    self.finish(
-                        &format!("{label} opened. Its window is on {where_text}."),
-                        true,
-                    );
+                    self.finish(&msg, true);
                     return;
                 }
                 if local_window(&window, &collection, &self.work) {
@@ -1813,6 +1885,10 @@ impl Controller {
                         op.phase = Phase::MoveNew;
                     }
                     self.operation_deadline = Some(Instant::now() + SWITCH_TIMEOUT);
+                } else if deliver_after_focus {
+                    self.focus_operation();
+                } else if url_handed_off {
+                    self.finish(&format!("Handed the link to {label}."), true);
                 } else {
                     self.finish(
                         &format!(
@@ -1881,7 +1957,7 @@ impl Controller {
     }
 
     fn launch_operation(&mut self) {
-        let (serial, item, url, link, token) = {
+        let (serial, item, url, link, token, deliver_after_focus) = {
             let Some(op) = &self.operation else {
                 return;
             };
@@ -1891,6 +1967,7 @@ impl Controller {
                 op.url.clone(),
                 op.link,
                 op.token.clone(),
+                op.deliver_url_after_focus,
             )
         };
         let mut launch_action = self
@@ -1953,40 +2030,134 @@ impl Controller {
             op.launch_action.clone_from(&launch_action);
             op.before_launch = before;
             op.launch_origin = origin;
+            op.job_finished = false;
             op.phase = Phase::Launch;
         }
         self.operation_deadline = Some(Instant::now() + LAUNCH_TIMEOUT);
 
+        let launch_url = if deliver_after_focus {
+            String::new()
+        } else {
+            url
+        };
         let catalog = self.catalog.clone();
         let app_id = item.app;
         let tx = self.launch_tx.clone();
         thread::Builder::new()
             .name("dc-launch".to_string())
             .spawn(move || {
-                let result = catalog.launch(&app_id, &launch_action, &url, &token);
+                let result = catalog.launch(&app_id, &launch_action, &launch_url, &token);
+                let _ = tx.send_blocking((serial, result));
+            })
+            .ok();
+    }
+
+    fn launch_url_delivery(&mut self) {
+        let (serial, app_id, url, token) = {
+            let Some(op) = &mut self.operation else {
+                return;
+            };
+            op.deliver_url_after_focus = false;
+            op.kind = ActivationKind::Focus;
+            op.launch_action.clear();
+            op.url_handed_off = false;
+            op.job_finished = false;
+            op.phase = Phase::Launch;
+            (
+                op.serial,
+                op.item.app.clone(),
+                op.url.clone(),
+                op.token.clone(),
+            )
+        };
+        self.operation_deadline = Some(Instant::now() + LAUNCH_TIMEOUT);
+        let catalog = self.catalog.clone();
+        let tx = self.launch_tx.clone();
+        thread::Builder::new()
+            .name("dc-launch".to_string())
+            .spawn(move || {
+                let result = catalog.launch(&app_id, "", &url, &token);
                 let _ = tx.send_blocking((serial, result));
             })
             .ok();
     }
 
     fn handle_launch_result(&mut self, serial: u64, result: Result<u32, String>) {
-        let Some(op) = &mut self.operation else {
-            return;
-        };
-        if op.serial != serial || op.phase != Phase::Launch {
+        if !self
+            .operation
+            .as_ref()
+            .is_some_and(|op| op.serial == serial && op.phase == Phase::Launch)
+        {
             return;
         }
         match result {
             Err(err) => {
+                let fallback = self.operation.as_ref().and_then(|op| {
+                    if op.link
+                        && !op.url.is_empty()
+                        && !op.fallback_app.is_empty()
+                        && op.fallback_app != op.item.app
+                    {
+                        self.running
+                            .apps
+                            .get(&op.fallback_app)
+                            .filter(|app| app.can_launch)
+                            .cloned()
+                    } else {
+                        None
+                    }
+                });
+                if let Some(fallback) = fallback {
+                    if let Some(op) = &mut self.operation {
+                        let rule = self.prefs.apps.get(&fallback.id);
+                        op.item.app.clone_from(&fallback.id);
+                        op.item.name = rule
+                            .map(|r| r.name.as_str())
+                            .filter(|n| !n.is_empty())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| fallback.name.clone());
+                        op.label = op.item.name.clone();
+                        op.fallback_app.clear();
+                        if let Ok(mut parsed) = url::Url::parse(&op.url)
+                            && !fallback
+                                .schemes
+                                .iter()
+                                .any(|s| s.eq_ignore_ascii_case(parsed.scheme()))
+                            && let Some(target_scheme) = editor_scheme(&fallback)
+                        {
+                            let _ = parsed.set_scheme(target_scheme);
+                            op.url = parsed.to_string();
+                        }
+                    }
+                    self.launch_url_delivery();
+                    return;
+                }
                 self.finish(&format!("Launch failed. {err}"), false);
             }
             Ok(pid) => {
-                if !op.url.is_empty() {
-                    let label = op.label.clone();
+                let (finish_label, track_link_window) = {
+                    let op = self.operation.as_mut().expect("operation checked");
+                    if !op.url.is_empty() && !op.deliver_url_after_focus {
+                        if op.kind == ActivationKind::Focus {
+                            (Some(op.label.clone()), false)
+                        } else {
+                            op.url_handed_off = true;
+                            op.launch_pid = pid;
+                            op.job_finished = true;
+                            (None, true)
+                        }
+                    } else {
+                        op.launch_pid = pid;
+                        op.job_finished = true;
+                        (None, false)
+                    }
+                };
+                if let Some(label) = finish_label {
                     self.finish(&format!("Handed the link to {label}."), true);
                 } else {
-                    op.launch_pid = pid;
-                    op.job_finished = true;
+                    if track_link_window {
+                        self.operation_deadline = Some(Instant::now() + LINK_WINDOW_TIMEOUT);
+                    }
                     self.continue_operation();
                 }
             }
@@ -1994,7 +2165,16 @@ impl Controller {
     }
 
     fn timed_out(&mut self) {
-        let Some(phase) = self.operation.as_ref().map(|op| op.phase) else {
+        let Some((phase, label, deliver_after_focus, url_handed_off)) =
+            self.operation.as_ref().map(|op| {
+                (
+                    op.phase,
+                    op.label.clone(),
+                    op.deliver_url_after_focus,
+                    op.url_handed_off,
+                )
+            })
+        else {
             return;
         };
         match phase {
@@ -2003,6 +2183,14 @@ impl Controller {
                 self.finish("KWin did not confirm the requested desktops.", false);
             }
             Phase::Focus => {
+                if deliver_after_focus {
+                    self.launch_url_delivery();
+                    return;
+                }
+                if url_handed_off {
+                    self.finish(&format!("Handed the link to {label}."), true);
+                    return;
+                }
                 let can_retry = self.operation.as_ref().is_some_and(|op| {
                     !op.focus_retried
                         && self.desktops_reached(&op.desktops)
@@ -2018,23 +2206,30 @@ impl Controller {
                 }
             }
             Phase::Launch => {
-                let label = self
-                    .operation
-                    .as_ref()
-                    .map(|op| op.label.clone())
-                    .unwrap_or_default();
-                self.finish(
-                    &format!(
-                        "{label} did not announce a new matching window. Check its desktop entry or New Window action."
-                    ),
-                    false,
-                );
+                if url_handed_off {
+                    self.finish(&format!("Handed the link to {label}."), true);
+                } else if deliver_after_focus {
+                    self.launch_url_delivery();
+                } else {
+                    self.finish(
+                        &format!(
+                            "{label} did not announce a new matching window. Check its desktop entry or New Window action."
+                        ),
+                        false,
+                    );
+                }
             }
             Phase::MoveNew | Phase::Move | Phase::Pin => {
-                self.finish(
-                    "KWin did not confirm the requested window placement.",
-                    false,
-                );
+                if phase == Phase::MoveNew && url_handed_off {
+                    self.finish(&format!("Handed the link to {label}."), true);
+                } else if phase == Phase::MoveNew && deliver_after_focus {
+                    self.launch_url_delivery();
+                } else {
+                    self.finish(
+                        "KWin did not confirm the requested window placement.",
+                        false,
+                    );
+                }
             }
         }
     }
@@ -2112,6 +2307,7 @@ impl Controller {
             label: String::new(),
             launch_action: String::new(),
             url: String::new(),
+            fallback_app: String::new(),
             token: String::new(),
             desktops: HashMap::new(),
             before_launch: HashSet::new(),
@@ -2121,6 +2317,8 @@ impl Controller {
             follow_focus: false,
             browsing: false,
             link: false,
+            deliver_url_after_focus: false,
+            url_handed_off: false,
             adjusted: false,
             focus_retried: false,
             started: monotonic_micros(),
@@ -2162,6 +2360,7 @@ impl Controller {
             label: String::new(),
             launch_action: String::new(),
             url: String::new(),
+            fallback_app: String::new(),
             token: String::new(),
             desktops: HashMap::new(),
             before_launch: HashSet::new(),
@@ -2171,6 +2370,8 @@ impl Controller {
             follow_focus: false,
             browsing: false,
             link: false,
+            deliver_url_after_focus: false,
+            url_handed_off: false,
             adjusted: false,
             focus_retried: false,
             started: monotonic_micros(),
@@ -3378,12 +3579,13 @@ impl Controller {
         }
     }
 
-    fn route(&mut self, url: &str) {
+    fn route(&mut self, url: &str, token: &str) {
         if url.len() <= 16_384
             && self.queued_links.len() < 32
             && !(self.kwin_snapshot.ready && self.kwin_snapshot.locked)
         {
-            self.queued_links.push_back(url.to_string());
+            self.queued_links
+                .push_back((url.to_string(), token.chars().take(512).collect()));
             self.process_links();
         }
     }
@@ -3394,7 +3596,7 @@ impl Controller {
             && !self.visible
             && self.operation.is_none()
         {
-            let Some(url) = self.queued_links.pop_front() else {
+            let Some((url, caller_token)) = self.queued_links.pop_front() else {
                 break;
             };
             let state = read_json(&self.config_dir.join("links-state.json"));
@@ -3406,13 +3608,20 @@ impl Controller {
                     }
                 }
             }
-            let link = route_link(&url, &self.prefs, &self.running, &fallbacks);
+            let link = route_link(&url, &self.prefs, &self.work, &self.running, &fallbacks);
             if !link.error.is_empty() {
                 self.set_notice(&link.error);
+                if !self.visible {
+                    dbus_service::send_desktop_notification(&link.error);
+                }
                 continue;
             }
             let Some(app) = self.running.apps.get(&link.app).cloned() else {
-                self.set_notice("No application could handle this link.");
+                let msg = "No application could handle this link.";
+                self.set_notice(msg);
+                if !self.visible {
+                    dbus_service::send_desktop_notification(msg);
+                }
                 continue;
             };
             let rule = self.prefs.apps.get(&link.app).cloned().unwrap_or_default();
@@ -3427,7 +3636,7 @@ impl Controller {
                 per_collection: rule.per_collection,
                 ..Item::default()
             };
-            self.start_activation(item, link.payload, true);
+            self.start_activation(item, link.payload, true, caller_token, link.fallback_app);
             if self.operation.is_some() {
                 break;
             }

@@ -259,6 +259,32 @@ def load_state():
     }
 
 
+def first_mime_handler(value):
+    if not value:
+        return ""
+    for item in value.split(";"):
+        entry = item.strip()
+        if entry:
+            return entry
+    return ""
+
+
+def refresh_desktop_database():
+    apps_dir = DATA / "applications"
+    if not apps_dir.is_dir():
+        return
+    try:
+        subprocess.run(
+            ["update-desktop-database", str(apps_dir)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def links_enable(groups):
     if not owned_launcher(MENU):
         raise ValueError("Install Desktop Collections first.")
@@ -268,7 +294,7 @@ def links_enable(groups):
     state = load_state()
     for scheme in schemes:
         key = "x-scheme-handler/" + scheme
-        if scheme not in state["previous"] or configured.get(key) != LINK_FILE + ";":
+        if scheme not in state["previous"] or first_mime_handler(configured.get(key)) != LINK_FILE:
             previous = current_handler(scheme)
             state["previous"][scheme] = configured.get(key)
             state["fallbacks"][scheme] = "" if previous == LINK_FILE else previous
@@ -285,6 +311,7 @@ def links_enable(groups):
     atomic_write(STATE, json.dumps(state, indent=2).encode())
     edits = {"x-scheme-handler/" + scheme: LINK_FILE + ";" for scheme in schemes}
     write_mime(edit_mime(original, edits))
+    refresh_desktop_database()
     print("Enabled link handlers for " + ", ".join(schemes))
 
 
@@ -299,7 +326,7 @@ def links_disable(groups=()):
             if groups and scheme not in schemes:
                 continue
             key = "x-scheme-handler/" + scheme
-            if configured.get(key) == LINK_FILE + ";":
+            if first_mime_handler(configured.get(key)) == LINK_FILE:
                 restore[key] = previous
             del state["previous"][scheme]
             state["fallbacks"].pop(scheme, None)
@@ -316,9 +343,11 @@ def links_disable(groups=()):
                 ),
             )
             atomic_write(STATE, json.dumps(state, indent=2).encode())
+            refresh_desktop_database()
             return
         STATE.unlink()
     remove_managed(HANDLER)
+    refresh_desktop_database()
 
 
 def status():
@@ -327,7 +356,7 @@ def status():
     configured = mime_values(read(MIME))
     result = {
         group: all(
-            configured.get("x-scheme-handler/" + scheme) == LINK_FILE + ";"
+            first_mime_handler(configured.get("x-scheme-handler/" + scheme)) == LINK_FILE
             for scheme in schemes
         )
         for group, schemes in SCHEMES.items()
@@ -335,8 +364,13 @@ def status():
     result.update(
         installed=owned_launcher(MENU),
         autostart=owned_launcher(AUTOSTART),
-        browser=fallbacks.get("https") or "",
-        editor_handler=fallbacks.get("vscode") or "",
+        browser=fallbacks.get("https") or fallbacks.get("http") or "",
+        editor_handler=(
+            fallbacks.get("vscode")
+            or fallbacks.get("vscodium")
+            or fallbacks.get("cursor")
+            or ""
+        ),
     )
     print(json.dumps(result))
 

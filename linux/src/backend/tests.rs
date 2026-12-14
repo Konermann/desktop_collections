@@ -510,29 +510,22 @@ fn validates_links_and_rewrites_editor_scheme() {
     prefs.collections[0].browser = WEB_ID.to_string();
     let route = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
     prefs.routes.insert(route.to_string(), WEB_ID.to_string());
-    let state = inventory(
-        &sample_entries(),
-        &HashMap::new(),
-        &prefs,
-        &sample_workspace(),
-    );
+    let work = sample_workspace();
+    let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
     let routed = route_link(
         "vscode://file/project/test.cpp:5:3",
         &prefs,
+        &work,
         &state,
         &HashMap::new(),
     );
     assert!(routed.error.is_empty());
     assert!(routed.payload.starts_with("vscodium://"));
     assert!(
-        !route_link("vscode://file/%2e%2e/test", &prefs, &state, &HashMap::new())
-            .error
-            .is_empty()
-    );
-    assert!(
         !route_link(
-            "vscode://vscode-remote/dev-container+test/path",
+            "vscode://file/%2e%2e/test",
             &prefs,
+            &work,
             &state,
             &HashMap::new()
         )
@@ -540,15 +533,33 @@ fn validates_links_and_rewrites_editor_scheme() {
         .is_empty()
     );
     assert!(
-        !route_link("vscode://file/path%0a", &prefs, &state, &HashMap::new())
-            .error
-            .is_empty()
+        !route_link(
+            "vscode://vscode-remote/dev-container+test/path",
+            &prefs,
+            &work,
+            &state,
+            &HashMap::new()
+        )
+        .error
+        .is_empty()
+    );
+    assert!(
+        !route_link(
+            "vscode://file/path%0a",
+            &prefs,
+            &work,
+            &state,
+            &HashMap::new()
+        )
+        .error
+        .is_empty()
     );
     let base = format!("desktop-collections://open/{route}");
     assert_eq!(
         route_link(
             &format!("{base}?url=https%3A%2F%2Fexample.test"),
             &prefs,
+            &work,
             &state,
             &HashMap::new()
         )
@@ -559,6 +570,7 @@ fn validates_links_and_rewrites_editor_scheme() {
         !route_link(
             &format!("{base}?url=file%3A%2F%2F%2Ftmp%2Ftest"),
             &prefs,
+            &work,
             &state,
             &HashMap::new()
         )
@@ -569,6 +581,7 @@ fn validates_links_and_rewrites_editor_scheme() {
         !route_link(
             &format!("{base}?collection=alpha&collection=beta"),
             &prefs,
+            &work,
             &state,
             &HashMap::new()
         )
@@ -579,6 +592,7 @@ fn validates_links_and_rewrites_editor_scheme() {
         !route_link(
             &format!("{base}?url=desktop-collections%3A%2F%2Fopen%2Ffoo"),
             &prefs,
+            &work,
             &state,
             &HashMap::new()
         )
@@ -776,12 +790,8 @@ fn matches_shared_link_and_search_fixtures() {
     let mut prefs = sample_preferences();
     prefs.collections[0].editor = EDITOR_ID.to_string();
     prefs.collections[0].browser = WEB_ID.to_string();
-    let state = inventory(
-        &sample_entries(),
-        &HashMap::new(),
-        &prefs,
-        &sample_workspace(),
-    );
+    let work = sample_workspace();
+    let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
     for entry in link_json.object["editorCases"].as_array().unwrap() {
         let item = entry.as_object().unwrap();
         let name = item["name"].as_str().unwrap();
@@ -792,6 +802,7 @@ fn matches_shared_link_and_search_fixtures() {
         let routed = route_link(
             item["url"].as_str().unwrap(),
             &prefs,
+            &work,
             &state,
             &HashMap::new(),
         );
@@ -818,7 +829,7 @@ fn matches_shared_link_and_search_fixtures() {
             "desktop-collections://open/{route_id}{}",
             item["query"].as_str().unwrap()
         );
-        let routed = route_link(&url, &prefs, &state, &HashMap::new());
+        let routed = route_link(&url, &prefs, &work, &state, &HashMap::new());
         if item["expectValid"].as_bool().unwrap() {
             assert!(routed.error.is_empty(), "{name}: {}", routed.error);
             assert_eq!(routed.app, WEB_ID);
@@ -1004,4 +1015,252 @@ fn parses_kwinrc_and_kdeglobals() {
     assert_eq!(dark.dark, Some(true));
     let light = parse_kdeglobals("[Colors:Window]\nBackgroundNormal=239,240,241\n");
     assert_eq!(light.dark, Some(false));
+}
+
+#[test]
+fn link_routing_hardening_local_window_priority_and_fallbacks() {
+    let mut prefs = sample_preferences();
+    let work = sample_workspace();
+    let route = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
+    let ff_work = "work-profile.desktop";
+    let chrome = "com.google.Chrome.desktop";
+    let mut apps = sample_entries();
+    apps.insert(
+        ff_work.to_string(),
+        Application {
+            id: ff_work.to_string(),
+            name: "Work Firefox".to_string(),
+            schemes: vec!["HTTP".to_string(), "HTTPS".to_string()],
+            can_launch: true,
+            ..Application::default()
+        },
+    );
+    apps.insert(
+        chrome.to_string(),
+        Application {
+            id: chrome.to_string(),
+            name: "Google Chrome".to_string(),
+            schemes: vec!["http".to_string(), "https".to_string()],
+            can_launch: true,
+            ..Application::default()
+        },
+    );
+    prefs.routes.insert(route.to_string(), ff_work.to_string());
+    prefs.collections[0].editor = EDITOR_ID.to_string();
+    prefs.apps.insert(
+        ff_work.to_string(),
+        AppRule {
+            collections: BTreeSet::from(["alpha".to_string()]),
+            ..AppRule::default()
+        },
+    );
+    prefs.apps.insert(
+        chrome.to_string(),
+        AppRule {
+            collections: BTreeSet::from(["alpha".to_string()]),
+            ..AppRule::default()
+        },
+    );
+
+    // Chrome runs on desktop 2 (beta), Work Firefox has a local window on desktop 1 (alpha).
+    // Even though chrome sorts alphabetically before work-profile.desktop, Work Firefox must win.
+    let windows = HashMap::from([
+        (
+            "w-chrome".to_string(),
+            sample_window("w-chrome", chrome, "two"),
+        ),
+        ("w-ff".to_string(), sample_window("w-ff", ff_work, "one")),
+    ]);
+    let state = inventory(&apps, &windows, &prefs, &work);
+    let fallbacks = HashMap::from([("https".to_string(), WEB_ID.to_string())]);
+
+    let routed = route_link(
+        "https://example.test/docs",
+        &prefs,
+        &work,
+        &state,
+        &fallbacks,
+    );
+    assert!(routed.error.is_empty(), "{}", routed.error);
+    assert_eq!(routed.app, ff_work);
+    assert_eq!(routed.fallback_app, WEB_ID);
+
+    // Browser family matches custom wrapper name ("Work Firefox" -> "firefox")
+    prefs.browser_family = "firefox".to_string();
+    let empty_state = inventory(&apps, &HashMap::new(), &prefs, &work);
+    let routed_family = route_link(
+        "https://example.test/family",
+        &prefs,
+        &work,
+        &empty_state,
+        &fallbacks,
+    );
+    assert_eq!(routed_family.app, ff_work);
+
+    // Sibling fallback: http:// uses saved https fallback when no browser is in active collection
+    prefs.active = "gamma".to_string();
+    let routed_http = route_link(
+        "http://example.test/plain",
+        &prefs,
+        &work,
+        &empty_state,
+        &fallbacks,
+    );
+    assert!(routed_http.error.is_empty(), "{}", routed_http.error);
+    assert_eq!(routed_http.app, WEB_ID);
+
+    // Reject malformed percent escapes
+    prefs.active = "alpha".to_string();
+    assert!(
+        !route_link(
+            "https://example.test/%ZZ",
+            &prefs,
+            &work,
+            &state,
+            &fallbacks
+        )
+        .error
+        .is_empty()
+    );
+    assert!(
+        !route_link("https://example.test/%2", &prefs, &work, &state, &fallbacks)
+            .error
+            .is_empty()
+    );
+    assert!(
+        route_link(
+            "https://example.test/100%25",
+            &prefs,
+            &work,
+            &state,
+            &fallbacks
+        )
+        .error
+        .is_empty()
+    );
+
+    // Case-insensitive OPEN authority and percent-encoded ssh-remote+
+    let upper_route = route_link(
+        &format!("desktop-collections://OPEN/{route}?url=HTTPS%3A%2F%2Fexample.test"),
+        &prefs,
+        &work,
+        &state,
+        &fallbacks,
+    );
+    assert!(upper_route.error.is_empty(), "{}", upper_route.error);
+    assert_eq!(upper_route.app, ff_work);
+
+    let encoded_ssh = route_link(
+        "vscode://VSCODE-REMOTE/ssh-remote%2Bdev-box/srv/app",
+        &prefs,
+        &work,
+        &state,
+        &fallbacks,
+    );
+    assert!(encoded_ssh.error.is_empty(), "{}", encoded_ssh.error);
+    assert!(encoded_ssh.payload.starts_with("vscodium://"));
+}
+
+#[test]
+fn desktop_exec_appends_url_when_placeholder_omitted_and_detects_new_window_url_support() {
+    use super::desktop_entries::{DesktopCatalog, expand_exec, parse_desktop_text};
+    let text = r#"
+[Desktop Entry]
+Type=Application
+Name=Browser Wrapper
+Exec=/usr/bin/custom-browser
+MimeType=X-Scheme-Handler/HTTP;x-scheme-handler/HTTPS;
+Actions=new-window;profile-mgr;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=/usr/bin/custom-browser --new-window
+
+[Desktop Action profile-mgr]
+Name=Profile Manager
+Exec=/usr/bin/custom-browser --ProfileManager
+"#;
+    let entry = parse_desktop_text(
+        "org.example.Wrapper.desktop",
+        std::path::Path::new("/usr/share/applications/org.example.Wrapper.desktop"),
+        text,
+        &[],
+        &["KDE".to_string()],
+    )
+    .expect("valid desktop entry");
+    assert_eq!(entry.app.schemes, vec!["http", "https"]);
+
+    let argv_default = expand_exec(
+        &entry.exec,
+        &["https://example.test/a"],
+        &entry.app.icon,
+        &entry.app.name,
+        &entry.path,
+    );
+    assert_eq!(
+        argv_default,
+        vec!["/usr/bin/custom-browser", "https://example.test/a"]
+    );
+
+    let argv_new_window = expand_exec(
+        entry.action_execs.get("new-window").unwrap(),
+        &["https://example.test/b"],
+        &entry.app.icon,
+        &entry.app.name,
+        &entry.path,
+    );
+    assert_eq!(
+        argv_new_window,
+        vec![
+            "/usr/bin/custom-browser",
+            "--new-window",
+            "https://example.test/b"
+        ]
+    );
+
+    let mut catalog = DesktopCatalog::default();
+    catalog.apps.insert(entry.app.id.clone(), entry.app.clone());
+    catalog.entries.insert(entry.app.id.clone(), entry);
+    assert!(catalog.new_window_action_accepts_url("org.example.Wrapper.desktop", "new-window"));
+    assert!(!catalog.new_window_action_accepts_url("org.example.Wrapper.desktop", "profile-mgr"));
+}
+
+#[test]
+fn quick_access_window_per_collection_is_not_flagged_unexpected() {
+    let mut prefs = sample_preferences();
+    prefs.apps.insert(
+        WEB_ID.to_string(),
+        AppRule {
+            collections: BTreeSet::from(["alpha".to_string()]),
+            quick: true,
+            per_collection: true,
+            ..AppRule::default()
+        },
+    );
+    let work = sample_workspace();
+    let beta_window = sample_window("w-beta", WEB_ID, "two");
+    let state = inventory(
+        &sample_entries(),
+        &HashMap::from([(beta_window.id.clone(), beta_window)]),
+        &prefs,
+        &work,
+    );
+    let model = build_model(&prefs, &work, &state);
+    let beta_items = &model.row("beta").unwrap().items;
+    assert_eq!(beta_items.len(), 1);
+    assert_eq!(beta_items[0].window, "w-beta");
+    assert!(beta_items[0].suggested.is_empty());
+    assert!(beta_items[0].move_collection.is_empty());
+}
+
+#[test]
+fn ascii_and_unicode_search_ranking_match_rules() {
+    assert_eq!(search_rank("Firefox", "fir"), 0);
+    assert_eq!(search_rank("Work Firefox", "fire"), 1);
+    assert_eq!(search_rank("My-Browser", "brow"), 1);
+    assert_eq!(search_rank("Code Writer", "iter"), 2);
+    assert_eq!(search_rank("Visual Studio Code", "vsc"), 3);
+    assert_eq!(search_rank("Straße", "strasse"), 0);
+    assert_eq!(search_rank("Café", "cafe"), 0);
+    assert_eq!(search_rank("Firefox", "chrome"), -1);
 }

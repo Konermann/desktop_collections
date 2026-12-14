@@ -18,7 +18,7 @@ pub enum ServiceEvent {
     OpenSwitcher,
     OpenSettings(String),
     EnableShortcuts(bool),
-    RouteLink(String),
+    RouteLink { url: String, token: String },
     RestoreCollection,
     Quit,
     SystemDarkChanged(bool),
@@ -56,10 +56,24 @@ pub fn forward_to_existing_instance(
                 .map_err(|e| format!("Could not update shortcuts: {e}"))?;
         }
         if let Some(url) = route_url {
-            proxy
-                .call::<_, _, ()>("RouteLink", &(url,))
-                .await
-                .map_err(|e| format!("Could not forward link: {e}"))?;
+            if !activation_token.is_empty() {
+                let token: String = activation_token.chars().take(512).collect();
+                if proxy
+                    .call::<_, _, ()>("RouteLinkWithToken", &(url, token))
+                    .await
+                    .is_err()
+                {
+                    proxy
+                        .call::<_, _, ()>("RouteLink", &(url,))
+                        .await
+                        .map_err(|e| format!("Could not forward link: {e}"))?;
+                }
+            } else {
+                proxy
+                    .call::<_, _, ()>("RouteLink", &(url,))
+                    .await
+                    .map_err(|e| format!("Could not forward link: {e}"))?;
+            }
         }
         if open_switcher {
             proxy
@@ -154,7 +168,18 @@ impl DesktopCollectionsIface {
     }
 
     async fn route_link(&self, url: String) {
-        let _ = self.tx.try_send(ServiceEvent::RouteLink(url));
+        let _ = self.tx.try_send(ServiceEvent::RouteLink {
+            url,
+            token: String::new(),
+        });
+    }
+
+    async fn route_link_with_token(&self, url: String, token: String) {
+        let trimmed: String = token.chars().take(512).collect();
+        let _ = self.tx.try_send(ServiceEvent::RouteLink {
+            url,
+            token: trimmed,
+        });
     }
 
     async fn quit(&self) {

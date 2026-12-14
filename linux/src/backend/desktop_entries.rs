@@ -91,6 +91,20 @@ impl DesktopCatalog {
         String::new()
     }
 
+    pub fn new_window_action_accepts_url(&self, app_id: &str, action_id: &str) -> bool {
+        if action_id.is_empty() {
+            return false;
+        }
+        let Some(exec) = self
+            .entries
+            .get(app_id)
+            .and_then(|entry| entry.action_execs.get(action_id))
+        else {
+            return false;
+        };
+        exec_accepts_url(exec)
+    }
+
     pub fn launch(
         &self,
         app_id: &str,
@@ -484,7 +498,8 @@ pub fn parse_desktop_text(
     let mut schemes = Vec::new();
     if let Some(mime) = main.get("MimeType") {
         for item in mime.split(';') {
-            if let Some(scheme) = item.trim().strip_prefix("x-scheme-handler/")
+            let lower = item.trim().to_ascii_lowercase();
+            if let Some(scheme) = lower.strip_prefix("x-scheme-handler/")
                 && !scheme.is_empty()
                 && !schemes.iter().any(|s| s == scheme)
             {
@@ -559,6 +574,29 @@ fn show_in_desktops(main: &HashMap<String, String>, desktops: &[String]) -> bool
     true
 }
 
+fn exec_accepts_url(exec: &str) -> bool {
+    let tokens = split_exec_tokens(exec);
+    for token in &tokens {
+        if matches!(token.as_str(), "%U" | "%u" | "%F" | "%f")
+            || token.eq_ignore_ascii_case("--new-window")
+            || token.eq_ignore_ascii_case("-new-window")
+        {
+            return true;
+        }
+        let mut chars = token.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '%' {
+                match chars.next() {
+                    Some('%') => {}
+                    Some('u' | 'f') => return true,
+                    _ => {}
+                }
+            }
+        }
+    }
+    false
+}
+
 pub fn expand_exec(
     exec: &str,
     urls: &[&str],
@@ -568,24 +606,29 @@ pub fn expand_exec(
 ) -> Vec<String> {
     let raw_tokens = split_exec_tokens(exec);
     let mut out = Vec::new();
+    let mut used_url_placeholder = false;
     for token in raw_tokens {
         match token.as_str() {
             "%U" => {
+                used_url_placeholder = true;
                 for url in urls {
                     out.push((*url).to_string());
                 }
             }
             "%u" => {
+                used_url_placeholder = true;
                 if let Some(first) = urls.first() {
                     out.push((*first).to_string());
                 }
             }
             "%F" => {
+                used_url_placeholder = true;
                 for url in urls {
                     out.push(url_to_file_or_str(url));
                 }
             }
             "%f" => {
+                used_url_placeholder = true;
                 if let Some(first) = urls.first() {
                     out.push(url_to_file_or_str(first));
                 }
@@ -608,6 +651,7 @@ pub fn expand_exec(
                         match chars.next() {
                             Some('%') => expanded.push('%'),
                             Some('u') => {
+                                used_url_placeholder = true;
                                 if let Some(first) = urls.first() {
                                     expanded.push_str(first);
                                 } else if token == "%u" {
@@ -615,6 +659,7 @@ pub fn expand_exec(
                                 }
                             }
                             Some('f') => {
+                                used_url_placeholder = true;
                                 if let Some(first) = urls.first() {
                                     expanded.push_str(&url_to_file_or_str(first));
                                 } else if token == "%f" {
@@ -640,6 +685,11 @@ pub fn expand_exec(
                     out.push(expanded);
                 }
             }
+        }
+    }
+    if !urls.is_empty() && !used_url_placeholder && !out.is_empty() {
+        for url in urls {
+            out.push((*url).to_string());
         }
     }
     out

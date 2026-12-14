@@ -358,15 +358,16 @@ impl SwitcherModel {
                 }
             }
         }
+        let prepared = PreparedQuery::new(query);
         let mut matches: Vec<(i32, Item)> = Vec::new();
         let mut seen = HashSet::new();
         for item in candidates {
             if !seen.insert(item.key.clone()) {
                 continue;
             }
-            let mut rank = search_rank(&item.name, query);
+            let mut rank = prepared.rank(&item.name);
             if rank < 0 && !item.title.is_empty() {
-                let title_rank = search_rank(&item.title, query);
+                let title_rank = prepared.rank(&item.title);
                 if title_rank >= 0 {
                     rank = 4 + title_rank;
                 }
@@ -1003,23 +1004,25 @@ pub fn build_model(
                 row.items.extend(collect(collection, false));
             } else if running && (!rule.quick || rule.per_collection || rule.search_only) {
                 let mut items = collect(collection, true);
-                for item in &mut items {
-                    if let Some(window) = inventory.windows.get(&item.window) {
-                        for assigned_collection in &preferences.collections {
-                            if !rule.collections.contains(&assigned_collection.id)
-                                || local_window(window, assigned_collection, workspace)
-                            {
-                                continue;
+                if !rule.quick {
+                    for item in &mut items {
+                        if let Some(window) = inventory.windows.get(&item.window) {
+                            for assigned_collection in &preferences.collections {
+                                if !rule.collections.contains(&assigned_collection.id)
+                                    || local_window(window, assigned_collection, workspace)
+                                {
+                                    continue;
+                                }
+                                let desktop =
+                                    target_desktop(assigned_collection, workspace, &window.output);
+                                if !workspace.has_desktop(&desktop) {
+                                    continue;
+                                }
+                                item.suggested = workspace.desktop_name(&desktop);
+                                item.move_collection = assigned_collection.id.clone();
+                                item.can_move = window.movable;
+                                break;
                             }
-                            let desktop =
-                                target_desktop(assigned_collection, workspace, &window.output);
-                            if !workspace.has_desktop(&desktop) {
-                                continue;
-                            }
-                            item.suggested = workspace.desktop_name(&desktop);
-                            item.move_collection = assigned_collection.id.clone();
-                            item.can_move = window.movable;
-                            break;
                         }
                     }
                 }
@@ -1036,34 +1039,124 @@ pub fn build_model(
     model
 }
 
-pub fn search_rank(text: &str, query: &str) -> i32 {
-    let name = folded(text);
-    let term = folded(query);
-    if term.is_empty() {
-        return 0;
-    }
-    if name.starts_with(&term) {
-        return 0;
-    }
-    for word in name.split(|c: char| !c.is_alphanumeric()) {
-        if !word.is_empty() && word.starts_with(&term) {
-            return 1;
+struct PreparedQuery {
+    folded: String,
+    chars: Vec<char>,
+    ascii: bool,
+}
+
+impl PreparedQuery {
+    fn new(query: &str) -> Self {
+        let folded = if query.is_ascii() {
+            query.trim().to_ascii_lowercase()
+        } else {
+            folded(query)
+        };
+        let ascii = folded.is_ascii();
+        let chars = if ascii {
+            Vec::new()
+        } else {
+            folded.chars().collect()
+        };
+        Self {
+            folded,
+            chars,
+            ascii,
         }
     }
-    if name.contains(&term) {
+
+    fn rank(&self, text: &str) -> i32 {
+        if self.folded.is_empty() {
+            return 0;
+        }
+        if self.ascii && text.is_ascii() {
+            return ascii_search_rank(text.trim().as_bytes(), self.folded.as_bytes());
+        }
+        let name = folded(text);
+        if name.starts_with(&self.folded) {
+            return 0;
+        }
+        for word in name.split(|c: char| !c.is_alphanumeric()) {
+            if !word.is_empty() && word.starts_with(&self.folded) {
+                return 1;
+            }
+        }
+        if name.contains(&self.folded) {
+            return 2;
+        }
+        let term_chars: Vec<char>;
+        let needle = if self.chars.is_empty() {
+            term_chars = self.folded.chars().collect();
+            &term_chars
+        } else {
+            &self.chars
+        };
+        let mut i = 0;
+        for ch in name.chars() {
+            if ch == needle[i] {
+                i += 1;
+                if i == needle.len() {
+                    return 3;
+                }
+            }
+        }
+        -1
+    }
+}
+
+fn ascii_search_rank(name: &[u8], query: &[u8]) -> i32 {
+    if query.is_empty() {
+        return 0;
+    }
+    if name.len() < query.len() {
+        return -1;
+    }
+    // Rank 0: prefix
+    if name[..query.len()]
+        .iter()
+        .zip(query)
+        .all(|(&a, &b)| a.to_ascii_lowercase() == b)
+    {
+        return 0;
+    }
+    // Rank 1: word-boundary prefix & Rank 2: substring in one zero-allocation pass
+    let mut found_substring = false;
+    let first = query[0];
+    let limit = name.len() - query.len();
+    for pos in 0..=limit {
+        if name[pos].to_ascii_lowercase() == first
+            && name[pos + 1..pos + query.len()]
+                .iter()
+                .zip(&query[1..])
+                .all(|(&a, &b)| a.to_ascii_lowercase() == b)
+        {
+            if (pos == 0 || !name[pos - 1].is_ascii_alphanumeric())
+                && name[pos].is_ascii_alphanumeric()
+            {
+                return 1;
+            }
+            found_substring = true;
+        }
+    }
+    if found_substring {
         return 2;
     }
-    let term_chars: Vec<char> = term.chars().collect();
-    let mut i = 0;
-    for ch in name.chars() {
-        if ch == term_chars[i] {
-            i += 1;
-            if i == term_chars.len() {
+    // Rank 3: ordered subsequence
+    let mut qi = 0;
+    for &b in name {
+        if b.to_ascii_lowercase() == query[qi] {
+            qi += 1;
+            if qi == query.len() {
                 return 3;
             }
         }
     }
     -1
+}
+
+#[cfg(test)]
+pub fn search_rank(text: &str, query: &str) -> i32 {
+    PreparedQuery::new(query).rank(text)
 }
 
 pub fn resolve_activation(
