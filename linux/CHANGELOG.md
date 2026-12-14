@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Migrated Linux to a single-binary, 100% pure-Rust implementation on standalone GPUI `0.3.0` (`desktop-collections`), eliminating Qt, QML, C++, KF6 application dependencies, CMake, the Qt fallback UI, and two-process JSON pipe IPC.
+- Replaced the C++/Qt companion with native Rust Wayland/KWin protocol bindings (`org_kde_plasma_window_management` v21, `org_kde_plasma_virtual_desktop_management` v4, `kde_output_device_registry_v2`, `zxdg_output_manager_v1`, `kde_output_order_v1`, `kde_primary_output_v1`, `zwlr_layer_shell_v1` `wl_shm` click shields), direct `zbus 6` D-Bus integration (`org.kde.kglobalaccel`, single-instance session API, `org.kde.StatusNotifierItem` + `com.canonical.dbusmenu` tray, `org.freedesktop.Notifications`, `org.freedesktop.portal.Settings`, fail-closed `org.freedesktop.ScreenSaver`, `org.kde.ActivityManager`), and a pure-Rust XDG `.desktop` scanner and launcher.
+- Reduced warm switcher `first_frame_us` latency on Fedora 45 / KWin 6.8.4 to **0.73 ms** median at 1× and **0.82 ms** median at 1.25×, switcher advance highlight latency to **0.49 ms** median, and exact cross-desktop Wayland window focus to **1.43 ms** median while preserving full feature parity and on-disk configuration compatibility (`settings.json`, `usage.json`, `links-state.json`).
+- Simplified Linux CI, release packaging, `linux/setup.py`, and `linux/rebuild.sh` to single-binary pure-Rust builds with automated license and `ldd` runtime-dependency verification.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

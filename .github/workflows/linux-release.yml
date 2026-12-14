@@ -33,7 +33,7 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       artifact_name: ${{ steps.package.outputs.artifact_name }}
     steps:
-      - name: Install Fedora KDE, Rust, and packaging dependencies
+      - name: Install Fedora pure-Rust, Wayland/Vulkan, and packaging dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             git \
@@ -42,22 +42,9 @@ jobs:
             tar \
             gzip \
             gnupg2 \
-            cmake \
-            ninja-build \
             gcc \
-            gcc-c++ \
             pkgconf-pkg-config \
-            qt6-qtbase-devel \
-            qt6-qtdeclarative-devel \
-            qt6-qtwayland-devel \
             wayland-devel \
-            plasma-wayland-protocols-devel \
-            layer-shell-qt-devel \
-            kf6-kconfig-devel \
-            kf6-kglobalaccel-devel \
-            kf6-kio-devel \
-            kf6-kservice-devel \
-            kf6-kwindowsystem-devel \
             fontconfig-devel \
             vulkan-loader-devel \
             libxkbcommon-devel \
@@ -88,9 +75,9 @@ jobs:
             build/gpui-cargo/registry/cache
             build/gpui-cargo/git/db
             build/gpui-target
-          key: linux-fedora45-cargo-${{ hashFiles('linux/gpui/Cargo.lock') }}
+          key: linux-fedora45-rust-${{ hashFiles('linux/Cargo.lock') }}
           restore-keys: |
-            linux-fedora45-cargo-
+            linux-fedora45-rust-
 
       - name: Run Linux quality gate
         env:
@@ -168,8 +155,8 @@ jobs:
         if: steps.cache-audit.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-audit --version 0.23.0
 
-      - name: Audit Linux GPUI Cargo.lock against RustSec
-        run: cargo audit --file linux/gpui/Cargo.lock
+      - name: Audit Linux Cargo.lock against RustSec
+        run: cargo audit --file linux/Cargo.lock
 
   publish:
     name: Publish Linux GitHub Release

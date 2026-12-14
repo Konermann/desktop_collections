@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - dev
     paths:
       - "linux/**"
       - "shared/**"
@@ -30,13 +31,13 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Linux Fedora 45 lint, tests, release build, and packaging
+    name: Linux Fedora 45 pure-Rust lint, tests, release build, and packaging
     runs-on: ubuntu-latest
     timeout-minutes: 35
     container:
       image: registry.fedoraproject.org/fedora:45
     steps:
-      - name: Install Fedora KDE and Rust build dependencies
+      - name: Install Fedora pure-Rust and Wayland/Vulkan build dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             git \
@@ -44,22 +45,9 @@ jobs:
             ShellCheck \
             tar \
             gzip \
-            cmake \
-            ninja-build \
             gcc \
-            gcc-c++ \
             pkgconf-pkg-config \
-            qt6-qtbase-devel \
-            qt6-qtdeclarative-devel \
-            qt6-qtwayland-devel \
             wayland-devel \
-            plasma-wayland-protocols-devel \
-            layer-shell-qt-devel \
-            kf6-kconfig-devel \
-            kf6-kglobalaccel-devel \
-            kf6-kio-devel \
-            kf6-kservice-devel \
-            kf6-kwindowsystem-devel \
             fontconfig-devel \
             vulkan-loader-devel \
             libxkbcommon-devel \
@@ -83,9 +71,9 @@ jobs:
             build/gpui-cargo/registry/cache
             build/gpui-cargo/git/db
             build/gpui-target
-          key: linux-fedora45-cargo-${{ hashFiles('linux/gpui/Cargo.lock') }}
+          key: linux-fedora45-rust-${{ hashFiles('linux/Cargo.lock') }}
           restore-keys: |
-            linux-fedora45-cargo-
+            linux-fedora45-rust-
 
       - name: Run Linux quality gate
         env:
@@ -117,5 +105,5 @@ jobs:
         if: steps.cache-audit.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-audit --version 0.23.0
 
-      - name: Audit Linux GPUI Cargo.lock against RustSec
-        run: cargo audit --file linux/gpui/Cargo.lock
+      - name: Audit Linux Cargo.lock against RustSec
+        run: cargo audit --file linux/Cargo.lock

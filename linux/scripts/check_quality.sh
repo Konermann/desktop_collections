@@ -3,7 +3,6 @@ set -euo pipefail
 
 LINUX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "$LINUX_DIR/.." && pwd)"
-BUILD_CMAKE="${DC_CMAKE_BUILD_DIR:-$REPO_ROOT/build/linux-gpui-platform}"
 CARGO_TARGET="${CARGO_TARGET_DIR:-$REPO_ROOT/build/gpui-target}"
 CARGO_HOME_DIR="${CARGO_HOME:-}"
 CONTAINER="${DC_TOOLBOX:-desktop-collections-dev}"
@@ -13,11 +12,11 @@ if [[ -z "$CARGO_HOME_DIR" && -d "$REPO_ROOT/build/gpui-cargo" ]]; then
     CARGO_HOME_DIR="$REPO_ROOT/build/gpui-cargo"
 fi
 
-if ! command -v cmake >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
+if ! command -v cargo >/dev/null 2>&1; then
     if command -v toolbox >/dev/null 2>&1; then
         USE_TOOLBOX=1
     else
-        echo "error: cmake and cargo are required (or run inside the Fedora dev container/Toolbx)." >&2
+        echo "error: cargo is required (or run inside the Fedora dev container/Toolbx)." >&2
         exit 1
     fi
 fi
@@ -47,6 +46,7 @@ python3 "$REPO_ROOT/scripts/validate_shared_fixtures.py"
 echo "==> Checking Python and shell script syntax"
 python3 -m py_compile \
     "$LINUX_DIR/setup.py" \
+    "$LINUX_DIR/scripts/check_licenses.py" \
     "$REPO_ROOT/scripts/check_versions.py" \
     "$REPO_ROOT/scripts/bump_version.py" \
     "$REPO_ROOT/scripts/extract_release_notes.py" \
@@ -62,7 +62,7 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 
 CARGO_ENV=("CARGO_TARGET_DIR=$CARGO_TARGET")
-CARGO_FLAGS=(--manifest-path "$LINUX_DIR/gpui/Cargo.toml" --locked)
+CARGO_FLAGS=(--manifest-path "$LINUX_DIR/Cargo.toml" --locked)
 if [[ -n "$CARGO_HOME_DIR" ]]; then
     CARGO_ENV+=("CARGO_HOME=$CARGO_HOME_DIR")
     if [[ "${DC_CARGO_OFFLINE:-1}" == "1" ]]; then
@@ -71,26 +71,33 @@ if [[ -n "$CARGO_HOME_DIR" ]]; then
 fi
 
 echo "==> Checking Rust formatting"
-run_in_env env "${CARGO_ENV[@]}" cargo fmt --manifest-path "$LINUX_DIR/gpui/Cargo.toml" -- --check
+run_in_env env "${CARGO_ENV[@]}" cargo fmt --manifest-path "$LINUX_DIR/Cargo.toml" -- --check
+
+echo "==> Checking Rust crate licenses"
+run_in_env env "${CARGO_ENV[@]}" cargo metadata "${CARGO_FLAGS[@]}" \
+    --filter-platform "$(uname -m)-unknown-linux-gnu" --format-version 1 \
+    | python3 "$LINUX_DIR/scripts/check_licenses.py"
 
 if run_in_env cargo clippy --version >/dev/null 2>&1; then
     echo "==> Running cargo clippy"
     run_in_env env "${CARGO_ENV[@]}" cargo clippy "${CARGO_FLAGS[@]}" --all-targets -- -D warnings
 fi
 
-echo "==> Configuring and building KDE companion"
-if [[ ! -f "$BUILD_CMAKE/build.ninja" ]]; then
-    run_in_env cmake -S "$LINUX_DIR" -B "$BUILD_CMAKE" -G Ninja -DCMAKE_BUILD_TYPE=Release
-fi
-run_in_env cmake --build "$BUILD_CMAKE"
-
-echo "==> Running C++ model and shared-fixture tests"
-run_in_env ctest --test-dir "$BUILD_CMAKE" --output-on-failure
-
-echo "==> Building GPUI frontend (release)"
+echo "==> Building Desktop Collections (release)"
 run_in_env env "${CARGO_ENV[@]}" cargo build "${CARGO_FLAGS[@]}" --release
 
-echo "==> Running Rust unit tests"
+echo "==> Verifying zero Qt/KF6/C++ runtime library dependencies"
+BINARY="$CARGO_TARGET/release/desktop-collections"
+if command -v ldd >/dev/null 2>&1; then
+    LDD_OUT="$(ldd "$BINARY")"
+    if grep -qE 'libQt|libKF6|libLayerShellQt|libstdc\+\+' <<< "$LDD_OUT"; then
+        echo "error: unexpected Qt/KF6/C++ dynamic library linked into $BINARY:" >&2
+        printf '%s\n' "$LDD_OUT" >&2
+        exit 1
+    fi
+fi
+
+echo "==> Running Rust unit and shared-fixture tests"
 run_in_env env "${CARGO_ENV[@]}" cargo test "${CARGO_FLAGS[@]}" --release
 
 echo "Linux quality checks passed."

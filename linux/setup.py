@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install or enable Desktop Collections for the current XDG user."""
+"""Install or configure pure-Rust Desktop Collections for the current XDG user."""
 
 import argparse
 import configparser
@@ -27,10 +27,12 @@ DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 DIRECTORY = CONFIG / "desktop-collections"
 BINARY = DATA / "desktop-collections/bin/desktop-collections"
-QT_BINARY = BINARY.with_name("desktop-collections-qt")
-GPUI_BINARY = BINARY.with_name("desktop-collections-gpui")
-PLATFORM = BINARY.with_name("desktop-collections-platform")
 SETUP = BINARY.with_name("desktop-collections-setup")
+LEGACY_BINARIES = (
+    BINARY.with_name("desktop-collections-qt"),
+    BINARY.with_name("desktop-collections-gpui"),
+    BINARY.with_name("desktop-collections-platform"),
+)
 MENU = DATA / "applications" / APP_FILE
 HANDLER = DATA / "applications" / LINK_FILE
 AUTOSTART = CONFIG / "autostart" / APP_FILE
@@ -85,69 +87,37 @@ def remove_managed(path):
         path.unlink()
 
 
+def owned_launcher(path):
+    return path.exists() and MARKER in read(path).splitlines()
+
+
 def install(binary, restart=None, settings=False):
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError(f"Build the executable first. Missing executable {binary}.")
-    if BINARY.exists() and not owned_launcher(MENU):
+    if (BINARY.exists() or BINARY.is_symlink()) and not owned_launcher(MENU):
         raise ValueError(f"A file already exists at {BINARY}.")
     if MENU.exists() and not owned_launcher(MENU):
         raise ValueError(f"{MENU} already belongs to another installation.")
+
     was_running = is_running()
-    atomic_write(BINARY, binary.read_bytes(), 0o755)
-    managed_write(MENU, launcher("Desktop Collections", "--settings", "Categories=Utility;\n"))
     should_restart = was_running if restart is None else restart
+    if was_running and should_restart and BINARY.exists():
+        try:
+            run_app("--quit")
+        except subprocess.SubprocessError:
+            pass
+        wait_until_stopped()
+
+    atomic_write(BINARY, binary.read_bytes(), 0o755)
+    atomic_write(SETUP, Path(__file__).read_bytes(), 0o755)
+    for legacy in LEGACY_BINARIES:
+        legacy.unlink(missing_ok=True)
+    managed_write(MENU, launcher("Desktop Collections", "--settings", "Categories=Utility;\n"))
+
     if should_restart:
         restart_app(settings=settings, was_running=was_running)
     else:
         print(f"Installed {BINARY}")
-
-
-def install_gpui(frontend, companion, restart=None, settings=False):
-    for binary in (frontend, companion):
-        if not binary.is_file() or not os.access(binary, os.X_OK):
-            raise ValueError(f"Build the executable first. Missing executable {binary}.")
-    was_running = is_running()
-    if not owned_launcher(MENU):
-        if any(path.exists() for path in (QT_BINARY, GPUI_BINARY, PLATFORM, SETUP)):
-            raise ValueError("A Desktop Collections runtime already exists in the install directory.")
-        install(companion, restart=False)
-    if not QT_BINARY.exists():
-        if not BINARY.is_file() or BINARY.is_symlink():
-            raise ValueError("The installed Qt executable is missing. Run install first.")
-        atomic_write(QT_BINARY, BINARY.read_bytes(), 0o755)
-    atomic_write(PLATFORM, companion.read_bytes(), 0o755)
-    atomic_write(GPUI_BINARY, frontend.read_bytes(), 0o755)
-    atomic_write(SETUP, Path(__file__).read_bytes(), 0o755)
-    gpui_selected = BINARY.is_symlink() and BINARY.readlink() == Path(GPUI_BINARY.name)
-    should_restart = was_running if restart is None else restart
-    if restart is True and not gpui_selected:
-        select_frontend("gpui")
-        gpui_selected = True
-    if should_restart:
-        restart_app(settings=settings, was_running=was_running)
-    elif gpui_selected:
-        print("GPUI is installed.")
-    else:
-        print("GPUI is installed. Select it with the frontend gpui command.")
-
-
-def select_frontend(name):
-    target = GPUI_BINARY if name == "gpui" else QT_BINARY
-    if not owned_launcher(MENU) or not target.is_file() or not os.access(target, os.X_OK):
-        raise ValueError("Install both frontends first with install-gpui.")
-    if BINARY.is_symlink() and BINARY.readlink() == Path(target.name):
-        return
-    run_app("--quit")
-    wait_until_stopped()
-    with tempfile.TemporaryDirectory(dir=BINARY.parent) as staging:
-        link = Path(staging) / BINARY.name
-        link.symlink_to(target.name)
-        os.replace(link, BINARY)
-    print(f"Selected {name}. Open Desktop Collections from the application launcher.")
-
-
-def owned_launcher(path):
-    return path.exists() and MARKER in read(path).splitlines()
 
 
 def busctl_cmd(*args):
@@ -200,7 +170,7 @@ def restart_app(settings=False, was_running=None):
     if not owned_launcher(MENU) or not BINARY.exists():
         raise ValueError("Install Desktop Collections first.")
     running = is_running() if was_running is None else (was_running or is_running())
-    if running:
+    if running and is_running():
         try:
             run_app("--quit")
         except subprocess.SubprocessError:
@@ -229,8 +199,12 @@ def run_app(*flags):
 
 
 def current_handler(scheme):
-    result = subprocess.run(["xdg-mime", "query", "default", "x-scheme-handler/" + scheme],
-                            capture_output=True, text=True, timeout=10)
+    result = subprocess.run(
+        ["xdg-mime", "query", "default", "x-scheme-handler/" + scheme],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
     handler = result.stdout.strip()
     return handler if re.fullmatch(r"[a-zA-Z0-9._+@-]+\.desktop", handler) else ""
 
@@ -278,7 +252,9 @@ def write_mime(text, file_existed=True):
 
 def load_state():
     return json.loads(read(STATE)) if STATE.exists() else {
-        "previous": {}, "fallbacks": {}, "fileExisted": MIME.exists(),
+        "previous": {},
+        "fallbacks": {},
+        "fileExisted": MIME.exists(),
         "groupExisted": GROUP in read(MIME).splitlines(),
     }
 
@@ -298,8 +274,14 @@ def links_enable(groups):
             state["fallbacks"][scheme] = "" if previous == LINK_FILE else previous
 
     advertised = "".join(f"x-scheme-handler/{scheme};" for scheme in state["previous"])
-    managed_write(HANDLER, launcher("Desktop Collections Link Router", "--route %u",
-                                   f"NoDisplay=true\nMimeType={advertised}\n"))
+    managed_write(
+        HANDLER,
+        launcher(
+            "Desktop Collections Link Router",
+            "--route %u",
+            f"NoDisplay=true\nMimeType={advertised}\n",
+        ),
+    )
     atomic_write(STATE, json.dumps(state, indent=2).encode())
     edits = {"x-scheme-handler/" + scheme: LINK_FILE + ";" for scheme in schemes}
     write_mime(edit_mime(original, edits))
@@ -325,8 +307,14 @@ def links_disable(groups=()):
             write_mime(edit_mime(original, restore, not state["groupExisted"]), state["fileExisted"])
         if state["previous"]:
             advertised = "".join(f"x-scheme-handler/{scheme};" for scheme in state["previous"])
-            managed_write(HANDLER, launcher("Desktop Collections Link Router", "--route %u",
-                                           f"NoDisplay=true\nMimeType={advertised}\n"))
+            managed_write(
+                HANDLER,
+                launcher(
+                    "Desktop Collections Link Router",
+                    "--route %u",
+                    f"NoDisplay=true\nMimeType={advertised}\n",
+                ),
+            )
             atomic_write(STATE, json.dumps(state, indent=2).encode())
             return
         STATE.unlink()
@@ -337,23 +325,39 @@ def status():
     state = load_state()
     fallbacks = state["fallbacks"]
     configured = mime_values(read(MIME))
-    result = {group: all(configured.get("x-scheme-handler/" + scheme) == LINK_FILE + ";"
-                         for scheme in schemes) for group, schemes in SCHEMES.items()}
-    result.update(installed=owned_launcher(MENU), autostart=owned_launcher(AUTOSTART),
-                  browser=fallbacks.get("https") or "", editor_handler=fallbacks.get("vscode") or "")
+    result = {
+        group: all(
+            configured.get("x-scheme-handler/" + scheme) == LINK_FILE + ";"
+            for scheme in schemes
+        )
+        for group, schemes in SCHEMES.items()
+    }
+    result.update(
+        installed=owned_launcher(MENU),
+        autostart=owned_launcher(AUTOSTART),
+        browser=fallbacks.get("https") or "",
+        editor_handler=fallbacks.get("vscode") or "",
+    )
     print(json.dumps(result))
 
 
 def uninstall():
     links_disable()
     remove_managed(AUTOSTART)
-    if BINARY.exists() and owned_launcher(MENU):
-        run_app("--disable-shortcuts")
-        run_app("--quit")
-        BINARY.unlink()
-        if SETUP.is_file():
-            for path in (QT_BINARY, GPUI_BINARY, PLATFORM, SETUP):
-                path.unlink(missing_ok=True)
+    if (BINARY.exists() or BINARY.is_symlink()) and owned_launcher(MENU):
+        if BINARY.exists():
+            try:
+                run_app("--disable-shortcuts")
+            except subprocess.SubprocessError:
+                pass
+            try:
+                run_app("--quit")
+            except subprocess.SubprocessError:
+                pass
+        BINARY.unlink(missing_ok=True)
+        SETUP.unlink(missing_ok=True)
+        for legacy in LEGACY_BINARIES:
+            legacy.unlink(missing_ok=True)
     remove_managed(MENU)
     print(f"Uninstalled Desktop Collections. Local settings are in {DIRECTORY}")
 
@@ -363,21 +367,23 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     inst = commands.add_parser("install")
     inst.add_argument("binary", type=Path)
-    inst.add_argument("--restart", action=argparse.BooleanOptionalAction, default=None,
-                      help="Restart Desktop Collections after installing (default: auto if running).")
-    inst.add_argument("--settings", action="store_true",
-                      help="Open Settings when restarting.")
-    gpui = commands.add_parser("install-gpui")
-    gpui.add_argument("frontend", type=Path)
-    gpui.add_argument("companion", type=Path)
-    gpui.add_argument("--restart", action=argparse.BooleanOptionalAction, default=None,
-                      help="Restart Desktop Collections after installing (default: auto if running).")
-    gpui.add_argument("--settings", action="store_true",
-                      help="Open Settings when restarting.")
-    commands.add_parser("frontend").add_argument("name", choices=("qt", "gpui"))
+    inst.add_argument(
+        "--restart",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Restart Desktop Collections after installing (default: auto if running).",
+    )
+    inst.add_argument(
+        "--settings",
+        action="store_true",
+        help="Open Settings when restarting.",
+    )
     rest = commands.add_parser("restart")
-    rest.add_argument("--settings", action="store_true",
-                      help="Open Settings after restarting.")
+    rest.add_argument(
+        "--settings",
+        action="store_true",
+        help="Open Settings after restarting.",
+    )
     commands.add_parser("status")
     commands.add_parser("uninstall")
     commands.add_parser("shortcuts").add_argument("state", choices=("on", "off"))
@@ -392,10 +398,6 @@ def main():
             match args.command:
                 case "install":
                     install(args.binary, restart=args.restart, settings=args.settings)
-                case "install-gpui":
-                    install_gpui(args.frontend, args.companion, restart=args.restart, settings=args.settings)
-                case "frontend":
-                    select_frontend(args.name)
                 case "restart":
                     restart_app(settings=args.settings)
                 case "status":
@@ -406,16 +408,23 @@ def main():
                     if args.state == "on":
                         if not owned_launcher(MENU):
                             raise ValueError("Install Desktop Collections first.")
-                        subprocess.Popen([str(BINARY), "--daemon", "--enable-shortcuts"],
-                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                         stderr=subprocess.DEVNULL, start_new_session=True)
+                        subprocess.Popen(
+                            [str(BINARY), "--daemon", "--enable-shortcuts"],
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            start_new_session=True,
+                        )
                     else:
                         run_app("--disable-shortcuts")
                 case "autostart":
                     if args.state == "on":
                         if not owned_launcher(MENU):
                             raise ValueError("Install Desktop Collections first.")
-                        managed_write(AUTOSTART, launcher("Desktop Collections", "--daemon", "OnlyShowIn=KDE;\n"))
+                        managed_write(
+                            AUTOSTART,
+                            launcher("Desktop Collections", "--daemon", "OnlyShowIn=KDE;\n"),
+                        )
                     else:
                         remove_managed(AUTOSTART)
                 case "links-enable":

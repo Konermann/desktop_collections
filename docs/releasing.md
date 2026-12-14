@@ -7,7 +7,7 @@ Desktop Collections releases **macOS** and **Linux** independently using [Semant
 | Platform | Version File | Synced Manifests | Changelog | Tag Format |
 | --- | --- | --- | --- | --- |
 | **macOS** | [`macos/VERSION`](../macos/VERSION) | `macos/Resources/DesktopCollections-Info.plist` (`CFBundleShortVersionString`, also stamped by `macos/build.sh`) | [`macos/CHANGELOG.md`](../macos/CHANGELOG.md) | `macos-vX.Y.Z` |
-| **Linux** | [`linux/VERSION`](../linux/VERSION) | `linux/CMakeLists.txt` (reads `VERSION` directly), `linux/gpui/Cargo.toml`, `linux/gpui/Cargo.lock` | [`linux/CHANGELOG.md`](../linux/CHANGELOG.md) | `linux-vX.Y.Z` |
+| **Linux** | [`linux/VERSION`](../linux/VERSION) | `linux/Cargo.toml`, `linux/Cargo.lock` | [`linux/CHANGELOG.md`](../linux/CHANGELOG.md) | `linux-vX.Y.Z` |
 
 ### Release Channels
 - **Stable channel**: `X.Y.Z` (tags `macos-vX.Y.Z`, `linux-vX.Y.Z`). Published as a standard GitHub Release.
@@ -56,7 +56,7 @@ Each release automatically publishes:
   - `Desktop-Collections-macos-<version>-arm64.zip` (Developer ID signed, hardened runtime, notarized, and stapled)
   - `Desktop-Collections-macos-<version>-arm64.zip.sha256`
 - **Linux artifacts**:
-  - `desktop-collections-linux-<version>-x86_64.tar.gz` (reproducible archive containing `bin/desktop-collections-gpui`, `bin/desktop-collections-platform`, `bin/desktop-collections-setup`, `install.sh`, licenses, and changelog)
+  - `desktop-collections-linux-<version>-x86_64.tar.gz` (reproducible archive containing `bin/desktop-collections`, `bin/desktop-collections-setup`, `install.sh`, licenses, and changelog)
   - `desktop-collections-linux-<version>-x86_64.tar.gz.sha256`
   - `desktop-collections-linux-<version>-x86_64.tar.gz.sha256.asc` (optional detached GPG signature when GPG secrets are configured)
 

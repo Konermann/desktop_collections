@@ -9,7 +9,7 @@ Desktop Collections is a cross-platform monorepo with independent native impleme
 | Platform | Directory | Stack | Version & Tag | Documentation |
 | --- | --- | --- | --- | --- |
 | **macOS** (Apple Silicon, macOS 13+) | [`macos/`](macos/) | Swift, AppKit, SwiftUI | [`macos/VERSION`](macos/VERSION) · `macos-vX.Y.Z` | [Install](macos/docs/installation.md) · [User Guide](macos/docs/documentation.md) · [Changelog](macos/CHANGELOG.md) |
-| **Linux** (KDE Plasma Wayland / Fedora) | [`linux/`](linux/) | C++/Qt/KF6 companion + Rust/GPUI frontend (Qt fallback) | [`linux/VERSION`](linux/VERSION) · `linux-vX.Y.Z` | [GPUI Guide](linux/docs/linux-gpui.md) · [Qt Guide](linux/docs/linux.md) · [Changelog](linux/CHANGELOG.md) |
+| **Linux** (KDE Plasma Wayland / Fedora) | [`linux/`](linux/) | Pure Rust + standalone GPUI (native Wayland/KWin & D-Bus) | [`linux/VERSION`](linux/VERSION) · `linux-vX.Y.Z` | [Linux Guide](linux/docs/linux.md) · [Changelog](linux/CHANGELOG.md) |
 
 ## Highlights
 
@@ -22,7 +22,7 @@ Desktop Collections is a cross-platform monorepo with independent native impleme
 ## Repository Layout
 
 - [`macos/`](macos/) — Native macOS app, logic tests, resources, build/quality scripts, and macOS docs.
-- [`linux/`](linux/) — Native KDE Plasma Wayland companion, Rust/GPUI frontend, Qt fallback UI, unit tests, installer (`linux/setup.py`), packaging/quality scripts, and Linux docs.
+- [`linux/`](linux/) — Pure-Rust + standalone GPUI implementation for KDE Plasma Wayland (native Wayland/KWin & D-Bus), unit tests, installer (`linux/setup.py`), packaging/quality scripts, and Linux docs.
 - [`shared/`](shared/) — Shared behavioral specifications ([`shared/specs/`](shared/specs/)), language-neutral test fixtures ([`shared/fixtures/`](shared/fixtures/)), and shared brand icon ([`shared/assets/icon.svg`](shared/assets/icon.svg)).
 - [`scripts/`](scripts/) — Cross-platform repo validation, SemVer bumping/checking, and release-notes generation.
 - [`docs/`](docs/) — Cross-platform [Architecture](docs/architecture.md), [Development](docs/development.md), and [Releasing](docs/releasing.md) guides.

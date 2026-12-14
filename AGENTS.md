@@ -4,7 +4,7 @@ Desktop Collections is a cross-platform monorepo with independent native impleme
 
 ## Repository Layout
 - `macos/` — Native Swift / AppKit / SwiftUI app, tests, resources, scripts, docs, `VERSION`, and `CHANGELOG.md`. Read `macos/AGENTS.md` when editing macOS files.
-- `linux/` — Native C++/Qt/KDE companion + Rust/GPUI frontend, Qt fallback UI, tests, scripts, docs, `VERSION`, and `CHANGELOG.md`. Read `linux/AGENTS.md` when editing Linux files.
+- `linux/` — Single-binary pure-Rust + standalone GPUI implementation for KDE Plasma Wayland (native Wayland/KWin protocols, D-Bus/KGlobalAccel, XDG desktop entries), unit tests, scripts, docs, `VERSION`, and `CHANGELOG.md`. Read `linux/AGENTS.md` when editing Linux files.
 - `shared/` — Shared behavioral specs (`shared/specs/`), language-neutral test fixtures (`shared/fixtures/`), and vector brand assets (`shared/assets/`). Do **not** introduce shared compiled runtime abstractions across platforms.
 - `scripts/` — Repository-wide validation and release tooling (`check_sensitive_data.sh`, `check_versions.py`, `bump_version.py`, `extract_release_notes.py`, `validate_shared_fixtures.py`).
 - `docs/` — Repository-wide development, architecture, and release guides.

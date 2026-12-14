@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
   workflow_dispatch:
 
@@ -52,7 +53,8 @@ jobs:
             scripts/bump_version.py \
             scripts/extract_release_notes.py \
             scripts/validate_shared_fixtures.py \
-            linux/setup.py
+            linux/setup.py \
+            linux/scripts/check_licenses.py
           sh -n scripts/check_sensitive_data.sh
           sh -n macos/build.sh
           sh -n macos/scripts/check_quality.sh

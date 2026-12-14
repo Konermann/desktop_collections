@@ -28,10 +28,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Fedora GPUI frontend
+## Linux Pure-Rust GPUI Implementation
 
-The Linux frontend builds the GPUI framework and its supporting Zed workspace crates from revision `ce8287d2db6a529656c58b26161187b499652caf` under Apache 2.0. [Upstream GPUI license](https://github.com/zed-industries/zed/blob/ce8287d2db6a529656c58b26161187b499652caf/crates/gpui/LICENSE-APACHE)
+The Linux implementation builds the standalone GPUI framework (`gpui`, `gpui_platform`, `gpui_platform_linux`, `gpui_renderer_wgpu` `0.3.0`) from crates.io under Apache 2.0. [Upstream GPUI repository](https://github.com/zed-industries/gpui)
 
-Desktop Collections carries modified copies of the Apache-licensed GPUI WGPU renderer and GPUI Linux platform backend from the same revision. [Renderer changes and attribution](linux/gpui/vendor/gpui_wgpu/README.md) · [Renderer license](linux/gpui/vendor/gpui_wgpu/LICENSE-APACHE) · [Linux backend changes and attribution](linux/gpui/vendor/gpui_linux/README.md) · [Linux backend license](linux/gpui/vendor/gpui_linux/LICENSE-APACHE)
+Desktop Collections carries modified copies of the Apache-licensed `gpui_renderer_wgpu` `0.3.0` and `gpui_platform_linux` `0.3.0` crates for pooled Wayland layer surfaces, keyboard-shortcut inhibition while the overlay is open, Vulkan-first adapter selection, and Wayland activation helpers. [Renderer changes and attribution](linux/vendor/gpui_renderer_wgpu/README.md) · [Renderer license](linux/vendor/gpui_renderer_wgpu/LICENSE-APACHE) · [Linux backend changes and attribution](linux/vendor/gpui_platform_linux/README.md) · [Linux backend license](linux/vendor/gpui_platform_linux/LICENSE-APACHE)
 
-The pinned Linux dependency graph includes `option-ext` under MPL 2.0 and uses the Apache 2.0 option for `self_cell`. [option-ext source and license](https://github.com/soc/option-ext) · [self_cell source and license](https://github.com/Voultapher/self_cell)
+All direct Linux crate dependencies (`gpui`, `gpui_platform`, `gpui_platform_linux`, `wayland-client`, `wayland-protocols`, `wayland-protocols-plasma`, `wayland-protocols-wlr`, `wayland-scanner`, `zbus`, `freedesktop-icons`, `jiff`, `sha2`, `url`, `unicode-normalization`, `unicode-segmentation`, `serde`, `serde_json`, `smol`, `futures-lite`, `async-channel`, `uuid`, `libc`, `env_logger`) use permissive licenses (MIT, Apache-2.0, Unlicense). The pinned Linux dependency graph includes transitive `option-ext` under MPL 2.0 (via `dirs-sys` / `zed-font-kit` / `freedesktop-icons`) and uses the Apache 2.0 option for `self_cell`. [option-ext source and license](https://github.com/soc/option-ext) · [self_cell source and license](https://github.com/Voultapher/self_cell)

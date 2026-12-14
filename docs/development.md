@@ -44,14 +44,14 @@ sh macos/scripts/check_quality.sh
 See [`macos/docs/installation.md`](../macos/docs/installation.md) and [`macos/docs/code-quality.md`](../macos/docs/code-quality.md) for local signing setup and Swift code-quality rules.
 
 ## Linux Development (`linux/`)
-Requirements: Fedora 45 (or compatible KDE Plasma 6 Wayland environment) with a rootless `desktop-collections-dev` Toolbx (or matching Fedora container) containing Qt 6, KF6, LayerShellQt, Plasma Wayland Protocols, CMake/Ninja, and Rust/Cargo.
+Requirements: Fedora 45 (or compatible KDE Plasma 6 Wayland environment) with a rootless `desktop-collections-dev` Toolbx (or matching Fedora container) containing Rust/Cargo, `gcc`, `pkgconf-pkg-config`, `wayland-devel`, `fontconfig-devel`, `vulkan-loader-devel`, `libxkbcommon-devel`, and `libxcb-devel` (zero Qt, KF6, C++, or CMake dependencies).
 
 ```sh
-# Full Linux quality gate (formatting, linting, CMake + CTest, Cargo release build + tests, security & version checks)
+# Full Linux quality gate (formatting, clippy, license audit, Cargo release build, ldd check, Cargo tests, security & version checks)
 bash linux/scripts/check_quality.sh
 
 # Format Rust sources
-cargo fmt --manifest-path linux/gpui/Cargo.toml
+cargo fmt --manifest-path linux/Cargo.toml
 
 # Build reproducible versioned Linux release tarball + SHA-256 checksum
 bash linux/scripts/package_release.sh
@@ -63,7 +63,7 @@ bash linux/scripts/package_release.sh
 
 Routine GUI verification on Linux should run in a disposable `kwin_wayland --virtual --no-lockscreen --xwayland` session with temporary `XDG_*` directories and a private session D-Bus so production shortcuts, MIME handlers, and desktop settings remain untouched.
 
-See [`linux/docs/linux-gpui.md`](../linux/docs/linux-gpui.md) and [`linux/docs/linux.md`](../linux/docs/linux.md) for full Linux setup, rollback, parity, and benchmark details.
+See [`linux/docs/linux.md`](../linux/docs/linux.md) for full Linux architecture, setup, parity, and benchmark details.
 
 ## Shared Specifications & Fixtures (`shared/`)
 When changing cross-platform user-facing behavior (such as search ranking, link sanitization, or collection/activity semantics):

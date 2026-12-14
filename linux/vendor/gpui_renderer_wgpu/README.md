@@ -1,0 +1,7 @@
+# GPUI WGPU renderer
+
+This crate is derived from official standalone crates.io release `gpui_renderer_wgpu` `0.3.0` (`zed-industries/gpui`) and is distributed under Apache-2.0. [Upstream repository](https://github.com/zed-industries/gpui) · [License](LICENSE-APACHE)
+
+Desktop Collections shares immutable bind group layouts and pipelines for surfaces on the same GPU device (`PipelineCache`), keyed on target texture format and alpha mode (creating a fresh cache on device recovery). First-time GPU initialization probes Vulkan alone before falling back to OpenGL so Wayland clients avoid EGL/GL loader overhead when Vulkan is available, avoids redundant surface compatibility checks on subsequent surfaces, and trims initial per-surface instance buffer preallocation from 2 MiB to 256 KiB (still growing dynamically on demand).
+
+On Wayland, a new or pooled layer-shell window defers initial swapchain configuration until its first frame (`prepare_for_reuse`), skips swapchain reconfiguration when the live configuration already matches, and retries one inline reconfigure/acquire on `Suboptimal`/`Outdated`/`Lost` instead of dropping a frame interval.

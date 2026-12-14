@@ -1,0 +1,759 @@
+use super::model::{AppRule, Appearance, Collection, Preferences, QuickMode};
+use jiff::Zoned;
+use jiff::civil::Date;
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
+use uuid::Uuid;
+
+pub const FILE_LIMIT: usize = 1024 * 1024;
+const MAX_USAGE: usize = 256;
+
+#[derive(Clone, Debug, Default)]
+pub struct ReadJson {
+    pub object: Map<String, Value>,
+    pub error: String,
+}
+
+fn take_chars(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
+}
+
+fn text_field(object: &Map<String, Value>, name: &str, size: usize) -> String {
+    object
+        .get(name)
+        .and_then(Value::as_str)
+        .map(|s| take_chars(s, size))
+        .unwrap_or_default()
+}
+
+fn bool_field(object: &Map<String, Value>, name: &str, default: bool) -> bool {
+    object.get(name).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn f64_field(object: &Map<String, Value>, name: &str, default: f64) -> f64 {
+    object.get(name).and_then(Value::as_f64).unwrap_or(default)
+}
+
+fn i32_field(object: &Map<String, Value>, name: &str, default: i32) -> i32 {
+    object
+        .get(name)
+        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+        .and_then(|v| i32::try_from(v).ok())
+        .unwrap_or(default)
+}
+
+fn i64_field(object: &Map<String, Value>, name: &str, default: i64) -> i64 {
+    object
+        .get(name)
+        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+        .unwrap_or(default)
+}
+
+fn strings_map(value: Option<&Value>, limit: usize) -> HashMap<String, String> {
+    let mut result = HashMap::new();
+    let Some(object) = value.and_then(Value::as_object) else {
+        return result;
+    };
+    for (key, val) in object {
+        if result.len() >= limit {
+            break;
+        }
+        if key.chars().count() <= 255
+            && let Some(s) = val.as_str()
+        {
+            result.insert(key.clone(), take_chars(s, 255));
+        }
+    }
+    result
+}
+
+fn map_to_json(map: &HashMap<String, String>) -> Value {
+    let ordered: BTreeMap<&String, &String> = map.iter().collect();
+    let mut obj = Map::new();
+    for (k, v) in ordered {
+        obj.insert(k.clone(), Value::String(v.clone()));
+    }
+    Value::Object(obj)
+}
+
+pub fn normalize_shortcut_text(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for (i, &ch) in chars.iter().enumerate() {
+        if ch == '+' {
+            let part = current.trim();
+            if !part.is_empty() {
+                tokens.push(part.to_string());
+                current.clear();
+            } else if !tokens.is_empty() && i == chars.len() - 1 {
+                tokens.push("+".to_string());
+                current.clear();
+            } else {
+                return trimmed.to_string();
+            }
+        } else {
+            current.push(ch);
+        }
+    }
+    if !current.trim().is_empty() {
+        tokens.push(current.trim().to_string());
+    }
+    if tokens.is_empty() {
+        return String::new();
+    }
+
+    let mut meta = false;
+    let mut ctrl = false;
+    let mut alt = false;
+    let mut shift = false;
+    let mut keys: Vec<String> = Vec::new();
+
+    for token in tokens {
+        let lower = token.to_lowercase();
+        match lower.as_str() {
+            "meta" | "super" | "win" | "windows" | "mod4" | "cmd" | "command" => meta = true,
+            "ctrl" | "control" | "ctl" => ctrl = true,
+            "alt" | "option" | "opt" => alt = true,
+            "shift" => shift = true,
+            _ => {
+                let key = match lower.as_str() {
+                    "plus" => "+".to_string(),
+                    "minus" => "-".to_string(),
+                    "enter" | "return" => "Return".to_string(),
+                    "tab" => "Tab".to_string(),
+                    "backtab" => "Backtab".to_string(),
+                    "space" | "spacebar" => "Space".to_string(),
+                    "backspace" | "bs" => "Backspace".to_string(),
+                    "del" | "delete" => "Delete".to_string(),
+                    "ins" | "insert" => "Insert".to_string(),
+                    "esc" | "escape" => "Esc".to_string(),
+                    "pgup" | "pageup" | "prior" => "PgUp".to_string(),
+                    "pgdown" | "pagedown" | "next" => "PgDown".to_string(),
+                    "home" => "Home".to_string(),
+                    "end" => "End".to_string(),
+                    "left" => "Left".to_string(),
+                    "right" => "Right".to_string(),
+                    "up" => "Up".to_string(),
+                    "down" => "Down".to_string(),
+                    "print" | "prtsc" | "printscreen" => "Print".to_string(),
+                    "pause" => "Pause".to_string(),
+                    _ if lower.starts_with('f') && lower.len() <= 3 => {
+                        if let Ok(num) = lower[1..].parse::<u32>()
+                            && (1..=24).contains(&num)
+                        {
+                            format!("F{num}")
+                        } else {
+                            token
+                        }
+                    }
+                    _ => {
+                        let mut chars = token.chars();
+                        if let (Some(ch), None) = (chars.next(), chars.next())
+                            && ch.is_alphabetic()
+                        {
+                            let upper: String = ch.to_uppercase().collect();
+                            if upper.chars().count() == 1 {
+                                upper
+                            } else {
+                                token
+                            }
+                        } else {
+                            token
+                        }
+                    }
+                };
+                keys.push(key);
+            }
+        }
+    }
+    if keys.len() != 1 {
+        return trimmed.to_string();
+    }
+    let mut result = Vec::with_capacity(5);
+    if meta {
+        result.push("Meta");
+    }
+    if ctrl {
+        result.push("Ctrl");
+    }
+    if alt {
+        result.push("Alt");
+    }
+    if shift {
+        result.push("Shift");
+    }
+    result.push(&keys[0]);
+    result.join("+")
+}
+
+pub fn default_shortcuts() -> HashMap<String, String> {
+    let mut result = HashMap::from([
+        ("switcher".to_string(), "Meta+Tab".to_string()),
+        ("previous".to_string(), "Meta+Ctrl+F5".to_string()),
+        ("next".to_string(), "Meta+Ctrl+F6".to_string()),
+        ("restore".to_string(), "Meta+Ctrl+Home".to_string()),
+        ("settings".to_string(), "Meta+Ctrl+Up".to_string()),
+    ]);
+    for i in 1..=10 {
+        result.insert(format!("collection-{i}"), format!("Meta+Ctrl+{}", i % 10));
+    }
+    result
+}
+
+pub fn read_json(path: &Path) -> ReadJson {
+    if !path.exists() {
+        return ReadJson::default();
+    }
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    let Ok(meta) = fs::metadata(path) else {
+        return ReadJson {
+            object: Map::new(),
+            error: format!("Could not read {file_name}."),
+        };
+    };
+    if meta.len() as usize > FILE_LIMIT {
+        return ReadJson {
+            object: Map::new(),
+            error: format!("Could not read {file_name}."),
+        };
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return ReadJson {
+            object: Map::new(),
+            error: format!("Could not read {file_name}."),
+        };
+    };
+    if bytes.len() > FILE_LIMIT {
+        return ReadJson {
+            object: Map::new(),
+            error: format!("Could not read {file_name}."),
+        };
+    }
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(Value::Object(object)) => ReadJson {
+            object,
+            error: String::new(),
+        },
+        _ => ReadJson {
+            object: Map::new(),
+            error: format!("{file_name} is invalid. The existing file is preserved."),
+        },
+    }
+}
+
+pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
+    let mut result = Preferences {
+        shortcuts: default_shortcuts(),
+        ..Preferences::default()
+    };
+    let saved_shortcuts = strings_map(object.get("shortcuts"), 512);
+    for (key, value) in &mut result.shortcuts {
+        let raw = saved_shortcuts
+            .get(key)
+            .map(String::as_str)
+            .unwrap_or(value.as_str());
+        *value = normalize_shortcut_text(raw);
+    }
+    result.active = text_field(object, "active", 255);
+    result.quick_mode = QuickMode::parse_str(&text_field(object, "quickMode", 255));
+    result.appearance = object
+        .get("appearance")
+        .and_then(Value::as_str)
+        .map(Appearance::parse_str)
+        .unwrap_or(Appearance::System);
+    result.browser_family = object
+        .get("browserFamily")
+        .and_then(Value::as_str)
+        .map(|s| take_chars(s, 32))
+        .unwrap_or_else(|| "any".to_string());
+    result.group_windows = bool_field(object, "groupWindows", false);
+    result.search_all = bool_field(object, "searchAll", true);
+    result.apply_while_browsing = bool_field(object, "applyWhileBrowsing", false);
+    result.reopen = bool_field(object, "reopen", true);
+    result.adaptive = bool_field(object, "adaptive", true);
+    result.fit = bool_field(object, "fit", true);
+    result.track = bool_field(object, "track", true);
+    result.connect_duplicates = bool_field(object, "connectDuplicates", true);
+    result.shortcuts_enabled = bool_field(object, "shortcutsEnabled", false);
+    result.browser_fallback = bool_field(object, "browserFallback", true);
+    result.sanitize = bool_field(object, "sanitize", true);
+    result.auto_manage_desktops = bool_field(object, "autoManageDesktops", true);
+    result.keep_running_in_background = bool_field(object, "keepRunningInBackground", true);
+    result.usage_min = f64_field(object, "usageMin", 0.8).clamp(0.55, 1.0);
+    result.usage_max = f64_field(object, "usageMax", 1.25).clamp(1.0, 1.5);
+    result.icon_min = i32_field(object, "iconMin", 32).clamp(20, 64);
+    result.icon_max = i32_field(object, "iconMax", 56).clamp(result.icon_min, 80);
+
+    let mut ids = std::collections::HashSet::new();
+    if let Some(collections) = object.get("collections").and_then(Value::as_array) {
+        for value in collections {
+            if result.collections.len() >= 64 {
+                break;
+            }
+            let Some(item) = value.as_object() else {
+                continue;
+            };
+            let id = text_field(item, "id", 255);
+            if id.is_empty() || id.starts_with('@') || !ids.insert(id.clone()) {
+                continue;
+            }
+            let name = text_field(item, "name", 80).trim().to_string();
+            result.collections.push(Collection {
+                id,
+                name: if name.is_empty() {
+                    "Collection".to_string()
+                } else {
+                    name
+                },
+                desktop: text_field(item, "desktop", 255),
+                output: text_field(item, "output", 255),
+                desktops_by_output: strings_map(item.get("outputs"), 64),
+                browser: text_field(item, "browser", 255),
+                editor: text_field(item, "editor", 255),
+            });
+        }
+    }
+
+    if let Some(apps) = object.get("apps").and_then(Value::as_object) {
+        for (key, value) in apps {
+            if result.apps.len() >= 2048 {
+                break;
+            }
+            if key.is_empty() || key.chars().count() > 255 || key.starts_with("window:") {
+                continue;
+            }
+            let Some(item) = value.as_object() else {
+                continue;
+            };
+            let mut rule = AppRule {
+                collections: Default::default(),
+                name: text_field(item, "name", 100),
+                r#match: text_field(item, "match", 255),
+                new_window_action: text_field(item, "newWindowAction", 255),
+                quick: bool_field(item, "quick", false),
+                search_only: bool_field(item, "searchOnly", false),
+                blocked: bool_field(item, "blocked", false),
+                per_collection: bool_field(item, "perCollection", false),
+                all_desktops: bool_field(item, "allDesktops", false),
+            };
+            if let Some(cols) = item.get("collections").and_then(Value::as_array) {
+                for id in cols {
+                    if let Some(id_str) = id.as_str()
+                        && ids.contains(id_str)
+                    {
+                        rule.collections.insert(id_str.to_string());
+                    }
+                }
+            }
+            result.apps.insert(key.clone(), rule);
+        }
+    }
+
+    let routes = strings_map(object.get("routes"), 256);
+    for (key, value) in routes {
+        if let Ok(uuid) = Uuid::parse_str(&key)
+            && !uuid.is_nil()
+            && value.ends_with(".desktop")
+        {
+            result.routes.insert(uuid.hyphenated().to_string(), value);
+        }
+    }
+    result
+}
+
+pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
+    let collections: Vec<Value> = settings
+        .collections
+        .iter()
+        .map(|collection| {
+            json!({
+                "id": collection.id,
+                "name": collection.name,
+                "desktop": collection.desktop,
+                "output": collection.output,
+                "outputs": map_to_json(&collection.desktops_by_output),
+                "browser": collection.browser,
+                "editor": collection.editor,
+            })
+        })
+        .collect();
+
+    let mut apps = Map::new();
+    let ordered_apps: BTreeMap<&String, &AppRule> = settings.apps.iter().collect();
+    for (key, rule) in ordered_apps {
+        let ids: Vec<Value> = rule
+            .collections
+            .iter()
+            .map(|id| Value::String(id.clone()))
+            .collect();
+        apps.insert(
+            key.clone(),
+            json!({
+                "collections": ids,
+                "name": rule.name,
+                "match": rule.r#match,
+                "newWindowAction": rule.new_window_action,
+                "quick": rule.quick,
+                "searchOnly": rule.search_only,
+                "blocked": rule.blocked,
+                "perCollection": rule.per_collection,
+                "allDesktops": rule.all_desktops,
+            }),
+        );
+    }
+
+    let value = json!({
+        "version": 1,
+        "collections": collections,
+        "active": settings.active,
+        "apps": apps,
+        "quickMode": settings.quick_mode.as_str(),
+        "appearance": settings.appearance.as_str(),
+        "groupWindows": settings.group_windows,
+        "searchAll": settings.search_all,
+        "applyWhileBrowsing": settings.apply_while_browsing,
+        "reopen": settings.reopen,
+        "adaptive": settings.adaptive,
+        "fit": settings.fit,
+        "track": settings.track,
+        "connectDuplicates": settings.connect_duplicates,
+        "shortcutsEnabled": settings.shortcuts_enabled,
+        "browserFamily": settings.browser_family,
+        "browserFallback": settings.browser_fallback,
+        "sanitize": settings.sanitize,
+        "autoManageDesktops": settings.auto_manage_desktops,
+        "keepRunningInBackground": settings.keep_running_in_background,
+        "usageMin": settings.usage_min,
+        "usageMax": settings.usage_max,
+        "iconMin": settings.icon_min,
+        "iconMax": settings.icon_max,
+        "shortcuts": map_to_json(&settings.shortcuts),
+        "routes": map_to_json(&settings.routes),
+    });
+    value.as_object().cloned().unwrap_or_default()
+}
+
+pub fn write_json_atomic(
+    directory: &Path,
+    name: &str,
+    object: &Map<String, Value>,
+) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(&Value::Object(object.clone()))
+        .map_err(|_| format!("Could not save {name}."))?;
+    if bytes.len() > FILE_LIMIT {
+        return Err(format!("Could not save {name}."));
+    }
+    fs::create_dir_all(directory).map_err(|_| format!("Could not save {name}."))?;
+    let target = directory.join(name);
+    let temp = directory.join(format!(".{name}.{}.tmp", Uuid::new_v4().simple()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, &target)?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = fs::remove_file(&temp);
+        return Err(format!("Could not save {name}."));
+    }
+    Ok(())
+}
+
+pub struct LocalFiles {
+    directory: PathBuf,
+    sender: Option<Sender<(String, Map<String, Value>)>>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl LocalFiles {
+    pub fn new(directory: PathBuf, on_error: async_channel::Sender<String>) -> Self {
+        let (tx, rx) = mpsc::channel::<(String, Map<String, Value>)>();
+        let dir = directory.clone();
+        let worker = thread::spawn(move || {
+            while let Ok((name, object)) = rx.recv() {
+                if let Err(message) = write_json_atomic(&dir, &name, &object) {
+                    let _ = on_error.try_send(message);
+                }
+            }
+        });
+        Self {
+            directory,
+            sender: Some(tx),
+            worker: Some(worker),
+        }
+    }
+
+    pub fn save(&self, name: &str, object: Map<String, Value>) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send((name.to_string(), object));
+        }
+    }
+
+    pub fn save_sync(&self, name: &str, object: &Map<String, Value>) -> Result<(), String> {
+        write_json_atomic(&self.directory, name, object)
+    }
+}
+
+impl Drop for LocalFiles {
+    fn drop(&mut self) {
+        self.sender.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn local_today() -> Date {
+    Zoned::now().date()
+}
+
+fn now_epoch_ms() -> i64 {
+    Zoned::now().timestamp().as_millisecond()
+}
+
+fn date_minus_days(date: Date, days: i64) -> Date {
+    date.checked_sub(jiff::Span::new().days(days))
+        .unwrap_or(date)
+}
+
+#[derive(Clone, Debug)]
+pub struct Usage {
+    salt: String,
+    counts: HashMap<String, i32>,
+    timestamps: HashMap<String, i64>,
+    days: HashMap<Date, i32>,
+    last: i64,
+    activations: i32,
+}
+
+impl Default for Usage {
+    fn default() -> Self {
+        let mut usage = Self {
+            salt: String::new(),
+            counts: HashMap::new(),
+            timestamps: HashMap::new(),
+            days: HashMap::new(),
+            last: 0,
+            activations: 0,
+        };
+        usage.clear();
+        usage
+    }
+}
+
+impl Usage {
+    pub fn load(&mut self, object: &Map<String, Value>) {
+        let salt = text_field(object, "salt", 40);
+        if !Uuid::parse_str(&salt).is_ok_and(|u| !u.is_nil()) {
+            self.clear();
+            return;
+        }
+        self.salt = salt;
+        self.counts.clear();
+        self.timestamps.clear();
+        self.days.clear();
+        self.activations = 0;
+
+        let saved = object.get("counts").and_then(Value::as_object);
+        let times = object.get("lastUsed").and_then(Value::as_object);
+        if let Some(saved) = saved {
+            for (k, v) in saved {
+                if self.counts.len() >= MAX_USAGE {
+                    break;
+                }
+                let val = v.as_i64().unwrap_or(0) as i32;
+                if k.len() == 64 && val > 0 {
+                    let clamped = val.min(999);
+                    self.counts.insert(k.clone(), clamped);
+                    self.activations = self.activations.saturating_add(clamped);
+                    if let Some(time) = times.and_then(|t| t.get(k)).and_then(Value::as_i64)
+                        && time > 0
+                    {
+                        self.timestamps.insert(k.clone(), time);
+                    }
+                }
+            }
+        }
+        self.activations = i32_field(object, "activations", self.activations).max(0);
+        self.last = i64_field(object, "lastActivation", 0).max(0);
+
+        let today = local_today();
+        let cutoff = date_minus_days(today, 30);
+        if let Some(history) = object.get("days").and_then(Value::as_object) {
+            for (day_str, v) in history {
+                if let Ok(day) = day_str.parse::<Date>()
+                    && day >= cutoff
+                    && day <= today
+                {
+                    let val = v.as_i64().unwrap_or(0) as i32;
+                    if val > 0 {
+                        self.days.insert(day, val);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn json(&self) -> Map<String, Value> {
+        let mut saved = Map::new();
+        let mut times = Map::new();
+        let mut history = Map::new();
+        let ordered_counts: BTreeMap<&String, &i32> = self.counts.iter().collect();
+        for (k, &v) in ordered_counts {
+            saved.insert(k.clone(), json!(v));
+            if let Some(&time) = self.timestamps.get(k)
+                && time > 0
+            {
+                times.insert(k.clone(), json!(time));
+            }
+        }
+        let ordered_days: BTreeMap<&Date, &i32> = self.days.iter().collect();
+        for (day, &v) in ordered_days {
+            history.insert(day.to_string(), json!(v));
+        }
+        let value = json!({
+            "salt": self.salt,
+            "counts": saved,
+            "lastUsed": times,
+            "days": history,
+            "lastActivation": self.last,
+            "activations": self.activations,
+        });
+        value.as_object().cloned().unwrap_or_default()
+    }
+
+    fn key(&self, app: &str) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(self.salt.as_bytes());
+        hasher.update(app.as_bytes());
+        let digest = hasher.finalize();
+        let mut hex = String::with_capacity(64);
+        for byte in digest {
+            use std::fmt::Write as _;
+            let _ = write!(&mut hex, "{byte:02x}");
+        }
+        hex
+    }
+
+    pub fn count(&self, app: &str) -> i32 {
+        self.counts.get(&self.key(app)).copied().unwrap_or(0)
+    }
+
+    pub fn last_used(&self, app: &str) -> i64 {
+        self.timestamps.get(&self.key(app)).copied().unwrap_or(0)
+    }
+
+    pub fn last_activation(&self) -> i64 {
+        self.last
+    }
+
+    pub fn total(&self) -> i32 {
+        self.activations
+    }
+
+    pub fn tracked(&self) -> usize {
+        self.counts.len()
+    }
+
+    pub fn maximum(&self) -> i32 {
+        self.counts.values().copied().max().unwrap_or(0)
+    }
+
+    pub fn activity(&self, date: Date) -> i32 {
+        self.days.get(&date).copied().unwrap_or(0)
+    }
+
+    pub fn activity_days_back(&self, days_ago: i64) -> (Date, i32) {
+        let day = date_minus_days(local_today(), days_ago);
+        (day, self.activity(day))
+    }
+
+    pub fn record(&mut self, app: &str) {
+        if app.is_empty() || app.starts_with("window:") {
+            return;
+        }
+        let identifier = self.key(app);
+        let date = local_today();
+        let cutoff = date_minus_days(date, 30);
+        self.last = now_epoch_ms();
+        self.timestamps.insert(identifier.clone(), self.last);
+        if self.activations < i32::MAX {
+            self.activations += 1;
+        }
+        let entry = self.days.entry(date).or_insert(0);
+        if *entry < i32::MAX {
+            *entry += 1;
+        }
+        self.days.retain(|&day, _| day >= cutoff && day <= date);
+
+        let new_count = {
+            let entry = self.counts.entry(identifier).or_insert(0);
+            *entry += 1;
+            *entry
+        };
+        if new_count >= 1000 {
+            for count in self.counts.values_mut() {
+                *count = (*count / 2).max(1);
+            }
+        }
+        if self.counts.len() > MAX_USAGE
+            && let Some(weakest_key) = self
+                .counts
+                .iter()
+                .min_by(|(ka, va), (kb, vb)| va.cmp(vb).then_with(|| kb.cmp(ka)))
+                .map(|(k, _)| k.clone())
+        {
+            self.timestamps.remove(&weakest_key);
+            self.counts.remove(&weakest_key);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.salt = Uuid::new_v4().hyphenated().to_string();
+        self.counts.clear();
+        self.timestamps.clear();
+        self.days.clear();
+        self.last = 0;
+        self.activations = 0;
+    }
+
+    pub fn remove(&mut self, app: &str) {
+        let k = self.key(app);
+        self.counts.remove(&k);
+        self.timestamps.remove(&k);
+    }
+}
+
+pub fn config_dir() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
+        && !xdg.is_empty()
+    {
+        return PathBuf::from(xdg).join("desktop-collections");
+    }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.is_empty()
+    {
+        return PathBuf::from(home).join(".config/desktop-collections");
+    }
+    PathBuf::from(".config/desktop-collections")
+}

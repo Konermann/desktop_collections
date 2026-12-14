@@ -1,73 +1,64 @@
-# Desktop Collections on Plasma Wayland
+# Desktop Collections for Linux (KDE Plasma Wayland)
 
-For the Rust switcher and Settings interface, use the [GPUI build and rollback guide](linux-gpui.md). This guide documents the Qt edition.
+Desktop Collections for Linux is a single-binary, 100% pure-Rust application built on standalone **GPUI `0.3.0`** with native Wayland/KWin protocols and D-Bus integration. It requires no Qt, QML, C++, KDE Frameworks (KF6), or CMake runtime or build dependencies, and preserves full feature parity and on-disk configuration compatibility (`~/.config/desktop-collections/settings.json`, `usage.json`, `links-state.json`).
 
 ## Architecture
 
-Desktop Collections runs as a per-user Qt Quick application. A LayerShellQt overlay gets keyboard focus from KWin only while the switcher is open. KDE Global Accelerator registers the optional switcher and collection actions. Desktop entries are indexed through KService and launched through KIO. KWin supplies individual window UUIDs and the current desktop on each output. The port keeps its own settings, collection IDs and usage data under the user's XDG directories.
-
-| Approach | Workstation findings and tradeoffs |
-| --- | --- |
-| KWin TabBox package | Native input grab, focus chain and compositor rendering. The installed QML layout consumes KWin's flat client model. KWin owns shortcut handling, filtered window selection and acceptance on modifier release. A layout alone cannot provide independent collection rows, stopped apps, or the requested explicit-confirmation workflow. A KWin fork would put application policy in the compositor and require packaging against matching internals. |
-| Qt Quick with Plasma Wayland protocols | In the isolated KWin 6.8.4 session, window management v21 supplied separate UUIDs for duplicate titles in the same process, XWayland and native app IDs, frame geometry, active state and desktop/activity membership. Desktop management v4 switched both outputs in shared mode and only the named output in independent mode. Layer shell delivered keyboard focus and the registered shortcut while the overlay was visible. The client can expose Qt accessibility and be restarted independently. |
-| Qt Quick with a KWin script | The documented workspace API could fill gaps in output identity or movement. Its JavaScript D-Bus integration makes outbound calls. A general command bridge would require an additional transport/lifecycle and an explicitly enabled compositor package. The observed Wayland interfaces cover desktop movement and focus without that bridge. |
-| Rust backend | Rust would provide stronger memory and lifetime guarantees for app state. The installed Qt and KDE libraries already supply the renderer, accessibility, launcher and shortcut integration in C++. A Rust/Qt interop layer would add build and packaging dependencies. C++ is confined to the client with generated protocol bindings, RAII and independently tested model functions. |
-
-The KDE XML describes window and desktop management as desktop-environment interfaces with compatibility caveats. This app acts as an explicitly user-installed desktop component and binds only the versions it uses. A missing interface is surfaced in Settings. Production input comes from KDE's registered shortcuts and the focused Wayland layer surface. The Global Shortcuts portal v2 is available, but it does not supply window inventory, exact activation or the overlay's keyboard focus. KGlobalAccel integrates directly with Plasma's shortcut registry and detects conflicts there.
-
-The prototype used a private D-Bus bus and temporary XDG directories with two virtual outputs on the NVIDIA renderer. Separate native and XWayland windows moved by entering the target UUID before leaving previous desktops. Requesting the window's active state selected the exact UUID on its new desktop. The v21 active-state request selected the exact window. Pinning worked by removing the window's named desktop memberships. Desktop output events reflected the configured KWin mode. A fractional 1.25 output delivered an input-focused Qt Quick frame after 71 ms in the cold prototype. The default switcher shortcut was delivered twice with the surface open after the first press, and KGlobalAccel reported Alt+Tab as occupied.
-
-- [KWin TabBox in 6.8.4](https://github.com/KDE/kwin/blob/v6.8.4/src/tabbox/tabbox.cpp)
-- [KWin scripting API](https://develop.kde.org/docs/plasma/kwin/api/)
-- [Plasma window management](https://github.com/KDE/plasma-wayland-protocols/blob/master/src/protocols/plasma-window-management.xml)
-- [Plasma virtual desktop management](https://github.com/KDE/plasma-wayland-protocols/blob/master/src/protocols/org-kde-plasma-virtual-desktop.xml)
-- [Global Shortcuts portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)
-- [Desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/)
+- **Single-process Rust binary (`desktop-collections`)**:
+  - **UI (`linux/src/main.rs`, `overlay.rs`, `platform.rs`, `style.rs`, `settings/`)**: Renders the low-latency LayerShell switcher overlay and seven-page Settings interface on standalone GPUI `0.3.0` (Vulkan-first WGPU backend, pooled Wayland layer surface, cached themed icon resolution). Communicates with the in-process controller via strongly typed Rust channels (`UiCommand` / `Event`) with zero JSON IPC overhead.
+  - **KWin & Wayland client (`linux/src/backend/kwin.rs`, `plasma_protocols.rs`, `linux/protocols/`)**: Binds `org_kde_plasma_window_management` (v17..=21), `org_kde_plasma_virtual_desktop_management` (v2..=4), `kde_output_device_registry_v2` (fractional output scales), `zxdg_output_manager_v1`, `kde_output_order_v1`, `kde_primary_output_v1`, and zero-GPU `wl_shm` + `wp_viewport` + `zwlr_layer_shell_v1` secondary-monitor click shields; watches `kwinrc` (`PerOutputVirtualDesktops`) via `inotify`; monitors `org.kde.ActivityManager` and fail-closed `org.freedesktop.ScreenSaver` over D-Bus (`zbus 6`).
+  - **Global shortcuts (`linux/src/backend/shortcuts.rs`)**: Direct `zbus 6` client for `org.kde.kglobalaccel` supporting non-stealing shortcut registration, conflict detection, explicit opt-in reassignment, `setInactive` on shutdown, and live `globalShortcutPressed` / `yourShortcutsChanged` signals. While the switcher overlay is open, the GPUI Wayland backend inhibits compositor global shortcuts via `zwp_keyboard_shortcuts_inhibit_manager_v1` so bare `Meta` does not trigger Plasma's Application Launcher during tab-switching.
+  - **Session service & tray (`linux/src/backend/dbus_service.rs`)**: Claims the single-instance session D-Bus name `io.github.Konermann.DesktopCollections` (`/DesktopCollections`), exposes the Plasma system tray (`org.kde.StatusNotifierItem` + `com.canonical.dbusmenu`, re-registering across `plasmashell` restarts), sends failure notifications (`org.freedesktop.Notifications`), and monitors live Plasma appearance and icon theme changes (`org.freedesktop.portal.Settings` + `kdeglobals` `inotify`).
+  - **Desktop entries & launching (`linux/src/backend/desktop_entries.rs`)**: Pure-Rust XDG `.desktop` scanner across `XDG_DATA_HOME`, `XDG_DATA_DIRS`, Flatpak, and Snap directories with `inotify` refresh, `Exec=` field-code expansion, New Window action selection, and detached (`setsid`) launch with `XDG_ACTIVATION_TOKEN` / `DESKTOP_STARTUP_ID`.
+  - **Core model, persistence & link routing (`linux/src/backend/model.rs`, `preferences.rs`, `links.rs`)**: Exact window/app identity resolution, collection and Quick Access rows, NFD diacritic-folded ranked search, atomic `0600` XDG file persistence preserving corrupted user configs, salted/bounded local usage statistics, and sanitized web/editor/application link routing.
+  - **Vendored Apache-2.0 GPUI `0.3.0` crates (`linux/vendor/`)**: Minimal targeted modifications to crates.io `gpui_renderer_wgpu` `0.3.0` and `gpui_platform_linux` `0.3.0`. [Third-party notices](../../THIRD_PARTY_NOTICES.md) · [Renderer changes](../vendor/gpui_renderer_wgpu/README.md) · [Linux backend changes](../vendor/gpui_platform_linux/README.md)
 
 ## Build and run
 
-The release build was made in the rootless Fedora 45 Toolbx named `desktop-collections-dev`. Start in the repository root.
+Run from the repository root inside the rootless Fedora 45 Toolbx (`desktop-collections-dev`) or directly on a Fedora host with Rust/Cargo installed:
 
-```bash
-toolbox run --container desktop-collections-dev cmake -S linux -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-toolbox run --container desktop-collections-dev cmake --build build/linux
-toolbox run --container desktop-collections-dev ctest --test-dir build/linux --output-on-failure
+```sh
+toolbox run --container desktop-collections-dev env CARGO_TARGET_DIR="$PWD/build/gpui-target" \
+  cargo build --manifest-path linux/Cargo.toml --release --locked
+toolbox run --container desktop-collections-dev env CARGO_TARGET_DIR="$PWD/build/gpui-target" \
+  cargo test --manifest-path linux/Cargo.toml --release --locked
 ```
 
-The build uses CMake, Ninja, GCC, Qt Quick and Wayland development packages, `wayland-devel`, `plasma-wayland-protocols-devel`, `layer-shell-qt-devel`, `kf6-kconfig-devel`, `kf6-kglobalaccel-devel`, `kf6-kio-devel`, `kf6-kservice-devel`, and `kf6-kwindowsystem-devel`. If needed, verify `podman info --format '{{.Host.Security.Rootless}}'` returns `true` and install the signed packages with `podman exec --user 0 desktop-collections-dev dnf install …`.
+Build prerequisites on Fedora 45: `rust`, `cargo`, `rustfmt`, `clippy`, `gcc`, `pkgconf-pkg-config`, `wayland-devel`, `fontconfig-devel`, `vulkan-loader-devel`, `libxkbcommon-devel`, and `libxcb-devel`.
 
-Run the binary from a terminal in the host Plasma Wayland session. The first command opens Settings. Use the second to open the switcher directly.
+Run on a KDE Plasma Wayland session:
 
-```bash
-build/linux/desktop-collections --settings
-build/linux/desktop-collections --switcher
+```sh
+build/gpui-target/release/desktop-collections --settings
+build/gpui-target/release/desktop-collections --switcher
+build/gpui-target/release/desktop-collections --daemon
 ```
 
-Use **Collections** to set names, order, desktops, and the optional switcher display. Use **Applications** to assign desktop entries, set Quick Access or Search Only, hide an app, choose a New Window action, or override its name. **Switcher** holds display, sizing and local activity preferences. **Shortcuts** enables bindings and accepts a single key with modifiers per action.
+An existing Desktop Collections session receives subsequent CLI commands (`--settings`, `--switcher`, `--route <url>`, `--enable-shortcuts`, `--disable-shortcuts`, `--quit`) over `io.github.Konermann.DesktopCollections` without starting a second GPU/Wayland instance.
 
-KWin's shared desktop mode applies the default desktop across outputs. With independent desktops enabled in Plasma, a collection can override the native desktop on each connected output. The switcher opens on the preferred display, the previously focused window's display, or the primary display. Display overrides are keyed by KWin output name, and native desktops are keyed by UUID. When **Automatically Manage Virtual Desktops** is enabled (default), adding or removing collections creates or removes KWin virtual desktops via `org_kde_plasma_virtual_desktop_management`; you can also match desktops, reset assignments, or open Plasma's Virtual Desktops settings directly. Use **Restore** to reapply a collection after manual desktop changes.
+## Per-user install and uninstall
 
-## Per-user setup and rollback
+For day-to-day rebuilds from a checkout (compile in Toolbx/host, run unit tests, install the binary, and automatically restart Desktop Collections):
 
-Run these commands from the host KDE session. Installation places the binary under `${XDG_DATA_HOME:-~/.local/share}/desktop-collections/bin` and adds **Desktop Collections** to the application menu.
+```sh
+./linux/rebuild.sh            # rebuild, test, install, and restart in background
+./linux/rebuild.sh --settings # same, and reopen Settings after restarting
+```
 
-```bash
-python3 linux/setup.py install build/linux/desktop-collections
+To stage or configure manually:
+
+```sh
+python3 linux/setup.py install build/gpui-target/release/desktop-collections
 python3 linux/setup.py shortcuts on
 python3 linux/setup.py autostart on
-```
-
-Shortcut registration and startup at login are separate opt-ins. The default switcher shortcut is **Meta+Tab**. KDE retains its own **Alt+Tab** binding. The collection shortcuts use **Ctrl+Meta** with **F5/F6** for previous/next, **Home** for Restore, **Up** for Settings, and **1–9, 0** for direct selection. A conflicting KDE binding (such as KWin's default `Meta+Tab` or `Ctrl+Meta+Up`) is reported inline rather than overwritten and can be freed in Plasma's Shortcuts settings or rebound in Desktop Collections.
-
-Optional handler groups can be enabled individually after configuring routing targets in **Links**.
-
-```bash
 python3 linux/setup.py links-enable web editor application
 ```
 
-The setup command records the prior KDE MIME associations for the selected schemes. It restores each saved entry when its managed value is still present in the KDE MIME file. Remove the executable, autostart entry, app shortcuts and installed handlers with the last command below. Settings and usage remain in `${XDG_CONFIG_HOME:-~/.config}/desktop-collections`.
+Upgrading from an older hybrid Qt/GPUI installation automatically replaces the installed launcher with the single pure-Rust binary and removes obsolete `desktop-collections-qt`, `desktop-collections-gpui`, and `desktop-collections-platform` binaries while keeping `~/.config/desktop-collections/` intact.
 
-```bash
+To revert link handlers or uninstall completely (preserving local settings in `${XDG_CONFIG_HOME:-~/.config}/desktop-collections`):
+
+```sh
 python3 linux/setup.py links-disable
 python3 linux/setup.py shortcuts off
 python3 linux/setup.py autostart off
@@ -78,52 +69,53 @@ python3 linux/setup.py uninstall
 
 | Input | Result |
 | --- | --- |
-| Global switcher shortcut | Open on the selected collection, or advance through its items |
-| Tab, Shift+Tab, Left, Right, wheel | Step through the focused row |
-| Up and Down | Browse collections |
-| Alt and Alt+1–9, 0 | Enter the separate Quick Access row or select an item in it |
-| Ctrl | Return from Quick Access |
-| 1–9, 0 | Select items 1 through 10 |
-| Letters and Backspace | Filter and edit the ranked search |
-| Enter or click | Focus the selected window or launch its desktop entry |
-| Esc or click outside | Dismiss and restore prior focus when the window is still available |
-| Ctrl+M and Ctrl+P | Move the selected window to the indicated desktop or pin it to All Desktops |
+| Global switcher shortcut (`Meta+Tab` default) | Open on the active collection, or advance through its items |
+| `Tab`, `Shift+Tab`, `Left`, `Right`, wheel | Step through the focused row |
+| `Up` and `Down` | Browse collections |
+| `Alt` and `Alt+1–9, 0` | Enter the separate Quick Access row or select an item in it |
+| `Ctrl` | Return from Quick Access |
+| `1–9, 0` | Select items 1 through 10 |
+| Letters and `Backspace` | Filter and edit the ranked search |
+| `Enter` or click | Focus the selected window or launch its desktop entry |
+| `Esc` or click outside (including secondary displays) | Dismiss and restore prior focus when the window is still available |
+| `Ctrl+M` and `Ctrl+P` | Move the selected window to the indicated desktop or pin it to All Desktops |
 
-## Observed parity
+## Interface coverage
 
-| Workflow | Fedora KDE result |
+| Surface | Linux behavior |
 | --- | --- |
-| Collections and desktop switching | Named, ordered collections with previous, next, direct and restore actions. Changed from shared to independent and back in one running app, with KWin confirming both output assignments. Also verified Settings rename and persistence, shortcut navigation and Restore after manual drift. The independent mode uses KWin's desktop pool across outputs. |
-| Rows, Quick Access and assignments | Active and neighboring collections, independent Quick Access, hidden, merged and separate row modes, Search Only, blocklist, display labels, grouping and unassigned windows. Open Search Only windows appear where present. Duplicates shared with Quick Access use a visual marker. |
-| Input and focus | Repeated global shortcut, Tab and Shift+Tab, arrows, numeric and Quick Access navigation, typed search, Enter, click, wheel and Escape. Pointer movement gates hover. An outside click on the second output dismissed the switcher and restored the original UUID. Native Alt+Tab separately changed focus. A compositor focus change closed the overlay, and Alt+2 selected the second Quick Access item. |
-| Search and identity | Prefix, word-prefix, substring and subsequence ranking with case and diacritic folding. Search preserves the collection target and exact live window UUID. The test switched to Research and activated the second of two equal-title windows from one Wayland process. An XWayland target also activated on its exact desktop. Closing a highlighted window left Enter inert until a fresh selection was made. |
-| Applications and profiles | KService indexes desktop-entry IDs and unique startup/window identities. Profile launchers can have distinct desktop entries and declare an unambiguous app ID or StartupWMClass. Settings also accepts an explicit window-identity override. Shared ambiguous aliases remain unresolved. Window grouping exposes distinct live UUIDs. |
-| Window per Collection | Reuses a matching live window. Otherwise it launches the entry or a declared New Window desktop action. A test created a second UUID while retaining the original window on Review. The launcher can supply application-specific startup flags. KDE can only confirm placement after a window maps. The app reports an unconfirmed placement if the launcher reuses an existing window or never maps a matching one. |
-| Placement and All Desktops | KWin confirmed moving a native window and an XWayland window between desktops. Explicit pin/unpin also worked. The configured All Desktops display policy shows the app across collections, and the placement text follows the actual KWin state. KWin v21 supplied window geometry for output inference and desktop movement within that output. Sending an existing window to another output needs a newer protocol or compositor integration. |
-| Activities | Each window's activity membership is evaluated against the current KActivities ID. A window assigned to the alternate activity stayed excluded until that activity was activated. The same XWayland UUID then received focus. Collections manage desktops within the active activity. |
-| Local activity and sizing | Salted, bounded per-app selection counts, per-app removal, clear-all and opt-out. Usage and layout ranges control icon sizing. Qt Quick uses logical dimensions and the actual compositor scale. |
-| Web links | Collection overrides, browser-family selection, fallback selection and explicit MIME enable/restore. KDE dispatched a synthetic HTTPS URL to the configured browser entry. |
-| Editor links | KDE dispatched a file URI to a configured VSCodium-style entry and rewrote its scheme. A second collection selected a separate editor entry for a settings URI. Sanitization accepts file, settings and Remote SSH forms. |
-| Application links | Allowlisted desktop-entry routes accept an optional collection and a validated absolute URL. An HTTPS payload reached the exact allowlisted launcher in the test. KDE desktop entries and their applications control delivery within a running process, including which window consumes a URL. |
-| Platform-specific settings | The port uses native KDE desktop controls and per-user XDG configuration. The Swift app's Parall markers, Mission Control automation, private Spaces diagnostics, and macOS settings import are specific to the Swift implementation. |
+| Collection switcher | Centered active row with quieter neighbors, optional Quick Access and connecting lines, themed icons, keyboard positions, compact desktop/output codes, hover feedback with tooltips, and selected window context. Red marks remote placement or cross-collection results; green marks local windows with another usual assignment; blue marks running Quick Access apps. |
+| Workspace · Collections | Add, remove, double-click inline rename (or `✎`), reorder, apply, cycle, and restore collections. Native KWin virtual desktop automation (`Refresh Displays`, `Reset Desktop Assignments`, `Match Virtual Desktops`) in both shared and independent-output modes. Full text editing with selection, clipboard, word navigation, and undo/redo. |
+| Workspace · App Switcher | Running and installed app grids, multi-app batch assignment, Quick Access, Search Only, named collection membership, Window per Collection, All Desktops, hidden apps, and app inspector (display name, window identity match, desktop-entry New Window action). |
+| Workspace · Activity | Salted local tracking, total and last activation, accent-colored app usage bars, seven-day chart with hover tooltips, per-app clear, and clear-all. |
+| Preferences · General | Per-user login startup, live System/Light/Dark appearance, Automatically Manage Virtual Desktops, navigation & window policies, Quick Access display mode, Fit-to-Space and Usage-Based size ranges with live previews, background-mode toggle, Restart, explicit Quit (`Ctrl+Q`), and option reset. |
+| Preferences · Shortcuts | Record, manual `Type…` entry with canonical `Meta+Ctrl+…` normalization, reset, clear, inline KDE conflict callout with explicit opt-in Reassign, and one-click access to Plasma Keyboard Settings. Defaults: `Meta+Tab` (switcher) and `Meta+Ctrl+Up` (Open Settings toggle). |
+| Preferences · Link Routing | Explicit reversible MIME handler setup for web (`http`/`https`), editors (`vscode`/`vscodium`/`cursor`), and allowlisted `desktop-collections://` application links, plus payload sanitization policy. |
+| Advanced · Space Diagnostics | Live KWin protocol readiness, activity, active window, exact window UUIDs, virtual desktops, display logical geometry and fractional scales, filters, copy, and KDE Virtual Desktops panel shortcut. |
 
-## Hardware verification
+## Verification & performance
 
-The host reported Fedora 45 x86_64, Plasma/KWin 6.8.4, Qt 6.11.2, Frameworks 6.32, Global Shortcuts portal v2, and SELinux enforcing. The production session was locked and KWin reported zero active outputs during the read-only check. Its compositor reported EGL/OpenGL ES on the RTX 3070 Ti with NVIDIA 620.73.04. A Radeon 610M using amdgpu was also present.
+Verified on Fedora 45 (`x86_64`), KDE Plasma / KWin `6.8.4`, NVIDIA RTX 3070 Ti (Vulkan), SELinux enforcing, in a disposable dual-output KWin Wayland session (`Virtual-0` at `1800 × 1125` 1× and `Virtual-1` at `1440 × 900` 1.25×) with synthetic native Wayland apps, isolated XDG directories, and a private session bus:
 
-GUI acceptance ran on that workstation in a private KWin Wayland session with XWayland, disposable XDG paths, and synthetic windows. The outputs were 60 Hz. `Virtual-0` was 1800 × 1125 logical pixels at 1×. `Virtual-1` was 1440 × 900 logical pixels at 1.25×. KWin and the app's OpenGL Qt Quick scene graph both reported the RTX 3070 Ti. The port recreated the native layer surface when changing outputs and confirmed the expected device-pixel ratios after the switch. [Preview from the private session](linux-switcher-preview.png).
+- **Dynamic runtime dependencies (`ldd`)**: `libc`, `libm`, `libgcc_s`, `libxkbcommon` only (zero Qt, QML, KF6, LayerShellQt, or `libstdc++`).
+- **Wayland protocol verification**: All request and event wire opcodes in `linux/protocols/*.xml` verified 100% identical against system Plasma Wayland protocol definitions (`plasma-window-management` v21, `plasma-virtual-desktop` v4, `kde-output-device-v2` v26).
+- **Verified workflows**: Single-instance D-Bus service (`/DesktopCollections`, `/StatusNotifierItem`, `/MenuBar`), CLI forwarding (5.2 ms), KGlobalAccel registration & release, live `kdeglobals` theme/icon reload, independent outputs (`PerOutputVirtualDesktops=true`), 1× and 1.25× switcher rendering, exact cross-desktop UUID window focus, app launch → KWin map → focus, allowlisted `desktop-collections://` and `vscode://` → `vscodium://` link routing, atomic `0600` persistence, and clean `--quit` D-Bus release.
 
-| Measure | Observed |
-| --- | --- |
-| First frame from shortcut receipt | 119.1 ms with a fresh shader cache. Eleven warm opens measured 4.8–18.7 ms, with 5.6 ms median. |
-| Key to highlight frame | Across 86 interaction samples, median 1.0 ms and 95th percentile 1.4 ms. |
-| Frame pacing | During 60 alternating arrow events at about 60 Hz, the 59 inter-frame intervals had a 16.75 ms median and 17.71 ms 95th percentile. |
-| Existing window activation | 15.4 ms from Enter to confirmed remote Wayland activation and 2.9 ms to the XWayland focus case. The KWin focus acknowledgment took about 1.6 ms in each. |
-| Launch and placement | A new synthetic collection window was observed and focused in 117.7 ms. |
-| Idle after closing overlay | Zero CPU ticks over 15 seconds at 100 ticks/sec. 314 MiB RSS and 157 MiB proportional set size with the Qt/NVIDIA graphics context retained. |
+| Metric (Fedora 45 / KWin 6.8.4 / RTX 3070 Ti Vulkan) | Pure Rust + GPUI 0.3.0 | Previous Hybrid (GPUI + Qt Companion) | Previous Qt Edition |
+| --- | ---: | ---: | ---: |
+| Warm 1× switcher `first_frame_us`, median / p95 (20 opens) | **0.73 / 0.88 ms** (0.64 ms min) | 1.72 / 2.00 ms | 5.01 / 5.53 ms |
+| Warm 1.25× switcher `first_frame_us`, median / p95 (20 opens) | **0.82 / 0.90 ms** (0.66 ms min) | 1.81 / 2.20 ms | 5.01 / 5.53 ms |
+| First daemon switcher open `first_frame_us` (1×) | **2.80 ms** | 6.88 ms | 66.76 ms |
+| Switcher advance `highlight_us`, median / p95 | **0.49 / 0.63 ms** | 0.77 / 2.50 ms | 12.37 / 14.72 ms |
+| Exact cross-desktop Wayland window focus, median | **1.43 ms** | 1.95 ms | 14.97 ms |
+| Process-cold `--switcher` startup, median | **241.0 ms** | 247.8 ms | 391.6 ms |
+| Steady-state `Private_Dirty` memory (after 20 opens + Settings) | **46.1 MiB** | 53.6 MiB | 97.2 MiB |
+| Release executable footprint | **30 MiB (single binary)** | 28 + 1.4 MiB (2 binaries) | 1.2 MiB (+ Qt/KF6) |
 
-Per-user install and uninstall were exercised with disposable XDG paths. The test confirmed the switcher key was released, KDE's Alt+Tab remained registered, a later HTTPS-handler choice survived rollback, and the saved collections and usage were retained.
+An unlocked physical-output pass and an interactive screen-reader pass remain open; the switcher and Settings expose accessible roles, names, selection, and toggle states via AccessKit.
 
-Frame measurements use Qt Quick `frameSwapped` and activation uses the compositor's active-state event. These measurements reflect the private compositor and display configuration. Physical-output validation, the live shortcut while the workstation is unlocked, and an interactive screen reader pass remain to be checked. The isolated accessibility bus could not start. The implementation supplies accessible names, selection states and keyboard actions.
+### Preview captures
 
-The Linux QtTest suite exercises identity, row membership, ranked search, stale window selection, desktop/output mapping, navigation, URL validation and local usage. The 141-test Swift gate and signed macOS bundle verification are the supplied reference baseline. Run the Linux build and CTest commands above to repeat the portable regressions. Use `--metrics` for local timing output and `--capture-overlay PATH` with disposable windows to capture the overlay alone.
+- [Collection overlay](previews/overlay-collection.png) · [Quick Access over a test window](previews/overlay-quick.png) · [Cross-collection search](previews/overlay-search.png) · [Light appearance](previews/overlay-light.png) · [1.25× output](previews/overlay-fractional.png)
+- [Collections](previews/settings-collections.png) · [App Switcher](previews/settings-apps.png) · [Window assignment grids](previews/settings-app-grids.png) · [Activity](previews/settings-activity.png)
+- [General](previews/settings-general.png) · [Live icon sizing](previews/settings-sizing.png) · [Shortcuts](previews/settings-shortcuts.png) · [Link Routing](previews/settings-links.png) · [Space Diagnostics](previews/settings-diagnostics.png)

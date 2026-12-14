@@ -43,4 +43,4 @@ xcuserdata/
 *.app
 
 # Local Rust builds
-/linux/gpui/target/
+/linux/target/

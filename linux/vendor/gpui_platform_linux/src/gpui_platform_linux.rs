@@ -1,0 +1,9 @@
+#![cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod linux;
+
+pub use linux::{current_platform, linux_platform};
+#[cfg(feature = "wayland")]
+pub use linux::{
+    wayland_activate_toplevel_with_token, wayland_request_activation_token,
+    wayland_shortcuts_inhibited,
+};

@@ -1,0 +1,3695 @@
+//! Single-process pure-Rust controller replacing the Qt/C++ companion and stdio JSON pipe.
+use super::dbus_service::{self, ServiceEvent};
+use super::desktop_entries::{self, DesktopCatalog};
+use super::kwin::{self, KWinEvent, KWinHandle, KWinSnapshot, ScreenInfo};
+use super::links::{editor_scheme, is_browser, route_link};
+use super::model::{
+    self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
+    Item, Preferences as ModelPreferences, QUICK_ROW, QuickMode, Selection, SwitcherModel,
+    Workspace, build_model, collection_index, desktop_targets, find_collection, inventory,
+    local_window, matching_collection, plan_desktop_reconciliation,
+    reset_collection_desktop_assignments, resolve_activation, target_desktop, usage_scale,
+};
+use super::preferences::{
+    self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
+};
+use super::shortcuts::{ShortcutEvent, ShortcutsManager};
+use crate::platform::{
+    self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
+    Count, Diagnostics, DiagnosticsWindow, Event, Link, OptionValue, Options, Output,
+    OverlayUpdate, Preferences as UiPreferences, Row, Rule, Setup, Shortcut, ShortcutResult, Tile,
+    UiCommand, Usage as UiUsage, monotonic_micros,
+};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+const SWITCH_TIMEOUT: Duration = Duration::from_millis(900);
+const FOCUS_TIMEOUT: Duration = Duration::from_millis(280);
+const LAUNCH_TIMEOUT: Duration = Duration::from_millis(8000);
+const TOKEN_TIMEOUT: Duration = Duration::from_millis(180);
+const RECONCILE_TIMEOUT: Duration = Duration::from_millis(2500);
+const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
+const WANT_SWITCHER_TIMEOUT: Duration = Duration::from_millis(2000);
+const PREFS_SAVE_DEBOUNCE: Duration = Duration::from_millis(200);
+const USAGE_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+const SETTINGS_EMIT_DEBOUNCE: Duration = Duration::from_millis(24);
+
+/// Standalone `--disable-shortcuts` when no primary daemon is running.
+pub fn run_standalone_disable_shortcuts() -> Result<(), String> {
+    let dir = preferences::config_dir();
+    let settings = read_json(&dir.join("settings.json"));
+    let mut prefs = parse_preferences(&settings.object);
+    prefs.shortcuts_enabled = false;
+    let (tx, _rx) = async_channel::bounded(8);
+    let shortcuts = ShortcutsManager::new(tx);
+    shortcuts.disable();
+    if settings.error.is_empty() {
+        preferences::write_json_atomic(&dir, "settings.json", &preferences_json(&prefs))?;
+    }
+    Ok(())
+}
+
+pub struct ControllerHandle {
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl ControllerHandle {
+    pub fn join(mut self) {
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+pub fn spawn_controller(
+    args: Arguments,
+    startup_token: String,
+    ui_cmd_rx: async_channel::Receiver<UiCommand>,
+    ui_events_tx: async_channel::Sender<Event>,
+    dbus_events_rx: async_channel::Receiver<ServiceEvent>,
+) -> Result<ControllerHandle, String> {
+    let (kwin_tx, kwin_rx) = async_channel::bounded::<KWinEvent>(64);
+    let kwin = kwin::spawn_kwin(kwin_tx)?;
+
+    let (shortcut_tx, shortcut_rx) = async_channel::bounded::<ShortcutEvent>(32);
+    let shortcuts = ShortcutsManager::new(shortcut_tx);
+
+    let (app_watch_tx, app_watch_rx) = async_channel::bounded::<()>(4);
+    desktop_entries::spawn_application_watcher(app_watch_tx);
+
+    let (file_err_tx, file_err_rx) = async_channel::bounded::<String>(8);
+    let dir = preferences::config_dir();
+    let files = LocalFiles::new(dir.clone(), file_err_tx);
+
+    let handle = thread::Builder::new()
+        .name("dc-controller".to_string())
+        .spawn(move || {
+            smol::block_on(async move {
+                let mut ctrl = Controller::new(
+                    dir,
+                    files,
+                    kwin,
+                    shortcuts,
+                    args,
+                    startup_token,
+                    ui_events_tx,
+                );
+                ctrl.run(
+                    ui_cmd_rx,
+                    kwin_rx,
+                    dbus_events_rx,
+                    shortcut_rx,
+                    app_watch_rx,
+                    file_err_rx,
+                )
+                .await;
+            });
+        })
+        .map_err(|e| format!("Could not spawn controller thread: {e}"))?;
+
+    Ok(ControllerHandle {
+        thread: Some(handle),
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Token = 0,
+    Preparing = 1,
+    Desktops = 2,
+    Focus = 3,
+    Launch = 4,
+    MoveNew = 5,
+    Move = 6,
+    Pin = 7,
+}
+
+struct Operation {
+    serial: u64,
+    phase: Phase,
+    item: Item,
+    kind: ActivationKind,
+    collection: String,
+    target_window: String,
+    target_desktop: String,
+    label: String,
+    launch_action: String,
+    url: String,
+    token: String,
+    desktops: HashMap<String, String>,
+    before_launch: HashSet<String>,
+    launch_origin: String,
+    launch_pid: u32,
+    job_finished: bool,
+    follow_focus: bool,
+    browsing: bool,
+    link: bool,
+    adjusted: bool,
+    focus_retried: bool,
+    started: i64,
+    focus_started: i64,
+}
+
+struct DesktopReconcile {
+    target_count: usize,
+    added: usize,
+    removed: usize,
+    reset_assignments: bool,
+    added_collection_id: String,
+    before_desktop_ids: HashSet<String>,
+}
+
+enum AfterClose {
+    Restore {
+        origin: Option<model::WindowInfo>,
+        desktops: HashMap<String, String>,
+        collection: String,
+        activity: String,
+    },
+    ProcessLinks,
+    SendDesktops(u64),
+}
+
+enum SetupOutcome {
+    Status(Setup),
+    Error(String),
+    Refresh,
+}
+
+enum CtrlMsg {
+    Ui(UiCommand),
+    UiClosed,
+    KWin(KWinEvent),
+    Service(ServiceEvent),
+    Shortcut(ShortcutEvent),
+    AppsDirty,
+    CatalogScanned(DesktopCatalog),
+    Launched {
+        serial: u64,
+        result: Result<u32, String>,
+    },
+    SetupFinished(SetupOutcome),
+    FileError(String),
+    Tick,
+}
+
+struct Controller {
+    config_dir: PathBuf,
+    files: LocalFiles,
+    prefs: ModelPreferences,
+    usage: ModelUsage,
+    kwin: KWinHandle,
+    kwin_snapshot: KWinSnapshot,
+    catalog: DesktopCatalog,
+    apps_ready: bool,
+    shortcuts: ShortcutsManager,
+    work: Workspace,
+    running: Inventory,
+    model: SwitcherModel,
+    selected: Selection,
+
+    ui_tx: async_channel::Sender<Event>,
+    catalog_tx: async_channel::Sender<DesktopCatalog>,
+    catalog_rx: async_channel::Receiver<DesktopCatalog>,
+    launch_tx: async_channel::Sender<(u64, Result<u32, String>)>,
+    launch_rx: async_channel::Receiver<(u64, Result<u32, String>)>,
+    setup_tx: async_channel::Sender<SetupOutcome>,
+    setup_rx: async_channel::Receiver<SetupOutcome>,
+
+    args: Arguments,
+    startup_token: String,
+    setup_path: Option<PathBuf>,
+    setup_running: bool,
+    metrics: bool,
+
+    // Appearance state
+    system_dark: bool,
+    icon_theme: String,
+    last_dark: bool,
+    last_theme: String,
+
+    // Presentation / overlay state
+    overlay_output: Option<ScreenInfo>,
+    visible: bool,
+    focused: bool,
+    awaiting_close: bool,
+    after_close: Vec<AfterClose>,
+    want_switcher: bool,
+    warmup_pending: bool,
+    ready_observed: bool,
+    settings_open: bool,
+    settings_ready: bool,
+    settings_request: i64,
+    settings_focus_until: i64,
+    alt: bool,
+    control: bool,
+    wheel: i32,
+    last_opened: i64,
+    input_started: i64,
+    highlight_started: i64,
+
+    // Operations & queues
+    operation: Option<Operation>,
+    operation_serial: u64,
+    desktop_reconcile: Option<DesktopReconcile>,
+    previous: Option<model::WindowInfo>,
+    previous_desktops: HashMap<String, String>,
+    previous_collection: String,
+    previous_activity: String,
+    message: String,
+    settings_error: String,
+    usage_error: String,
+    queued_links: VecDeque<String>,
+    shutting_down: bool,
+
+    // Deadlines (all zero-polling via smol::Timer)
+    operation_deadline: Option<Instant>,
+    reconcile_deadline: Option<Instant>,
+    prefs_save_deadline: Option<Instant>,
+    usage_save_deadline: Option<Instant>,
+    settings_emit_deadline: Option<Instant>,
+    focus_watchdog_deadline: Option<(Instant, i64)>,
+    close_barrier_deadline: Option<(Instant, i64)>,
+    want_switcher_deadline: Option<Instant>,
+}
+
+impl Controller {
+    fn new(
+        config_dir: PathBuf,
+        files: LocalFiles,
+        kwin: KWinHandle,
+        shortcuts: ShortcutsManager,
+        args: Arguments,
+        startup_token: String,
+        ui_tx: async_channel::Sender<Event>,
+    ) -> Self {
+        let settings = read_json(&config_dir.join("settings.json"));
+        let statistics = read_json(&config_dir.join("usage.json"));
+        let prefs = parse_preferences(&settings.object);
+        let mut usage = ModelUsage::default();
+        usage.load(&statistics.object);
+        let settings_error = settings.error;
+        let usage_error = statistics.error;
+        let message = if !settings_error.is_empty() {
+            settings_error.clone()
+        } else {
+            usage_error.clone()
+        };
+
+        let theme_info = dbus_service::read_kdeglobals_theme();
+        let system_dark = theme_info.dark.unwrap_or(true);
+        let icon_theme = theme_info.icon_theme;
+        let last_dark = effective_dark(prefs.appearance, system_dark);
+        let last_theme = icon_theme.clone();
+        let setup_path = args.setup.clone();
+        let metrics = args.metrics;
+        let warmup_pending =
+            args.daemon && !args.switcher && !args.settings && args.route.is_none();
+
+        let (catalog_tx, catalog_rx) = async_channel::bounded(4);
+        let (launch_tx, launch_rx) = async_channel::bounded(16);
+        let (setup_tx, setup_rx) = async_channel::bounded(4);
+
+        Self {
+            config_dir,
+            files,
+            prefs,
+            usage,
+            kwin,
+            kwin_snapshot: KWinSnapshot::default(),
+            catalog: DesktopCatalog::default(),
+            apps_ready: false,
+            shortcuts,
+            work: Workspace::default(),
+            running: Inventory::default(),
+            model: SwitcherModel::default(),
+            selected: Selection::default(),
+            ui_tx,
+            catalog_tx,
+            catalog_rx,
+            launch_tx,
+            launch_rx,
+            setup_tx,
+            setup_rx,
+            args,
+            startup_token,
+            setup_path,
+            setup_running: false,
+            metrics,
+            system_dark,
+            icon_theme,
+            last_dark,
+            last_theme,
+            overlay_output: None,
+            visible: false,
+            focused: false,
+            awaiting_close: false,
+            after_close: Vec::new(),
+            want_switcher: false,
+            warmup_pending,
+            ready_observed: false,
+            settings_open: false,
+            settings_ready: false,
+            settings_request: 0,
+            settings_focus_until: 0,
+            alt: false,
+            control: false,
+            wheel: 0,
+            last_opened: 0,
+            input_started: 0,
+            highlight_started: 0,
+            operation: None,
+            operation_serial: 0,
+            desktop_reconcile: None,
+            previous: None,
+            previous_desktops: HashMap::new(),
+            previous_collection: String::new(),
+            previous_activity: String::new(),
+            message,
+            settings_error,
+            usage_error,
+            queued_links: VecDeque::new(),
+            shutting_down: false,
+            operation_deadline: None,
+            reconcile_deadline: None,
+            prefs_save_deadline: None,
+            usage_save_deadline: None,
+            settings_emit_deadline: None,
+            focus_watchdog_deadline: None,
+            close_barrier_deadline: None,
+            want_switcher_deadline: None,
+        }
+    }
+
+    async fn run(
+        &mut self,
+        ui_cmd_rx: async_channel::Receiver<UiCommand>,
+        kwin_rx: async_channel::Receiver<KWinEvent>,
+        dbus_rx: async_channel::Receiver<ServiceEvent>,
+        shortcut_rx: async_channel::Receiver<ShortcutEvent>,
+        app_watch_rx: async_channel::Receiver<()>,
+        file_err_rx: async_channel::Receiver<String>,
+    ) {
+        // 1. Greet UI immediately so it knows palette, icon theme, and setup availability
+        self.emit(Event::Hello {
+            theme: self.last_theme.clone(),
+            dark: self.last_dark,
+            setup: self.setup_path.is_some(),
+        });
+
+        // 2. Start initial async .desktop application scan immediately
+        self.spawn_catalog_scan();
+
+        // 3. Apply initial shortcut state or explicit CLI flags
+        if self.args.enable_shortcuts || self.args.disable_shortcuts {
+            let enable = self.args.enable_shortcuts && !self.args.disable_shortcuts;
+            self.enable_shortcuts(enable).await;
+        } else if self.prefs.shortcuts_enabled {
+            let ok = self.shortcuts.enable_async(&self.prefs).await;
+            let err = self.shortcuts.last_error();
+            if !ok || !err.is_empty() {
+                self.set_notice(err);
+            }
+            self.schedule_settings();
+        }
+
+        // 4. Dispatch initial startup action
+        let startup_token = std::mem::take(&mut self.startup_token);
+        if self.args.settings {
+            self.show_settings_with_token(&startup_token);
+        }
+        if self.args.switcher {
+            self.show_switcher();
+        }
+        if let Some(url) = self.args.route.clone() {
+            self.route(&url);
+        }
+
+        // 5. Main reactive loop
+        while !self.shutting_down {
+            // Drain ready messages in priority order before blocking
+            if let Ok(cmd) = ui_cmd_rx.try_recv() {
+                self.handle_ui_command(cmd).await;
+                continue;
+            }
+            if let Ok(ev) = kwin_rx.try_recv() {
+                self.handle_kwin_event(ev);
+                continue;
+            }
+            if let Ok(ev) = shortcut_rx.try_recv() {
+                self.handle_shortcut_event(ev);
+                continue;
+            }
+            if let Ok(ev) = dbus_rx.try_recv() {
+                self.handle_service_event(ev).await;
+                continue;
+            }
+            if let Ok(catalog) = self.catalog_rx.try_recv() {
+                self.catalog = catalog;
+                self.apps_ready = true;
+                self.rebuild();
+                continue;
+            }
+            if let Ok((serial, result)) = self.launch_rx.try_recv() {
+                self.handle_launch_result(serial, result);
+                continue;
+            }
+            if let Ok(outcome) = self.setup_rx.try_recv() {
+                self.handle_setup_outcome(outcome);
+                continue;
+            }
+            if app_watch_rx.try_recv().is_ok() {
+                self.spawn_catalog_scan();
+                continue;
+            }
+            if let Ok(err) = file_err_rx.try_recv() {
+                self.set_notice(err);
+                continue;
+            }
+
+            if self.process_due_timers() {
+                continue;
+            }
+
+            let next_deadline = self.earliest_deadline();
+            let msg = next_message(
+                &ui_cmd_rx,
+                &kwin_rx,
+                &dbus_rx,
+                &shortcut_rx,
+                &app_watch_rx,
+                &self.catalog_rx,
+                &self.launch_rx,
+                &self.setup_rx,
+                &file_err_rx,
+                next_deadline,
+            )
+            .await;
+
+            match msg {
+                CtrlMsg::Ui(cmd) => self.handle_ui_command(cmd).await,
+                CtrlMsg::UiClosed => self.shutting_down = true,
+                CtrlMsg::KWin(ev) => self.handle_kwin_event(ev),
+                CtrlMsg::Service(ev) => self.handle_service_event(ev).await,
+                CtrlMsg::Shortcut(ev) => self.handle_shortcut_event(ev),
+                CtrlMsg::AppsDirty => self.spawn_catalog_scan(),
+                CtrlMsg::CatalogScanned(catalog) => {
+                    self.catalog = catalog;
+                    self.apps_ready = true;
+                    self.rebuild();
+                }
+                CtrlMsg::Launched { serial, result } => self.handle_launch_result(serial, result),
+                CtrlMsg::SetupFinished(outcome) => self.handle_setup_outcome(outcome),
+                CtrlMsg::FileError(err) => self.set_notice(err),
+                CtrlMsg::Tick => {
+                    self.process_due_timers();
+                }
+            }
+        }
+
+        self.shutdown().await;
+    }
+
+    async fn shutdown(&mut self) {
+        if self.visible {
+            self.visible = false;
+            self.kwin.clear_click_shields();
+        }
+        if self.prefs_save_deadline.take().is_some() {
+            self.save_preferences_sync();
+        }
+        if self.usage_save_deadline.take().is_some() {
+            self.save_usage_sync();
+        }
+        self.shortcuts.shutdown_inactive_async().await;
+        self.kwin.shutdown();
+    }
+
+    fn emit(&self, event: Event) {
+        let _ = self.ui_tx.try_send(event);
+    }
+
+    fn ready(&self) -> bool {
+        self.kwin_snapshot.ready && self.apps_ready && !self.work.visible_desktops.is_empty()
+    }
+
+    fn can_present(&self) -> bool {
+        self.ready() && !self.kwin_snapshot.locked
+    }
+
+    fn spawn_catalog_scan(&self) {
+        let tx = self.catalog_tx.clone();
+        thread::Builder::new()
+            .name("dc-app-scan".to_string())
+            .spawn(move || {
+                let catalog = DesktopCatalog::scan();
+                let _ = tx.send_blocking(catalog);
+            })
+            .ok();
+    }
+
+    fn earliest_deadline(&self) -> Option<Instant> {
+        let mut earliest: Option<Instant> = None;
+        let mut consider = |d: Option<Instant>| {
+            if let Some(t) = d {
+                earliest = Some(match earliest {
+                    Some(prev) => prev.min(t),
+                    None => t,
+                });
+            }
+        };
+        consider(self.operation_deadline);
+        consider(self.reconcile_deadline);
+        consider(self.prefs_save_deadline);
+        consider(self.usage_save_deadline);
+        consider(self.settings_emit_deadline);
+        consider(self.focus_watchdog_deadline.map(|(t, _)| t));
+        consider(self.close_barrier_deadline.map(|(t, _)| t));
+        consider(self.want_switcher_deadline);
+        earliest
+    }
+
+    fn process_due_timers(&mut self) -> bool {
+        let now = Instant::now();
+        let mut ran = false;
+
+        if self.prefs_save_deadline.is_some_and(|d| d <= now) {
+            self.prefs_save_deadline = None;
+            self.save_preferences();
+            ran = true;
+        }
+        if self.usage_save_deadline.is_some_and(|d| d <= now) {
+            self.usage_save_deadline = None;
+            self.save_usage();
+            ran = true;
+        }
+        if self.settings_emit_deadline.is_some_and(|d| d <= now) {
+            self.settings_emit_deadline = None;
+            if self.settings_open {
+                let state = self.settings_state();
+                self.emit(Event::Settings(Box::new(state)));
+            }
+            ran = true;
+        }
+        if let Some((d, opened)) = self.focus_watchdog_deadline
+            && d <= now
+        {
+            self.focus_watchdog_deadline = None;
+            if self.visible && self.last_opened == opened && !self.focused {
+                self.cancel(false);
+                self.set_notice("KWin did not give the switcher keyboard focus.");
+            }
+            ran = true;
+        }
+        if let Some((d, session)) = self.close_barrier_deadline
+            && d <= now
+        {
+            self.close_barrier_deadline = None;
+            if self.awaiting_close && session == self.last_opened {
+                self.after_close.clear();
+                self.awaiting_close = false;
+                self.set_notice("The switcher did not confirm that its surface closed.");
+            }
+            ran = true;
+        }
+        if self.want_switcher_deadline.is_some_and(|d| d <= now) {
+            self.want_switcher_deadline = None;
+            if self.want_switcher {
+                self.want_switcher = false;
+                self.set_notice("Waiting for KWin Wayland and an active output.");
+                self.show_settings_with_token("");
+            }
+            ran = true;
+        }
+        if self.operation_deadline.is_some_and(|d| d <= now) {
+            self.operation_deadline = None;
+            self.timed_out();
+            ran = true;
+        }
+        if self.reconcile_deadline.is_some_and(|d| d <= now) {
+            self.reconcile_deadline = None;
+            self.finish_desktop_reconciliation(true);
+            ran = true;
+        }
+
+        ran
+    }
+
+    fn handle_kwin_event(&mut self, event: KWinEvent) {
+        match event {
+            KWinEvent::Snapshot(snapshot) => {
+                // Detect screen removal while overlay is open
+                if self.visible {
+                    let prev_names: HashSet<&str> = self
+                        .kwin_snapshot
+                        .screens
+                        .iter()
+                        .map(|s| s.name.as_str())
+                        .collect();
+                    let next_names: HashSet<&str> =
+                        snapshot.screens.iter().map(|s| s.name.as_str()).collect();
+                    if prev_names.iter().any(|name| !next_names.contains(name)) {
+                        self.cancel(false);
+                    }
+                }
+                self.kwin_snapshot = *snapshot;
+                self.work = self.kwin_snapshot.workspace.clone();
+                self.rebuild();
+            }
+            KWinEvent::ShieldClicked => {
+                if self.visible {
+                    self.cancel(true);
+                }
+            }
+            KWinEvent::Disconnected => {
+                if self.visible {
+                    self.cancel(false);
+                }
+                self.kwin_snapshot.connected = false;
+                self.kwin_snapshot.ready = false;
+                self.rebuild();
+            }
+        }
+    }
+
+    async fn handle_service_event(&mut self, event: ServiceEvent) {
+        match event {
+            ServiceEvent::OpenSwitcher => self.show_switcher(),
+            ServiceEvent::OpenSettings(token) => self.show_settings_with_token(&token),
+            ServiceEvent::EnableShortcuts(enabled) => self.enable_shortcuts(enabled).await,
+            ServiceEvent::RouteLink(url) => self.route(&url),
+            ServiceEvent::RestoreCollection => self.restore_collection(),
+            ServiceEvent::Quit => self.request_quit(),
+            ServiceEvent::SystemDarkChanged(dark) => {
+                self.system_dark = dark;
+                self.refresh_appearance();
+            }
+            ServiceEvent::IconThemeChanged(theme) => {
+                if !theme.is_empty() {
+                    self.icon_theme = theme;
+                    self.refresh_appearance();
+                }
+            }
+        }
+    }
+
+    fn handle_shortcut_event(&mut self, event: ShortcutEvent) {
+        match event {
+            ShortcutEvent::Triggered(id) => self.trigger_shortcut(&id),
+            ShortcutEvent::Changed => {
+                let err = self.shortcuts.last_error();
+                if !err.is_empty() {
+                    self.set_notice(err);
+                }
+                self.schedule_settings();
+            }
+        }
+    }
+
+    async fn handle_ui_command(&mut self, command: UiCommand) {
+        match command {
+            UiCommand::Closed { session } => self.presentation_closed(session),
+            UiCommand::Focus { session, active } => self.presentation_focus(session, active),
+            UiCommand::Key {
+                session,
+                key,
+                mods,
+                text,
+                received,
+                inhibited,
+            } => {
+                if self.visible && session == self.last_opened {
+                    let now = monotonic_micros();
+                    self.input_started = if received <= now && received > now - 2_000_000 {
+                        received
+                    } else {
+                        now
+                    };
+                    self.key_press(&key, mods, text.as_deref().unwrap_or(""), inhibited);
+                    self.input_started = 0;
+                }
+            }
+            UiCommand::Modifiers { session, mods } => {
+                if self.visible && session == self.last_opened {
+                    self.modifiers_changed(mods);
+                }
+            }
+            UiCommand::Wheel { session, delta } => {
+                if self.visible && session == self.last_opened {
+                    self.wheel_scroll(delta);
+                }
+            }
+            UiCommand::Cancel { session } => {
+                if self.visible && session == self.last_opened {
+                    self.cancel(true);
+                }
+            }
+            UiCommand::Pick {
+                session,
+                row,
+                token,
+                activate,
+            } => {
+                if self.visible && session == self.last_opened {
+                    self.pick(&row, &token, activate);
+                }
+            }
+            UiCommand::ChooseRow { session, row } => {
+                if self.visible && session == self.last_opened {
+                    self.choose_row(&row);
+                }
+            }
+            UiCommand::ActivationToken { serial, token } => {
+                if let Some(op) = &mut self.operation
+                    && op.serial == serial
+                    && op.phase == Phase::Token
+                {
+                    op.token = token.unwrap_or_default();
+                    self.send_desktops();
+                }
+            }
+            UiCommand::SettingsReady { request } => {
+                if self.settings_request != 0 && request == self.settings_request {
+                    self.settings_open = true;
+                    if !self.settings_ready {
+                        self.settings_ready = true;
+                        self.focus_settings_window();
+                        self.schedule_settings();
+                        self.run_setup(Vec::new());
+                    }
+                }
+            }
+            UiCommand::SettingsClosed { request } => {
+                if self.settings_request != 0 && request == self.settings_request {
+                    self.settings_open = false;
+                }
+            }
+            UiCommand::Quit => self.request_quit(),
+            UiCommand::RequestDiagnostics => {
+                let diag = self.diagnostics();
+                self.emit(Event::Diagnostics(diag));
+            }
+            UiCommand::RefreshApps => self.spawn_catalog_scan(),
+            UiCommand::CollectionAdd => self.add_collection(),
+            UiCommand::CollectionRemove { id } => self.remove_collection(&id),
+            UiCommand::CollectionReorder { id, offset } => self.reorder_collection(&id, offset),
+            UiCommand::CollectionEdit { id, field, value } => {
+                self.edit_collection(&id, &field, &value)
+            }
+            UiCommand::CollectionOutput {
+                id,
+                output,
+                desktop,
+            } => self.set_output_desktop(&id, &output, &desktop),
+            UiCommand::CollectionApply { id } => self.start_collection(&id, false),
+            UiCommand::CollectionStep { offset } => self.step_collection(offset),
+            UiCommand::CollectionRestore => self.restore_collection(),
+            UiCommand::CollectionRefreshDisplays => self.refresh_displays(),
+            UiCommand::CollectionResetAssignments => self.reset_desktop_assignments(),
+            UiCommand::CollectionEqualize => self.equalize_desktops(),
+            UiCommand::AppEdit { id, field, value } => self.edit_app(&id, &field, value),
+            UiCommand::AppAssign {
+                app,
+                collection,
+                on,
+            } => self.assign_app(&app, &collection, on),
+            UiCommand::AppAssignMany {
+                apps,
+                collections,
+                quick,
+                search_only,
+            } => self.assign_apps(&apps, &collections, quick, search_only),
+            UiCommand::SetOption { key, value } => self.set_option(&key, value),
+            UiCommand::ResetOptions => self.reset_options(),
+            UiCommand::ChangeShortcut { id, key, force } => {
+                self.change_shortcut(&id, &key, force).await;
+            }
+            UiCommand::EnableShortcuts { on } => self.enable_shortcuts(on).await,
+            UiCommand::ClearUsage { app } => self.clear_usage(&app),
+            UiCommand::RefreshUsage => self.schedule_settings(),
+            UiCommand::AddLink { app } => self.add_link(&app),
+            UiCommand::RemoveLink { id } => self.remove_link(&id),
+            UiCommand::OpenConfig => self.open_config_dir(),
+            UiCommand::OpenKcm { panel } => self.open_kcm(&panel),
+            UiCommand::Setup { feature, on } => self.handle_setup_command(&feature, on),
+        }
+    }
+
+    fn request_quit(&mut self) {
+        if !self.shutting_down {
+            self.shutting_down = true;
+            self.cancel(false);
+        }
+    }
+
+    fn refresh_appearance(&mut self) {
+        let dark = effective_dark(self.prefs.appearance, self.system_dark);
+        let theme = self.icon_theme.clone();
+        if dark != self.last_dark || theme != self.last_theme {
+            self.last_dark = dark;
+            self.last_theme.clone_from(&theme);
+            self.emit(Event::Appearance { dark, theme });
+        }
+    }
+
+    fn maybe_warmup(&mut self) {
+        if self.warmup_pending && self.can_present() && !self.visible && !self.settings_open {
+            self.warmup_pending = false;
+            let (width, height, scale) = self.warmup_screen_metrics();
+            let icons = self.warmup_icons();
+            self.emit(Event::Warmup {
+                icons,
+                width,
+                height,
+                scale,
+            });
+        }
+    }
+
+    fn warmup_screen_metrics(&self) -> (f32, f32, f32) {
+        let screen = self
+            .kwin_snapshot
+            .screen(&self.kwin_snapshot.primary_screen)
+            .or_else(|| self.kwin_snapshot.screens.first());
+        let Some(screen) = screen else {
+            return (0.0, 0.0, 1.0);
+        };
+        let scale = self
+            .work
+            .output_scales
+            .get(&screen.name)
+            .copied()
+            .unwrap_or(screen.scale);
+        let scale = if scale > 0.0 { scale as f32 } else { 1.0 };
+        (
+            screen.geometry.width as f32,
+            screen.geometry.height as f32,
+            scale,
+        )
+    }
+
+    fn warmup_icons(&self) -> Vec<String> {
+        let mut rows = self
+            .model
+            .visible_rows(&self.prefs.active, &self.prefs.active);
+        rows.retain(|r| r != &self.prefs.active);
+        rows.insert(0, self.prefs.active.clone());
+        let mut icons = Vec::new();
+        for row in rows {
+            for item in self.model.items(&row, &self.prefs.active, "") {
+                if !item.icon.is_empty() && !icons.contains(&item.icon) {
+                    icons.push(item.icon);
+                    if icons.len() == 32 {
+                        return icons;
+                    }
+                }
+            }
+        }
+        icons
+    }
+
+    fn rebuild(&mut self) {
+        if self.kwin_snapshot.locked {
+            if self.visible {
+                self.cancel(false);
+            }
+            self.operation = None;
+            self.operation_deadline = None;
+            if self.kwin_snapshot.ready {
+                self.queued_links.clear();
+            }
+        }
+
+        if self.prefs.collections.is_empty() && !self.work.desktops.is_empty() {
+            for desktop in &self.work.desktops {
+                self.prefs.collections.push(ModelCollection {
+                    id: new_id(),
+                    name: desktop.name.clone(),
+                    desktop: desktop.id.clone(),
+                    ..ModelCollection::default()
+                });
+            }
+            self.prefs.active = matching_collection(&self.prefs, &self.work);
+            self.schedule_prefs_save();
+        }
+        if find_collection(&self.prefs, &self.prefs.active).is_none() {
+            self.prefs.active = matching_collection(&self.prefs, &self.work);
+        }
+
+        self.continue_desktop_reconciliation();
+
+        self.running = inventory(
+            &self.catalog.apps,
+            &self.kwin_snapshot.windows,
+            &self.prefs,
+            &self.work,
+        );
+        self.model = build_model(&self.prefs, &self.work, &self.running);
+
+        if self.visible {
+            if self.model.row(&self.selected.base).is_none() {
+                self.selected.open(&self.model, &self.prefs.active);
+            } else {
+                self.selected.refresh(&self.model);
+            }
+            self.send_overlay(true);
+        }
+
+        self.schedule_settings();
+        self.maybe_warmup();
+        self.refresh_appearance();
+        self.continue_operation();
+
+        if self.settings_focus_until > monotonic_micros() {
+            self.focus_settings_window();
+        }
+
+        if self.ready() && !self.ready_observed {
+            self.ready_observed = true;
+            if self.metrics {
+                eprintln!(
+                    "dc ready windows {} outputs {}",
+                    self.running.windows.len(),
+                    self.work.visible_desktops.len()
+                );
+            }
+        }
+
+        if self.ready() && self.want_switcher {
+            self.want_switcher = false;
+            self.want_switcher_deadline = None;
+            self.show_switcher();
+        }
+        self.process_links();
+    }
+
+    fn focus_settings_window(&mut self) {
+        if self.kwin_snapshot.locked {
+            return;
+        }
+        let pid = std::process::id();
+        let now = monotonic_micros();
+        if self.settings_focus_until <= now {
+            self.settings_focus_until = now + 1_500_000;
+        }
+        if self.kwin_snapshot.settings_pids.contains(&pid) {
+            self.kwin.focus_settings_window(pid);
+            self.settings_focus_until = 0;
+        }
+    }
+
+    fn show_settings_with_token(&mut self, token: &str) {
+        if self.visible {
+            self.cancel(false);
+        }
+        self.settings_ready = false;
+        self.settings_request += 1;
+        let token = if token.is_empty() {
+            None
+        } else {
+            Some(token.chars().take(512).collect())
+        };
+        self.emit(Event::OpenSettings {
+            request: self.settings_request,
+            toggle: false,
+            token,
+        });
+    }
+
+    fn toggle_settings(&mut self) {
+        if self.visible {
+            self.cancel(false);
+        }
+        self.settings_ready = false;
+        self.settings_request += 1;
+        self.emit(Event::OpenSettings {
+            request: self.settings_request,
+            toggle: true,
+            token: None,
+        });
+    }
+
+    fn show_switcher(&mut self) {
+        if self.kwin_snapshot.locked && self.ready() {
+            return;
+        }
+        if self.visible {
+            if self.selected.advance(1) {
+                self.mark_highlight();
+                self.send_overlay(false);
+            }
+            return;
+        }
+        if self.awaiting_close {
+            self.want_switcher = true;
+            return;
+        }
+        if !self.ready() || self.prefs.active.is_empty() {
+            self.want_switcher = true;
+            self.want_switcher_deadline = Some(Instant::now() + WANT_SWITCHER_TIMEOUT);
+            return;
+        }
+        if self.operation.as_ref().is_some_and(|op| op.link) {
+            self.want_switcher = true;
+            return;
+        }
+        if self.operation.is_some() {
+            self.operation = None;
+            self.operation_deadline = None;
+        }
+
+        self.last_opened = monotonic_micros();
+        self.highlight_started = 0;
+        self.previous = self.kwin_snapshot.active_window().cloned();
+        self.previous_desktops = self.work.visible_desktops.clone();
+        self.previous_collection = self.prefs.active.clone();
+        self.previous_activity = self.work.activity.clone();
+        self.selected.open(&self.model, &self.prefs.active);
+
+        let screen = find_collection(&self.prefs, &self.prefs.active)
+            .and_then(|c| self.kwin_snapshot.screen(&c.output))
+            .or_else(|| {
+                self.previous
+                    .as_ref()
+                    .and_then(|w| self.kwin_snapshot.screen(&w.output))
+            })
+            .or_else(|| {
+                self.kwin_snapshot
+                    .screen(&self.kwin_snapshot.primary_screen)
+            })
+            .or_else(|| self.kwin_snapshot.screens.first())
+            .cloned();
+        let Some(screen) = screen else {
+            return;
+        };
+
+        self.wheel = 0;
+        self.alt = false;
+        self.control = false;
+        self.focused = false;
+        self.message.clear();
+        self.overlay_output = Some(screen.clone());
+        self.visible = true;
+
+        // Secondary-monitor transparent click shields
+        let shields: Vec<String> = self
+            .kwin_snapshot
+            .screens
+            .iter()
+            .filter(|s| s.name != screen.name && self.work.visible_desktops.contains_key(&s.name))
+            .map(|s| s.name.clone())
+            .collect();
+        if !shields.is_empty() {
+            self.kwin.set_click_shields(shields);
+        }
+
+        self.send_overlay(true);
+        self.focus_watchdog_deadline =
+            Some((Instant::now() + OVERLAY_WATCHDOG_TIMEOUT, self.last_opened));
+    }
+
+    fn cancel(&mut self, restore: bool) {
+        if !self.visible {
+            return;
+        }
+        if self
+            .operation
+            .as_ref()
+            .is_some_and(|op| op.phase == Phase::Token || op.browsing)
+        {
+            self.operation = None;
+            self.operation_deadline = None;
+        }
+        self.awaiting_close = true;
+        self.visible = false;
+        self.focus_watchdog_deadline = None;
+        self.kwin.clear_click_shields();
+        self.send_overlay(false);
+        self.close_barrier_deadline =
+            Some((Instant::now() + OVERLAY_WATCHDOG_TIMEOUT, self.last_opened));
+
+        if restore
+            && self.kwin_snapshot.ready
+            && !self.kwin_snapshot.locked
+            && self.work.activity == self.previous_activity
+        {
+            let action = AfterClose::Restore {
+                origin: self.previous.clone(),
+                desktops: self.previous_desktops.clone(),
+                collection: self.previous_collection.clone(),
+                activity: self.previous_activity.clone(),
+            };
+            self.after_presentation(action);
+        }
+        self.after_presentation(AfterClose::ProcessLinks);
+    }
+
+    fn after_presentation(&mut self, action: AfterClose) {
+        if self.awaiting_close {
+            self.after_close.push(action);
+        } else {
+            self.run_after_close(action);
+        }
+    }
+
+    fn run_after_close(&mut self, action: AfterClose) {
+        match action {
+            AfterClose::Restore {
+                origin,
+                desktops,
+                collection,
+                activity,
+            } => {
+                if !self.visible && self.work.activity == activity {
+                    if self.prefs.apply_while_browsing && !desktops.is_empty() {
+                        if !self.desktops_reached(&desktops) {
+                            self.kwin.apply_desktops(desktops);
+                        }
+                        self.set_collection_active(&collection);
+                    }
+                    if let Some(origin) = origin
+                        && !origin.id.is_empty()
+                    {
+                        self.kwin.focus_window(origin.id);
+                    }
+                }
+            }
+            AfterClose::ProcessLinks => self.process_links(),
+            AfterClose::SendDesktops(serial) => {
+                let can_apply = {
+                    let Some(op) = &self.operation else {
+                        return;
+                    };
+                    if op.serial != serial || op.phase != Phase::Preparing {
+                        return;
+                    }
+                    self.validate_desktop_targets(&op.desktops)
+                };
+                if !can_apply {
+                    self.finish("KWin could not apply the collection's desktops.", false);
+                    return;
+                }
+                let (targets, collection) = {
+                    let op = self.operation.as_mut().expect("operation checked");
+                    op.phase = Phase::Desktops;
+                    (op.desktops.clone(), op.collection.clone())
+                };
+                if !self.desktops_reached(&targets) {
+                    self.kwin.apply_desktops(targets);
+                }
+                self.set_collection_active(&collection);
+                self.continue_operation();
+            }
+        }
+    }
+
+    fn presentation_closed(&mut self, session: i64) {
+        if session != self.last_opened {
+            return;
+        }
+        if self.visible {
+            self.cancel(false);
+        }
+        self.awaiting_close = false;
+        self.close_barrier_deadline = None;
+        let pending = std::mem::take(&mut self.after_close);
+        for action in pending {
+            self.run_after_close(action);
+        }
+        if self.want_switcher {
+            self.want_switcher = false;
+            self.want_switcher_deadline = None;
+            self.show_switcher();
+        }
+    }
+
+    fn presentation_focus(&mut self, session: i64, active: bool) {
+        if session != self.last_opened || !self.visible {
+            return;
+        }
+        if active {
+            self.focused = true;
+            self.focus_watchdog_deadline = None;
+        } else if self.focused
+            && !self
+                .operation
+                .as_ref()
+                .is_some_and(|op| op.phase == Phase::Token)
+        {
+            self.cancel(false);
+        }
+    }
+
+    fn mark_highlight(&mut self) {
+        self.highlight_started = if self.input_started > 0 {
+            self.input_started
+        } else {
+            monotonic_micros()
+        };
+    }
+
+    fn choose_row(&mut self, id: &str) {
+        let prev = self.selected.row.clone();
+        self.selected.select_row(&self.model, id);
+        if self.selected.row != prev {
+            self.mark_highlight();
+            self.send_overlay(true);
+            if self.prefs.apply_while_browsing && id != QUICK_ROW {
+                self.start_collection(id, true);
+            }
+        }
+    }
+
+    fn pick(&mut self, row: &str, token: &str, activate: bool) {
+        if !self.visible
+            || !self
+                .model
+                .visible_rows(&self.selected.row, &self.selected.base)
+                .iter()
+                .any(|r| r == row)
+        {
+            return;
+        }
+        let candidates = if row == self.selected.row {
+            self.selected.items.clone()
+        } else {
+            self.model.items(row, &self.selected.base, "")
+        };
+        let Some(item) = candidates.into_iter().find(|v| v.token() == token) else {
+            return;
+        };
+        if activate {
+            self.start_activation(item, String::new(), false);
+            return;
+        }
+        self.choose_row(row);
+        if let Some(pos) = self.selected.items.iter().position(|v| v.token() == token)
+            && self.selected.index != pos as i32
+            && self.selected.select(pos as i32)
+        {
+            self.mark_highlight();
+            self.send_overlay(false);
+        }
+    }
+
+    fn key_press(&mut self, key: &str, mods: u8, text: &str, inhibited: bool) {
+        let shift = (mods & 1) != 0;
+        let ctrl = (mods & 2) != 0;
+        let alt = (mods & 4) != 0;
+        let meta = (mods & 8) != 0;
+
+        if mods == 2 && key.eq_ignore_ascii_case("m") {
+            self.move_selection();
+            return;
+        }
+        if mods == 2 && key.eq_ignore_ascii_case("p") {
+            self.pin_selection();
+            return;
+        }
+        if self.shortcuts.matches_switcher(key, meta, ctrl, alt, shift) {
+            if inhibited && self.selected.advance(1) {
+                self.mark_highlight();
+                self.send_overlay(false);
+            }
+            return;
+        }
+
+        if key.len() == 1
+            && let Some(ch) = key.chars().next()
+            && ch.is_ascii_digit()
+            && !ctrl
+            && !meta
+        {
+            if alt {
+                self.choose_row(QUICK_ROW);
+                if self.selected.row != QUICK_ROW {
+                    return;
+                }
+            }
+            let digit = (ch as u8 - b'0') as i32;
+            if self.selected.select((digit + 9) % 10) {
+                self.mark_highlight();
+                self.send_overlay(false);
+            }
+            return;
+        }
+
+        match key {
+            "escape" => self.cancel(true),
+            "enter" | "return" => self.activate_selection(),
+            "tab" | "backtab" | "left" | "right" => {
+                let dir = if key == "left" || key == "backtab" || (key == "tab" && shift) {
+                    -1
+                } else {
+                    1
+                };
+                if self.selected.advance(dir) {
+                    self.mark_highlight();
+                    self.send_overlay(false);
+                }
+            }
+            "up" | "down" => {
+                let len = self.prefs.collections.len();
+                if len > 0
+                    && let Some(idx) = collection_index(&self.prefs, &self.selected.base)
+                {
+                    let delta = if key == "up" { len - 1 } else { 1 };
+                    let next_id = self.prefs.collections[(idx + delta) % len].id.clone();
+                    self.choose_row(&next_id);
+                }
+            }
+            "backspace" => {
+                if !self.selected.query.is_empty() {
+                    let mut query = self.selected.query.clone();
+                    query.pop();
+                    self.selected.search(&self.model, &query);
+                    self.mark_highlight();
+                    self.send_overlay(true);
+                }
+            }
+            _ => {
+                if !alt
+                    && !ctrl
+                    && !meta
+                    && !text.is_empty()
+                    && self.selected.query.chars().count() + text.chars().count() <= 32
+                    && text.chars().all(|c| {
+                        c.is_alphabetic()
+                            || unicode_normalization::char::is_combining_mark(c)
+                            || c == ' '
+                    })
+                {
+                    let next = format!("{}{}", self.selected.query, text);
+                    self.selected.search(&self.model, &next);
+                    self.mark_highlight();
+                    self.send_overlay(true);
+                }
+            }
+        }
+    }
+
+    fn modifiers_changed(&mut self, mods: u8) {
+        let new_alt = (mods & 4) != 0;
+        let new_control = (mods & 2) != 0;
+        if new_alt && !self.alt {
+            self.choose_row(QUICK_ROW);
+        }
+        if new_control && !self.control && self.selected.row == QUICK_ROW {
+            let base = self.selected.base.clone();
+            self.choose_row(&base);
+        }
+        if self.alt && !new_alt && new_control && self.selected.row == QUICK_ROW {
+            let base = self.selected.base.clone();
+            self.choose_row(&base);
+        }
+        self.alt = new_alt;
+        self.control = new_control;
+    }
+
+    fn wheel_scroll(&mut self, delta: i32) {
+        self.wheel += delta.clamp(-120, 120);
+        if self.wheel.abs() >= 120 {
+            let dir = if self.wheel > 0 { -1 } else { 1 };
+            self.wheel %= 120;
+            if self.selected.advance(dir) {
+                self.mark_highlight();
+                self.send_overlay(false);
+            }
+        }
+    }
+
+    fn activate_selection(&mut self) {
+        if let Some(item) = self.selected.selected.clone() {
+            self.start_activation(item, String::new(), false);
+        } else {
+            self.cancel(true);
+        }
+    }
+
+    fn start_activation(&mut self, item: Item, payload: String, link: bool) {
+        if !self.ready() || self.kwin_snapshot.locked {
+            return;
+        }
+        let Some(collection) = find_collection(&self.prefs, &item.collection).cloned() else {
+            self.set_notice("Choose an available collection.");
+            return;
+        };
+        let activation = if payload.is_empty() {
+            resolve_activation(&item, &self.prefs, &self.work, &self.running, link)
+        } else {
+            model::Activation {
+                kind: ActivationKind::Launch,
+                window: String::new(),
+                error: String::new(),
+            }
+        };
+        if activation.kind == ActivationKind::Unavailable {
+            self.set_notice(&activation.error);
+            return;
+        }
+
+        self.operation_serial += 1;
+        let serial = self.operation_serial;
+        let mut desktops = desktop_targets(&collection, &self.work);
+        let mut adjusted = false;
+
+        if activation.kind == ActivationKind::Focus
+            && let Some(window) = self.running.windows.get(&activation.window)
+        {
+            let target = target_desktop(&collection, &self.work, &window.output);
+            if !window.sticky && !window.desktops.is_empty() && !window.desktops.contains(&target) {
+                let displayed = self
+                    .work
+                    .visible_desktops
+                    .get(&window.output)
+                    .cloned()
+                    .unwrap_or_else(|| self.work.legacy_desktop.clone());
+                let destination = if window.desktops.contains(&displayed) {
+                    displayed
+                } else {
+                    window.desktops.last().cloned().unwrap_or_default()
+                };
+                adjusted = true;
+                if self.work.independent_outputs
+                    && self.work.visible_desktops.contains_key(&window.output)
+                {
+                    desktops.insert(window.output.clone(), destination);
+                } else if !self.work.independent_outputs {
+                    for id in desktops.values_mut() {
+                        id.clone_from(&destination);
+                    }
+                }
+            }
+        }
+
+        let mut launch_action = String::new();
+        if activation.kind == ActivationKind::NewWindow {
+            let preferred = self
+                .prefs
+                .apps
+                .get(&item.app)
+                .map(|r| r.new_window_action.as_str())
+                .unwrap_or("");
+            launch_action = self.catalog.new_window_action(&item.app, preferred);
+            if launch_action.is_empty() && !self.prefs.reopen {
+                self.set_notice("Choose a New Window action or enable reopen in Settings.");
+                return;
+            }
+        }
+
+        let label = item.name.clone();
+        let app_for_token = item
+            .app
+            .strip_suffix(".desktop")
+            .unwrap_or(&item.app)
+            .to_string();
+
+        self.operation = Some(Operation {
+            serial,
+            phase: Phase::Desktops,
+            collection: item.collection.clone(),
+            item,
+            kind: activation.kind,
+            target_window: activation.window,
+            target_desktop: String::new(),
+            label,
+            launch_action,
+            url: payload,
+            token: String::new(),
+            desktops,
+            before_launch: HashSet::new(),
+            launch_origin: String::new(),
+            launch_pid: 0,
+            job_finished: false,
+            follow_focus: true,
+            browsing: false,
+            link,
+            adjusted,
+            focus_retried: false,
+            started: monotonic_micros(),
+            focus_started: 0,
+        });
+
+        if activation.kind != ActivationKind::Focus && self.visible && self.focused {
+            if let Some(op) = &mut self.operation {
+                op.phase = Phase::Token;
+            }
+            self.operation_deadline = Some(Instant::now() + TOKEN_TIMEOUT);
+            self.emit(Event::RequestActivationToken {
+                serial,
+                app_id: (!app_for_token.is_empty()).then_some(app_for_token),
+            });
+            return;
+        }
+        self.send_desktops();
+    }
+
+    fn start_collection(&mut self, id: &str, browsing: bool) {
+        if !self.ready() || self.kwin_snapshot.locked {
+            return;
+        }
+        let Some(collection) = find_collection(&self.prefs, id).cloned() else {
+            return;
+        };
+        self.operation_serial += 1;
+        let serial = self.operation_serial;
+        let desktops = desktop_targets(&collection, &self.work);
+        self.operation = Some(Operation {
+            serial,
+            phase: Phase::Desktops,
+            item: Item::default(),
+            kind: ActivationKind::Unavailable,
+            collection: id.to_string(),
+            target_window: String::new(),
+            target_desktop: String::new(),
+            label: collection.name,
+            launch_action: String::new(),
+            url: String::new(),
+            token: String::new(),
+            desktops,
+            before_launch: HashSet::new(),
+            launch_origin: String::new(),
+            launch_pid: 0,
+            job_finished: false,
+            follow_focus: true,
+            browsing,
+            link: false,
+            adjusted: false,
+            focus_retried: false,
+            started: monotonic_micros(),
+            focus_started: 0,
+        });
+        self.send_desktops();
+    }
+
+    fn send_desktops(&mut self) {
+        let (serial, browsing, missing_desktop) = {
+            let Some(op) = &mut self.operation else {
+                return;
+            };
+            op.phase = Phase::Preparing;
+            let missing = op.desktops.values().any(|id| !self.work.has_desktop(id));
+            (op.serial, op.browsing, missing)
+        };
+        if missing_desktop {
+            self.finish(
+                "A desktop in this collection is unavailable. Edit its assignment in Settings.",
+                false,
+            );
+            return;
+        }
+        if !browsing && self.visible {
+            self.cancel(false);
+        }
+        self.operation_deadline = Some(Instant::now() + SWITCH_TIMEOUT);
+        self.after_presentation(AfterClose::SendDesktops(serial));
+    }
+
+    fn validate_desktop_targets(&self, targets: &HashMap<String, String>) -> bool {
+        if targets.is_empty() || !self.kwin_snapshot.ready {
+            return false;
+        }
+        for (output, desktop) in targets {
+            if !self.work.has_desktop(desktop) {
+                return false;
+            }
+            if !output.is_empty() && !self.work.visible_desktops.contains_key(output) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn desktops_reached(&self, targets: &HashMap<String, String>) -> bool {
+        if targets.is_empty() {
+            return false;
+        }
+        for (output, expected) in targets {
+            let actual = if output.is_empty() {
+                self.work.legacy_desktop.as_str()
+            } else {
+                self.work
+                    .visible_desktops
+                    .get(output)
+                    .map(String::as_str)
+                    .unwrap_or("")
+            };
+            if actual != expected {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn continue_operation(&mut self) {
+        let Some(phase) = self.operation.as_ref().map(|op| op.phase) else {
+            return;
+        };
+        match phase {
+            Phase::Token | Phase::Preparing => {}
+            Phase::Desktops => {
+                let reached = self
+                    .operation
+                    .as_ref()
+                    .is_some_and(|op| self.desktops_reached(&op.desktops));
+                if !reached {
+                    return;
+                }
+                let (kind, label) = {
+                    let op = self.operation.as_ref().expect("op present");
+                    (op.kind, op.label.clone())
+                };
+                match kind {
+                    ActivationKind::Focus => self.focus_operation(),
+                    ActivationKind::Launch | ActivationKind::NewWindow => self.launch_operation(),
+                    ActivationKind::Unavailable => {
+                        self.finish(&format!("{label} is active."), true);
+                    }
+                }
+            }
+            Phase::Focus => {
+                let (target_window, adjusted, label, focus_started) = {
+                    let op = self.operation.as_ref().expect("op present");
+                    (
+                        op.target_window.clone(),
+                        op.adjusted,
+                        op.label.clone(),
+                        op.focus_started,
+                    )
+                };
+                let active_id = self
+                    .kwin_snapshot
+                    .active_window()
+                    .map(|w| w.id.as_str())
+                    .unwrap_or("");
+                if active_id == target_window {
+                    if self.metrics {
+                        eprintln!("dc focus_ack_us {}", monotonic_micros() - focus_started);
+                    }
+                    let msg = if adjusted {
+                        format!(
+                            "Focused {label} on its actual desktop. Restore reapplies the collection."
+                        )
+                    } else {
+                        format!("Focused {label}.")
+                    };
+                    self.finish(&msg, true);
+                } else if !self.running.windows.contains_key(&target_window) {
+                    self.finish("That window closed before it could be focused.", false);
+                }
+            }
+            Phase::Launch => {
+                let active = self
+                    .kwin_snapshot
+                    .active_window()
+                    .map(|w| w.id.clone())
+                    .unwrap_or_default();
+                let (app_id, job_finished, launch_pid, before_launch, collection_id, label) = {
+                    let op = self.operation.as_mut().expect("op present");
+                    let window_ids = self
+                        .running
+                        .windows_for_app
+                        .get(&op.item.app)
+                        .cloned()
+                        .unwrap_or_default();
+                    if !active.is_empty()
+                        && active != op.launch_origin
+                        && !window_ids.contains(&active)
+                    {
+                        op.follow_focus = false;
+                    }
+                    (
+                        op.item.app.clone(),
+                        op.job_finished,
+                        op.launch_pid,
+                        op.before_launch.clone(),
+                        op.collection.clone(),
+                        op.label.clone(),
+                    )
+                };
+                if !job_finished {
+                    return;
+                }
+                let Some(collection) = find_collection(&self.prefs, &collection_id).cloned() else {
+                    self.finish("The launch collection is unavailable.", false);
+                    return;
+                };
+                let window_ids = self
+                    .running
+                    .windows_for_app
+                    .get(&app_id)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut fresh = Vec::new();
+                let mut by_pid = Vec::new();
+                for id in window_ids {
+                    if !before_launch.contains(&id) {
+                        if launch_pid > 0
+                            && self
+                                .running
+                                .windows
+                                .get(&id)
+                                .is_some_and(|w| w.pid == launch_pid)
+                        {
+                            by_pid.push(id.clone());
+                        }
+                        fresh.push(id);
+                    }
+                }
+                if fresh.is_empty() {
+                    return;
+                }
+                let candidates = if by_pid.is_empty() { fresh } else { by_pid };
+                if candidates.len() != 1 {
+                    self.finish(
+                        &format!(
+                            "{label} opened several windows. Select the window you want from the switcher."
+                        ),
+                        false,
+                    );
+                    return;
+                }
+                let target_id = candidates[0].clone();
+                let Some(window) = self.running.windows.get(&target_id).cloned() else {
+                    return;
+                };
+                let (follow_focus, desktops_map) = {
+                    let op = self.operation.as_mut().expect("op present");
+                    op.target_window.clone_from(&target_id);
+                    (op.follow_focus, op.desktops.clone())
+                };
+                let desktops_ok = self.desktops_reached(&desktops_map);
+                if !follow_focus || !desktops_ok {
+                    let where_text = if window.sticky {
+                        "All Desktops".to_string()
+                    } else {
+                        self.work
+                            .desktop_name(window.desktops.first().map(String::as_str).unwrap_or(""))
+                    };
+                    self.finish(
+                        &format!("{label} opened. Its window is on {where_text}."),
+                        true,
+                    );
+                    return;
+                }
+                if local_window(&window, &collection, &self.work) {
+                    self.focus_operation();
+                    return;
+                }
+                let target_desktop = target_desktop(&collection, &self.work, &window.output);
+                if window.movable && self.work.has_desktop(&target_desktop) {
+                    self.kwin
+                        .move_window(window.id.clone(), target_desktop.clone());
+                    if let Some(op) = &mut self.operation {
+                        op.target_desktop = target_desktop;
+                        op.phase = Phase::MoveNew;
+                    }
+                    self.operation_deadline = Some(Instant::now() + SWITCH_TIMEOUT);
+                } else {
+                    self.finish(
+                        &format!(
+                            "{label} opened, but KWin could not place it in {}.",
+                            collection.name
+                        ),
+                        false,
+                    );
+                }
+            }
+            Phase::Move | Phase::MoveNew | Phase::Pin => {
+                let (target_window, target_desktop) = {
+                    let op = self.operation.as_ref().expect("op present");
+                    (op.target_window.clone(), op.target_desktop.clone())
+                };
+                let Some(window) = self.running.windows.get(&target_window) else {
+                    self.finish(
+                        "The window closed before its placement could be confirmed.",
+                        false,
+                    );
+                    return;
+                };
+                if phase == Phase::Pin && window.sticky {
+                    self.finish("Window pinned to All Desktops.", true);
+                } else if phase != Phase::Pin
+                    && !window.sticky
+                    && window.desktops.len() == 1
+                    && window.desktops[0] == target_desktop
+                {
+                    if phase == Phase::MoveNew {
+                        self.focus_operation();
+                    } else {
+                        let name = self.work.desktop_name(&target_desktop);
+                        self.finish(&format!("Moved window to {name}."), true);
+                    }
+                }
+            }
+        }
+    }
+
+    fn focus_operation(&mut self) {
+        let (target_window, expected_app) = {
+            let Some(op) = &self.operation else {
+                return;
+            };
+            (op.target_window.clone(), op.item.app.clone())
+        };
+        let valid = self.running.windows.contains_key(&target_window)
+            && self
+                .running
+                .app_for_window
+                .get(&target_window)
+                .map(String::as_str)
+                == Some(expected_app.as_str());
+        if !valid {
+            self.finish("The selected window is no longer available.", false);
+            return;
+        }
+        if let Some(op) = &mut self.operation {
+            op.phase = Phase::Focus;
+            op.focus_started = monotonic_micros();
+        }
+        self.kwin.focus_window(target_window);
+        self.operation_deadline = Some(Instant::now() + FOCUS_TIMEOUT);
+        self.continue_operation();
+    }
+
+    fn launch_operation(&mut self) {
+        let (serial, item, url, link, token) = {
+            let Some(op) = &self.operation else {
+                return;
+            };
+            (
+                op.serial,
+                op.item.clone(),
+                op.url.clone(),
+                op.link,
+                op.token.clone(),
+            )
+        };
+        let mut launch_action = self
+            .operation
+            .as_ref()
+            .map(|op| op.launch_action.clone())
+            .unwrap_or_default();
+
+        if url.is_empty() {
+            let checked = resolve_activation(&item, &self.prefs, &self.work, &self.running, link);
+            if checked.kind == ActivationKind::Focus {
+                if let Some(op) = &mut self.operation {
+                    op.target_window = checked.window;
+                }
+                self.focus_operation();
+                return;
+            }
+            if checked.kind == ActivationKind::Unavailable {
+                self.finish(&checked.error, false);
+                return;
+            }
+            launch_action = if checked.kind == ActivationKind::NewWindow {
+                let preferred = self
+                    .prefs
+                    .apps
+                    .get(&item.app)
+                    .map(|r| r.new_window_action.as_str())
+                    .unwrap_or("");
+                self.catalog.new_window_action(&item.app, preferred)
+            } else {
+                String::new()
+            };
+            if checked.kind == ActivationKind::NewWindow
+                && launch_action.is_empty()
+                && !self.prefs.reopen
+            {
+                self.finish(
+                    "This desktop entry has no available New Window action.",
+                    false,
+                );
+                return;
+            }
+        }
+
+        let before: HashSet<String> = self
+            .running
+            .windows_for_app
+            .get(&item.app)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let origin = self
+            .kwin_snapshot
+            .active_window()
+            .map(|w| w.id.clone())
+            .unwrap_or_default();
+
+        if let Some(op) = &mut self.operation {
+            op.launch_action.clone_from(&launch_action);
+            op.before_launch = before;
+            op.launch_origin = origin;
+            op.phase = Phase::Launch;
+        }
+        self.operation_deadline = Some(Instant::now() + LAUNCH_TIMEOUT);
+
+        let catalog = self.catalog.clone();
+        let app_id = item.app;
+        let tx = self.launch_tx.clone();
+        thread::Builder::new()
+            .name("dc-launch".to_string())
+            .spawn(move || {
+                let result = catalog.launch(&app_id, &launch_action, &url, &token);
+                let _ = tx.send_blocking((serial, result));
+            })
+            .ok();
+    }
+
+    fn handle_launch_result(&mut self, serial: u64, result: Result<u32, String>) {
+        let Some(op) = &mut self.operation else {
+            return;
+        };
+        if op.serial != serial || op.phase != Phase::Launch {
+            return;
+        }
+        match result {
+            Err(err) => {
+                self.finish(&format!("Launch failed. {err}"), false);
+            }
+            Ok(pid) => {
+                if !op.url.is_empty() {
+                    let label = op.label.clone();
+                    self.finish(&format!("Handed the link to {label}."), true);
+                } else {
+                    op.launch_pid = pid;
+                    op.job_finished = true;
+                    self.continue_operation();
+                }
+            }
+        }
+    }
+
+    fn timed_out(&mut self) {
+        let Some(phase) = self.operation.as_ref().map(|op| op.phase) else {
+            return;
+        };
+        match phase {
+            Phase::Token => self.send_desktops(),
+            Phase::Preparing | Phase::Desktops => {
+                self.finish("KWin did not confirm the requested desktops.", false);
+            }
+            Phase::Focus => {
+                let can_retry = self.operation.as_ref().is_some_and(|op| {
+                    !op.focus_retried
+                        && self.desktops_reached(&op.desktops)
+                        && self.kwin_snapshot.active_window().is_none()
+                });
+                if can_retry {
+                    if let Some(op) = &mut self.operation {
+                        op.focus_retried = true;
+                    }
+                    self.focus_operation();
+                } else {
+                    self.finish("KWin did not confirm focus on the selected window.", false);
+                }
+            }
+            Phase::Launch => {
+                let label = self
+                    .operation
+                    .as_ref()
+                    .map(|op| op.label.clone())
+                    .unwrap_or_default();
+                self.finish(
+                    &format!(
+                        "{label} did not announce a new matching window. Check its desktop entry or New Window action."
+                    ),
+                    false,
+                );
+            }
+            Phase::MoveNew | Phase::Move | Phase::Pin => {
+                self.finish(
+                    "KWin did not confirm the requested window placement.",
+                    false,
+                );
+            }
+        }
+    }
+
+    fn finish(&mut self, status: &str, succeeded: bool) {
+        let Some(op) = self.operation.take() else {
+            return;
+        };
+        self.operation_deadline = None;
+        self.set_notice(status);
+        if succeeded && !op.item.app.is_empty() {
+            self.mark_used(&op.item.app);
+        }
+        if self.metrics {
+            eprintln!(
+                "dc operation_us {} phase {} ok {}",
+                monotonic_micros() - op.started,
+                op.phase as u8,
+                succeeded
+            );
+        }
+        if !succeeded && !self.visible {
+            dbus_service::send_desktop_notification(status);
+        }
+        if self.want_switcher {
+            self.want_switcher = false;
+            self.want_switcher_deadline = None;
+            self.show_switcher();
+        }
+        self.process_links();
+    }
+
+    fn move_selection(&mut self) {
+        let (Some(item), true) = (self.selected.selected.clone(), self.visible) else {
+            return;
+        };
+        let collection_id = if item.move_collection.is_empty() {
+            &item.collection
+        } else {
+            &item.move_collection
+        };
+        let Some(collection) = find_collection(&self.prefs, collection_id).cloned() else {
+            self.set_notice("The selected window or collection is no longer available.");
+            return;
+        };
+        let Some(window) = self.running.windows.get(&item.window).cloned() else {
+            self.set_notice("The selected window or collection is no longer available.");
+            return;
+        };
+        if self
+            .running
+            .app_for_window
+            .get(&item.window)
+            .map(String::as_str)
+            != Some(item.app.as_str())
+        {
+            self.set_notice("The selected window or collection is no longer available.");
+            return;
+        }
+        let desktop = target_desktop(&collection, &self.work, &window.output);
+        if !window.movable || !self.work.has_desktop(&desktop) {
+            self.set_notice("KWin could not move the selected window.");
+            return;
+        }
+        self.kwin.move_window(window.id, desktop.clone());
+        self.operation_serial += 1;
+        self.operation = Some(Operation {
+            serial: self.operation_serial,
+            phase: Phase::Move,
+            item: Item::default(),
+            kind: ActivationKind::Unavailable,
+            collection: String::new(),
+            target_window: item.window,
+            target_desktop: desktop,
+            label: String::new(),
+            launch_action: String::new(),
+            url: String::new(),
+            token: String::new(),
+            desktops: HashMap::new(),
+            before_launch: HashSet::new(),
+            launch_origin: String::new(),
+            launch_pid: 0,
+            job_finished: false,
+            follow_focus: false,
+            browsing: false,
+            link: false,
+            adjusted: false,
+            focus_retried: false,
+            started: monotonic_micros(),
+            focus_started: 0,
+        });
+        self.operation_deadline = Some(Instant::now() + SWITCH_TIMEOUT);
+        self.continue_operation();
+    }
+
+    fn pin_selection(&mut self) {
+        let (Some(item), true) = (self.selected.selected.clone(), self.visible) else {
+            return;
+        };
+        let Some(window) = self.running.windows.get(&item.window) else {
+            self.set_notice("KWin could not pin the selected window.");
+            return;
+        };
+        if self
+            .running
+            .app_for_window
+            .get(&item.window)
+            .map(String::as_str)
+            != Some(item.app.as_str())
+            || !window.movable
+        {
+            self.set_notice("KWin could not pin the selected window.");
+            return;
+        }
+        self.kwin.pin_window(item.window.clone());
+        self.operation_serial += 1;
+        self.operation = Some(Operation {
+            serial: self.operation_serial,
+            phase: Phase::Pin,
+            item: Item::default(),
+            kind: ActivationKind::Unavailable,
+            collection: String::new(),
+            target_window: item.window,
+            target_desktop: String::new(),
+            label: String::new(),
+            launch_action: String::new(),
+            url: String::new(),
+            token: String::new(),
+            desktops: HashMap::new(),
+            before_launch: HashSet::new(),
+            launch_origin: String::new(),
+            launch_pid: 0,
+            job_finished: false,
+            follow_focus: false,
+            browsing: false,
+            link: false,
+            adjusted: false,
+            focus_retried: false,
+            started: monotonic_micros(),
+            focus_started: 0,
+        });
+        self.operation_deadline = Some(Instant::now() + SWITCH_TIMEOUT);
+        self.continue_operation();
+    }
+
+    fn step_collection(&mut self, delta: i32) {
+        let len = self.prefs.collections.len();
+        if len > 0
+            && let Some(idx) = collection_index(&self.prefs, &self.prefs.active)
+        {
+            let step = if delta < 0 { len - 1 } else { 1 };
+            let target = self.prefs.collections[(idx + step) % len].id.clone();
+            self.start_collection(&target, false);
+        }
+    }
+
+    fn restore_collection(&mut self) {
+        let active = self.prefs.active.clone();
+        self.start_collection(&active, false);
+    }
+
+    fn trigger_shortcut(&mut self, id: &str) {
+        if self.kwin_snapshot.locked {
+            return;
+        }
+        match id {
+            "switcher" => self.show_switcher(),
+            "settings" => self.toggle_settings(),
+            "restore" => self.restore_collection(),
+            "next" => self.step_collection(1),
+            "previous" => self.step_collection(-1),
+            other => {
+                if let Some(num_str) = other.strip_prefix("collection-")
+                    && let Ok(num) = num_str.parse::<usize>()
+                    && num >= 1
+                    && num <= self.prefs.collections.len()
+                {
+                    let target = self.prefs.collections[num - 1].id.clone();
+                    self.start_collection(&target, false);
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Overlay / Settings projection
+    // -----------------------------------------------------------------------
+
+    fn send_overlay(&self, include_rows: bool) {
+        let update = if self.visible {
+            self.build_overlay_update(include_rows)
+        } else {
+            self.build_closed_overlay()
+        };
+        self.emit(Event::Overlay(Box::new(update)));
+    }
+
+    fn build_closed_overlay(&self) -> OverlayUpdate {
+        let (screen, width, height) = self
+            .overlay_output
+            .as_ref()
+            .map(|s| {
+                (
+                    s.name.clone(),
+                    s.geometry.width as f32,
+                    s.geometry.height as f32,
+                )
+            })
+            .unwrap_or_default();
+        OverlayUpdate {
+            session: self.last_opened,
+            visible: false,
+            screen,
+            width,
+            height,
+            ..OverlayUpdate::default()
+        }
+    }
+
+    fn build_overlay_update(&self, include_rows: bool) -> OverlayUpdate {
+        let (screen, width, height) = self
+            .overlay_output
+            .as_ref()
+            .map(|s| {
+                (
+                    s.name.clone(),
+                    s.geometry.width as f32,
+                    s.geometry.height as f32,
+                )
+            })
+            .unwrap_or_default();
+        let maximum = self.usage.maximum();
+        let output_ids = self.kwin_snapshot.ordered_screen_names();
+
+        let selection = self
+            .selected
+            .selected
+            .as_ref()
+            .map(|item| self.build_tile(item, maximum, &output_ids))
+            .unwrap_or_default();
+
+        let (rows, options) = if include_rows {
+            let mut rows_out = Vec::new();
+            for row_id in self
+                .model
+                .visible_rows(&self.selected.row, &self.selected.base)
+            {
+                let label = self
+                    .model
+                    .row(&row_id)
+                    .map(|r| r.name.clone())
+                    .unwrap_or_else(|| "Quick Access".to_string());
+                let items = if row_id == self.selected.row {
+                    self.selected.items.clone()
+                } else {
+                    self.model.items(&row_id, &self.selected.base, "")
+                };
+                let tiles = items
+                    .iter()
+                    .map(|item| self.build_tile(item, maximum, &output_ids))
+                    .collect();
+                let mut position = String::new();
+                if let Some(collection) = find_collection(&self.prefs, &row_id) {
+                    let mut shown = HashSet::new();
+                    let mut parts = Vec::new();
+                    for output in &output_ids {
+                        let desktop = target_desktop(collection, &self.work, output);
+                        if !desktop.is_empty()
+                            && shown.insert(desktop.clone())
+                            && let Some(pos) =
+                                self.work.desktops.iter().position(|d| d.id == desktop)
+                        {
+                            parts.push(format!("D{}", pos + 1));
+                        }
+                    }
+                    if let Some(idx) = collection_index(&self.prefs, &row_id) {
+                        position = (idx + 1).to_string();
+                        if !parts.is_empty() {
+                            position.push_str(" – ");
+                            position.push_str(&parts.join(" "));
+                        }
+                    }
+                }
+                rows_out.push(Row {
+                    quick: row_id == QUICK_ROW,
+                    id: row_id,
+                    label,
+                    position,
+                    items: tiles,
+                });
+            }
+            (Some(rows_out), Some(self.ui_options()))
+        } else {
+            (None, None)
+        };
+
+        OverlayUpdate {
+            session: self.last_opened,
+            visible: true,
+            screen,
+            width,
+            height,
+            selection,
+            selected_row: self.selected.row.clone(),
+            selected_index: self.selected.index,
+            query: self.selected.query.clone(),
+            notice: self.message.clone(),
+            highlight_at: self.highlight_started,
+            rows,
+            options,
+        }
+    }
+
+    fn build_tile(&self, item: &Item, maximum: i32, output_ids: &[String]) -> Tile {
+        let location = if !item.location.is_empty() {
+            item.location.clone()
+        } else if item.running {
+            "New window".to_string()
+        } else if item.can_launch {
+            "Launch".to_string()
+        } else {
+            "Unavailable".to_string()
+        };
+        let scale = if self.prefs.adaptive && self.prefs.track {
+            usage_scale(
+                self.usage.count(&item.app),
+                maximum,
+                self.prefs.usage_min,
+                self.prefs.usage_max,
+            ) as f32
+        } else {
+            1.0
+        };
+        let destination = if item.collection != self.selected.base {
+            find_collection(&self.prefs, &item.collection)
+                .map(|c| c.name.clone())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let unexpected = item.local && !item.suggested.is_empty();
+        let (compact_location, compact_suggested) =
+            if let Some(window) = self.running.windows.get(&item.window) {
+                let cl = compact_location(window, output_ids, &self.work, "");
+                let cs = if !item.suggested.is_empty() {
+                    let target_col = if item.move_collection.is_empty() {
+                        &item.collection
+                    } else {
+                        &item.move_collection
+                    };
+                    find_collection(&self.prefs, target_col)
+                        .map(|c| target_desktop(c, &self.work, &window.output))
+                        .filter(|d| !d.is_empty())
+                        .map(|d| compact_location(window, output_ids, &self.work, &d))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                (cl, cs)
+            } else {
+                (String::new(), String::new())
+            };
+
+        Tile {
+            token: item.token(),
+            app: item.app.clone(),
+            name: item.name.clone(),
+            title: item.title.clone(),
+            icon: if item.icon.is_empty() {
+                "application-x-executable".to_string()
+            } else {
+                item.icon.clone()
+            },
+            window: item.window.clone(),
+            location,
+            compact_location,
+            collection: item.collection.clone(),
+            suggested: item.suggested.clone(),
+            compact_suggested,
+            destination,
+            can_launch: item.can_launch,
+            local: item.local,
+            running: item.running,
+            quick: item.quick && self.prefs.connect_duplicates,
+            per_collection: item.per_collection,
+            unexpected,
+            scale,
+        }
+    }
+
+    fn ui_options(&self) -> Options {
+        Options {
+            appearance: match self.prefs.appearance {
+                ModelAppearance::System => UiAppearance::System,
+                ModelAppearance::Light => UiAppearance::Light,
+                ModelAppearance::Dark => UiAppearance::Dark,
+            },
+            fit: self.prefs.fit,
+            adaptive: self.prefs.adaptive,
+            usage_min: self.prefs.usage_min as f32,
+            usage_max: self.prefs.usage_max as f32,
+            icon_min: self.prefs.icon_min as f32,
+            icon_max: self.prefs.icon_max as f32,
+            track: self.prefs.track,
+            group_windows: self.prefs.group_windows,
+            search_all: self.prefs.search_all,
+            apply_while_browsing: self.prefs.apply_while_browsing,
+            reopen: self.prefs.reopen,
+            connect_duplicates: self.prefs.connect_duplicates,
+            quick_mode: self.prefs.quick_mode.as_i32(),
+            shortcuts_enabled: self.prefs.shortcuts_enabled,
+            browser_family: self.prefs.browser_family.clone(),
+            browser_fallback: self.prefs.browser_fallback,
+            sanitize: self.prefs.sanitize,
+            auto_manage_desktops: self.prefs.auto_manage_desktops,
+            keep_running_in_background: self.prefs.keep_running_in_background,
+        }
+    }
+
+    fn ui_desktops(&self) -> Vec<Choice> {
+        self.work
+            .desktops
+            .iter()
+            .map(|d| Choice {
+                id: d.id.clone(),
+                name: d.name.clone(),
+            })
+            .collect()
+    }
+
+    fn ui_outputs(&self) -> Vec<Output> {
+        self.kwin_snapshot
+            .screens
+            .iter()
+            .filter_map(|screen| {
+                let desktop_id = self.work.visible_desktops.get(&screen.name)?;
+                if desktop_id.is_empty() {
+                    return None;
+                }
+                let scale = self
+                    .work
+                    .output_scales
+                    .get(&screen.name)
+                    .copied()
+                    .unwrap_or(screen.scale) as f32;
+                Some(Output {
+                    id: screen.name.clone(),
+                    name: screen.name.clone(),
+                    desktop: self.work.desktop_name(desktop_id),
+                    scale,
+                    width: screen.geometry.width.max(0) as u32,
+                    height: screen.geometry.height.max(0) as u32,
+                    primary: screen.name == self.kwin_snapshot.primary_screen,
+                })
+            })
+            .collect()
+    }
+
+    fn out_of_sync(&self) -> bool {
+        let Some(collection) = find_collection(&self.prefs, &self.prefs.active) else {
+            return false;
+        };
+        self.kwin_snapshot.ready && !self.desktops_reached(&desktop_targets(collection, &self.work))
+    }
+
+    fn active_name(&self) -> String {
+        find_collection(&self.prefs, &self.prefs.active)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "No collection".to_string())
+    }
+
+    fn settings_state(&self) -> UiPreferences {
+        let collections: Vec<UiCollection> = self
+            .prefs
+            .collections
+            .iter()
+            .map(|c| UiCollection {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                desktop: c.desktop.clone(),
+                output: c.output.clone(),
+                assignments: c
+                    .desktops_by_output
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect::<BTreeMap<_, _>>(),
+                browser: c.browser.clone(),
+                editor: c.editor.clone(),
+            })
+            .collect();
+
+        let mut apps: Vec<platform::Application> = Vec::new();
+        let mut used: Vec<Count> = Vec::new();
+
+        for (id, app) in &self.running.apps {
+            let is_running = self.running.windows_for_app.contains_key(id);
+            let configured = self.prefs.apps.contains_key(id);
+            if !app.listed && !configured && !is_running {
+                continue;
+            }
+            let rule_model = self.prefs.apps.get(id).cloned().unwrap_or_default();
+            let display_name = if rule_model.name.is_empty() {
+                app.name.clone()
+            } else {
+                rule_model.name.clone()
+            };
+            let count = self.usage.count(id).max(0) as u32;
+            if count > 0 {
+                used.push(Count {
+                    id: id.clone(),
+                    name: display_name.clone(),
+                    count,
+                    date: format_epoch_ms(self.usage.last_used(id), "%-d %b"),
+                });
+            }
+            let mut actions = vec![Choice {
+                id: String::new(),
+                name: "Automatic".to_string(),
+            }];
+            for (action_id, action_name) in &app.actions {
+                actions.push(Choice {
+                    id: action_id.clone(),
+                    name: action_name.clone(),
+                });
+            }
+            let mut cols: Vec<String> = rule_model.collections.iter().cloned().collect();
+            cols.sort();
+            apps.push(platform::Application {
+                id: id.clone(),
+                name: display_name,
+                icon: app.icon.clone(),
+                running: is_running,
+                launchable: app.can_launch,
+                configured,
+                browser: is_browser(app),
+                editor: editor_scheme(app).is_some(),
+                rule: Rule {
+                    name: rule_model.name,
+                    identity_match: rule_model.r#match,
+                    quick: rule_model.quick,
+                    search_only: rule_model.search_only,
+                    blocked: rule_model.blocked,
+                    per_collection: rule_model.per_collection,
+                    all_desktops: rule_model.all_desktops,
+                    new_window_action: rule_model.new_window_action,
+                    actions,
+                    collections: cols,
+                    editable: self.can_edit_app(id),
+                },
+            });
+        }
+        apps.sort_by(|a, b| model::natural_cmp(&a.name, &b.name));
+        used.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+
+        let mut recent = Vec::with_capacity(7);
+        for offset in (0..=6).rev() {
+            let (date, count) = self.usage.activity_days_back(offset);
+            recent.push(Count {
+                id: String::new(),
+                name: date.strftime("%a").to_string(),
+                count: count.max(0) as u32,
+                date: date.strftime("%-d %b").to_string(),
+            });
+        }
+
+        let shortcuts: Vec<Shortcut> = self
+            .shortcuts
+            .view_entries(&self.prefs)
+            .into_iter()
+            .map(|e| Shortcut {
+                id: e.id,
+                label: e.label,
+                key: e.key,
+                default: e.default_key,
+                assigned: e.assigned,
+                conflict: e.conflict,
+            })
+            .collect();
+
+        let mut links: Vec<Link> = self
+            .prefs
+            .routes
+            .iter()
+            .map(|(id, app_id)| {
+                let name = self
+                    .running
+                    .apps
+                    .get(app_id)
+                    .map(|a| a.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| app_id.clone());
+                Link {
+                    id: id.clone(),
+                    name,
+                }
+            })
+            .collect();
+        links.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+
+        UiPreferences {
+            collections,
+            desktops: self.ui_desktops(),
+            outputs: self.ui_outputs(),
+            apps,
+            shortcuts,
+            links,
+            options: self.ui_options(),
+            active: self.prefs.active.clone(),
+            config_path: self.config_dir.to_string_lossy().into_owned(),
+            notice: self.message.clone(),
+            ready: self.ready(),
+            independent: self.work.independent_outputs,
+            out_of_sync: self.out_of_sync(),
+            usage: UiUsage {
+                total: self.usage.total().max(0) as u32,
+                tracked: self.usage.tracked().max(0) as u32,
+                last: format_epoch_ms(self.usage.last_activation(), "%-d %b %Y at %H:%M"),
+                apps: used,
+                recent,
+            },
+        }
+    }
+
+    fn diagnostics(&self) -> Diagnostics {
+        let active_id = self
+            .kwin_snapshot
+            .active_window()
+            .map(|w| w.id.clone())
+            .unwrap_or_default();
+        let mut windows: Vec<DiagnosticsWindow> = self
+            .running
+            .windows
+            .values()
+            .map(|w| {
+                let mut activities: Vec<String> = w.activities.iter().cloned().collect();
+                activities.sort();
+                DiagnosticsWindow {
+                    id: w.id.clone(),
+                    app: self
+                        .running
+                        .app_for_window
+                        .get(&w.id)
+                        .cloned()
+                        .unwrap_or_default(),
+                    title: w.title.clone(),
+                    output: w.output.clone(),
+                    desktops: w.desktops.clone(),
+                    activities,
+                    movable: w.movable,
+                    sticky: w.sticky,
+                    minimized: w.minimized,
+                }
+            })
+            .collect();
+        windows.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.id.cmp(&b.id)));
+
+        Diagnostics {
+            ready: self.kwin_snapshot.ready,
+            activity: self.work.activity.clone(),
+            independent: self.work.independent_outputs,
+            active: active_id,
+            collection: self.active_name(),
+            desktops: self.ui_desktops(),
+            outputs: self.ui_outputs(),
+            windows,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Settings mutations & desktop management
+    // -----------------------------------------------------------------------
+
+    fn schedule_settings(&mut self) {
+        if self.settings_open && self.settings_emit_deadline.is_none() {
+            self.settings_emit_deadline = Some(Instant::now() + SETTINGS_EMIT_DEBOUNCE);
+        }
+    }
+
+    fn schedule_prefs_save(&mut self) {
+        self.prefs_save_deadline = Some(Instant::now() + PREFS_SAVE_DEBOUNCE);
+    }
+
+    fn changed_preferences(&mut self) {
+        self.schedule_prefs_save();
+        self.rebuild();
+    }
+
+    fn save_preferences(&mut self) {
+        if self.settings_error.is_empty() {
+            self.files
+                .save("settings.json", preferences_json(&self.prefs));
+        } else {
+            let err = self.settings_error.clone();
+            self.set_notice(err);
+        }
+    }
+
+    fn save_preferences_sync(&mut self) {
+        if self.settings_error.is_empty() {
+            let _ = self
+                .files
+                .save_sync("settings.json", &preferences_json(&self.prefs));
+        }
+    }
+
+    fn save_usage(&mut self) {
+        if self.usage_error.is_empty() {
+            self.files.save("usage.json", self.usage.json());
+        }
+    }
+
+    fn save_usage_sync(&mut self) {
+        if self.usage_error.is_empty() {
+            let _ = self.files.save_sync("usage.json", &self.usage.json());
+        }
+    }
+
+    fn mark_used(&mut self, app: &str) {
+        if self.prefs.track {
+            self.usage.record(app);
+            self.usage_save_deadline = Some(Instant::now() + USAGE_SAVE_DEBOUNCE);
+            self.schedule_settings();
+        }
+    }
+
+    fn clear_usage(&mut self, app: &str) {
+        if app.is_empty() {
+            self.usage.clear();
+            self.usage_error.clear();
+        } else {
+            self.usage.remove(app);
+        }
+        self.usage_save_deadline = None;
+        self.save_usage();
+        self.schedule_settings();
+    }
+
+    fn set_collection_active(&mut self, id: &str) {
+        if find_collection(&self.prefs, id).is_some() && self.prefs.active != id {
+            self.prefs.active = id.to_string();
+            self.schedule_prefs_save();
+            self.schedule_settings();
+        }
+    }
+
+    fn set_notice(&mut self, notice: impl Into<String>) {
+        let notice = notice.into();
+        if self.message != notice {
+            self.message = notice.clone();
+            if self.visible {
+                self.send_overlay(false);
+            }
+            if self.settings_open {
+                self.emit(Event::Notice { text: notice });
+            }
+        }
+    }
+
+    fn ordered_output_ids(&self) -> Vec<String> {
+        self.kwin_snapshot
+            .screens
+            .iter()
+            .filter(|s| self.work.visible_desktops.contains_key(&s.name))
+            .map(|s| s.name.clone())
+            .collect()
+    }
+
+    fn repair_missing_desktops(&mut self) {
+        if self.work.desktops.is_empty() {
+            return;
+        }
+        let count = self.work.desktops.len();
+        for (i, collection) in self.prefs.collections.iter_mut().enumerate() {
+            if !self.work.has_desktop(&collection.desktop) {
+                collection.desktop = self.work.desktops[i % count].id.clone();
+            }
+            collection
+                .desktops_by_output
+                .retain(|_, desktop_id| self.work.has_desktop(desktop_id));
+        }
+    }
+
+    fn start_desktop_reconciliation(
+        &mut self,
+        reset_assignments: bool,
+        preferred_removal: &str,
+        added_collection_id: &str,
+    ) {
+        if self.desktop_reconcile.is_some() {
+            self.set_notice("Virtual desktop reconciliation is already running.");
+            return;
+        }
+        if !self.kwin_snapshot.ready || self.kwin_snapshot.locked {
+            if reset_assignments {
+                self.set_notice("Waiting for KWin before managing virtual desktops.");
+            }
+            return;
+        }
+        let ordered = self.ordered_output_ids();
+        let mut referenced = HashSet::new();
+        if !reset_assignments {
+            for col in &self.prefs.collections {
+                if !col.desktop.is_empty() {
+                    referenced.insert(col.desktop.clone());
+                }
+                for desktop in col.desktops_by_output.values() {
+                    if !desktop.is_empty() {
+                        referenced.insert(desktop.clone());
+                    }
+                }
+            }
+        }
+        let plan = plan_desktop_reconciliation(
+            &self.work,
+            self.prefs.collections.len() as i32,
+            ordered.len() as i32,
+            preferred_removal,
+            &referenced,
+        );
+        if plan.additions == 0 && plan.removals.is_empty() {
+            if reset_assignments {
+                reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
+                self.changed_preferences();
+                self.set_notice(format!(
+                    "Virtual desktops already match {} collection(s). Desktop assignments were reset.",
+                    self.prefs.collections.len()
+                ));
+            }
+            return;
+        }
+        if self.kwin_snapshot.desktop_protocol_version < 2 {
+            self.set_notice("KWin did not accept the virtual desktop changes.");
+            return;
+        }
+
+        let before_ids: HashSet<String> = self.work.desktops.iter().map(|d| d.id.clone()).collect();
+        let added_name = if !added_collection_id.is_empty() {
+            find_collection(&self.prefs, added_collection_id).map(|c| c.name.clone())
+        } else {
+            None
+        };
+
+        let mut added = 0usize;
+        let current_count = self.work.desktops.len();
+        for i in 0..(plan.additions.max(0) as usize) {
+            if current_count + added >= 20 {
+                break;
+            }
+            let name = if plan.additions == 1
+                && let Some(ref custom) = added_name
+            {
+                custom.clone()
+            } else {
+                format!("Desktop {}", current_count + i + 1)
+            };
+            self.kwin.create_desktop(name, (current_count + i) as u32);
+            added += 1;
+        }
+        let mut removed = 0usize;
+        for id in &plan.removals {
+            if current_count + added - removed <= 1 {
+                break;
+            }
+            if self.work.has_desktop(id) {
+                self.kwin.remove_desktop(id.clone());
+                removed += 1;
+            }
+        }
+        if added == 0 && removed == 0 {
+            self.set_notice("KWin did not accept the virtual desktop changes.");
+            return;
+        }
+
+        self.desktop_reconcile = Some(DesktopReconcile {
+            target_count: current_count + added - removed,
+            added,
+            removed,
+            reset_assignments,
+            added_collection_id: added_collection_id.to_string(),
+            before_desktop_ids: before_ids,
+        });
+        self.reconcile_deadline = Some(Instant::now() + RECONCILE_TIMEOUT);
+        self.set_notice("Updating KWin virtual desktops…");
+    }
+
+    fn continue_desktop_reconciliation(&mut self) {
+        if let Some(ref rec) = self.desktop_reconcile
+            && self.kwin_snapshot.ready
+            && self.work.desktops.len() == rec.target_count
+        {
+            self.finish_desktop_reconciliation(false);
+        }
+    }
+
+    fn finish_desktop_reconciliation(&mut self, timed_out: bool) {
+        let Some(state) = self.desktop_reconcile.take() else {
+            return;
+        };
+        self.reconcile_deadline = None;
+        let ordered = self.ordered_output_ids();
+
+        if state.reset_assignments {
+            reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
+        } else if !state.added_collection_id.is_empty() {
+            let created: Vec<String> = self
+                .work
+                .desktops
+                .iter()
+                .filter(|d| !state.before_desktop_ids.contains(&d.id))
+                .map(|d| d.id.clone())
+                .collect();
+            if let Some(idx) = collection_index(&self.prefs, &state.added_collection_id)
+                && !created.is_empty()
+            {
+                let col = &mut self.prefs.collections[idx];
+                col.desktop = created[0].clone();
+                if self.work.independent_outputs && ordered.len() > 1 {
+                    for (m, output) in ordered.iter().enumerate() {
+                        col.desktops_by_output
+                            .insert(output.clone(), created[m % created.len()].clone());
+                    }
+                }
+            }
+        }
+        self.repair_missing_desktops();
+        self.schedule_prefs_save();
+
+        let summary = format!("Added {}, removed {}.", state.added, state.removed);
+        if timed_out {
+            self.set_notice(format!(
+                "KWin reported {} virtual desktop(s); expected {}. {summary}",
+                self.work.desktops.len(),
+                state.target_count
+            ));
+            self.rebuild();
+        } else if state.reset_assignments {
+            self.set_notice(format!(
+                "Matched {} virtual desktop(s) to {} collection(s) and reset assignments. {summary}",
+                self.work.desktops.len(),
+                self.prefs.collections.len()
+            ));
+        } else {
+            self.set_notice(format!(
+                "Matched {} virtual desktop(s) to {} collection(s). {summary}",
+                self.work.desktops.len(),
+                self.prefs.collections.len()
+            ));
+        }
+    }
+
+    fn refresh_displays(&mut self) {
+        self.kwin.refresh_config();
+        let ordered = self.ordered_output_ids();
+        if self.work.independent_outputs && ordered.len() > 1 && !self.work.desktops.is_empty() {
+            let collections = self.prefs.collections.len();
+            let desktops = self.work.desktops.len();
+            for (i, collection) in self.prefs.collections.iter_mut().enumerate() {
+                for (m, output) in ordered.iter().enumerate() {
+                    let missing = collection
+                        .desktops_by_output
+                        .get(output)
+                        .is_none_or(|d| !self.work.has_desktop(d));
+                    if missing {
+                        let slot = (m * collections + i) % desktops;
+                        collection
+                            .desktops_by_output
+                            .insert(output.clone(), self.work.desktops[slot].id.clone());
+                    }
+                }
+            }
+        }
+        self.repair_missing_desktops();
+        self.changed_preferences();
+        self.set_notice("Displays refreshed.");
+    }
+
+    fn reset_desktop_assignments(&mut self) {
+        if self.work.desktops.is_empty() || self.prefs.collections.is_empty() {
+            return;
+        }
+        let ordered = self.ordered_output_ids();
+        reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
+        self.changed_preferences();
+        self.set_notice(format!(
+            "Reset desktop assignments for {} collection(s).",
+            self.prefs.collections.len()
+        ));
+    }
+
+    fn equalize_desktops(&mut self) {
+        self.kwin.refresh_config();
+        self.start_desktop_reconciliation(true, "", "");
+    }
+
+    fn add_collection(&mut self) {
+        if self.prefs.collections.len() >= 64 {
+            return;
+        }
+        let used: HashSet<&str> = self
+            .prefs
+            .collections
+            .iter()
+            .map(|c| c.desktop.as_str())
+            .collect();
+        let mut desktop = self
+            .work
+            .desktops
+            .iter()
+            .find(|d| !used.contains(d.id.as_str()))
+            .map(|d| d.id.clone())
+            .unwrap_or_default();
+        if desktop.is_empty() {
+            desktop = if self.work.legacy_desktop.is_empty() {
+                self.work
+                    .desktops
+                    .first()
+                    .map(|d| d.id.clone())
+                    .unwrap_or_default()
+            } else {
+                self.work.legacy_desktop.clone()
+            };
+        }
+        let id = new_id();
+        self.prefs.collections.push(ModelCollection {
+            id: id.clone(),
+            name: format!("Collection {}", self.prefs.collections.len() + 1),
+            desktop,
+            ..ModelCollection::default()
+        });
+        self.changed_preferences();
+        if self.prefs.auto_manage_desktops {
+            self.start_desktop_reconciliation(false, "", &id);
+        }
+    }
+
+    fn remove_collection(&mut self, id: &str) {
+        if self.prefs.collections.len() <= 1 {
+            return;
+        }
+        let Some(idx) = collection_index(&self.prefs, id) else {
+            return;
+        };
+        let removed_desktop = self.prefs.collections[idx].desktop.clone();
+        self.prefs.collections.remove(idx);
+        for rule in self.prefs.apps.values_mut() {
+            rule.collections.remove(id);
+        }
+        self.changed_preferences();
+        if self.prefs.auto_manage_desktops {
+            self.start_desktop_reconciliation(false, &removed_desktop, "");
+        }
+    }
+
+    fn reorder_collection(&mut self, id: &str, offset: i32) {
+        let Some(idx) = collection_index(&self.prefs, id) else {
+            return;
+        };
+        let target = if offset < 0 {
+            idx.checked_sub(1)
+        } else {
+            (idx + 1 < self.prefs.collections.len()).then_some(idx + 1)
+        };
+        if let Some(next) = target {
+            let item = self.prefs.collections.remove(idx);
+            self.prefs.collections.insert(next, item);
+            self.changed_preferences();
+        }
+    }
+
+    fn edit_collection(&mut self, id: &str, field: &str, value: &str) {
+        let Some(idx) = collection_index(&self.prefs, id) else {
+            return;
+        };
+        match field {
+            "name" => {
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    return;
+                }
+                self.prefs.collections[idx].name = trimmed.chars().take(80).collect();
+            }
+            "desktop" => {
+                if !self.work.has_desktop(value) {
+                    return;
+                }
+                self.prefs.collections[idx].desktop = value.to_string();
+            }
+            "output" => {
+                if !value.is_empty() && !self.work.visible_desktops.contains_key(value) {
+                    return;
+                }
+                self.prefs.collections[idx].output = value.to_string();
+            }
+            "browser" => {
+                if !value.is_empty() && !self.running.apps.get(value).is_some_and(is_browser) {
+                    return;
+                }
+                self.prefs.collections[idx].browser = value.to_string();
+            }
+            "editor" => {
+                if !value.is_empty()
+                    && !self
+                        .running
+                        .apps
+                        .get(value)
+                        .is_some_and(|a| editor_scheme(a).is_some())
+                {
+                    return;
+                }
+                self.prefs.collections[idx].editor = value.to_string();
+            }
+            _ => return,
+        }
+        self.changed_preferences();
+    }
+
+    fn set_output_desktop(&mut self, id: &str, output: &str, desktop: &str) {
+        let Some(idx) = collection_index(&self.prefs, id) else {
+            return;
+        };
+        if !self.work.visible_desktops.contains_key(output)
+            || (!desktop.is_empty() && !self.work.has_desktop(desktop))
+        {
+            return;
+        }
+        let map = &mut self.prefs.collections[idx].desktops_by_output;
+        if desktop.is_empty() {
+            map.remove(output);
+        } else {
+            map.insert(output.to_string(), desktop.to_string());
+        }
+        self.changed_preferences();
+    }
+
+    fn can_edit_app(&self, id: &str) -> bool {
+        self.running.apps.contains_key(id)
+            && !id.is_empty()
+            && id.chars().count() <= 255
+            && !id.starts_with("window:")
+            && (self.prefs.apps.contains_key(id) || self.prefs.apps.len() < 2048)
+    }
+
+    fn edit_app(&mut self, id: &str, field: &str, value: AppFieldValue) {
+        if !self.can_edit_app(id) {
+            return;
+        }
+        let app_info = self.running.apps.get(id).cloned();
+        let mut rule = self.prefs.apps.get(id).cloned().unwrap_or_default();
+        match (field, value) {
+            ("name", AppFieldValue::Text(v)) => {
+                rule.name = v.trim().chars().take(100).collect();
+            }
+            ("match", AppFieldValue::Text(v)) => {
+                if !app_info.as_ref().is_some_and(|a| a.can_launch) {
+                    return;
+                }
+                rule.r#match = v.trim().chars().take(255).collect();
+            }
+            ("newWindowAction", AppFieldValue::Text(v)) => {
+                if !v.is_empty()
+                    && !app_info
+                        .as_ref()
+                        .is_some_and(|a| a.actions.contains_key(&v))
+                {
+                    return;
+                }
+                rule.new_window_action = v;
+            }
+            ("quick", AppFieldValue::Bool(v)) => rule.quick = v,
+            ("searchOnly", AppFieldValue::Bool(v)) => rule.search_only = v,
+            ("blocked", AppFieldValue::Bool(v)) => rule.blocked = v,
+            ("perCollection", AppFieldValue::Bool(v)) => rule.per_collection = v,
+            ("allDesktops", AppFieldValue::Bool(v)) => rule.all_desktops = v,
+            _ => return,
+        }
+        self.prefs.apps.insert(id.to_string(), rule);
+        self.changed_preferences();
+    }
+
+    fn assign_app(&mut self, app: &str, collection: &str, assigned: bool) {
+        if !self.can_edit_app(app) || find_collection(&self.prefs, collection).is_none() {
+            return;
+        }
+        let rule = self.prefs.apps.entry(app.to_string()).or_default();
+        if assigned {
+            rule.collections.insert(collection.to_string());
+        } else {
+            rule.collections.remove(collection);
+        }
+        self.changed_preferences();
+    }
+
+    fn assign_apps(
+        &mut self,
+        apps: &[String],
+        collections: &[String],
+        quick: bool,
+        search_only: bool,
+    ) {
+        let valid_cols: Vec<String> = collections
+            .iter()
+            .take(64)
+            .filter(|id| find_collection(&self.prefs, id).is_some())
+            .cloned()
+            .collect();
+        for app in apps.iter().take(2048) {
+            if !self.can_edit_app(app) {
+                continue;
+            }
+            let rule = self.prefs.apps.entry(app.clone()).or_default();
+            rule.quick |= quick;
+            rule.search_only |= search_only;
+            for col in &valid_cols {
+                rule.collections.insert(col.clone());
+            }
+        }
+        self.changed_preferences();
+    }
+
+    fn set_option(&mut self, key: &str, value: OptionValue) {
+        if key == "quickMode"
+            && let OptionValue::Int(mode) = value
+        {
+            self.prefs.quick_mode = QuickMode::from_i32(mode.clamp(0, 2));
+            self.changed_preferences();
+            return;
+        }
+        const VALID_KEYS: &[&str] = &[
+            "groupWindows",
+            "searchAll",
+            "applyWhileBrowsing",
+            "reopen",
+            "adaptive",
+            "fit",
+            "track",
+            "connectDuplicates",
+            "browserFamily",
+            "browserFallback",
+            "sanitize",
+            "autoManageDesktops",
+            "keepRunningInBackground",
+            "usageMin",
+            "usageMax",
+            "iconMin",
+            "iconMax",
+            "appearance",
+        ];
+        if !VALID_KEYS.contains(&key) {
+            return;
+        }
+        let json_val = match value {
+            OptionValue::Bool(b) => Value::Bool(b),
+            OptionValue::Int(n) => Value::from(n),
+            OptionValue::Float(f) => Value::from(f64::from(f)),
+            OptionValue::Text(s) => Value::String(s),
+        };
+        let mut obj: Map<String, Value> = preferences_json(&self.prefs);
+        obj.insert(key.to_string(), json_val);
+        self.prefs = parse_preferences(&obj);
+        self.changed_preferences();
+    }
+
+    fn reset_options(&mut self) {
+        let mut obj = preferences_json(&self.prefs);
+        for key in [
+            "quickMode",
+            "groupWindows",
+            "searchAll",
+            "applyWhileBrowsing",
+            "reopen",
+            "adaptive",
+            "fit",
+            "track",
+            "connectDuplicates",
+            "autoManageDesktops",
+            "usageMin",
+            "usageMax",
+            "iconMin",
+            "iconMax",
+        ] {
+            obj.remove(key);
+        }
+        self.prefs = parse_preferences(&obj);
+        self.changed_preferences();
+    }
+
+    async fn change_shortcut(&mut self, id: &str, key: &str, force: bool) {
+        let result = self
+            .shortcuts
+            .change_async(id, key.trim(), force, &mut self.prefs)
+            .await;
+        if result.ok {
+            self.schedule_prefs_save();
+            self.set_notice("");
+            self.schedule_settings();
+        }
+        if self.settings_open {
+            self.emit(Event::ShortcutResult(ShortcutResult {
+                ok: result.ok,
+                id: result.id,
+                key: result.key,
+                error: result.error,
+                conflict_owner: result.conflict_owner,
+                can_reassign: result.can_reassign,
+            }));
+        }
+    }
+
+    async fn enable_shortcuts(&mut self, enabled: bool) {
+        if self.prefs.shortcuts_enabled && enabled && self.shortcuts.is_enabled() {
+            return;
+        }
+        self.prefs.shortcuts_enabled = enabled;
+        if enabled {
+            let ok = self.shortcuts.enable_async(&self.prefs).await;
+            let err = self.shortcuts.last_error();
+            if !ok || !err.is_empty() {
+                self.set_notice(err);
+            }
+        } else {
+            self.shortcuts.disable_async().await;
+        }
+        self.prefs_save_deadline = None;
+        self.save_preferences();
+        self.schedule_settings();
+    }
+
+    fn add_link(&mut self, app: &str) {
+        if self.running.apps.get(app).is_some_and(|a| a.can_launch)
+            && !self.prefs.routes.values().any(|v| v == app)
+            && self.prefs.routes.len() < 256
+        {
+            self.prefs.routes.insert(new_id(), app.to_string());
+            self.changed_preferences();
+        }
+    }
+
+    fn remove_link(&mut self, id: &str) {
+        if self.prefs.routes.remove(id).is_some() {
+            self.changed_preferences();
+        }
+    }
+
+    fn route(&mut self, url: &str) {
+        if url.len() <= 16_384
+            && self.queued_links.len() < 32
+            && !(self.kwin_snapshot.ready && self.kwin_snapshot.locked)
+        {
+            self.queued_links.push_back(url.to_string());
+            self.process_links();
+        }
+    }
+
+    fn process_links(&mut self) {
+        while self.ready()
+            && !self.kwin_snapshot.locked
+            && !self.visible
+            && self.operation.is_none()
+        {
+            let Some(url) = self.queued_links.pop_front() else {
+                break;
+            };
+            let state = read_json(&self.config_dir.join("links-state.json"));
+            let mut fallbacks = HashMap::new();
+            if let Some(prev) = state.object.get("fallbacks").and_then(Value::as_object) {
+                for (k, v) in prev {
+                    if let Some(s) = v.as_str() {
+                        fallbacks.insert(k.clone(), s.to_string());
+                    }
+                }
+            }
+            let link = route_link(&url, &self.prefs, &self.running, &fallbacks);
+            if !link.error.is_empty() {
+                self.set_notice(&link.error);
+                continue;
+            }
+            let Some(app) = self.running.apps.get(&link.app).cloned() else {
+                self.set_notice("No application could handle this link.");
+                continue;
+            };
+            let rule = self.prefs.apps.get(&link.app).cloned().unwrap_or_default();
+            let item = Item {
+                app: app.id,
+                name: if rule.name.is_empty() {
+                    app.name
+                } else {
+                    rule.name
+                },
+                collection: link.collection,
+                per_collection: rule.per_collection,
+                ..Item::default()
+            };
+            self.start_activation(item, link.payload, true);
+            if self.operation.is_some() {
+                break;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // External desktop helpers (config folder, KCM, setup helper)
+    // -----------------------------------------------------------------------
+
+    fn open_config_dir(&mut self) {
+        if self.config_dir.is_dir() {
+            spawn_detached("xdg-open", &[self.config_dir.to_string_lossy().as_ref()]);
+        } else {
+            self.set_notice("Local data will appear after the first settings change.");
+        }
+    }
+
+    fn open_kcm(&self, panel: &str) {
+        if matches!(panel, "kcm_kwin_virtualdesktops" | "kcm_keys") {
+            spawn_detached("kcmshell6", &[panel]);
+        }
+    }
+
+    fn handle_setup_command(&mut self, feature: &str, on: bool) {
+        let args = if feature == "autostart" {
+            vec![
+                "autostart".to_string(),
+                if on { "on" } else { "off" }.to_string(),
+            ]
+        } else if matches!(feature, "web" | "editor" | "application") {
+            vec![
+                if on { "links-enable" } else { "links-disable" }.to_string(),
+                feature.to_string(),
+            ]
+        } else {
+            return;
+        };
+        self.run_setup(args);
+    }
+
+    fn run_setup(&mut self, arguments: Vec<String>) {
+        let Some(setup_path) = self.setup_path.clone() else {
+            return;
+        };
+        if self.setup_running {
+            return;
+        }
+        self.setup_running = true;
+        let tx = self.setup_tx.clone();
+        let is_status = arguments.is_empty();
+        thread::Builder::new()
+            .name("dc-setup".to_string())
+            .spawn(move || {
+                let mut cmd = Command::new(&setup_path);
+                if is_status {
+                    cmd.arg("status");
+                } else {
+                    cmd.args(&arguments);
+                }
+                let outcome = match cmd.output() {
+                    Ok(output) if output.status.success() => {
+                        if is_status {
+                            match serde_json::from_slice::<Setup>(&output.stdout) {
+                                Ok(status) => SetupOutcome::Status(status),
+                                Err(err) => SetupOutcome::Error(err.to_string()),
+                            }
+                        } else {
+                            SetupOutcome::Refresh
+                        }
+                    }
+                    Ok(output) => {
+                        let msg = String::from_utf8_lossy(&output.stderr)
+                            .trim()
+                            .chars()
+                            .take(300)
+                            .collect();
+                        SetupOutcome::Error(msg)
+                    }
+                    Err(err) => SetupOutcome::Error(err.to_string()),
+                };
+                let _ = tx.send_blocking(outcome);
+            })
+            .ok();
+    }
+
+    fn handle_setup_outcome(&mut self, outcome: SetupOutcome) {
+        self.setup_running = false;
+        match outcome {
+            SetupOutcome::Status(setup) => {
+                if self.settings_open {
+                    self.emit(Event::Setup(setup));
+                }
+            }
+            SetupOutcome::Error(err) => {
+                if !err.is_empty() {
+                    self.set_notice(err);
+                }
+            }
+            SetupOutcome::Refresh => self.run_setup(Vec::new()),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn next_message(
+    ui_cmd_rx: &async_channel::Receiver<UiCommand>,
+    kwin_rx: &async_channel::Receiver<KWinEvent>,
+    dbus_rx: &async_channel::Receiver<ServiceEvent>,
+    shortcut_rx: &async_channel::Receiver<ShortcutEvent>,
+    app_watch_rx: &async_channel::Receiver<()>,
+    catalog_rx: &async_channel::Receiver<DesktopCatalog>,
+    launch_rx: &async_channel::Receiver<(u64, Result<u32, String>)>,
+    setup_rx: &async_channel::Receiver<SetupOutcome>,
+    file_err_rx: &async_channel::Receiver<String>,
+    deadline: Option<Instant>,
+) -> CtrlMsg {
+    let f_ui = async {
+        match ui_cmd_rx.recv().await {
+            Ok(cmd) => CtrlMsg::Ui(cmd),
+            Err(_) => CtrlMsg::UiClosed,
+        }
+    };
+    let f_kwin = async {
+        match kwin_rx.recv().await {
+            Ok(ev) => CtrlMsg::KWin(ev),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_dbus = async {
+        match dbus_rx.recv().await {
+            Ok(ev) => CtrlMsg::Service(ev),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_shortcut = async {
+        match shortcut_rx.recv().await {
+            Ok(ev) => CtrlMsg::Shortcut(ev),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_apps = async {
+        match app_watch_rx.recv().await {
+            Ok(()) => CtrlMsg::AppsDirty,
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_catalog = async {
+        match catalog_rx.recv().await {
+            Ok(c) => CtrlMsg::CatalogScanned(c),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_launch = async {
+        match launch_rx.recv().await {
+            Ok((serial, result)) => CtrlMsg::Launched { serial, result },
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_setup = async {
+        match setup_rx.recv().await {
+            Ok(outcome) => CtrlMsg::SetupFinished(outcome),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_file_err = async {
+        match file_err_rx.recv().await {
+            Ok(err) => CtrlMsg::FileError(err),
+            Err(_) => std::future::pending().await,
+        }
+    };
+    let f_timer = async {
+        match deadline {
+            Some(at) => {
+                smol::Timer::at(at).await;
+                CtrlMsg::Tick
+            }
+            None => std::future::pending().await,
+        }
+    };
+
+    let group_a = futures_lite::future::or(
+        futures_lite::future::or(f_ui, f_kwin),
+        futures_lite::future::or(f_shortcut, f_dbus),
+    );
+    let group_b = futures_lite::future::or(
+        futures_lite::future::or(f_catalog, f_launch),
+        futures_lite::future::or(f_setup, futures_lite::future::or(f_apps, f_file_err)),
+    );
+    futures_lite::future::or(futures_lite::future::or(group_a, group_b), f_timer).await
+}
+
+fn effective_dark(appearance: ModelAppearance, system_dark: bool) -> bool {
+    match appearance {
+        ModelAppearance::System => system_dark,
+        ModelAppearance::Light => false,
+        ModelAppearance::Dark => true,
+    }
+}
+
+fn new_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+fn compact_location(
+    window: &model::WindowInfo,
+    outputs: &[String],
+    work: &Workspace,
+    target: &str,
+) -> String {
+    let mut label = outputs
+        .iter()
+        .position(|o| o == &window.output)
+        .map(|idx| format!("M{}", idx + 1))
+        .unwrap_or_default();
+    if window.sticky && target.is_empty() {
+        return if label.is_empty() {
+            "All Desktops".to_string()
+        } else {
+            format!("{label} · All Desktops")
+        };
+    }
+    let single;
+    let ids: &[String] = if target.is_empty() {
+        &window.desktops
+    } else {
+        single = [target.to_string()];
+        &single
+    };
+    for id in ids {
+        if let Some(pos) = work.desktops.iter().position(|d| d.id == *id) {
+            if !label.is_empty() {
+                label.push(' ');
+            }
+            label.push_str(&format!("D{}", pos + 1));
+        }
+    }
+    label
+}
+
+fn format_epoch_ms(ms: i64, fmt: &str) -> String {
+    if ms <= 0 {
+        return String::new();
+    }
+    let Ok(ts) = Timestamp::from_millisecond(ms) else {
+        return String::new();
+    };
+    ts.to_zoned(TimeZone::system()).strftime(fmt).to_string()
+}
+
+fn spawn_detached(program: &str, args: &[&str]) {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: setsid() is async-signal-safe and detaches the spawned helper.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let _ = cmd.spawn();
+}
