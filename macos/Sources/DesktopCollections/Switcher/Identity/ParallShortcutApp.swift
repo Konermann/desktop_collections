@@ -121,5 +121,6 @@ final class SwitcherAppIdentityCacheController {
 
     func clearSwitcherAppIdentityCaches() {
         app.switcherCoordinator.appIdentityService.clearCaches()
+        SwitcherIconCache.shared.clear()
     }
 }

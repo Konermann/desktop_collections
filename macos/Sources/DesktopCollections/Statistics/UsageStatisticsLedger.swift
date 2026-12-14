@@ -8,6 +8,8 @@ final class UsageStatisticsLedger {
     private let saveDelay: TimeInterval
     private let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.usage-statistics")
     private let queueKey = DispatchSpecificKey<Void>()
+    private let scoreCacheLock = NSLock()
+    private var sizingScoresByFingerprint: [String: Int] = [:]
     private var archive: UsageStatisticsArchive
     private var lastRecordedUptimeByFingerprint: [String: TimeInterval] = [:]
     private var pendingSave: DispatchWorkItem?
@@ -18,6 +20,7 @@ final class UsageStatisticsLedger {
         self.saveDelay = max(saveDelay, 0)
         archive = store.load()
         queue.setSpecific(key: queueKey, value: ())
+        syncSizingScoreCache()
     }
 
     func recordUsage(
@@ -46,6 +49,7 @@ final class UsageStatisticsLedger {
             )
             if didMerge {
                 self.isDirty = true
+                self.syncSizingScoreCache()
             }
 
             if let previousTime = allFingerprints.compactMap({
@@ -65,20 +69,26 @@ final class UsageStatisticsLedger {
             }
             self.pruneThrottleEntriesIfNeeded()
             self.archive.record(fingerprint: fingerprint, displayName: displayName, at: date)
+            self.syncSizingScoreCache()
             self.isDirty = true
             self.scheduleSave()
         }
     }
 
     func sizingScores(for rawKeys: [String]) -> [String: Int] {
-        synchronized {
-            rawKeys.reduce(into: [String: Int]()) { result, rawKey in
-                guard let fingerprint = UsageAppKey.fingerprint(for: rawKey) else {
-                    return
-                }
-                result[rawKey] = archive.recordsByFingerprint[fingerprint]?.sizingScore ?? 0
+        scoreCacheLock.lock()
+        let scoresSnapshot = sizingScoresByFingerprint
+        scoreCacheLock.unlock()
+
+        var result: [String: Int] = [:]
+        result.reserveCapacity(rawKeys.count)
+        for rawKey in rawKeys {
+            guard let fingerprint = UsageAppKey.fingerprint(for: rawKey) else {
+                continue
             }
+            result[rawKey] = scoresSnapshot[fingerprint] ?? 0
         }
+        return result
     }
 
     func snapshot(displayNamesByRawKey: [String: String] = [:]) -> UsageStatisticsSnapshot {
@@ -109,6 +119,7 @@ final class UsageStatisticsLedger {
             pendingSave?.cancel()
             pendingSave = nil
             archive = UsageStatisticsArchive()
+            syncSizingScoreCache()
             lastRecordedUptimeByFingerprint.removeAll()
             isDirty = true
             _ = persistIfNeeded()
@@ -127,6 +138,7 @@ final class UsageStatisticsLedger {
             guard removedCount > 0 else {
                 return 0
             }
+            syncSizingScoreCache()
             for fingerprint in fingerprints {
                 lastRecordedUptimeByFingerprint.removeValue(forKey: fingerprint)
             }
@@ -182,6 +194,17 @@ final class UsageStatisticsLedger {
             .prefix(SwitcherUsageSizingPolicy.maximumTrackedApps)
             .map { ($0.key, $0.value) }
         lastRecordedUptimeByFingerprint = Dictionary(uniqueKeysWithValues: retainedEntries)
+    }
+
+    private func syncSizingScoreCache() {
+        var snapshot: [String: Int] = [:]
+        snapshot.reserveCapacity(archive.recordsByFingerprint.count)
+        for (fingerprint, record) in archive.recordsByFingerprint {
+            snapshot[fingerprint] = record.sizingScore
+        }
+        scoreCacheLock.lock()
+        sizingScoresByFingerprint = snapshot
+        scoreCacheLock.unlock()
     }
 
     private func synchronized<T>(_ operation: () -> T) -> T {

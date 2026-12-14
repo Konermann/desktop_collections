@@ -119,3 +119,127 @@ func testSwitcherTransitionPreservesAmbiguousWindowDisplays() throws {
     try expect(plan.selectedWindowDisplayIDs == ["1", "2"], "ambiguous app-window displays should be preserved instead of guessed")
     try expect(plan.displayIDsToSwitch.isEmpty, "an ambiguous selected display must never be moved before refocusing")
 }
+
+func testSwitcherTransitionOrderUsesCollectionFirstForEverywhereAndAllDesktops() throws {
+    try expect(
+        SwitcherSpaceTransitionPolicy.transitionOrder(
+            isAssignedToAllDesktops: true,
+            isEverywhereApp: false
+        ) == .switchCollectionThenActivate,
+        "All Desktops apps should switch the collection before focusing the app"
+    )
+    try expect(
+        SwitcherSpaceTransitionPolicy.transitionOrder(
+            isAssignedToAllDesktops: false,
+            isEverywhereApp: true
+        ) == .switchCollectionThenActivate,
+        "everywhere apps should switch the collection before focusing the app"
+    )
+    try expect(
+        SwitcherSpaceTransitionPolicy.transitionOrder(
+            isAssignedToAllDesktops: true,
+            isEverywhereApp: true
+        ) == .switchCollectionThenActivate,
+        "apps marked both everywhere and All Desktops should switch the collection first"
+    )
+    try expect(
+        SwitcherSpaceTransitionPolicy.transitionOrder(
+            isAssignedToAllDesktops: false,
+            isEverywhereApp: false
+        ) == .activateThenRepairDisplays,
+        "regular single-collection apps should keep the activate-then-repair transition order"
+    )
+}
+
+func testSwitcherTransitionCollectionFirstSwitchesEveryMismatchedDisplay() throws {
+    let targets = [
+        SwitcherDisplaySpaceTarget(displayID: "1", managedDisplayID: "M1", expectedSpaceID: 101),
+        SwitcherDisplaySpaceTarget(displayID: "2", managedDisplayID: "M2", expectedSpaceID: 202),
+        SwitcherDisplaySpaceTarget(displayID: "3", managedDisplayID: "M3", expectedSpaceID: 303)
+    ]
+
+    let plan = SwitcherSpaceTransitionPolicy.collectionFirstPlan(
+        targets: targets,
+        activeSpaces: ["M1": 999, "M2": 202, "M3": 888]
+    )
+    try expect(plan.displayIDsToSwitch == ["1", "3"], "every mismatched display should switch to the target collection")
+    try expect(plan.selectedWindowDisplayIDs.isEmpty, "collection-first transitions must not hold any display on the old collection")
+    try expect(plan.movementBudgetConsumedDisplayIDs.isEmpty, "no movement budget is consumed before switching")
+
+    let fallbackPlan = SwitcherSpaceTransitionPolicy.collectionFirstPlan(
+        targets: targets,
+        activeSpaces: nil
+    )
+    try expect(fallbackPlan.displayIDsToSwitch == ["1", "2", "3"], "missing active-Space data should switch all displays")
+}
+
+func testSwitcherTransitionSwitchesDisplayWhenFocusedWindowIsAlsoOnExpectedSpace() throws {
+    let targets = [
+        SwitcherDisplaySpaceTarget(displayID: "1", managedDisplayID: "M1", expectedSpaceID: 101),
+        SwitcherDisplaySpaceTarget(displayID: "2", managedDisplayID: "M2", expectedSpaceID: 202)
+    ]
+
+    let sharedWindowPlan = SwitcherSpaceTransitionPolicy.oneShotPlan(
+        targets: targets,
+        activeSpacesBeforeActivation: ["M1": 999, "M2": 888],
+        activeSpacesAfterActivation: ["M1": 999, "M2": 888],
+        selectedWindowSpaceIDs: [999, 101],
+        focusedWindowDisplayID: "1",
+        focusedWindowSpaceIDs: [999, 101]
+    )
+    try expect(
+        sharedWindowPlan.selectedWindowDisplayIDs.isEmpty,
+        "a focused window already present on the target Space must not block its display from switching"
+    )
+    try expect(
+        sharedWindowPlan.displayIDsToSwitch == ["1", "2"],
+        "both displays should switch when the focused window spans the target Space"
+    )
+
+    let singleSpaceWindowPlan = SwitcherSpaceTransitionPolicy.oneShotPlan(
+        targets: targets,
+        activeSpacesBeforeActivation: ["M1": 999, "M2": 888],
+        activeSpacesAfterActivation: ["M1": 999, "M2": 888],
+        selectedWindowSpaceIDs: [999, 101],
+        focusedWindowDisplayID: "1",
+        focusedWindowSpaceIDs: [999]
+    )
+    try expect(
+        singleSpaceWindowPlan.selectedWindowDisplayIDs == ["1"],
+        "a focused window only on the old Space should still preserve its display"
+    )
+    try expect(
+        singleSpaceWindowPlan.displayIDsToSwitch == ["2"],
+        "only the other display should switch when the focused window is misplaced"
+    )
+}
+
+func testSwitcherTransitionTreatsAllDesktopsWindowAsSwitchableInOneShotPlan() throws {
+    let targets = [
+        SwitcherDisplaySpaceTarget(displayID: "1", managedDisplayID: "M1", expectedSpaceID: 101),
+        SwitcherDisplaySpaceTarget(displayID: "2", managedDisplayID: "M2", expectedSpaceID: 202)
+    ]
+
+    let focusedPlan = SwitcherSpaceTransitionPolicy.oneShotPlan(
+        targets: targets,
+        activeSpacesBeforeActivation: ["M1": 999, "M2": 888],
+        activeSpacesAfterActivation: ["M1": 999, "M2": 888],
+        selectedWindowSpaceIDs: [999],
+        focusedWindowDisplayID: "1",
+        focusedWindowSpaceIDs: [999],
+        treatsWindowAsPresentOnAllDesktops: true
+    )
+    try expect(focusedPlan.selectedWindowDisplayIDs.isEmpty, "All Desktops apps should not pin their display")
+    try expect(focusedPlan.displayIDsToSwitch == ["1", "2"], "All Desktops apps should allow every display to switch")
+
+    let unfocusedPlan = SwitcherSpaceTransitionPolicy.oneShotPlan(
+        targets: targets,
+        activeSpacesBeforeActivation: ["M1": 999, "M2": 888],
+        activeSpacesAfterActivation: ["M1": 999, "M2": 888],
+        selectedWindowSpaceIDs: [999],
+        focusedWindowDisplayID: nil,
+        treatsWindowAsPresentOnAllDesktops: true
+    )
+    try expect(unfocusedPlan.selectedWindowDisplayIDs.isEmpty, "All Desktops fallback should not pin any display")
+    try expect(unfocusedPlan.displayIDsToSwitch == ["1", "2"], "All Desktops fallback should switch every display")
+}

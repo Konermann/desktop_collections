@@ -8,13 +8,12 @@ final class ShortcutSettingsController {
         self.app = app
     }
 
-    func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) -> Bool {
-        let kind: ShortcutKind = forPrevious ? .previous : .next
+    func setShortcut(_ shortcut: KeyboardShortcut, for kind: ShortcutKind) -> Bool {
         do {
             try app.settingsService.setShortcut(shortcut, for: kind)
         } catch SettingsMutationError.duplicateShortcut {
             refreshShortcutFields()
-            app.setStatus("Each shortcut must use a different key combination.", isError: true)
+            app.setStatus(conflictMessage(for: shortcut, excluding: kind), isError: true)
             return false
         } catch {
             refreshShortcutFields()
@@ -22,68 +21,57 @@ final class ShortcutSettingsController {
             return false
         }
 
-        if forPrevious {
-            app.setStatus("Previous shortcut set to \(shortcut.displayName).")
-        } else {
-            app.setStatus("Next shortcut set to \(shortcut.displayName).")
+        app.saveSettings()
+        app.hotKeyCoordinator.registerHotKeys()
+        app.setStatus("\(kind.statusName) shortcut set to \(shortcut.displayName).")
+        return true
+    }
+
+    func resetShortcut(_ kind: ShortcutKind) -> Bool {
+        let defaultShortcut = app.settingsService.defaultShortcut(for: kind)
+        do {
+            try app.settingsService.resetShortcut(for: kind)
+        } catch SettingsMutationError.duplicateShortcut {
+            refreshShortcutFields()
+            app.setStatus(conflictMessage(for: defaultShortcut, excluding: kind), isError: true)
+            return false
+        } catch {
+            refreshShortcutFields()
+            app.setStatus("Could not reset \(kind.statusName) shortcut.", isError: true)
+            return false
         }
 
         app.saveSettings()
+        app.hotKeyCoordinator.registerHotKeys()
+        refreshShortcutFields()
+        app.setStatus("\(kind.statusName) shortcut reset to \(defaultShortcut.displayName).")
         return true
+    }
+
+    private func conflictMessage(for shortcut: KeyboardShortcut, excluding kind: ShortcutKind) -> String {
+        if DirectCollectionShortcutPolicy.reserves(shortcut) {
+            return "\(shortcut.displayName) is reserved for Direct Collection 1...10."
+        }
+        if let conflictingKind = app.settingsService.conflictingShortcutKind(for: shortcut, excluding: kind) {
+            return "\(shortcut.displayName) is already assigned to \(conflictingKind.statusName)."
+        }
+        return "Each active shortcut must use a different key combination."
+    }
+
+    func setShortcut(_ shortcut: KeyboardShortcut, forPrevious: Bool) -> Bool {
+        setShortcut(shortcut, for: forPrevious ? .previous : .next)
     }
 
     func setShowShortcut(_ shortcut: KeyboardShortcut) -> Bool {
-        do {
-            try app.settingsService.setShortcut(shortcut, for: .show)
-        } catch SettingsMutationError.duplicateShortcut {
-            refreshShortcutFields()
-            app.setStatus("Each shortcut must use a different key combination.", isError: true)
-            return false
-        } catch {
-            refreshShortcutFields()
-            app.setStatus("Could not set shortcut.", isError: true)
-            return false
-        }
-
-        app.saveSettings()
-        app.setStatus("Show App shortcut set to \(shortcut.displayName).")
-        return true
+        setShortcut(shortcut, for: .show)
     }
 
     func setRestoreShortcut(_ shortcut: KeyboardShortcut) -> Bool {
-        do {
-            try app.settingsService.setShortcut(shortcut, for: .restore)
-        } catch SettingsMutationError.duplicateShortcut {
-            refreshShortcutFields()
-            app.setStatus("Each active shortcut must use a different key combination.", isError: true)
-            return false
-        } catch {
-            refreshShortcutFields()
-            app.setStatus("Could not set shortcut.", isError: true)
-            return false
-        }
-
-        app.saveSettings()
-        app.setStatus("Restore shortcut set to \(shortcut.displayName).")
-        return true
+        setShortcut(shortcut, for: .restore)
     }
 
     func setWindowSwitcherShortcut(_ shortcut: KeyboardShortcut) -> Bool {
-        do {
-            try app.settingsService.setShortcut(shortcut, for: .windowSwitcher)
-        } catch SettingsMutationError.duplicateShortcut {
-            refreshShortcutFields()
-            app.setStatus("Each active shortcut must use a different key combination.", isError: true)
-            return false
-        } catch {
-            refreshShortcutFields()
-            app.setStatus("Could not set shortcut.", isError: true)
-            return false
-        }
-
-        app.saveSettings()
-        app.setStatus("Window Switcher shortcut set to \(shortcut.displayName).")
-        return true
+        setShortcut(shortcut, for: .windowSwitcher)
     }
 
     func activeShortcuts(excluding excludedShortcut: KeyboardShortcut) -> [KeyboardShortcut] {
@@ -185,6 +173,9 @@ final class ShortcutSettingsController {
         field.onShortcutCleared = { [weak self] in
             self?.disableShortcut(kind) ?? false
         }
+        field.onShortcutReset = { [weak self] in
+            self?.resetShortcut(kind) ?? false
+        }
         return field
     }
 
@@ -192,7 +183,7 @@ final class ShortcutSettingsController {
         _ definitions: [(title: String, symbol: String, field: ShortcutField)]
     ) -> NSGridView {
         let nameColumnWidth: CGFloat = 250
-        let fieldColumnWidth: CGFloat = 254
+        let fieldColumnWidth: CGFloat = 286
         let columnSpacing: CGFloat = 24
         let grid = NSGridView()
         grid.rowSpacing = 12
@@ -218,6 +209,17 @@ final class ShortcutSettingsController {
 
     private func shortcutControl(for field: ShortcutField) -> NSView {
         let row = horizontalRow()
+        let resetButton = NSButton(
+            image: NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "Reset shortcut to default") ?? NSImage(),
+            target: field,
+            action: #selector(ShortcutField.resetShortcut(_:))
+        )
+        resetButton.bezelStyle = .shadowlessSquare
+        resetButton.isBordered = false
+        resetButton.toolTip = "Reset this shortcut to its default."
+        resetButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        resetButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
+
         let clearButton = NSButton(
             image: NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: "Disable shortcut") ?? NSImage(),
             target: field,
@@ -229,6 +231,7 @@ final class ShortcutSettingsController {
         clearButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
         clearButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
         row.addArrangedSubview(field)
+        row.addArrangedSubview(resetButton)
         row.addArrangedSubview(clearButton)
         return row
     }

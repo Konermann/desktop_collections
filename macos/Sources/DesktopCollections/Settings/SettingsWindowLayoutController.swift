@@ -65,11 +65,7 @@ final class SettingsWindowLayoutController {
         let minimumContentSize = window.contentMinSize
         let contentWidth = max(contentView.bounds.width, minimumContentSize.width)
         resizeSettingsTabItemViewsToContentRect()
-        let tabContentHeight = simulatedSettingsTabContentHeight()
-        var desiredContentHeight = min(
-            max(minimumContentSize.height, ceil(tabContentHeight + 120)),
-            SettingsWindowMetrics.preferredContentSize.height
-        )
+        var desiredContentHeight = SettingsWindowMetrics.preferredContentSize.height
 
         let screenVisibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
         let minimumFrameHeight = window.frameRect(forContentRect: NSRect(
@@ -101,18 +97,6 @@ final class SettingsWindowLayoutController {
         frame.origin.y = frame.maxY - newFrameHeight
         frame.size.height = newFrameHeight
         window.setFrame(frame, display: true, animate: false)
-    }
-
-    func simulatedSettingsTabContentHeight() -> CGFloat {
-        var maxHeight: CGFloat = 0
-        for tab in SettingsTab.allCases {
-            let view = coordinator.ensureSettingsTabContent(for: tab)
-            (view as? TabScrollView)?.relayoutDocument()
-            view.layoutSubtreeIfNeeded()
-            let height = selectedSettingsTabContentHeight(view)
-            maxHeight = max(maxHeight, height)
-        }
-        return maxHeight
     }
 
     func selectedSettingsTabContentHeight(_ selectedView: NSView) -> CGFloat {

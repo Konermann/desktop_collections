@@ -56,18 +56,29 @@ struct SwitcherLayoutEngine {
             appearance: baseCurrentAppearance
         )
         let targetCurrentColumns = min(currentItemCount, max(1, baseColumnsThatFit))
+        let neighborAppearance = Self.rowAppearance(
+            isCurrent: false,
+            maximumIconScale: maximumUsageScale
+        )
+        let neighborTitleWidths = Dictionary(uniqueKeysWithValues: displayedRows.compactMap { rowInfo -> (UUID, CGFloat)? in
+            guard !isSelectedRow(rowInfo.row) else {
+                return nil
+            }
+            return (rowInfo.row.configuration.id, titleWidth(for: rowInfo.row, appearance: neighborAppearance))
+        })
+        let currentBaseTitleWidth = currentRow.map {
+            titleWidth(for: $0, appearance: baseCurrentAppearance)
+        } ?? 0
         let currentScale = currentRowScale(
             maxContentWidth: maxContentWidth,
             maxPanelHeight: maxPanelHeight,
-            targetColumns: targetCurrentColumns
+            targetColumns: targetCurrentColumns,
+            currentBaseTitleWidth: currentBaseTitleWidth,
+            neighborTitleWidths: neighborTitleWidths
         )
         let currentAppearance = Self.rowAppearance(
             isCurrent: true,
             scale: currentScale,
-            maximumIconScale: maximumUsageScale
-        )
-        let neighborAppearance = Self.rowAppearance(
-            isCurrent: false,
             maximumIconScale: maximumUsageScale
         )
 
@@ -81,7 +92,10 @@ struct SwitcherLayoutEngine {
                     maxContentWidth: maxContentWidth,
                     appearance: appearance
                 )
-            let titleWidth = min(maxContentWidth, titleWidth(for: rowInfo.row, appearance: appearance))
+            let resolvedTitleWidth = isCurrentRow ?
+                titleWidth(for: rowInfo.row, appearance: currentAppearance) :
+                (neighborTitleWidths[rowInfo.row.configuration.id] ?? titleWidth(for: rowInfo.row, appearance: appearance))
+            let titleWidth = min(maxContentWidth, resolvedTitleWidth)
             return min(maxContentWidth, max(iconWidth + safetyMargin, titleWidth))
         }
         let iconRowWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
@@ -110,56 +124,89 @@ struct SwitcherLayoutEngine {
         )
     }
 
-    func currentRowScale(maxContentWidth: CGFloat, maxPanelHeight: CGFloat, targetColumns: Int) -> CGFloat {
+    func currentRowScale(
+        maxContentWidth: CGFloat,
+        maxPanelHeight: CGFloat,
+        targetColumns: Int,
+        currentBaseTitleWidth: CGFloat? = nil,
+        neighborTitleWidths: [UUID: CGFloat]? = nil
+    ) -> CGFloat {
         guard fitsIconSizesToAvailableSpace,
-              displayedRows.contains(where: { isSelectedRow($0.row) }) else {
+              let selectedRowInfo = displayedRows.first(where: { isSelectedRow($0.row) }) else {
             return 1
         }
 
         let maximumUsageScale = CGFloat(usageIconSizeRange.normalized(for: .usage).maximum)
+        let baseCurrentAppearance = Self.rowAppearance(
+            isCurrent: true,
+            maximumIconScale: maximumUsageScale
+        )
         let neighborAppearance = Self.rowAppearance(
             isCurrent: false,
             maximumIconScale: maximumUsageScale
         )
+        let resolvedCurrentBaseTitleWidth = currentBaseTitleWidth ??
+            titleWidth(for: selectedRowInfo.row, appearance: baseCurrentAppearance)
+        let neighborMaxRowWidth: CGFloat = displayedRows.reduce(0) { partialMax, rowInfo in
+            guard !isSelectedRow(rowInfo.row) else {
+                return partialMax
+            }
+            let iconWidth = Self.iconRowWidth(
+                itemCount: max(rowInfo.row.items.count, 1),
+                maxContentWidth: maxContentWidth,
+                appearance: neighborAppearance
+            )
+            let measuredTitleWidth = neighborTitleWidths?[rowInfo.row.configuration.id] ??
+                titleWidth(for: rowInfo.row, appearance: neighborAppearance)
+            let rowWidth = min(maxContentWidth, max(iconWidth + 2, min(maxContentWidth, measuredTitleWidth)))
+            return max(partialMax, rowWidth)
+        }
         let safetyMargin: CGFloat = 2
+        let overflowScale = max(0, maximumUsageScale - 1.30)
+        let baseTitleAscenderSpan = baseCurrentAppearance.titleFont.ascender - baseCurrentAppearance.titleFont.descender
+        let currentItemCount = max(selectedRowInfo.row.items.count, 1)
+        let neighborItemCounts = displayedRows
+            .filter { !isSelectedRow($0.row) }
+            .map { max($0.row.items.count, 1) }
+        let neighborTitleHeight = ceil(neighborAppearance.titleFont.ascender - neighborAppearance.titleFont.descender + 4)
+        let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
+        let columnCountTarget = max(targetColumns, 1)
 
         func isValidScale(_ scale: CGFloat) -> Bool {
-            let currentAppearance = Self.rowAppearance(
-                isCurrent: true,
-                scale: scale,
-                maximumIconScale: maximumUsageScale
-            )
-            let currentIconWidth = Self.iconWidth(columns: targetColumns, appearance: currentAppearance)
+            let imageSize = 64 * scale
+            let iconOverflow = imageSize * overflowScale
+            let itemWidth = 112 * scale + iconOverflow
+            let itemHeight = 126 * scale + iconOverflow
+            let horizontalSpacing = 14 * scale
+            let verticalSpacing = 8 * scale
+            let currentIconWidth = CGFloat(columnCountTarget) * itemWidth +
+                CGFloat(columnCountTarget - 1) * horizontalSpacing
             guard currentIconWidth + safetyMargin <= maxContentWidth else {
                 return false
             }
 
-            let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
-                let isCurrentRow = isSelectedRow(rowInfo.row)
-                let appearance = isCurrentRow ? currentAppearance : neighborAppearance
-                let iconWidth = isCurrentRow ?
-                    currentIconWidth :
-                    Self.iconRowWidth(
-                        itemCount: max(rowInfo.row.items.count, 1),
-                        maxContentWidth: maxContentWidth,
-                        appearance: appearance
-                    )
-                let titleWidth = min(maxContentWidth, titleWidth(for: rowInfo.row, appearance: appearance))
-                return min(maxContentWidth, max(iconWidth + safetyMargin, titleWidth))
+            let estimatedCurrentTitleWidth = min(maxContentWidth, ceil(resolvedCurrentBaseTitleWidth * scale))
+            let currentRowWidth = min(maxContentWidth, max(currentIconWidth + safetyMargin, estimatedCurrentTitleWidth))
+            let sharedWidth = max(224, min(maxContentWidth, max(neighborMaxRowWidth, currentRowWidth)))
+            let currentTitleHeight = ceil(baseTitleAscenderSpan * scale + 4)
+            let effectiveWidth = max(sharedWidth, itemWidth)
+            let currentColumns = max(1, Int((effectiveWidth + horizontalSpacing) / (itemWidth + horizontalSpacing)))
+            let currentRows = (currentItemCount + currentColumns - 1) / currentColumns
+            let currentFlowHeight = CGFloat(currentRows) * itemHeight +
+                CGFloat(max(currentRows - 1, 0)) * verticalSpacing
+            let currentRowHeight = currentTitleHeight + currentFlowHeight + 5
+
+            var neighborRowsHeight: CGFloat = 0
+            let neighborEffectiveWidth = max(sharedWidth, neighborAppearance.itemSize.width)
+            let neighborCols = max(1, Int((neighborEffectiveWidth + neighborAppearance.horizontalSpacing) /
+                (neighborAppearance.itemSize.width + neighborAppearance.horizontalSpacing)))
+            for count in neighborItemCounts {
+                let rows = (count + neighborCols - 1) / neighborCols
+                let flowHeight = CGFloat(rows) * neighborAppearance.itemSize.height +
+                    CGFloat(max(rows - 1, 0)) * neighborAppearance.verticalSpacing
+                neighborRowsHeight += neighborTitleHeight + flowHeight + 5
             }
-            let sharedWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
-            let rowsHeight = displayedRows
-                .map { rowInfo -> CGFloat in
-                    let appearance = isSelectedRow(rowInfo.row) ? currentAppearance : neighborAppearance
-                    return Self.rowHeight(
-                        itemCount: max(rowInfo.row.items.count, 1),
-                        width: sharedWidth,
-                        appearance: appearance
-                    )
-                }
-                .reduce(0, +)
-            let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
-            return rowsHeight + interRowSpacing + 36 + safetyMargin <= maxPanelHeight
+            return currentRowHeight + neighborRowsHeight + interRowSpacing + 36 + safetyMargin <= maxPanelHeight
         }
 
         let normalizedRange = fitToSpaceIconSizeRange.normalized(for: .fitToSpace)
@@ -184,6 +231,16 @@ struct SwitcherLayoutEngine {
         row.configuration.id == selectedRowID
     }
 
+    private static let titleWidthCacheLock = NSLock()
+    private static var titleWidthCache: [TitleWidthCacheKey: CGFloat] = [:]
+    private static let maximumTitleWidthCacheEntries = 512
+
+    private struct TitleWidthCacheKey: Hashable {
+        var title: String
+        var fontName: String
+        var pointSizeTenths: Int
+    }
+
     func titleWidth(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> CGFloat {
         let title = titleOverridesByRowID[row.configuration.id] ??
             Self.collectionTitleText(
@@ -191,7 +248,26 @@ struct SwitcherLayoutEngine {
                 orderedDisplayIDs: orderedDisplayIDs,
                 desktopNames: desktopNames
             )
-        return ceil((title as NSString).size(withAttributes: [.font: appearance.titleFont]).width)
+        let key = TitleWidthCacheKey(
+            title: title,
+            fontName: appearance.titleFont.fontName,
+            pointSizeTenths: Int((appearance.titleFont.pointSize * 10).rounded())
+        )
+        Self.titleWidthCacheLock.lock()
+        if let cached = Self.titleWidthCache[key] {
+            Self.titleWidthCacheLock.unlock()
+            return cached
+        }
+        Self.titleWidthCacheLock.unlock()
+
+        let measured = ceil((title as NSString).size(withAttributes: [.font: appearance.titleFont]).width)
+        Self.titleWidthCacheLock.lock()
+        if Self.titleWidthCache.count >= Self.maximumTitleWidthCacheEntries {
+            Self.titleWidthCache.removeAll(keepingCapacity: true)
+        }
+        Self.titleWidthCache[key] = measured
+        Self.titleWidthCacheLock.unlock()
+        return measured
     }
 
     static func rowAppearance(

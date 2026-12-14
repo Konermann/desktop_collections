@@ -29,9 +29,7 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
         app.settingsUI.settingsWindowController.onSelectionChanged = { [weak self] tab in
             self?.handleSettingsTabSelection(tab)
         }
-        for tab in SettingsTab.allCases {
-            _ = ensureSettingsTabContent(for: tab)
-        }
+        _ = ensureSettingsTabContent(for: .collections)
 
         let rootView = DesktopCollectionsSettingsRootView(
             model: app.settingsUI.settingsWindowController.model,
@@ -43,9 +41,6 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
 
         installSettingsWindowMouseMonitor()
         app.window.orderOut(nil)
-        DispatchQueue.main.async { [weak self] in
-            self?.app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControlsIfNeeded()
-        }
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -255,6 +250,9 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
         _ = ensureSettingsTabContent(for: selectedTab)
         desktopCollectionsDebugLog("selected settings tab \(selectedTab.title)", category: "Window")
         layoutController.clearPendingSettingsTabScrollPosition()
+        if selectedTab != .appSwitcher && selectedTab != .statistics {
+            refreshSelectedSettingsTabControls()
+        }
         scheduleSettingsTabLayout(reason: "tab selected", scrollToTop: true)
         if selectedTab == .appSwitcher {
             DispatchQueue.main.async { [weak self] in

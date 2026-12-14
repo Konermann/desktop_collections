@@ -41,10 +41,15 @@ struct SwitcherModelBuilder {
         let assignedRunningItemIDs = Set(runningItemsByStoredID.values.map(\.id))
         let sharedEntries = (collectionApps[quickAccessKey] ?? [])
             .filter(shouldIncludeStoredApp)
-        let sharedItems = storedItems(
-            for: sharedEntries,
-            runningItemsByStoredID: runningItemsByStoredID
-        )
+        let sharedResolvedItems = sharedEntries.map { entry in
+            storedItem(for: entry, runningItemsByStoredID: runningItemsByStoredID)
+        }
+        var sharedItemsByKey: [String: SwitcherItem] = [:]
+        sharedItemsByKey.reserveCapacity(sharedResolvedItems.count)
+        for item in sharedResolvedItems {
+            insertItem(item, into: &sharedItemsByKey)
+        }
+        let sharedItems = sortedItems(from: sharedItemsByKey)
         let searchOnlyEntries = (collectionApps[searchOnlyKey] ?? [])
             .filter(shouldIncludeStoredApp)
         let searchOnlyItems = storedItems(
@@ -80,8 +85,7 @@ struct SwitcherModelBuilder {
             )
             if everywhereMode == .mergedIntoCollections {
                 insertEverywhereMirrors(
-                    sharedEntries,
-                    runningItemsByStoredID: runningItemsByStoredID,
+                    sharedResolvedItems,
                     into: &itemsByKey
                 )
             }
@@ -135,18 +139,14 @@ struct SwitcherModelBuilder {
     }
 
     private func insertEverywhereMirrors(
-        _ entries: [SwitcherKnownApp],
-        runningItemsByStoredID: [String: SwitcherModelRunningItem],
+        _ resolvedItems: [SwitcherItem],
         into itemsByKey: inout [String: SwitcherItem]
     ) {
-        for entry in entries {
-            var item = storedItem(
-                for: entry,
-                runningItemsByStoredID: runningItemsByStoredID
-            )
-            guard itemsByKey[item.dedupeKey] == nil else {
+        for baseItem in resolvedItems {
+            guard itemsByKey[baseItem.dedupeKey] == nil else {
                 continue
             }
+            var item = baseItem
             item.collectionRole = .everywhereMirror
             itemsByKey[item.dedupeKey] = item
         }
@@ -180,13 +180,21 @@ struct SwitcherModelBuilder {
     private func resolvedRunningItemsByStoredID(
         _ storedIDs: Set<String>
     ) -> [String: SwitcherModelRunningItem] {
-        storedIDs.reduce(into: [String: SwitcherModelRunningItem]()) { result, storedID in
-            result[storedID] = SwitcherIdentityMatcher.uniqueMatch(
-                for: identityQueryForStoredID(storedID),
-                in: runningItems,
-                id: \.id,
-                aliases: \.aliases
-            )
+        guard !storedIDs.isEmpty, !runningItems.isEmpty else {
+            return [:]
         }
+        let index = SwitcherIdentityIndex(
+            candidates: runningItems,
+            id: \.id,
+            aliases: \.aliases
+        )
+        var result: [String: SwitcherModelRunningItem] = [:]
+        result.reserveCapacity(storedIDs.count)
+        for storedID in storedIDs {
+            if let matched = index.uniqueMatch(for: identityQueryForStoredID(storedID)) {
+                result[storedID] = matched
+            }
+        }
+        return result
     }
 }

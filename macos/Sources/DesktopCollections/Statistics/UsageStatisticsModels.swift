@@ -5,6 +5,10 @@ enum UsageAppKey {
     static let maximumRawKeyBytes = 16_384
     static let maximumDisplayNameLength = 96
     private static let runtimeIdentifierPrefix = "__desktopcollections_runtime_pid__:"
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+    private static let cacheLock = NSLock()
+    private static var fingerprintCache: [String: String] = [:]
+    private static let maximumFingerprintCacheEntries = 1_024
 
     static func fingerprint(for rawKey: String) -> String? {
         let canonicalKey = canonicalRawKey(rawKey)
@@ -13,9 +17,30 @@ enum UsageAppKey {
             return nil
         }
 
-        return SHA256.hash(data: Data(canonicalKey.utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
+        cacheLock.lock()
+        if let cached = fingerprintCache[canonicalKey] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let digest = SHA256.hash(data: Data(canonicalKey.utf8))
+        var hexBytes = [UInt8](repeating: 0, count: 64)
+        var offset = 0
+        for byte in digest {
+            hexBytes[offset] = hexDigits[Int(byte >> 4)]
+            hexBytes[offset + 1] = hexDigits[Int(byte & 0x0f)]
+            offset += 2
+        }
+        let hex = String(decoding: hexBytes, as: UTF8.self)
+
+        cacheLock.lock()
+        if fingerprintCache.count >= maximumFingerprintCacheEntries {
+            fingerprintCache.removeAll(keepingCapacity: true)
+        }
+        fingerprintCache[canonicalKey] = hex
+        cacheLock.unlock()
+        return hex
     }
 
     static func isValidFingerprint(_ value: String) -> Bool {

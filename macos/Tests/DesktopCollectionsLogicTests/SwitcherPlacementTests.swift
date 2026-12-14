@@ -197,3 +197,62 @@ func testSwitcherWindowVisibilityDetectsNormalWindows() throws {
         "missing app windows should report no visible window"
     )
 }
+
+func testSwitcherWindowInfoIndexAndIdentityIndex() throws {
+    let windows: [[String: Any]] = [
+        [
+            kCGWindowNumber as String: NSNumber(value: 101),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 42),
+            kCGWindowAlpha as String: NSNumber(value: 1.0),
+            kCGWindowBounds as String: ["Width": 800.0, "Height": 600.0]
+        ],
+        [
+            kCGWindowNumber as String: NSNumber(value: 101),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 42),
+            kCGWindowAlpha as String: NSNumber(value: 1.0),
+            kCGWindowBounds as String: ["Width": 800.0, "Height": 600.0]
+        ],
+        [
+            kCGWindowNumber as String: NSNumber(value: 102),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 42),
+            kCGWindowAlpha as String: NSNumber(value: 0.01),
+            kCGWindowBounds as String: ["Width": 800.0, "Height": 600.0]
+        ],
+        [
+            kCGWindowNumber as String: NSNumber(value: 201),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 99),
+            kCGWindowAlpha as String: NSNumber(value: 1.0),
+            kCGWindowBounds as String: ["Width": 400.0, "Height": 300.0]
+        ]
+    ]
+    let indexed = SwitcherWindowInfoIndex.windowIDsByProcessID(from: windows)
+    try expect(indexed[42] == [101], "window indexer should deduplicate and skip invisible windows")
+    try expect(indexed[99] == [201], "window indexer should group valid windows by owner PID")
+
+    try expect(SwitcherIdentityQuery.isAppBundlePath("/Applications/Firefox.app"), "standard .app path should match")
+    try expect(SwitcherIdentityQuery.isAppBundlePath("/Applications/Firefox.APP/"), "trailing slash & case-insensitive .APP should match")
+    try expect(!SwitcherIdentityQuery.isAppBundlePath("org.mozilla.firefox"), "bundle ID should not match .app path")
+    try expect(!SwitcherIdentityQuery.isAppBundlePath("/.app"), "bare /.app without name should not match")
+
+    let candidates = [
+        (id: "app-1", aliases: Set(["a1", "shared"])),
+        (id: "app-2", aliases: Set(["a2", "shared"]))
+    ]
+    let identityIndex = SwitcherIdentityIndex(candidates: candidates, id: \.id, aliases: \.aliases)
+    try expect(
+        identityIndex.uniqueMatch(for: SwitcherIdentityQuery(directIdentifiers: ["app-1"], aliasIdentifiers: []))?.id == "app-1",
+        "direct match should resolve in O(1)"
+    )
+    try expect(
+        identityIndex.uniqueMatch(for: SwitcherIdentityQuery(directIdentifiers: ["missing"], aliasIdentifiers: ["a2"]))?.id == "app-2",
+        "unique alias match should resolve"
+    )
+    try expect(
+        identityIndex.uniqueMatch(for: SwitcherIdentityQuery(directIdentifiers: ["missing"], aliasIdentifiers: ["shared"])) == nil,
+        "ambiguous alias match should return nil"
+    )
+}

@@ -65,6 +65,9 @@ enum IncomingLinkPolicy {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw IncomingLinkError.malformedEncoding
         }
+        guard components.fragment == nil else {
+            throw IncomingLinkError.invalidAction
+        }
         var values: [String: String] = [:]
         for item in components.queryItems ?? [] {
             guard item.name == "collection" || item.name == "url" else {
@@ -144,9 +147,25 @@ enum IncomingLinkPolicy {
         }
     }
 
+    static func validateWebURL(_ url: URL) throws {
+        try validateEnvelope(url)
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            throw IncomingLinkError.unsupportedScheme
+        }
+        let suppliedCredential = url.password
+        guard let host = url.host,
+              !host.isEmpty,
+              url.user == nil,
+              suppliedCredential == nil else {
+            throw IncomingLinkError.invalidPayload
+        }
+    }
+
     static func validateVSCodeURL(_ url: URL, sanitizationEnabled: Bool) throws {
         try validateEnvelope(url)
-        guard url.scheme?.lowercased() == "vscode" else {
+        guard let scheme = url.scheme?.lowercased(),
+              CodeEditorURLScheme.supportedSchemes.contains(scheme) else {
             throw IncomingLinkError.unsupportedScheme
         }
         guard sanitizationEnabled else {
@@ -187,11 +206,23 @@ enum IncomingLinkPolicy {
         guard string.utf8.count <= maximumURLByteCount else {
             throw IncomingLinkError.tooLong
         }
-        guard !string.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+        guard !containsDisallowedControlOrFormatScalars(string) else {
             throw IncomingLinkError.controlCharacters
         }
         guard hasValidPercentEscapes(string) else {
             throw IncomingLinkError.malformedEncoding
+        }
+        if let decoded = string.removingPercentEncoding {
+            guard !containsDisallowedControlOrFormatScalars(decoded) else {
+                throw IncomingLinkError.controlCharacters
+            }
+        }
+    }
+
+    private static func containsDisallowedControlOrFormatScalars(_ value: String) -> Bool {
+        value.unicodeScalars.contains { scalar in
+            CharacterSet.controlCharacters.contains(scalar) ||
+                scalar.properties.generalCategory == .format
         }
     }
 
@@ -206,7 +237,8 @@ enum IncomingLinkPolicy {
                     return false
                 }
                 return decoded != "." && decoded != ".." &&
-                    !decoded.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+                    !decoded.contains("/") && !decoded.contains("\\") &&
+                    !containsDisallowedControlOrFormatScalars(decoded)
             }
     }
 
@@ -267,7 +299,8 @@ enum CodeEditorURLScheme {
 
     static func deliveryURL(for incomingURL: URL, targetScheme: String) -> URL? {
         let targetScheme = targetScheme.lowercased()
-        guard incomingURL.scheme?.lowercased() == "vscode",
+        guard let incomingScheme = incomingURL.scheme?.lowercased(),
+              supportedSchemes.contains(incomingScheme),
               supportedSchemes.contains(targetScheme),
               var components = URLComponents(url: incomingURL, resolvingAgainstBaseURL: false) else {
             return nil

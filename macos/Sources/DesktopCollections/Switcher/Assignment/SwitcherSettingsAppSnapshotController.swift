@@ -25,6 +25,10 @@ final class SwitcherSettingsAppSnapshotController {
         }
     }
 
+    func invalidate() {
+        cachedSnapshot = nil
+    }
+
     func snapshot(forceRefresh: Bool = false) -> SwitcherSettingsAppSnapshot {
         let applications = app.switcherCoordinator.discoveryController.baseRunningSwitcherApplications()
         let signature = applicationSignature(for: applications)
@@ -46,11 +50,7 @@ final class SwitcherSettingsAppSnapshotController {
 
     private func applicationSignature(for applications: [NSRunningApplication]) -> [String] {
         applications.map { application in
-            [
-                String(application.processIdentifier),
-                application.bundleIdentifier ?? "",
-                application.bundleURL?.standardizedFileURL.path ?? ""
-            ].joined(separator: ":")
+            "\(application.processIdentifier):\(application.bundleIdentifier ?? ""):\(application.bundleURL?.path ?? "")"
         }.sorted()
     }
 }

@@ -26,7 +26,6 @@ final class ApplicationLinkDeliveryService {
         )
 
         if app.collectionWindowController.usesWindowPerCollectionBehavior(item) {
-            selectAndApply(configuration)
             guard var plan = app.collectionWindowController.switcherPlan(
                 for: item,
                 application: runningApplication,
@@ -35,8 +34,9 @@ final class ApplicationLinkDeliveryService {
                 completion(false)
                 return
             }
+            app.collectionWindowController.applyConfiguration(for: plan)
             plan.payloadURLs = urls
-            plan.urlDeliveryMode = .applicationOpenEvent
+            plan.allowWorkspaceFallback = !target.isParallShortcut
             app.collectionWindowController.performSwitcherPlan(plan, completion: completion)
             return
         }
@@ -55,22 +55,51 @@ final class ApplicationLinkDeliveryService {
                     completion(false)
                     return
                 }
-                let delivered = urls.isEmpty || self.app.switcherCoordinator.activationService
-                    .openURLs(urls, in: runningApplication)
-                if delivered {
+                guard !urls.isEmpty else {
                     self.app.switcherCoordinator.activationController.markSwitcherItemUsed(
                         item,
                         applicationOverride: runningApplication
                     )
+                    completion(true)
+                    return
                 }
-                completion(delivered)
+                self.app.appleEventURLDeliveryService.deliverURLs(
+                    urls,
+                    to: runningApplication,
+                    appName: target.reference.name,
+                    launchURL: target.launchURL,
+                    allowWorkspaceFallback: !target.isParallShortcut
+                ) { [weak self, runningApplication] result in
+                    guard let self else {
+                        completion(false)
+                        return
+                    }
+                    if result == .processTerminated {
+                        self.launch(urls, target: target, item: item, completion: completion)
+                        return
+                    }
+                    if result.succeeded {
+                        self.app.switcherCoordinator.activationController.markSwitcherItemUsed(
+                            item,
+                            applicationOverride: runningApplication
+                        )
+                    }
+                    completion(result.succeeded)
+                }
             }
             return
         }
 
         selectAndApply(configuration)
-        let delay: TimeInterval = app.displays.isEmpty ? 0 : 0.18
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        guard !app.displays.isEmpty else {
+            launch(urls, target: target, item: item, completion: completion)
+            return
+        }
+        let timeout = max(1.0, app.spacesAPI.missionControlWaitTime * 3)
+        app.collectionWindowController.waitForConfiguration(
+            configuration,
+            deadline: Date().addingTimeInterval(timeout)
+        ) { [weak self] _ in
             self?.launch(urls, target: target, item: item, completion: completion)
         }
     }
@@ -90,12 +119,14 @@ final class ApplicationLinkDeliveryService {
         item: SwitcherItem,
         completion: @escaping (Bool) -> Void
     ) {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        configuration.allowsRunningApplicationSubstitution = false
-        configuration.createsNewApplicationInstance = app.switcherCoordinator
+        let openConfiguration = NSWorkspace.OpenConfiguration()
+        openConfiguration.activates = true
+        openConfiguration.allowsRunningApplicationSubstitution = false
+        let requiresExact = app.switcherCoordinator
             .appIdentityLookupController.switcherIdentityQuery(forStoredID: target.reference.id)
             .requiresExactApplicationInstance
+        openConfiguration.createsNewApplicationInstance = requiresExact ||
+            (!target.isParallShortcut && resolver.hasSiblingProcessSharingBundleURL(for: target))
 
         let completionHandler: (NSRunningApplication?, Error?) -> Void = { [weak self] application, error in
             DispatchQueue.main.async {
@@ -103,12 +134,32 @@ final class ApplicationLinkDeliveryService {
                     completion(false)
                     return
                 }
-                if let application {
+                if let application, error == nil {
                     self.app.switcherCoordinator.activationController.markSwitcherItemUsed(
                         item,
                         applicationOverride: application
                     )
                     completion(true)
+                    return
+                }
+                if !urls.isEmpty,
+                   let liveApplication = self.resolver.runningApplication(for: target) ??
+                    application.flatMap({ $0.isTerminated ? nil : $0 }) {
+                    self.app.appleEventURLDeliveryService.deliverURLs(
+                        urls,
+                        to: liveApplication,
+                        appName: target.reference.name,
+                        launchURL: target.launchURL,
+                        allowWorkspaceFallback: !target.isParallShortcut
+                    ) { [weak self, liveApplication] result in
+                        if result.succeeded {
+                            self?.app.switcherCoordinator.activationController.markSwitcherItemUsed(
+                                item,
+                                applicationOverride: liveApplication
+                            )
+                        }
+                        completion(result.succeeded)
+                    }
                     return
                 }
                 if let error {
@@ -124,14 +175,14 @@ final class ApplicationLinkDeliveryService {
         if urls.isEmpty {
             NSWorkspace.shared.openApplication(
                 at: target.launchURL,
-                configuration: configuration,
+                configuration: openConfiguration,
                 completionHandler: completionHandler
             )
         } else {
             NSWorkspace.shared.open(
                 urls,
                 withApplicationAt: target.launchURL,
-                configuration: configuration,
+                configuration: openConfiguration,
                 completionHandler: completionHandler
             )
         }

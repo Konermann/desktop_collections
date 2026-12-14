@@ -46,6 +46,8 @@ sh -n "$MACOS_DIR/build.sh"
 sh -n "$MACOS_DIR/scripts/check_quality.sh"
 sh -n "$MACOS_DIR/scripts/run_logic_tests.sh"
 sh -n "$MACOS_DIR/scripts/check_release_bundle.sh"
+sh -n "$MACOS_DIR/scripts/package_release.sh"
+sh -n "$MACOS_DIR/scripts/benchmark_switcher.sh"
 sh -n "$MACOS_DIR/scripts/generate_app_icon.sh"
 
 echo "==> Running macOS logic tests"

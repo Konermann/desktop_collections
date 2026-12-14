@@ -170,6 +170,10 @@ struct KeyboardShortcut: Codable, Equatable {
         flags.intersection(.deviceIndependentFlagsMask)
     }
 
+    static func namedKeyName(for keyCode: UInt16) -> String? {
+        namedKeys[keyCode]
+    }
+
     private static func keyName(for event: NSEvent) -> String {
         if let name = namedKeys[event.keyCode] {
             return name
@@ -219,6 +223,7 @@ struct KeyboardShortcut: Codable, Equatable {
         33: "[",
         34: "I",
         35: "P",
+        36: "Return",
         37: "L",
         38: "J",
         40: "K",
@@ -230,8 +235,36 @@ struct KeyboardShortcut: Codable, Equatable {
         46: "M",
         47: ".",
         48: "Tab",
+        49: "Space",
         50: "`",
+        51: "Delete",
         53: "Esc",
+        64: "F17",
+        76: "Enter",
+        79: "F18",
+        80: "F19",
+        90: "F20",
+        96: "F5",
+        97: "F6",
+        98: "F7",
+        99: "F3",
+        100: "F8",
+        101: "F9",
+        103: "F11",
+        105: "F13",
+        106: "F16",
+        107: "F14",
+        109: "F10",
+        111: "F12",
+        113: "F15",
+        115: "Home",
+        116: "Page Up",
+        117: "Forward Delete",
+        118: "F4",
+        119: "End",
+        120: "F2",
+        121: "Page Down",
+        122: "F1",
         123: "Left",
         124: "Right",
         125: "Down",

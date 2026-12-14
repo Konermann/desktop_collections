@@ -8,7 +8,8 @@ final class HotKeyCoordinator {
     }
     private lazy var directCollectionHotKeyMonitor = DirectCollectionHotKeyMonitor(
         collectionCount: { [weak self] in
-            guard let self else {
+            guard let self,
+                  !self.app.sessionLifecycleController.isSessionLocked else {
                 return 0
             }
             return self.isEditingShortcut ? 0 : self.app.settings.configurations.count
@@ -54,7 +55,8 @@ final class HotKeyCoordinator {
     }
 
     func handleRegisteredHotKey(_ hotKey: RegisteredHotKey) {
-        guard !isEditingShortcut else {
+        guard !isEditingShortcut,
+              !app.sessionLifecycleController.isSessionLocked else {
             return
         }
 

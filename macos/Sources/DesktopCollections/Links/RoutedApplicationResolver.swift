@@ -4,6 +4,7 @@ import Foundation
 struct RoutedApplicationResolution {
     var reference: RoutedApplicationReference
     var launchURL: URL
+    var isParallShortcut: Bool = false
 
     var key: String {
         launchURL.standardizedFileURL.path.lowercased()
@@ -37,7 +38,12 @@ final class RoutedApplicationResolver {
         }
         var reference = reference
         reference.bundlePath = launchURL.standardizedFileURL.path
-        return RoutedApplicationResolution(reference: reference, launchURL: launchURL)
+        let isParall = exactParallShortcut(for: reference, launchURL: launchURL) != nil
+        return RoutedApplicationResolution(
+            reference: reference,
+            launchURL: launchURL,
+            isParallShortcut: isParall
+        )
     }
 
     func resolve(_ app: SwitcherKnownApp) -> RoutedApplicationResolution? {
@@ -60,34 +66,60 @@ final class RoutedApplicationResolver {
     func runningApplication(for resolution: RoutedApplicationResolution) -> NSRunningApplication? {
         let records = app.switcherCoordinator.discoveryController
             .switcherRunningAppRecords(includeBlocked: true)
+        if let shortcut = exactParallShortcut(
+            for: resolution.reference,
+            launchURL: resolution.launchURL
+        ) {
+            return records.filter { record in
+                !record.application.isTerminated && (
+                    record.id == shortcut.bundleID ||
+                        record.iconPathOverride == shortcut.bundlePath ||
+                        record.aliases.contains(shortcut.bundleID) ||
+                        record.aliases.contains(shortcut.bundlePath)
+                )
+            }.sorted { lhs, rhs in
+                if lhs.application.isActive != rhs.application.isActive {
+                    return lhs.application.isActive
+                }
+                if lhs.application.isFinishedLaunching != rhs.application.isFinishedLaunching {
+                    return lhs.application.isFinishedLaunching
+                }
+                return lhs.application.processIdentifier < rhs.application.processIdentifier
+            }.first?.application
+        }
+
+        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
+        let parallBundleIDs = Set(shortcuts.map(\.bundleID))
+        let parallBundlePaths = Set(shortcuts.map(\.bundlePath))
+        let nativeRecords = records.filter { record in
+            !parallBundleIDs.contains(record.id) &&
+                record.iconPathOverride.map { !parallBundlePaths.contains($0) } ?? true
+        }
         if let record = app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
             forStoredID: resolution.reference.id,
-            runningRecords: records
+            runningRecords: nativeRecords
         ) {
             return record.application
         }
+        return nil
+    }
 
-        guard let shortcut = exactParallShortcut(
-            for: resolution.reference,
-            launchURL: resolution.launchURL
-        ) else {
-            return nil
+    func hasSiblingProcessSharingBundleURL(for resolution: RoutedApplicationResolution) -> Bool {
+        guard !resolution.isParallShortcut else {
+            return false
         }
-        return records.filter { record in
-            !record.application.isTerminated && (
-                record.iconPathOverride == shortcut.bundlePath ||
-                    record.aliases.contains(shortcut.bundleID) ||
-                    record.aliases.contains(shortcut.bundlePath)
-            )
-        }.sorted { lhs, rhs in
-            if lhs.application.isActive != rhs.application.isActive {
-                return lhs.application.isActive
-            }
-            if lhs.application.isFinishedLaunching != rhs.application.isFinishedLaunching {
-                return lhs.application.isFinishedLaunching
-            }
-            return lhs.application.processIdentifier < rhs.application.processIdentifier
-        }.first?.application
+        let targetPath = resolution.launchURL.standardizedFileURL.path
+        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
+        let parallBundleIDs = Set(shortcuts.map(\.bundleID))
+        let parallBundlePaths = Set(shortcuts.map(\.bundlePath))
+        let records = app.switcherCoordinator.discoveryController
+            .switcherRunningAppRecords(includeBlocked: true)
+        return records.contains { record in
+            !record.application.isTerminated &&
+                (parallBundleIDs.contains(record.id) ||
+                    record.iconPathOverride.map { parallBundlePaths.contains($0) } == true) &&
+                record.application.bundleURL?.standardizedFileURL.path == targetPath
+        }
     }
 
     func declaredURLSchemes(for resolution: RoutedApplicationResolution) -> Set<String> {

@@ -4,15 +4,11 @@ import Foundation
 final class SwitcherRenderingController {
     private struct RenderedSwitcherIcon {
         var key: String
-        var view: NSView
+        var view: SwitcherIconView
         var usesWindowPerCollection: Bool
     }
 
     private struct RenderedSwitcherRow {
-        var view: NSView
-        var titlePlaceholder: NSTextField
-        var titleText: String
-        var title: NSAttributedString
         var isCurrent: Bool
         var isQuickAccess: Bool
         var rowIndex: Int
@@ -41,36 +37,79 @@ final class SwitcherRenderingController {
     }
 
     func renderSwitcherItems() {
-        guard let switcherStack = app.switcherCoordinator.renderer.stack else {
+        let renderer = app.switcherCoordinator.renderer
+        guard renderer.rowsCanvas != nil else {
             return
         }
 
-        for subview in app.switcherCoordinator.renderer.titleOverlayView?.subviews ?? [] {
-            subview.removeFromSuperview()
-        }
-
-        for subview in switcherStack.arrangedSubviews {
-            switcherStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-
-        var renderedRows: [RenderedSwitcherRow] = []
+        renderer.beginRenderPass()
         let displayedRows = displayedSwitcherRows()
         let metrics = switcherLayoutMetrics(displayedRows: displayedRows)
-        for displayedRow in displayedRows {
-            let renderedRow = makeSwitcherRow(
-                row: displayedRow.row,
-                role: displayedRow.role,
-                metrics: metrics
-            )
-            renderedRows.append(renderedRow)
-            switcherStack.addArrangedSubview(renderedRow.view)
+        let selectedConfiguration = app.settings.configurations.first {
+            $0.id == app.settings.selectedConfigurationID
+        }
+        var rowIndexByConfigurationID: [UUID: Int] = [:]
+        var configurationNameByID: [UUID: String] = [:]
+        rowIndexByConfigurationID.reserveCapacity(app.switcherCoordinator.rows.count)
+        configurationNameByID.reserveCapacity(app.switcherCoordinator.rows.count)
+        for (idx, row) in app.switcherCoordinator.rows.enumerated() {
+            rowIndexByConfigurationID[row.configuration.id] = idx
+            if !row.isEverywhereRow {
+                configurationNameByID[row.configuration.id] = row.configuration.name
+            }
         }
 
-        for renderedRow in renderedRows {
-            addSwitcherTitleOverlay(for: renderedRow)
+        let scalesByRow = app.switcherCoordinator.usageController.scalesByRow(
+            displayedRows.map(\.row.items)
+        )
+        let usageIconSizeRange = app.switcherCoordinator.optionsController.usageIconSizeRange
+
+        var renderedRows: [RenderedSwitcherRow] = []
+        renderedRows.reserveCapacity(displayedRows.count)
+        for (slot, displayedRow) in displayedRows.enumerated() {
+            guard let renderedRow = renderSwitcherRow(
+                slot: slot,
+                row: displayedRow.row,
+                role: displayedRow.role,
+                metrics: metrics,
+                usageScales: scalesByRow[slot],
+                usageIconSizeRange: usageIconSizeRange,
+                selectedConfiguration: selectedConfiguration,
+                rowIndexByConfigurationID: rowIndexByConfigurationID,
+                configurationNameByID: configurationNameByID
+            ) else {
+                continue
+            }
+            renderedRows.append(renderedRow)
+            renderer.renderedIconViewsByRowIndex[renderedRow.rowIndex] =
+                renderedRow.icons.map(\.view)
         }
+
+        renderer.highlightedRowIndex = app.switcherCoordinator.selectedCollectionIndex
+        renderer.highlightedItemIndex = app.switcherCoordinator.selectedIndex
+        renderer.endRenderPass(metrics: metrics)
         updateSwitcherConnectionLines(for: renderedRows)
+    }
+
+    func updateSelectedSwitcherItemHighlight() {
+        let renderer = app.switcherCoordinator.renderer
+        let targetRowIndex = app.switcherCoordinator.selectedCollectionIndex
+        let targetItemIndex = app.switcherCoordinator.selectedIndex
+        guard renderer.highlightedRowIndex == targetRowIndex,
+              let rowIcons = renderer.renderedIconViewsByRowIndex[targetRowIndex],
+              rowIcons.count == app.switcherCoordinator.items.count,
+              rowIcons.indices.contains(targetItemIndex) else {
+            renderSwitcherItems()
+            return
+        }
+
+        if let previousItemIndex = renderer.highlightedItemIndex,
+           rowIcons.indices.contains(previousItemIndex),
+           previousItemIndex != targetItemIndex {
+            rowIcons[previousItemIndex].isSelected = false
+        }
+        rowIcons[targetItemIndex].isSelected = true
+        renderer.highlightedItemIndex = targetItemIndex
     }
 
     func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
@@ -201,77 +240,77 @@ final class SwitcherRenderingController {
         )
     }
 
-    private func switcherIconFlowHeight(itemCount: Int, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
-        SwitcherLayoutEngine.iconFlowHeight(
-            itemCount: itemCount,
-            width: width,
-            appearance: appearance
-        )
-    }
-
-    private func makeSwitcherRow(row: SwitcherCollectionRow, role: String, metrics: SwitcherLayoutMetrics) -> RenderedSwitcherRow {
+    private func renderSwitcherRow(
+        slot: Int,
+        row: SwitcherCollectionRow,
+        role: String,
+        metrics: SwitcherLayoutMetrics,
+        usageScales: [CGFloat],
+        usageIconSizeRange: SwitcherIconSizeRange,
+        selectedConfiguration: DesktopConfiguration?,
+        rowIndexByConfigurationID: [UUID: Int],
+        configurationNameByID: [UUID: String]
+    ) -> RenderedSwitcherRow? {
         DesktopCollectionsProfiler.measure(
             "Switcher.makeRow",
             thresholdMs: 6,
             metadata: "role=\(role) collectionIndex=\(row.configurationIndex) apps=\(row.items.count) collection=\"\(row.configuration.name)\""
         ) {
+            let renderer = app.switcherCoordinator.renderer
+            guard let rowView = renderer.dequeueRowView(at: slot) else {
+                return nil
+            }
+
             let isCurrentRow = isSelectedSwitcherRow(row)
-            let rowIndex = app.switcherCoordinator.rows.firstIndex { $0.configuration.id == row.configuration.id } ?? row.configurationIndex
-
-            let rowStack = NSStackView()
-            rowStack.orientation = .vertical
-            rowStack.alignment = .centerX
-            rowStack.spacing = 5
-
+            let rowIndex = rowIndexByConfigurationID[row.configuration.id] ?? row.configurationIndex
             let appearance = isCurrentRow ? metrics.currentAppearance : metrics.neighborAppearance
-            var renderedIcons: [RenderedSwitcherIcon] = []
             let titleText = switcherCollectionTitleText(for: row)
             let titleValue = switcherCollectionTitle(for: row, appearance: appearance)
-            let title = SwitcherLabelField(labelWithString: titleText)
-            title.font = appearance.titleFont
-            title.textColor = .clear
-            title.alignment = .center
-            title.setContentHuggingPriority(.required, for: .horizontal)
-            title.setContentCompressionResistancePriority(.required, for: .horizontal)
-            rowStack.addArrangedSubview(title)
-
-            let iconFlow = SwitcherIconFlowView()
-            iconFlow.itemSize = appearance.itemSize
-            iconFlow.horizontalSpacing = appearance.horizontalSpacing
-            iconFlow.verticalSpacing = appearance.verticalSpacing
-            iconFlow.preferredWidth = metrics.iconRowWidth
-            iconFlow.translatesAutoresizingMaskIntoConstraints = false
-            iconFlow.widthAnchor.constraint(equalToConstant: metrics.iconRowWidth).isActive = true
-            let iconFlowHeight = switcherIconFlowHeight(
+            let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
+            let iconFlowHeight = SwitcherLayoutEngine.iconFlowHeight(
                 itemCount: max(row.items.count, 1),
                 width: metrics.iconRowWidth,
                 appearance: appearance
             )
-            iconFlow.heightAnchor.constraint(equalToConstant: iconFlowHeight).isActive = true
-            rowStack.addArrangedSubview(iconFlow)
+
+            rowView.titleHeight = titleHeight
+            rowView.iconRowWidth = metrics.iconRowWidth
+            rowView.iconFlowHeight = iconFlowHeight
+            rowView.iconFlow.itemSize = appearance.itemSize
+            rowView.iconFlow.horizontalSpacing = appearance.horizontalSpacing
+            rowView.iconFlow.verticalSpacing = appearance.verticalSpacing
+            rowView.iconFlow.preferredWidth = metrics.iconRowWidth
+
+            renderer.configureTitleOverlay(
+                at: slot,
+                text: titleText,
+                attributedTitle: titleValue,
+                fontSize: appearance.titleFont.pointSize,
+                isCurrent: isCurrentRow,
+                onClick: isCurrentRow ? nil : { [weak self] in
+                    self?.app.switcherCoordinator.inputSelectionController.selectSwitcherCollection(at: rowIndex)
+                }
+            )
+
+            var renderedIcons: [RenderedSwitcherIcon] = []
+            renderedIcons.reserveCapacity(row.items.count)
 
             if row.items.isEmpty {
                 let emptyText = isCurrentRow && app.switcherCoordinator.searchController.isActive ?
                     "No matching apps" :
                     "No apps"
-                let emptyLabel = NSTextField(labelWithString: emptyText)
-                emptyLabel.font = .systemFont(ofSize: 11)
-                emptyLabel.textColor = .tertiaryLabelColor
-                emptyLabel.alignment = .center
-                emptyLabel.alphaValue = isCurrentRow ? 1 : 0.36
-                emptyLabel.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
-                iconFlow.addSubview(emptyLabel)
+                rowView.iconFlow.finishTilePass(
+                    activeCount: 0,
+                    emptyMessage: emptyText,
+                    isCurrentRow: isCurrentRow
+                )
             } else {
-                let usageIconSizeRange = app.switcherCoordinator.optionsController.usageIconSizeRange
-                let usageScales = app.switcherCoordinator.usageController.scales(for: row.items)
                 for (index, item) in row.items.enumerated() {
+                    let usesWindowPerCollection = app.collectionWindowController
+                        .usesWindowPerCollectionBehavior(item)
                     let showsOpenWindowAccent = item.showsEverywhereOpenWindowAccent &&
                         (row.isEverywhereRow || item.collectionRole == .everywhereMirror)
-                    let selectedConfiguration = app.settings.configurations.first {
-                        $0.id == app.settings.selectedConfigurationID
-                    }
-                    let collectionWindowConfiguration = row.isEverywhereRow &&
-                        app.collectionWindowController.usesWindowPerCollectionBehavior(item) ?
+                    let collectionWindowConfiguration = row.isEverywhereRow && usesWindowPerCollection ?
                         selectedConfiguration : nil
                     let basePlacementStatus: SwitcherAppPlacementStatus
                     if showsOpenWindowAccent {
@@ -303,10 +342,8 @@ final class SwitcherRenderingController {
                         for: item,
                         configuration: row.configuration,
                         baseStatus: basePlacementStatus,
-                        targetConfigurationName: item.searchTargetConfigurationID.flatMap { targetID in
-                            app.switcherCoordinator.rows.first(where: {
-                                !$0.isEverywhereRow && $0.configuration.id == targetID
-                            })?.configuration.name
+                        targetConfigurationName: item.searchTargetConfigurationID.flatMap {
+                            configurationNameByID[$0]
                         }
                     )
                     let usageScale = usageScales[index]
@@ -318,7 +355,9 @@ final class SwitcherRenderingController {
                             usageScale * quickAccessRunningScale
                         )
                     )
-                    let iconView = iconViewFactory.makeSwitcherIcon(
+                    let tile = rowView.iconFlow.dequeueTile(at: index)
+                    iconViewFactory.configureSwitcherIcon(
+                        tile,
                         item: item,
                         index: index,
                         rowIndex: rowIndex,
@@ -338,21 +377,20 @@ final class SwitcherRenderingController {
                         iconScale: iconScale,
                         appearance: appearance
                     )
-                    iconFlow.addSubview(iconView)
                     renderedIcons.append(RenderedSwitcherIcon(
                         key: item.dedupeKey,
-                        view: iconView,
-                        usesWindowPerCollection: app.collectionWindowController
-                            .usesWindowPerCollectionBehavior(item)
+                        view: tile,
+                        usesWindowPerCollection: usesWindowPerCollection
                     ))
                 }
+                rowView.iconFlow.finishTilePass(
+                    activeCount: row.items.count,
+                    emptyMessage: nil,
+                    isCurrentRow: isCurrentRow
+                )
             }
 
             return RenderedSwitcherRow(
-                view: rowStack,
-                titlePlaceholder: title,
-                titleText: titleText,
-                title: titleValue,
                 isCurrent: isCurrentRow,
                 isQuickAccess: row.isEverywhereRow,
                 rowIndex: rowIndex,
@@ -390,41 +428,22 @@ final class SwitcherRenderingController {
         }
     }
 
-    private func addSwitcherTitleOverlay(for renderedRow: RenderedSwitcherRow) {
-        guard let switcherTitleOverlayView = app.switcherCoordinator.renderer.titleOverlayView else {
-            return
-        }
-
-        let title = SwitcherLabelField(labelWithString: renderedRow.titleText)
-        title.translatesAutoresizingMaskIntoConstraints = false
-        title.attributedStringValue = renderedRow.title
-        title.alignment = .center
-        title.alphaValue = renderedRow.isCurrent ? 1 : 0.36
-        title.wantsLayer = true
-        title.layer?.zPosition = 10_001
-        title.setContentHuggingPriority(.required, for: .horizontal)
-        title.setContentCompressionResistancePriority(.required, for: .horizontal)
-        switcherTitleOverlayView.addSubview(title)
-
-        NSLayoutConstraint.activate([
-            title.centerXAnchor.constraint(equalTo: renderedRow.titlePlaceholder.centerXAnchor),
-            title.centerYAnchor.constraint(equalTo: renderedRow.titlePlaceholder.centerYAnchor),
-            title.widthAnchor.constraint(lessThanOrEqualTo: switcherTitleOverlayView.widthAnchor, constant: -28)
-        ])
-    }
-
-    func showSwitcherPanel() {
-        guard let panel = app.switcherCoordinator.renderer.panel else {
+    func showSwitcherPanel(reusingLastMetrics: Bool = true) {
+        let renderer = app.switcherCoordinator.renderer
+        guard let panel = renderer.panel else {
             return
         }
 
         let screen = switcherScreen()
         let screenFrame = screen.frame
-        let metrics = switcherLayoutMetrics(for: screen)
-        app.switcherCoordinator.renderer.containerWidthConstraint?.constant = metrics.panelWidth
-        app.switcherCoordinator.renderer.containerHeightConstraint?.constant = metrics.panelHeight
-        panel.setFrame(screenFrame, display: true)
-        panel.contentView?.layoutSubtreeIfNeeded()
+        let metrics = (reusingLastMetrics ? renderer.lastRenderedMetrics : nil) ??
+            switcherLayoutMetrics(for: screen)
+        renderer.overlayView?.panelSize = NSSize(width: metrics.panelWidth, height: metrics.panelHeight)
+        if panel.frame != screenFrame {
+            panel.setFrame(screenFrame, display: true)
+        }
+        renderer.overlayView?.layout()
+        renderer.rowsCanvas?.layoutRowsAndTitles()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.contentView)

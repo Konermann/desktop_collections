@@ -114,7 +114,7 @@ final class SwitcherAppIdentityLookupController {
                shortcutExecutablePath == executablePath {
                 return true
             }
-            if let targetURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: shortcut.targetBundleID),
+            if let targetURL = cachedApplicationURL(forBundleIdentifier: shortcut.targetBundleID),
                normalizedPath(targetURL) == stableID {
                 return true
             }
@@ -159,11 +159,34 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func normalizedPath(_ url: URL?) -> String? {
-        guard let path = url?.standardizedFileURL.path,
-              !path.isEmpty else {
+        guard let url else {
             return nil
         }
-        return path
+        let rawPath = url.path
+        guard !rawPath.isEmpty else {
+            return nil
+        }
+        if let cached = app.switcherCoordinator.appIdentityService.standardizedPathByRawPath[rawPath] {
+            return cached
+        }
+        let standardized = url.standardizedFileURL.path
+        guard !standardized.isEmpty else {
+            return nil
+        }
+        app.switcherCoordinator.appIdentityService.standardizedPathByRawPath[rawPath] = standardized
+        return standardized
+    }
+
+    private func cachedApplicationURL(forBundleIdentifier bundleIdentifier: String) -> URL? {
+        guard !bundleIdentifier.isEmpty else {
+            return nil
+        }
+        if let cached = app.switcherCoordinator.appIdentityService.applicationURLByBundleID[bundleIdentifier] {
+            return cached
+        }
+        let resolved = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
+        app.switcherCoordinator.appIdentityService.applicationURLByBundleID[bundleIdentifier] = resolved
+        return resolved
     }
 
     func switcherItem(for record: SwitcherRunningAppRecord) -> SwitcherItem {
@@ -184,6 +207,16 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherLaunchURL(for entry: SwitcherKnownApp) -> URL? {
+        let cacheKey = "\(entry.id)\u{1F}\(entry.name)"
+        if let cached = app.switcherCoordinator.appIdentityService.launchURLByStoredID[cacheKey] {
+            return cached
+        }
+        let resolved = resolveSwitcherLaunchURL(for: entry)
+        app.switcherCoordinator.appIdentityService.launchURLByStoredID[cacheKey] = resolved
+        return resolved
+    }
+
+    private func resolveSwitcherLaunchURL(for entry: SwitcherKnownApp) -> URL? {
         let launchID = stableIDFromSwitcherRuntimeIdentifier(entry.id) ?? entry.id
         let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
         let shortcutIDs = Set([entry.id, launchID])
@@ -202,7 +235,7 @@ final class SwitcherAppIdentityLookupController {
             return URL(fileURLWithPath: launchID).standardizedFileURL
         }
 
-        if let bundleURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: launchID) {
+        if let bundleURL = cachedApplicationURL(forBundleIdentifier: launchID) {
             return bundleURL
         }
 
@@ -215,6 +248,9 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherEquivalentIdentifiers(forStoredID storedID: String) -> Set<String> {
+        if let cached = app.switcherCoordinator.appIdentityService.equivalentIdentifiersByStoredID[storedID] {
+            return cached
+        }
         let launchID = stableIDFromSwitcherRuntimeIdentifier(storedID) ?? storedID
         var identifiers = Set([storedID, launchID])
 
@@ -233,19 +269,29 @@ final class SwitcherAppIdentityLookupController {
             addBundleIdentifiers(from: URL(fileURLWithPath: launchID), to: &identifiers)
         }
 
-        return identifiers.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let filtered = identifiers.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        app.switcherCoordinator.appIdentityService.equivalentIdentifiersByStoredID[storedID] = filtered
+        return filtered
     }
 
     func switcherIdentityQuery(
         forStoredID storedID: String,
         equivalentIdentifiers: Set<String>? = nil
     ) -> SwitcherIdentityQuery {
+        if equivalentIdentifiers == nil,
+           let cached = app.switcherCoordinator.appIdentityService.identityQueryByStoredID[storedID] {
+            return cached
+        }
         let stableID = stableIDFromSwitcherRuntimeIdentifier(storedID) ?? storedID
-        return SwitcherIdentityQuery.storedApp(
+        let query = SwitcherIdentityQuery.storedApp(
             storedID: storedID,
             stableID: stableID,
             equivalentIdentifiers: equivalentIdentifiers ?? switcherEquivalentIdentifiers(forStoredID: storedID)
         )
+        if equivalentIdentifiers == nil {
+            app.switcherCoordinator.appIdentityService.identityQueryByStoredID[storedID] = query
+        }
+        return query
     }
 
     private func addBundleIdentifiers(from url: URL, to identifiers: inout Set<String>) {
@@ -307,7 +353,13 @@ final class SwitcherAppIdentityLookupController {
         in records: [SwitcherRunningAppRecord],
         storedIDs: Set<String>
     ) -> [SwitcherRunningAppRecord] {
-        records.filter { !switcherRecord($0, isAssignedBy: storedIDs, runningRecords: records) }
+        guard !storedIDs.isEmpty else {
+            return records
+        }
+        let assignedRecordIDs = Set(storedIDs.compactMap { storedID in
+            switcherRunningRecord(forStoredID: storedID, runningRecords: records)?.id
+        })
+        return records.filter { !assignedRecordIDs.contains($0.id) }
     }
 
     func sortedCandidateRecords(
@@ -362,26 +414,17 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherIcon(for application: NSRunningApplication) -> NSImage? {
-        if let icon = application.icon {
-            return icon
-        }
-
         if let iconPath = app.switcherCoordinator.appIdentityService.iconPathByPID[application.processIdentifier],
-           FileManager.default.fileExists(atPath: iconPath) {
-            return NSWorkspace.shared.icon(forFile: iconPath)
+           let cached = SwitcherIconCache.shared.icon(forFilePath: iconPath) {
+            return cached
         }
-
-        return nil
+        return SwitcherIconCache.shared.icon(forApplication: application)
     }
 
     func switcherIcon(for item: SwitcherItem) -> NSImage? {
-        if let application = item.application,
-           let icon = switcherIcon(for: application) {
-            return icon
-        }
-
-        if let iconPath = SwitcherIconSourceResolver.preferredPath(for: item) {
-            return NSWorkspace.shared.icon(forFile: iconPath)
+        if let iconPath = SwitcherIconSourceResolver.preferredPath(for: item),
+           let cached = SwitcherIconCache.shared.icon(forFilePath: iconPath) {
+            return cached
         }
 
         if let application = item.application,

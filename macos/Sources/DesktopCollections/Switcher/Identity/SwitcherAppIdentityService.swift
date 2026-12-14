@@ -6,6 +6,11 @@ final class SwitcherAppIdentityService {
     var iconPathByPID: [pid_t: String] = [:]
     var processIdentityLineCache: [pid_t: String] = [:]
     var parallShortcutAppsCache: [ParallShortcutApp]?
+    var equivalentIdentifiersByStoredID: [String: Set<String>] = [:]
+    var launchURLByStoredID: [String: URL?] = [:]
+    var identityQueryByStoredID: [String: SwitcherIdentityQuery] = [:]
+    var standardizedPathByRawPath: [String: String] = [:]
+    var applicationURLByBundleID: [String: URL?] = [:]
 
     func setOverrides(displayNamesByPID: [pid_t: String], iconPathsByPID: [pid_t: String]) {
         self.displayNameByPID = displayNamesByPID
@@ -44,5 +49,10 @@ final class SwitcherAppIdentityService {
         processIdentityLineCache.removeAll()
         displayNameByPID.removeAll()
         iconPathByPID.removeAll()
+        equivalentIdentifiersByStoredID.removeAll()
+        launchURLByStoredID.removeAll()
+        identityQueryByStoredID.removeAll()
+        standardizedPathByRawPath.removeAll()
+        applicationURLByBundleID.removeAll()
     }
 }

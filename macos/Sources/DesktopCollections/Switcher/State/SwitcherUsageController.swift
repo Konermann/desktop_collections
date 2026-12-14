@@ -39,6 +39,33 @@ final class SwitcherUsageController {
         )
     }
 
+    func scalesByRow(_ rowsItems: [[SwitcherItem]]) -> [[CGFloat]] {
+        guard app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled else {
+            return rowsItems.map { Array(repeating: 1, count: $0.count) }
+        }
+
+        let range = app.switcherCoordinator.optionsController.usageIconSizeRange
+        var keysByRow: [[String?]] = []
+        keysByRow.reserveCapacity(rowsItems.count)
+        var uniqueKeys: Set<String> = []
+        for items in rowsItems {
+            let keys = items.map(usageKey(for:))
+            keysByRow.append(keys)
+            for case let key? in keys {
+                uniqueKeys.insert(key)
+            }
+        }
+        let scores = ledger.sizingScores(for: Array(uniqueKeys))
+        return keysByRow.map { keys in
+            SwitcherUsageSizingPolicy.scales(
+                usageCounts: keys.map { key in
+                    key.map { scores[$0] ?? 0 } ?? 0
+                },
+                range: range
+            )
+        }
+    }
+
     func statisticsSnapshot(displayNamesByRawKey: [String: String] = [:]) -> UsageStatisticsSnapshot {
         ledger.snapshot(displayNamesByRawKey: displayNamesByRawKey)
     }

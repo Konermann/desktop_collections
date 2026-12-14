@@ -18,12 +18,40 @@ final class SwitcherPanel: NSPanel {
 
 final class SwitcherOverlayView: NSView {
     weak var switcherContentView: NSView?
+    var panelSize = NSSize(width: 560, height: 124) {
+        didSet {
+            if panelSize != oldValue {
+                needsLayout = true
+            }
+        }
+    }
     var onCancel: (() -> Void)?
     var onScroll: ((NSEvent) -> Void)?
     var onMouseMoved: ((NSEvent) -> Void)?
 
     override var acceptsFirstResponder: Bool {
         true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let switcherContentView else {
+            return
+        }
+        let targetFrame = NSRect(
+            x: floor((bounds.width - panelSize.width) / 2),
+            y: floor((bounds.height - panelSize.height) / 2),
+            width: panelSize.width,
+            height: panelSize.height
+        )
+        if switcherContentView.frame != targetFrame {
+            switcherContentView.frame = targetFrame
+        }
+        for subview in switcherContentView.subviews {
+            if subview.frame != switcherContentView.bounds {
+                subview.frame = switcherContentView.bounds
+            }
+        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -33,6 +61,10 @@ final class SwitcherOverlayView: NSView {
 
         if let iconView = switcherIconView(at: point) {
             return iconView
+        }
+
+        if let clickableLabel = switcherClickableLabel(at: point) {
+            return clickableLabel
         }
 
         return self
@@ -98,9 +130,48 @@ final class SwitcherOverlayView: NSView {
 
         return nil
     }
+
+    private func switcherClickableLabel(at point: NSPoint) -> SwitcherLabelField? {
+        guard let switcherContentView else {
+            return nil
+        }
+
+        let contentPoint = convert(point, to: switcherContentView)
+        guard switcherContentView.bounds.contains(contentPoint) else {
+            return nil
+        }
+
+        return switcherClickableLabel(in: switcherContentView, at: contentPoint)
+    }
+
+    private func switcherClickableLabel(in view: NSView, at point: NSPoint) -> SwitcherLabelField? {
+        for subview in view.subviews.reversed() {
+            guard !subview.isHidden,
+                  subview.alphaValue > 0 else {
+                continue
+            }
+
+            let subviewPoint = view.convert(point, to: subview)
+            guard subview.bounds.contains(subviewPoint) else {
+                continue
+            }
+
+            if let label = subview as? SwitcherLabelField, label.onClick != nil {
+                return label
+            }
+
+            if let label = switcherClickableLabel(in: subview, at: subviewPoint) {
+                return label
+            }
+        }
+
+        return nil
+    }
 }
 
 final class SwitcherLabelField: NSTextField {
+    var onClick: (() -> Void)?
+
     convenience init(labelWithString string: String) {
         self.init(frame: .zero)
         stringValue = string
@@ -112,7 +183,18 @@ final class SwitcherLabelField: NSTextField {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
+        guard !isHidden, onClick != nil, bounds.contains(point) else {
+            return nil
+        }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let onClick {
+            onClick()
+        } else {
+            super.mouseDown(with: event)
+        }
     }
 }
 
@@ -124,8 +206,14 @@ final class SwitcherPassThroughOverlayView: NSView {
 
     var connections: [Connection] = [] {
         didSet {
-            needsDisplay = true
+            if !(connections.isEmpty && oldValue.isEmpty) {
+                needsDisplay = true
+            }
         }
+    }
+
+    override var isFlipped: Bool {
+        true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -134,11 +222,16 @@ final class SwitcherPassThroughOverlayView: NSView {
 
     override func layout() {
         super.layout()
-        needsDisplay = true
+        if !connections.isEmpty {
+            needsDisplay = true
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        guard !connections.isEmpty else {
+            return
+        }
 
         SwitcherIconView.everywhereOpenWindowColor.withAlphaComponent(0.72).setStroke()
         for connection in connections {
@@ -174,17 +267,17 @@ final class SwitcherPassThroughOverlayView: NSView {
         _ sourceRect: NSRect,
         _ destinationRect: NSRect
     ) -> (source: NSPoint, destination: NSPoint) {
-        let sourceAboveDestination = abs(sourceRect.minY - destinationRect.maxY) <
-            abs(sourceRect.maxY - destinationRect.minY)
+        let sourceAboveDestination = abs(sourceRect.maxY - destinationRect.minY) <
+            abs(sourceRect.minY - destinationRect.maxY)
         if sourceAboveDestination {
             return (
-                NSPoint(x: sourceRect.midX, y: sourceRect.minY),
-                NSPoint(x: destinationRect.midX, y: destinationRect.maxY)
+                NSPoint(x: sourceRect.midX, y: sourceRect.maxY),
+                NSPoint(x: destinationRect.midX, y: destinationRect.minY)
             )
         }
         return (
-            NSPoint(x: sourceRect.midX, y: sourceRect.maxY),
-            NSPoint(x: destinationRect.midX, y: destinationRect.minY)
+            NSPoint(x: sourceRect.midX, y: sourceRect.minY),
+            NSPoint(x: destinationRect.midX, y: destinationRect.maxY)
         )
     }
 }
@@ -193,159 +286,122 @@ final class SwitcherIconFlowView: NSView {
     var itemSize = NSSize(width: 98, height: 108)
     var horizontalSpacing: CGFloat = 14
     var verticalSpacing: CGFloat = 8
-    var preferredWidth: CGFloat = 98 {
-        didSet {
-            invalidateIntrinsicContentSize()
-            needsLayout = true
-        }
-    }
+    var preferredWidth: CGFloat = 98
+    private var iconPool: [SwitcherIconView] = []
+    private var activeTileCount = 0
+    private let emptyLabel = NSTextField(labelWithString: "")
 
     override var isFlipped: Bool {
         true
     }
 
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: preferredWidth, height: preferredHeight(for: preferredWidth))
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = true
+        emptyLabel.font = .systemFont(ofSize: 11)
+        emptyLabel.textColor = .tertiaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = true
+        emptyLabel.isHidden = true
+        addSubview(emptyLabel)
     }
 
-    func preferredHeight(for width: CGFloat) -> CGFloat {
-        guard !subviews.isEmpty else {
-            return itemSize.height
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+    }
+
+    func dequeueTile(at index: Int) -> SwitcherIconView {
+        while iconPool.count <= index {
+            let tile = SwitcherIconView()
+            tile.isHidden = true
+            addSubview(tile)
+            iconPool.append(tile)
         }
-        let columns = columnCount(for: width)
-        let rows = Int(ceil(Double(subviews.count) / Double(columns)))
-        return CGFloat(rows) * itemSize.height + CGFloat(max(rows - 1, 0)) * verticalSpacing
+        let tile = iconPool[index]
+        if tile.isHidden {
+            tile.isHidden = false
+        }
+        return tile
+    }
+
+    func finishTilePass(activeCount: Int, emptyMessage: String?, isCurrentRow: Bool) {
+        activeTileCount = activeCount
+        if activeCount < iconPool.count {
+            for idx in activeCount..<iconPool.count {
+                if !iconPool[idx].isHidden {
+                    iconPool[idx].isHidden = true
+                }
+            }
+        }
+        if activeCount == 0, let emptyMessage {
+            if emptyLabel.stringValue != emptyMessage {
+                emptyLabel.stringValue = emptyMessage
+            }
+            let targetAlpha: CGFloat = isCurrentRow ? 1 : 0.36
+            if emptyLabel.alphaValue != targetAlpha {
+                emptyLabel.alphaValue = targetAlpha
+            }
+            if emptyLabel.isHidden {
+                emptyLabel.isHidden = false
+            }
+        } else if !emptyLabel.isHidden {
+            emptyLabel.isHidden = true
+        }
+        layoutTiles()
+    }
+
+    func activeTiles() -> [SwitcherIconView] {
+        Array(iconPool.prefix(activeTileCount))
     }
 
     override func layout() {
         super.layout()
+        layoutTiles()
+    }
 
-        let columns = columnCount(for: bounds.width)
+    func layoutTiles() {
+        let width = bounds.width > 0 ? bounds.width : preferredWidth
+        if activeTileCount == 0 {
+            if !emptyLabel.isHidden {
+                let targetFrame = NSRect(
+                    x: floor((width - 180) / 2),
+                    y: floor((bounds.height - 24) / 2),
+                    width: 180,
+                    height: 24
+                )
+                if emptyLabel.frame != targetFrame {
+                    emptyLabel.frame = targetFrame
+                }
+            }
+            return
+        }
+
+        let columns = columnCount(for: width)
         guard columns > 0 else {
             return
         }
 
-        for (index, subview) in subviews.enumerated() {
+        let stepX = itemSize.width + horizontalSpacing
+        let stepY = itemSize.height + verticalSpacing
+        for index in 0..<activeTileCount {
+            let tile = iconPool[index]
             let row = index / columns
             let column = index % columns
-            let itemsInRow = min(columns, subviews.count - row * columns)
-            let rowWidth = CGFloat(itemsInRow) * itemSize.width + CGFloat(max(itemsInRow - 1, 0)) * horizontalSpacing
-            let x = max(0, (bounds.width - rowWidth) / 2) + CGFloat(column) * (itemSize.width + horizontalSpacing)
-            let y = CGFloat(row) * (itemSize.height + verticalSpacing)
-            subview.frame = NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+            let itemsInRow = min(columns, activeTileCount - row * columns)
+            let rowWidth = CGFloat(itemsInRow) * itemSize.width +
+                CGFloat(max(itemsInRow - 1, 0)) * horizontalSpacing
+            let x = max(0, (width - rowWidth) / 2) + CGFloat(column) * stepX
+            let y = CGFloat(row) * stepY
+            let targetFrame = NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+            if tile.frame != targetFrame {
+                tile.frame = targetFrame
+            }
+            tile.applyLayoutIfNeeded()
         }
     }
 
     private func columnCount(for width: CGFloat) -> Int {
         let availableWidth = max(width, itemSize.width)
         return max(1, Int((availableWidth + horizontalSpacing) / (itemSize.width + horizontalSpacing)))
-    }
-}
-
-final class SwitcherIconView: NSView {
-    static let everywhereOpenWindowColor = NSColor(
-        calibratedRed: 0.08,
-        green: 0.24,
-        blue: 0.52,
-        alpha: 1
-    )
-
-    var isSelected = false {
-        didSet {
-            needsDisplay = true
-        }
-    }
-    var isMisplaced = false {
-        didSet {
-            needsDisplay = true
-        }
-    }
-    var showsGreenAccent = false {
-        didSet {
-            needsDisplay = true
-        }
-    }
-    var showsEverywhereOpenWindowAccent = false {
-        didSet {
-            needsDisplay = true
-        }
-    }
-    var onClick: (() -> Void)?
-    var onHover: (() -> Void)?
-    var onMouseMoved: ((NSEvent) -> Void)?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for trackingArea in trackingAreas {
-            removeTrackingArea(trackingArea)
-        }
-
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        ))
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        bounds.contains(point) ? self : nil
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
-        let highlightRect = bounds.insetBy(dx: 3, dy: 3)
-        if showsEverywhereOpenWindowAccent {
-            Self.everywhereOpenWindowColor.withAlphaComponent(isSelected ? 0.24 : 0.16).setFill()
-            roundedPath(for: highlightRect, radius: 12).fill()
-            Self.everywhereOpenWindowColor.withAlphaComponent(0.82).setStroke()
-            let strokePath = roundedPath(for: highlightRect, radius: 12)
-            strokePath.lineWidth = 1
-            strokePath.stroke()
-        }
-
-        if isSelected {
-            NSColor.controlAccentColor.withAlphaComponent(isMisplaced ? 0.18 : 0.22).setFill()
-            roundedPath(for: highlightRect, radius: 12).fill()
-        }
-
-        if showsGreenAccent {
-            NSColor.systemGreen.withAlphaComponent(isSelected ? 0.16 : 0.10).setFill()
-            roundedPath(for: highlightRect, radius: 12).fill()
-            NSColor.systemGreen.withAlphaComponent(0.55).setStroke()
-            let strokePath = roundedPath(for: highlightRect, radius: 12)
-            strokePath.lineWidth = 1
-            strokePath.stroke()
-        }
-
-        if isMisplaced {
-            NSColor.systemRed.withAlphaComponent(isSelected ? 0.28 : 0.18).setFill()
-            roundedPath(for: highlightRect, radius: 12).fill()
-            NSColor.systemRed.withAlphaComponent(0.78).setStroke()
-            let strokePath = roundedPath(for: highlightRect, radius: 12)
-            strokePath.lineWidth = 1.5
-            strokePath.stroke()
-        }
-    }
-
-    private func roundedPath(for rect: NSRect, radius: CGFloat) -> NSBezierPath {
-        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onClick?()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        onHover?()
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        onMouseMoved?(event)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        onMouseMoved?(event)
     }
 }

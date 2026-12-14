@@ -12,6 +12,7 @@ final class ApplicationWindowFocusService {
     struct FocusToken {
         fileprivate let applicationElement: AXUIElement
         fileprivate let windowElement: AXUIElement?
+        let windowID: WindowID?
         let displayID: String?
     }
 
@@ -35,8 +36,18 @@ final class ApplicationWindowFocusService {
         return FocusToken(
             applicationElement: applicationElement,
             windowElement: windowElement,
+            windowID: windowElement.flatMap { windowID(for: $0) },
             displayID: windowElement.flatMap { displayID(for: $0, displays: displays) }
         )
+    }
+
+    @discardableResult
+    func focusApplication(processID: pid_t) -> Bool {
+        let applicationElement = AXUIElementCreateApplication(processID)
+        let windowElement = focusedWindow(of: applicationElement) ??
+            mainWindow(of: applicationElement) ??
+            firstNormalWindow(of: applicationElement)
+        return focus(applicationElement: applicationElement, windowElement: windowElement)
     }
 
     func focusWindow(processID: pid_t, matching windowIDs: Set<WindowID>) -> Bool {
@@ -45,13 +56,45 @@ final class ApplicationWindowFocusService {
         }
 
         let applicationElement = AXUIElementCreateApplication(processID)
-        guard let window = windows(of: applicationElement).first(where: { element in
+        let matchingWindows = windows(of: applicationElement).filter { element in
             windowID(for: element).map(windowIDs.contains) == true
-        }) else {
+        }
+        guard let window = preferredMatchingWindow(from: matchingWindows) else {
             return false
         }
 
         return focus(applicationElement: applicationElement, windowElement: window)
+    }
+
+    func focusedWindowID(processID: pid_t) -> WindowID? {
+        let applicationElement = AXUIElementCreateApplication(processID)
+        if let focused = focusedWindow(of: applicationElement),
+           let id = windowID(for: focused) {
+            return id
+        }
+        if let main = mainWindow(of: applicationElement),
+           let id = windowID(for: main) {
+            return id
+        }
+        return nil
+    }
+
+    func isWindowFocused(processID: pid_t, matching windowIDs: Set<WindowID>) -> Bool {
+        guard !windowIDs.isEmpty else {
+            return false
+        }
+        let applicationElement = AXUIElementCreateApplication(processID)
+        if let focused = focusedWindow(of: applicationElement),
+           let id = windowID(for: focused),
+           windowIDs.contains(id) {
+            return true
+        }
+        if let main = mainWindow(of: applicationElement),
+           let id = windowID(for: main),
+           windowIDs.contains(id) {
+            return true
+        }
+        return false
     }
 
     func openNormalWindows(processID: pid_t) -> OpenNormalWindows? {
@@ -82,9 +125,32 @@ final class ApplicationWindowFocusService {
         focus(applicationElement: token.applicationElement, windowElement: token.windowElement)
     }
 
+    private func preferredMatchingWindow(from candidates: [AXUIElement]) -> AXUIElement? {
+        guard candidates.count > 1 else {
+            return candidates.first
+        }
+        if let standardVisible = candidates.first(where: { window in
+            booleanAttribute(kAXMinimizedAttribute, from: window) != true &&
+                stringAttribute(kAXSubroleAttribute, from: window) == kAXStandardWindowSubrole
+        }) {
+            return standardVisible
+        }
+        if let visible = candidates.first(where: { window in
+            booleanAttribute(kAXMinimizedAttribute, from: window) != true
+        }) {
+            return visible
+        }
+        return candidates.first
+    }
+
     private func focus(applicationElement: AXUIElement, windowElement: AXUIElement?) -> Bool {
         var restoredWindow = false
         if let windowElement {
+            let mainWindowSet = AXUIElementSetAttributeValue(
+                windowElement,
+                kAXMainAttribute as CFString,
+                kCFBooleanTrue
+            ) == .success
             let selectedWindow = AXUIElementSetAttributeValue(
                 applicationElement,
                 kAXFocusedWindowAttribute as CFString,
@@ -99,7 +165,7 @@ final class ApplicationWindowFocusService {
                 windowElement,
                 kAXRaiseAction as CFString
             ) == .success
-            restoredWindow = selectedWindow || focusedWindow || raisedWindow
+            restoredWindow = mainWindowSet || selectedWindow || focusedWindow || raisedWindow
         }
 
         let focusedApplication = AXUIElementSetAttributeValue(
@@ -111,10 +177,29 @@ final class ApplicationWindowFocusService {
     }
 
     private func focusedWindow(of applicationElement: AXUIElement) -> AXUIElement? {
+        windowElementAttribute(kAXFocusedWindowAttribute, from: applicationElement)
+    }
+
+    private func mainWindow(of applicationElement: AXUIElement) -> AXUIElement? {
+        windowElementAttribute(kAXMainWindowAttribute, from: applicationElement)
+    }
+
+    private func firstNormalWindow(of applicationElement: AXUIElement) -> AXUIElement? {
+        windows(of: applicationElement).first { window in
+            guard booleanAttribute(kAXMinimizedAttribute, from: window) != true,
+                  stringAttribute(kAXRoleAttribute, from: window) == kAXWindowRole,
+                  let size = sizeAttribute(kAXSizeAttribute, from: window) else {
+                return false
+            }
+            return size.width > 32 && size.height > 32
+        }
+    }
+
+    private func windowElementAttribute(_ attribute: String, from element: AXUIElement) -> AXUIElement? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(
-            applicationElement,
-            kAXFocusedWindowAttribute as CFString,
+            element,
+            attribute as CFString,
             &value
         ) == .success,
               let value,

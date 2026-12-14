@@ -9,7 +9,11 @@ struct CollectionWindowSwitcherPlan {
     var configuration: DesktopConfiguration
     var application: NSRunningApplication?
     var payloadURLs: [URL] = []
-    var urlDeliveryMode: CollectionWindowURLDeliveryMode = .applicationOpenEvent
+    var allowWorkspaceFallback: Bool = true
+    var targetFullscreenSpaceIDs: Set<SpaceID> = []
+    var targetFullscreenSpaceIDByDisplayID: [String: SpaceID] = [:]
+    var targetFullscreenWindowIDs: Set<WindowID> = []
+    var canActivateFullscreenNatively: Bool = false
 }
 
 struct CollectionVisibleWindowFocusResult {
@@ -25,12 +29,16 @@ struct CollectionWindowSwitcherOutcome {
 final class CollectionWindowController {
     unowned let app: AppCoordinator
     let inputSender = ApplicationInputSender()
+    lazy var windowCommandService = ApplicationWindowCommandService(inputSender: inputSender)
     let windowFocusService = ApplicationWindowFocusService()
-    lazy var urlDeliveryService = CollectionWindowURLDeliveryService(
-        inputSender: inputSender,
-        activationService: app.switcherCoordinator.activationService
+    let fullscreenSpaceQueue = DispatchQueue(
+        label: "io.github.konermann.desktopcollections.fullscreen-space-switch",
+        qos: .userInitiated
     )
-    let pollInterval: TimeInterval = 0.08
+    lazy var urlDeliveryService = CollectionWindowURLDeliveryService(
+        windowFocusService: windowFocusService,
+        appleEventURLDelivery: app.appleEventURLDeliveryService
+    )
 
     init(app: AppCoordinator) {
         self.app = app
@@ -58,8 +66,19 @@ final class CollectionWindowController {
             hasVisibleWindow: hasVisibleWindow,
             context: .appSwitcher
         )
+        let fullscreenPlan: CollectionFullscreenTargetPlan
+        let canActivateFullscreenNatively: Bool
+        if action == .reuseWindow, let application {
+            (fullscreenPlan, canActivateFullscreenNatively) = fullscreenDetails(
+                for: application,
+                in: configuration
+            )
+        } else {
+            fullscreenPlan = .empty
+            canActivateFullscreenNatively = false
+        }
         desktopCollectionsDebugLog(
-            "planned collection app window name=\(item.name) collection=\(configuration.name) action=\(action) presence=\(presence) visible=\(hasVisibleWindow)",
+            "planned collection app window name=\(item.name) collection=\(configuration.name) action=\(action) presence=\(presence) visible=\(hasVisibleWindow) fullscreenSpaces=\(fullscreenPlan.allFullscreenSpaceIDs.sorted()) targetFullscreen=\(fullscreenPlan.fullscreenSpaceIDByDisplayID.values.sorted()) nativeFS=\(canActivateFullscreenNatively)",
             category: "CollectionWindows"
         )
         return CollectionWindowSwitcherPlan(
@@ -68,9 +87,17 @@ final class CollectionWindowController {
             appName: item.name,
             launchURL: item.launchURL,
             configuration: configuration,
-            application: application
+            application: application,
+            targetFullscreenSpaceIDs: fullscreenPlan.allFullscreenSpaceIDs,
+            targetFullscreenSpaceIDByDisplayID: fullscreenPlan.fullscreenSpaceIDByDisplayID,
+            targetFullscreenWindowIDs: fullscreenPlan.fullscreenWindowIDs,
+            canActivateFullscreenNatively: canActivateFullscreenNatively
         )
     }
+
+    private var cachedWindowPerCollectionEntries: [SwitcherKnownApp]?
+    private var cachedWindowPerCollectionIDs: Set<String> = []
+    private var cachedWindowPerCollectionLaunchPaths: Set<String> = []
 
     func usesWindowPerCollectionBehavior(_ item: SwitcherItem) -> Bool {
         usesWindowPerCollectionBehavior(id: item.id, launchURL: item.launchURL)
@@ -78,16 +105,30 @@ final class CollectionWindowController {
 
     func usesWindowPerCollectionBehavior(id: String, launchURL: URL?) -> Bool {
         let configuredEntries = app.settings.switcherWindowPerCollectionApps ?? []
-        if configuredEntries.contains(where: { $0.id == id }) {
-            return true
-        }
-        guard let launchPath = launchURL?.standardizedFileURL.path else {
+        guard !configuredEntries.isEmpty else {
             return false
         }
-        return configuredEntries.contains { entry in
-            app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(for: entry)?
-                .standardizedFileURL.path == launchPath
+        if cachedWindowPerCollectionEntries != configuredEntries {
+            cachedWindowPerCollectionEntries = configuredEntries
+            cachedWindowPerCollectionIDs = Set(configuredEntries.map(\.id))
+            var launchPaths: Set<String> = []
+            for entry in configuredEntries {
+                if let url = app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(for: entry),
+                   let path = app.switcherCoordinator.appIdentityLookupController.normalizedPath(url) {
+                    launchPaths.insert(path)
+                }
+            }
+            cachedWindowPerCollectionLaunchPaths = launchPaths
         }
+
+        if cachedWindowPerCollectionIDs.contains(id) {
+            return true
+        }
+        guard !cachedWindowPerCollectionLaunchPaths.isEmpty,
+              let launchPath = app.switcherCoordinator.appIdentityLookupController.normalizedPath(launchURL) else {
+            return false
+        }
+        return cachedWindowPerCollectionLaunchPaths.contains(launchPath)
     }
 
     func performSwitcherPlan(
@@ -103,9 +144,29 @@ final class CollectionWindowController {
         _ plan: CollectionWindowSwitcherPlan,
         completion: @escaping (CollectionWindowSwitcherOutcome) -> Void
     ) {
-        let timeout = max(1.2, app.spacesAPI.missionControlWaitTime * 4)
+        let targetsFullscreen = plan.action == .reuseWindow &&
+            !plan.targetFullscreenSpaceIDByDisplayID.isEmpty
+        let baseTimeout: TimeInterval = targetsFullscreen ? 2.2 : 1.2
+        let timeout = max(baseTimeout, app.spacesAPI.missionControlWaitTime * (targetsFullscreen ? 6 : 4))
+        let pendingFullscreenSpaces = targetsFullscreen
+            ? unreachedFullscreenSpaceIDs(for: plan)
+            : []
+        let shouldEscalateNativeFullscreen = plan.canActivateFullscreenNatively && !pendingFullscreenSpaces.isEmpty
+        if shouldEscalateNativeFullscreen {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
+                guard let self else {
+                    return
+                }
+                let stillPending = self.unreachedFullscreenSpaceIDs(for: plan)
+                if !stillPending.isEmpty {
+                    self.gotoFullscreenSpaces(stillPending)
+                }
+            }
+        }
         waitForConfiguration(
             plan.configuration,
+            allowingFullscreenSpaces: plan.action == .reuseWindow ? plan.targetFullscreenSpaceIDs : [],
+            targetFullscreenSpaceIDByDisplayID: targetsFullscreen ? plan.targetFullscreenSpaceIDByDisplayID : [:],
             deadline: Date().addingTimeInterval(timeout)
         ) { [weak self] reachedTarget in
             guard let self else {
@@ -153,54 +214,53 @@ final class CollectionWindowController {
         )
     }
 
-    func focusExistingWindow(
-        for application: NSRunningApplication,
-        in configuration: DesktopConfiguration
-    ) -> Bool {
-        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
-        let windowIDs = app.switcherCoordinator.placementService.knownWindowIDs(
-            for: application,
-            in: configuration,
-            context: context
+    func applyConfiguration(for plan: CollectionWindowSwitcherPlan) {
+        if app.settings.selectedConfigurationID != plan.configuration.id {
+            try? app.settingsService.selectConfiguration(id: plan.configuration.id)
+            app.saveSettings()
+            app.collectionsController.refreshAll()
+        }
+        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
+            app.refreshDesktopSpaceCache()
+        }
+        let allowedFullscreenSpaces = plan.action == .reuseWindow ? plan.targetFullscreenSpaceIDs : []
+        let targetFullscreenByDisplay = plan.action == .reuseWindow ? plan.targetFullscreenSpaceIDByDisplayID : [:]
+        let activeSpaces = try? app.spacesAPI.activeSpaces()
+        let displaysToSwitch = CollectionWindowPolicy.displaysToSwitch(
+            displays: app.displays,
+            configuration: plan.configuration,
+            activeSpaces: activeSpaces,
+            managedDisplayIDByDisplayID: app.managedDisplayIDByDisplayID,
+            desktopSpaceIDByDisplayID: app.desktopSpaceIDByDisplayID,
+            allowedFullscreenSpaceIDs: allowedFullscreenSpaces,
+            targetFullscreenSpaceIDByDisplayID: targetFullscreenByDisplay,
+            originUserSpaceForFullscreenSpace: { spaceID in
+                self.app.spaceService.fullscreenSpaceStore.originUserSpace(forFullscreenSpaceID: spaceID)
+            }
         )
-        let focused = focusWindow(for: application, matching: windowIDs)
-        if focused {
-            desktopCollectionsDebugLog(
-                "focused collection app window collection=\(configuration.name) pid=\(application.processIdentifier) windows=\(windowIDs.sorted())",
-                category: "CollectionWindows"
+        if !displaysToSwitch.isEmpty {
+            do {
+                try SpaceSwitcher.apply(configuration: plan.configuration, displays: displaysToSwitch)
+            } catch {
+                app.setStatus(error.localizedDescription, isError: true)
+            }
+        }
+        if !targetFullscreenByDisplay.isEmpty {
+            let pendingFullscreenSpaces = unreachedFullscreenSpaceIDs(
+                for: plan,
+                activeSpaces: activeSpaces
             )
+            if !pendingFullscreenSpaces.isEmpty {
+                if plan.canActivateFullscreenNatively, let application = plan.application {
+                    if application.isHidden {
+                        _ = application.unhide()
+                    }
+                    _ = application.activate(options: [])
+                } else {
+                    gotoFullscreenSpaces(pendingFullscreenSpaces)
+                }
+            }
         }
-        return focused
-    }
-
-    func focusPreferredVisibleWindow(
-        for application: NSRunningApplication,
-        in configuration: DesktopConfiguration
-    ) -> CollectionVisibleWindowFocusResult {
-        guard let visibleWindowIDs = app.switcherCoordinator.activationService
-            .visibleNormalWindowIDs(application) else {
-            return CollectionVisibleWindowFocusResult(hasVisibleWindow: nil, didFocus: false)
-        }
-        guard !visibleWindowIDs.isEmpty else {
-            return CollectionVisibleWindowFocusResult(hasVisibleWindow: false, didFocus: false)
-        }
-
-        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
-        let collectionWindowIDs = app.switcherCoordinator.placementService.knownWindowIDs(
-            for: application,
-            in: configuration,
-            context: context
-        )
-        let preferredWindowIDs = CollectionWindowPolicy.preferredVisibleWindowIDs(
-            visibleWindowIDs: visibleWindowIDs,
-            collectionWindowIDs: collectionWindowIDs
-        )
-        let focused = focusWindow(for: application, matching: preferredWindowIDs)
-        desktopCollectionsDebugLog(
-            "visible collection window selection collection=\(configuration.name) pid=\(application.processIdentifier) visible=\(visibleWindowIDs.sorted()) collectionMatches=\(collectionWindowIDs.sorted()) preferred=\(preferredWindowIDs.sorted()) focused=\(focused)",
-            category: "CollectionWindows"
-        )
-        return CollectionVisibleWindowFocusResult(hasVisibleWindow: true, didFocus: focused)
     }
 
     private func perform(
@@ -240,8 +300,34 @@ final class CollectionWindowController {
         plan: CollectionWindowSwitcherPlan,
         completion: @escaping (Bool) -> Void
     ) {
-        if focusExistingWindow(for: application, in: plan.configuration) {
-            completeAfterDelivering(plan, to: application, succeeded: true, completion: completion)
+        if !plan.targetFullscreenWindowIDs.isEmpty,
+           !plan.targetFullscreenSpaceIDByDisplayID.isEmpty {
+            if application.isHidden {
+                _ = application.unhide()
+            }
+            let focusedFS = focusWindow(for: application, matching: plan.targetFullscreenWindowIDs)
+            let activatedFS = application.activate(options: [])
+            if focusedFS || activatedFS {
+                completeAfterDelivering(
+                    plan,
+                    to: application,
+                    targetWindowIDs: plan.targetFullscreenWindowIDs,
+                    succeeded: true,
+                    completion: completion
+                )
+                return
+            }
+        }
+
+        let focusedWindowIDs = focusExistingWindowIDs(for: application, in: plan.configuration)
+        if !focusedWindowIDs.isEmpty {
+            completeAfterDelivering(
+                plan,
+                to: application,
+                targetWindowIDs: focusedWindowIDs,
+                succeeded: true,
+                completion: completion
+            )
             return
         }
 
@@ -250,6 +336,7 @@ final class CollectionWindowController {
             completeAfterDelivering(
                 plan,
                 to: application,
+                targetWindowIDs: nil,
                 succeeded: application.activate(options: []),
                 completion: completion
             )
@@ -273,13 +360,20 @@ final class CollectionWindowController {
             in: plan.configuration
         )
         if visibleWindow.didFocus {
-            completeAfterDelivering(plan, to: application, succeeded: true, completion: completion)
+            completeAfterDelivering(
+                plan,
+                to: application,
+                targetWindowIDs: nil,
+                succeeded: true,
+                completion: completion
+            )
             return
         }
         if visibleWindow.hasVisibleWindow == true {
             completeAfterDelivering(
                 plan,
                 to: application,
+                targetWindowIDs: nil,
                 succeeded: application.activate(options: []),
                 completion: completion
             )
@@ -302,8 +396,15 @@ final class CollectionWindowController {
         plan: CollectionWindowSwitcherPlan,
         completion: @escaping (Bool) -> Void
     ) {
-        if focusExistingWindow(for: application, in: plan.configuration) {
-            completeAfterDelivering(plan, to: application, succeeded: true, completion: completion)
+        let focusedWindowIDs = focusExistingWindowIDs(for: application, in: plan.configuration)
+        if !focusedWindowIDs.isEmpty {
+            completeAfterDelivering(
+                plan,
+                to: application,
+                targetWindowIDs: focusedWindowIDs,
+                succeeded: true,
+                completion: completion
+            )
             return
         }
         requestNewWindow(
@@ -318,16 +419,16 @@ final class CollectionWindowController {
         plan: CollectionWindowSwitcherPlan,
         completion: @escaping (Bool) -> Void
     ) {
-        let requested = openNewWindow(
+        openNewWindow(
             appName: plan.appName,
             application: application,
+            launchURL: plan.launchURL,
             configuration: plan.configuration,
             urls: plan.payloadURLs,
-            deliveryMode: plan.urlDeliveryMode,
-            completion: completion
-        )
-        if !requested {
-            completion(false)
+            matchScope: plan.payloadURLs.isEmpty ? .collectionOnly : .collectionOrVisible,
+            allowWorkspaceFallback: plan.allowWorkspaceFallback
+        ) { result in
+            completion(result.succeeded)
         }
     }
 

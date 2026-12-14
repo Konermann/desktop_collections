@@ -41,7 +41,15 @@ final class SwitcherDiscoveryController {
         }
 
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
-        var equivalentStoredIDCache: [String: Set<String>] = [:]
+        let usageOrder = app.switcherCoordinator.appUsageOrder
+        var usageScoreByPID: [pid_t: TimeInterval] = [:]
+        usageScoreByPID.reserveCapacity(runningRecords.count)
+        for record in runningRecords {
+            let pid = record.application.processIdentifier
+            if let score = usageOrder[record.stableID] ?? usageOrder[record.id] {
+                usageScoreByPID[pid] = score
+            }
+        }
 
         return DesktopCollectionsProfiler.measure("Switcher.buildCollectionModel", thresholdMs: 5) {
             SwitcherModelBuilder(
@@ -71,25 +79,53 @@ final class SwitcherDiscoveryController {
                     )
                 },
                 sortItems: { lhs, rhs in
-                    self.app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems(lhs, rhs)
+                    let lhsUsage = lhs.application.flatMap { usageScoreByPID[$0.processIdentifier] } ??
+                        usageOrder[lhs.id] ?? 0
+                    let rhsUsage = rhs.application.flatMap { usageScoreByPID[$0.processIdentifier] } ??
+                        usageOrder[rhs.id] ?? 0
+                    if lhsUsage != rhsUsage {
+                        return lhsUsage > rhsUsage
+                    }
+                    if lhs.isRunning != rhs.isRunning {
+                        return lhs.isRunning
+                    }
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
                 },
                 identityQueryForStoredID: { storedID in
-                    if let cachedIDs = equivalentStoredIDCache[storedID] {
-                        return self.app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
-                            forStoredID: storedID,
-                            equivalentIdentifiers: cachedIDs
-                        )
-                    }
-
-                    let ids = self.app.switcherCoordinator.appIdentityLookupController.switcherEquivalentIdentifiers(forStoredID: storedID)
-                    equivalentStoredIDCache[storedID] = ids
-                    return self.app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
-                        forStoredID: storedID,
-                        equivalentIdentifiers: ids
+                    self.app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
+                        forStoredID: storedID
                     )
                 }
             ).buildModel()
         }
+    }
+
+    func prewarmSwitcherIcons(from model: SwitcherCollectionModel? = nil) {
+        let sourceModel = model ?? availableSwitcherCollectionModel()
+        let selectedRowIndex = SwitcherRowDisplayPlanner.selectedConfigurationRowIndex(
+            rows: sourceModel.rows,
+            selectedConfigurationID: app.settings.selectedConfigurationID
+        )
+        let displayed = SwitcherRowDisplayPlanner.displayedRows(
+            rows: sourceModel.rows,
+            selectedIndex: selectedRowIndex,
+            returnIndexFromEverywhere: nil,
+            selectedConfigurationID: app.settings.selectedConfigurationID
+        )
+        var paths: [String] = []
+        for plan in displayed where sourceModel.rows.indices.contains(plan.rowIndex) {
+            for item in sourceModel.rows[plan.rowIndex].items {
+                if let path = SwitcherIconSourceResolver.preferredPath(for: item) {
+                    paths.append(path)
+                }
+            }
+        }
+        for item in sourceModel.everywhereItems {
+            if let path = SwitcherIconSourceResolver.preferredPath(for: item) {
+                paths.append(path)
+            }
+        }
+        SwitcherIconCache.shared.prewarm(filePaths: paths, maxCount: 32)
     }
 
     func everywhereSwitcherConfiguration() -> DesktopConfiguration {
