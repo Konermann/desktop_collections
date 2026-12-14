@@ -19,10 +19,14 @@ enum SwitcherFreshWindowInventory {
             )
         }
 
+        if let managedDisplays = try? context.spacesAPI.managedDisplaySpaces() {
+            context.observeManagedDisplays?(managedDisplays)
+        }
         let ids = matchingWindowIDs(in: windowInfo, ownerProcessID: processID)
         return SwitcherKnownWindowsBuilder.make(
             ids: ids,
-            spaceIDsForWindowID: context.spacesAPI.windowSpaces
+            spaceIDsForWindowID: context.spacesAPI.windowSpaces,
+            resolveWindowSpaces: context.resolveWindowSpaces
         )
     }
 

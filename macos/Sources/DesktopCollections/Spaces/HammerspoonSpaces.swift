@@ -244,13 +244,16 @@ final class HammerspoonSpaces {
     }
 
     func windowsForSpace(_ spaceID: SpaceID, includeMinimized: Bool = true) throws -> [WindowID] {
-        guard let copyWindows = symbols.copyWindowsWithOptionsAndTags else {
-            throw HammerspoonSpacesError.missingSymbol("SLSCopyWindowsWithOptionsAndTags")
-        }
-
         let spaceKind = try spaceType(spaceID)
         guard spaceKind == .user || spaceKind == .fullscreen else {
             throw HammerspoonSpacesError.invalidSpaceType(spaceKind.rawValue)
+        }
+        return try windowsForKnownValidSpace(spaceID, includeMinimized: includeMinimized)
+    }
+
+    func windowsForKnownValidSpace(_ spaceID: SpaceID, includeMinimized: Bool = true) throws -> [WindowID] {
+        guard let copyWindows = symbols.copyWindowsWithOptionsAndTags else {
+            throw HammerspoonSpacesError.missingSymbol("SLSCopyWindowsWithOptionsAndTags")
         }
 
         let spaces = [NSNumber(value: spaceID)] as CFArray

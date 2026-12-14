@@ -118,6 +118,26 @@ final class SwitcherPlacementController {
         }
     }
 
+    func hasMissingDisplayedPlacementStatus() -> Bool {
+        for displayedRow in app.switcherCoordinator.renderingController.displayedSwitcherRows() {
+            guard !displayedRow.row.isEverywhereRow else {
+                continue
+            }
+            for item in displayedRow.row.items {
+                guard let application = item.application else {
+                    continue
+                }
+                if cachedSwitcherPlacementStatus(
+                    for: application,
+                    configuration: displayedRow.row.configuration
+                ) == nil {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     func finishVisiblePlacementRefresh() {
         guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
@@ -153,6 +173,15 @@ final class SwitcherPlacementController {
             },
             desktopLabelForNumber: { desktopNumber in
                 self.app.workspaceNaming.desktopLabel(desktopNumber)
+            },
+            resolveWindowSpaces: { windowID, rawSpaceIDs in
+                self.app.spaceService.fullscreenSpaceStore.resolveWindowSpaces(
+                    windowID: windowID,
+                    rawSpaceIDs: rawSpaceIDs
+                )
+            },
+            observeManagedDisplays: { managedDisplays in
+                self.app.spaceService.observeManagedDisplays(managedDisplays)
             }
         )
     }

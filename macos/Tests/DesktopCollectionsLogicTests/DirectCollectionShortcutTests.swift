@@ -91,3 +91,54 @@ func testSettingsShortcutConflictsUsePhysicalKeysAndReserveCollectionChords() th
         "a digit chord with additional modifiers should remain configurable"
     )
 }
+
+func testSettingsShortcutResetConflictIdentificationAndNamedKeys() throws {
+    let configuration = DesktopConfiguration(id: UUID(), name: "One", assignments: [:])
+    let service = SettingsService()
+    service.current = AppSettings(selectedConfigurationID: configuration.id, configurations: [configuration])
+
+    try expect(
+        service.conflictingShortcutKind(for: .defaultNext, excluding: .previous) == .next,
+        "conflict lookup should report the specific conflicting shortcut action"
+    )
+    try expect(
+        service.conflictingShortcutKind(for: .defaultNext, excluding: .next) == nil,
+        "conflict lookup should ignore the excluded shortcut kind"
+    )
+
+    service.disableShortcut(.next)
+    try expect(
+        service.conflictingShortcutKind(for: .defaultNext, excluding: .previous) == nil,
+        "disabled shortcuts should not report conflicts"
+    )
+    try service.resetShortcut(for: .next)
+    try expect(
+        service.shortcut(for: .next) == .defaultNext,
+        "resetShortcut should restore and re-enable the default shortcut"
+    )
+
+    let customShortcut = KeyboardShortcut(
+        keyCode: 12,
+        modifierRawValue: KeyboardShortcut.defaultShow.modifierRawValue,
+        keyName: "Q"
+    )
+    try service.setShortcut(customShortcut, for: .show)
+    try service.setShortcut(.defaultShow, for: .restore)
+    do {
+        try service.resetShortcut(for: .show)
+        throw TestFailure(description: "resetShortcut should fail if another action owns that default chord")
+    } catch SettingsMutationError.duplicateShortcut {
+    }
+
+    try expect(KeyboardShortcut.namedKeyName(for: 36) == "Return", "keyCode 36 should map to Return")
+    try expect(KeyboardShortcut.namedKeyName(for: 49) == "Space", "keyCode 49 should map to Space")
+    try expect(KeyboardShortcut.namedKeyName(for: 51) == "Delete", "keyCode 51 should map to Delete")
+    try expect(KeyboardShortcut.namedKeyName(for: 117) == "Forward Delete", "keyCode 117 should map to Forward Delete")
+    try expect(KeyboardShortcut.namedKeyName(for: 115) == "Home", "keyCode 115 should map to Home")
+    try expect(KeyboardShortcut.namedKeyName(for: 119) == "End", "keyCode 119 should map to End")
+    try expect(KeyboardShortcut.namedKeyName(for: 116) == "Page Up", "keyCode 116 should map to Page Up")
+    try expect(KeyboardShortcut.namedKeyName(for: 121) == "Page Down", "keyCode 121 should map to Page Down")
+    try expect(KeyboardShortcut.namedKeyName(for: 122) == "F1", "keyCode 122 should map to F1")
+    try expect(KeyboardShortcut.namedKeyName(for: 111) == "F12", "keyCode 111 should map to F12")
+    try expect(KeyboardShortcut.namedKeyName(for: 90) == "F20", "keyCode 90 should map to F20")
+}

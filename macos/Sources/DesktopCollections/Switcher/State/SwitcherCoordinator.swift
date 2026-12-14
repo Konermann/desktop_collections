@@ -11,6 +11,7 @@ final class SwitcherCoordinator {
     let activationService = SwitcherActivationService()
     let placementService = SwitcherPlacementService()
     var modifierStateMachine = SwitcherModifierStateMachine()
+    var scrollAccumulator = SwitcherScrollAccumulator()
 
     var rows: [SwitcherCollectionRow] = []
     var everywhereItems: [SwitcherItem] = []
@@ -20,8 +21,11 @@ final class SwitcherCoordinator {
     var selectedIndex = 0
     var returnCollectionIndexBeforeEverywhere: Int?
     var lastMouseMovementTime: TimeInterval = 0
+    var lastMouseLocation: NSPoint?
     var suppressShortcutKeyUntil: TimeInterval = 0
     var previousApplication: NSRunningApplication?
+    var originConfigurationID: UUID?
+    var didApplyCollectionWhileBrowsing = false
     var selectedIndexByCollectionID: [UUID: Int] = [:]
     var searchQuery = ""
     var shouldDeferMissingPlacementStatus = false
@@ -62,6 +66,7 @@ final class SwitcherCoordinator {
         _ = optionsController.currentEverywhereAppsDisplayMode
         _ = usageController
         renderingController.buildSwitcherPanelIfNeeded()
+        discoveryController.prewarmSwitcherIcons()
         isRuntimePrepared = true
         desktopCollectionsDebugLog("switcher runtime prepared", category: "Lifecycle")
     }

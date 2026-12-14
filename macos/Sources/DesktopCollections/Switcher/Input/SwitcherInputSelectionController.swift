@@ -33,6 +33,14 @@ final class SwitcherInputSelectionController {
         guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
+        let location = NSEvent.mouseLocation
+        if let previousLocation = app.switcherCoordinator.lastMouseLocation {
+            let distance = hypot(location.x - previousLocation.x, location.y - previousLocation.y)
+            guard distance > 1.5 else {
+                return
+            }
+        }
+        app.switcherCoordinator.lastMouseLocation = location
         app.switcherCoordinator.lastMouseMovementTime = event.timestamp
     }
 
@@ -132,9 +140,18 @@ final class SwitcherInputSelectionController {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),
               !modifiers.contains(.control),
+              !modifiers.contains(.option),
               let text = event.charactersIgnoringModifiers,
-              !text.isEmpty,
-              text.unicodeScalars.allSatisfy(CharacterSet.letters.contains) else {
+              !text.isEmpty else {
+            return nil
+        }
+        if text == " " {
+            return app.switcherCoordinator.searchController.isActive ? " " : nil
+        }
+        let allowed = CharacterSet.letters
+            .union(.decimalDigits)
+            .union(.nonBaseCharacters)
+        guard text.unicodeScalars.allSatisfy(allowed.contains) else {
             return nil
         }
         return text
@@ -172,25 +189,35 @@ final class SwitcherInputSelectionController {
             return
         }
 
-        let dominantDelta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ?
-            event.scrollingDeltaX :
-            -event.scrollingDeltaY
-        guard dominantDelta != 0 else {
+        let phase = event.phase
+        let shouldResetGesture = phase == .began || phase == .ended || phase == .cancelled
+        let steps = app.switcherCoordinator.scrollAccumulator.stepCount(
+            deltaX: event.scrollingDeltaX,
+            deltaY: event.scrollingDeltaY,
+            hasPreciseDeltas: event.hasPreciseScrollingDeltas,
+            isMomentum: !event.momentumPhase.isEmpty,
+            shouldResetGesture: shouldResetGesture
+        )
+        guard steps != 0 else {
             return
         }
 
-        selectSwitcherItem(offset: dominantDelta > 0 ? 1 : -1)
+        selectSwitcherItem(offset: steps)
     }
 
     func selectSwitcherItem(offset: Int) {
-        guard !app.switcherCoordinator.items.isEmpty else {
+        let count = app.switcherCoordinator.items.count
+        guard count > 0 else {
             return
         }
 
-        app.switcherCoordinator.selectedIndex = (app.switcherCoordinator.selectedIndex + offset + app.switcherCoordinator.items.count) % app.switcherCoordinator.items.count
+        let nextIndex = ((app.switcherCoordinator.selectedIndex + offset) % count + count) % count
+        guard nextIndex != app.switcherCoordinator.selectedIndex else {
+            return
+        }
+        app.switcherCoordinator.selectedIndex = nextIndex
         rememberSelectedSwitcherIndexForCurrentCollection()
-        refreshSelectedSwitcherItems()
-        app.switcherCoordinator.renderingController.renderSwitcherItems()
+        app.switcherCoordinator.renderingController.updateSelectedSwitcherItemHighlight()
     }
 
     func selectSwitcherItem(index: Int) {
@@ -201,8 +228,7 @@ final class SwitcherInputSelectionController {
 
         app.switcherCoordinator.selectedIndex = index
         rememberSelectedSwitcherIndexForCurrentCollection()
-        refreshSelectedSwitcherItems()
-        app.switcherCoordinator.renderingController.renderSwitcherItems()
+        app.switcherCoordinator.renderingController.updateSelectedSwitcherItemHighlight()
     }
 
     func selectSwitcherItem(number: Int) {
@@ -247,13 +273,14 @@ final class SwitcherInputSelectionController {
             app.switcherCoordinator.selectedIndex = 0
         }
         if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing {
-            _ = app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: app.switcherCoordinator.selectedCollectionIndex)
+            if app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: app.switcherCoordinator.selectedCollectionIndex) {
+                app.switcherCoordinator.didApplyCollectionWhileBrowsing = true
+            }
         }
         guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
         }
 
-        refreshSelectedSwitcherItems()
         app.switcherCoordinator.renderingController.renderSwitcherItems()
         app.switcherCoordinator.renderingController.showSwitcherPanel()
         app.switcherCoordinator.activationController.refocusSwitcherPanel()

@@ -155,9 +155,44 @@ final class SystemController: NSObject {
     }
 
     @objc func restartDesktopCollections(_ sender: Any?) {
+        let bundleURL = Bundle.main.bundleURL.standardizedFileURL
+        guard FileManager.default.fileExists(atPath: bundleURL.path) else {
+            app.setStatus(
+                "Could not restart Desktop Collections because the application bundle is no longer at \(bundleURL.path).",
+                isError: true
+            )
+            return
+        }
+
+        _ = app.flushSettings()
+        app.switcherCoordinator.usageController.flush()
+        desktopCollectionsDebugLog(
+            "restarting Desktop Collections from \(bundleURL.path)",
+            category: "Lifecycle"
+        )
+
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-n", Bundle.main.bundleURL.path]
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [
+            "-c",
+            """
+            trap '' HUP
+            pid="$1"
+            bundle="$2"
+            attempts=0
+            while kill -0 "$pid" 2>/dev/null && [ "$attempts" -lt 100 ]; do
+                sleep 0.05
+                attempts=$((attempts + 1))
+            done
+            exec /usr/bin/open -n "$bundle"
+            """,
+            "desktop-collections-restart",
+            String(ProcessInfo.processInfo.processIdentifier),
+            bundleURL.path
+        ]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
@@ -168,7 +203,7 @@ final class SystemController: NSObject {
     }
 
     @objc func revealSettingsFile(_ sender: Any?) {
-        app.saveSettings()
+        _ = app.settingsService.save()
         NSWorkspace.shared.activateFileViewerSelecting([app.settingsService.settingsURL])
         app.setStatus("Revealed settings.json in Finder.")
     }

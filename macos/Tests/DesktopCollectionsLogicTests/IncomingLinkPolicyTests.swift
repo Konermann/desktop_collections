@@ -181,6 +181,93 @@ func testCodeEditorRoutingCandidatePriority() throws {
     )
 }
 
+func testIncomingLinkSecurityHardeningAndEditorSchemes() throws {
+    let vscodiumURL = try require(
+        URL(string: "vscodium://file/project/Main.swift"),
+        "expected VSCodium URL"
+    )
+    try IncomingLinkPolicy.validateVSCodeURL(vscodiumURL, sanitizationEnabled: true)
+
+    let cursorURL = try require(
+        URL(string: "cursor://vscode-remote/ssh-remote+box/srv/app"),
+        "expected Cursor Remote SSH URL"
+    )
+    try IncomingLinkPolicy.validateVSCodeURL(cursorURL, sanitizationEnabled: true)
+
+    let rewritten = try require(
+        CodeEditorURLScheme.deliveryURL(for: vscodiumURL, targetScheme: "cursor"),
+        "expected cross-fork scheme rewrite"
+    )
+    try expect(
+        rewritten.absoluteString == "cursor://file/project/Main.swift",
+        "cross-fork rewrite should preserve path while replacing scheme"
+    )
+
+    let routeID = UUID(uuidString: "44444444-4444-4444-4444-444444444444")!
+    let fragmentedURL = try require(
+        URL(string: "desktop-collections://open/\(routeID.uuidString)#section"),
+        "expected fragmented Desktop Collections URL"
+    )
+    try expectThrows(IncomingLinkError.invalidAction) {
+        _ = try IncomingLinkPolicy.parseDesktopCollectionsLink(fragmentedURL)
+    }
+
+    let encodedNewline = try require(
+        URL(string: "vscode://file/project/file%0Aname.swift"),
+        "expected encoded control character URL"
+    )
+    try expectThrows(IncomingLinkError.controlCharacters) {
+        try IncomingLinkPolicy.validateVSCodeURL(encodedNewline, sanitizationEnabled: true)
+    }
+
+    let encodedBidiOverride = try require(
+        URL(string: "https://example.com/%E2%80%AEtest"),
+        "expected encoded Unicode format character URL"
+    )
+    try expectThrows(IncomingLinkError.controlCharacters) {
+        try IncomingLinkPolicy.validateWebURL(encodedBidiOverride)
+    }
+
+    let encodedSlash = try require(
+        URL(string: "vscode://file/project/a%2Fb"),
+        "expected encoded slash path component URL"
+    )
+    try expectThrows(IncomingLinkError.unsafeVSCodeLink) {
+        try IncomingLinkPolicy.validateVSCodeURL(encodedSlash, sanitizationEnabled: true)
+    }
+
+    let encodedBackslash = try require(
+        URL(string: "vscode://file/project/a%5Cb"),
+        "expected encoded backslash path component URL"
+    )
+    try expectThrows(IncomingLinkError.unsafeVSCodeLink) {
+        try IncomingLinkPolicy.validateVSCodeURL(encodedBackslash, sanitizationEnabled: true)
+    }
+
+    let validWebURL = try require(URL(string: "https://example.com/docs?q=1"), "expected valid HTTPS URL")
+    try IncomingLinkPolicy.validateWebURL(validWebURL)
+
+    let emptyHostURL = try require(URL(string: "https:///only-path"), "expected empty-host HTTPS URL")
+    try expectThrows(IncomingLinkError.invalidPayload) {
+        try IncomingLinkPolicy.validateWebURL(emptyHostURL)
+    }
+
+    var credentialComponents = URLComponents()
+    credentialComponents.scheme = "https"
+    credentialComponents.user = "alice"
+    credentialComponents.host = "example.com"
+    credentialComponents.path = "/path"
+    let credentialWebURL = try require(credentialComponents.url, "expected credential HTTPS URL")
+    try expectThrows(IncomingLinkError.invalidPayload) {
+        try IncomingLinkPolicy.validateWebURL(credentialWebURL)
+    }
+
+    let ftpURL = try require(URL(string: "ftp://example.com/file"), "expected FTP URL")
+    try expectThrows(IncomingLinkError.unsupportedScheme) {
+        try IncomingLinkPolicy.validateWebURL(ftpURL)
+    }
+}
+
 private func codeEditorCandidate(
     id: String,
     name: String,

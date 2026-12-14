@@ -12,12 +12,20 @@ do {
         "oversized settings recovery is lossless and writes stay bounded",
         testOversizedSettingsRecoveryIsLosslessAndWritesStayBounded
     )
+    try suite.run(
+        "settings store scheduled save coalesces and clears load error",
+        testSettingsStoreScheduledSaveCoalescesAndClearsLoadError
+    )
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
     try suite.run("direct collection shortcut numbers", testDirectCollectionShortcutNumbers)
     try suite.run(
         "settings shortcut conflicts use physical keys",
         testSettingsShortcutConflictsUsePhysicalKeysAndReserveCollectionChords
+    )
+    try suite.run(
+        "settings shortcut reset, conflict identification, and named keys",
+        testSettingsShortcutResetConflictIdentificationAndNamedKeys
     )
     try suite.run("native Desktop display order", testNativeDesktopOrderUsesManagedSpaceOrder)
     try suite.run("native Desktop assignment migration", testNativeDesktopOrderMigratesOnlyGeneratedAssignments)
@@ -57,9 +65,45 @@ do {
     try suite.run("VS Code link sanitization", testVSCodeLinkSanitization)
     try suite.run("VS Code fork URL routing", testCodeEditorURLSchemeRouting)
     try suite.run("VS Code routing candidate priority", testCodeEditorRoutingCandidatePriority)
+    try suite.run(
+        "incoming link security hardening and editor schemes",
+        testIncomingLinkSecurityHardeningAndEditorSchemes
+    )
     try suite.run("collection window actions", testCollectionWindowActions)
     try suite.run("collection window shortcuts", testCollectionWindowShortcuts)
     try suite.run("collection window placement is informational", testCollectionWindowPlacementIsInformational)
+    try suite.run("link delivery plan chooses native vs Parall cold launch strategies", testLinkDeliveryPlanColdLaunchStrategies)
+    try suite.run("link delivery plan awaits mid-launch and delivers directly to zero-window browsers", testLinkDeliveryPlanLaunchingAndZeroWindowRunningProcesses)
+    try suite.run("link delivery plan selects visible, collection, or new collection windows", testLinkDeliveryPlanCollectionWindowSelectionAndCreation)
+    try suite.run("AppleEvent delivery status classification and retry backoff", testAppleEventStatusClassificationAndRetryBackoff)
+    try suite.run("new window detection handles collection, visible mismatch, and fullscreen grace", testNewWindowSelectionHandlesCollectionVisibleAndFullscreenGrace)
+    try suite.run("AX menu bar New Window matching works across apps and locales", testApplicationMenuCommandPolicyMatchesNewWindowAcrossLocalesAndApps)
+    try suite.run("initial blank tab cleanup decisions preserve user tabs and close empty tabs", testInitialBlankTabCleanupDecisions)
+    try suite.run("initial blank tab close button and menu item matching", testInitialBlankTabCloseButtonAndMenuMatching)
+    try suite.run(
+        "fullscreen tracker maps end-appended Space to live origin",
+        testFullscreenTrackerMapsEndAppendedSpaceToLiveOrigin
+    )
+    try suite.run(
+        "fullscreen tracker live origin beats stale window history and survives revisit",
+        testFullscreenTrackerLiveOriginBeatsStaleWindowHistoryAndSurvivesRevisit
+    )
+    try suite.run(
+        "fullscreen tracker pre-existing Space uses display order without rebinding",
+        testFullscreenTrackerPreexistingSpaceUsesDisplayOrderAndIsNotOverwritten
+    )
+    try suite.run(
+        "fullscreen window stays in collection row via known windows and everywhere planner",
+        testFullscreenWindowStaysInCollectionRowViaKnownWindowsAndEverywherePlanner
+    )
+    try suite.run(
+        "collection window policy respects active fullscreen Space when reusing",
+        testCollectionWindowPolicyRespectsActiveFullscreenSpaceWhenReusing
+    )
+    try suite.run(
+        "fullscreen app switching targets fullscreen Space instead of collection desktop",
+        testFullscreenSwitchTargetsFullscreenSpaceInsteadOfCollectionDesktop
+    )
     try suite.run("switcher transition repairs only mismatched displays", testSwitcherTransitionRepairsOnlyMismatchedDisplays)
     try suite.run("switcher transition repairs displays with missing maps", testSwitcherTransitionRepairsDisplaysWithMissingMaps)
     try suite.run("switcher transition preserves selected window display", testSwitcherTransitionPreservesSelectedWindowDisplay)
@@ -67,6 +111,22 @@ do {
     try suite.run("switcher transition consumes unexpected movement budget", testSwitcherTransitionConsumesUnexpectedMovementBudget)
     try suite.run("switcher transition uses only focused app window display", testSwitcherTransitionUsesOnlyFocusedAppWindowDisplay)
     try suite.run("switcher transition preserves ambiguous window displays", testSwitcherTransitionPreservesAmbiguousWindowDisplays)
+    try suite.run(
+        "switcher transition uses collection-first order for everywhere and All Desktops apps",
+        testSwitcherTransitionOrderUsesCollectionFirstForEverywhereAndAllDesktops
+    )
+    try suite.run(
+        "switcher transition collection-first plan switches every mismatched display",
+        testSwitcherTransitionCollectionFirstSwitchesEveryMismatchedDisplay
+    )
+    try suite.run(
+        "switcher transition switches display when focused window spans target Space",
+        testSwitcherTransitionSwitchesDisplayWhenFocusedWindowIsAlsoOnExpectedSpace
+    )
+    try suite.run(
+        "switcher transition treats All Desktops windows as switchable",
+        testSwitcherTransitionTreatsAllDesktopsWindowAsSwitchableInOneShotPlan
+    )
     try suite.run("switcher row hidden mode", testSwitcherRowsHiddenMode)
     try suite.run("switcher hidden mode keeps everywhere search items", testSwitcherHiddenModeKeepsEverywhereSearchItems)
     try suite.run("switcher search-only apps stay out of normal rows", testSwitcherSearchOnlyAppsStayOutOfNormalRows)
@@ -148,8 +208,21 @@ do {
     try suite.run("switcher desktop text includes names", testSwitcherDesktopTextIncludesDesktopNames)
     try suite.run("switcher modifiers return from everywhere row", testSwitcherModifiersReturnFromEverywhereRow)
     try suite.run("switcher modifiers option returns from everywhere row", testSwitcherModifiersOptionReturnsFromEverywhereRow)
+    try suite.run(
+        "switcher scroll accumulator accumulates trackpad deltas and remainder",
+        testSwitcherScrollAccumulatorTrackpadAccumulatesAndCarriesRemainder
+    )
+    try suite.run(
+        "switcher scroll accumulator handles reversal, momentum, and gesture reset",
+        testSwitcherScrollAccumulatorReversalMomentumAndGestureReset
+    )
+    try suite.run(
+        "switcher scroll accumulator steps once per discrete wheel detent",
+        testSwitcherScrollAccumulatorDiscreteWheelStepsOncePerDetent
+    )
     try suite.run("switcher window visibility unknown is usable", testSwitcherWindowVisibilityUnknownIsUsable)
     try suite.run("switcher window visibility detects normal windows", testSwitcherWindowVisibilityDetectsNormalWindows)
+    try suite.run("switcher window info index and identity index", testSwitcherWindowInfoIndexAndIdentityIndex)
     try suite.run("switcher placement formatter unknown windows", testSwitcherPlacementFormatterUnknownWindows)
     try suite.run("switcher placement formatter misplaced suggestion", testSwitcherPlacementFormatterMisplacedSuggestion)
     try suite.run("switcher placement formatter accepts one correct window", testSwitcherPlacementFormatterAcceptsOneCorrectWindow)

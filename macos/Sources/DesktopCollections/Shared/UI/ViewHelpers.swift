@@ -40,8 +40,8 @@ final class TabScrollView: NSScrollView {
 
     override func layout() {
         super.layout()
-        let width = max(contentView.bounds.width, 1)
-        guard abs(width - lastViewportWidth) > 0.5 else {
+        let width = contentView.bounds.width
+        guard width > 1, abs(width - lastViewportWidth) > 0.5 else {
             return
         }
 
@@ -73,8 +73,12 @@ final class TabScrollView: NSScrollView {
             return
         }
 
+        let width = contentView.bounds.width
+        guard width > 1 else {
+            return
+        }
+
         let requestedScrollOrigin = contentView.bounds.origin
-        let width = max(contentView.bounds.width, 1)
         lastViewportWidth = width
         let provisionalHeight = max(document.frame.height, contentView.bounds.height)
         if abs(document.frame.width - width) > 0.5 {

@@ -4,6 +4,7 @@ import Foundation
 
 final class SpaceService {
     let spacesAPI = HammerspoonSpaces()
+    let fullscreenSpaceStore = FullscreenSpaceOriginStore()
     var displays: [DisplayInfo] = []
     var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] = [:]
     var managedDisplayIDByDisplayID: [String: String] = [:]
@@ -22,6 +23,7 @@ final class SpaceService {
         }
 
         let managedDisplays = try spacesAPI.managedDisplaySpaces()
+        observeManagedDisplays(managedDisplays)
         let screensHaveSeparateSpaces = spacesAPI.screensHaveSeparateSpaces()
         var targets: [NativeDesktopSpaceMapTarget] = []
         for (displayIndex, display) in displays.enumerated() {
@@ -56,6 +58,30 @@ final class SpaceService {
             cache.desktopSpaceIDByDisplayID,
             cache.managedDisplayIDByDisplayID
         )
+    }
+
+    func observeCurrentSpaces() {
+        guard let managedDisplays = try? spacesAPI.managedDisplaySpaces() else {
+            return
+        }
+        observeManagedDisplays(managedDisplays)
+    }
+
+    func observeManagedDisplays(_ managedDisplays: [ManagedDisplaySpaces]) {
+        let descriptors = managedDisplays.map { display in
+            ManagedDisplaySpaceDescriptor(
+                displayIdentifier: display.displayIdentifier,
+                currentSpaceID: display.currentSpaceID,
+                spaces: display.spaces.map { space in
+                    ManagedSpaceDescriptor(
+                        id: space.id,
+                        isUserSpace: space.kind == .user,
+                        isFullscreenSpace: space.kind == .fullscreen
+                    )
+                }
+            )
+        }
+        fullscreenSpaceStore.observeManagedDisplays(descriptors)
     }
 
     func nativeSpaceOrderedDisplays() -> [DisplayInfo] {

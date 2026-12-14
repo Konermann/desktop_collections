@@ -1,0 +1,121 @@
+name: Issue Triage Labels
+
+on:
+  issues:
+    types:
+      - opened
+      - edited
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    name: Sync issue type and platform labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      ISSUE_TITLE: ${{ github.event.issue.title }}
+      ISSUE_BODY: ${{ github.event.issue.body }}
+    steps:
+      - name: Apply labels from issue form selections and title prefix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          issue_number = os.environ["ISSUE_NUMBER"]
+          title = os.environ.get("ISSUE_TITLE", "")
+          body = os.environ.get("ISSUE_BODY", "")
+
+          label_defs = {
+              "bug": ("d73a4a", "Something isn't working"),
+              "idea": ("a2eeef", "Feature idea, improvement, or design proposal"),
+              "prompt": ("7057ff", "AI agent task prompt or structured implementation brief"),
+              "macos": ("0e8a16", "macOS native Swift / AppKit / SwiftUI implementation"),
+              "linux": ("fbca04", "Linux C++/Qt companion or Rust/GPUI implementation"),
+              "kde": ("1d76db", "KDE Plasma / KWin / Wayland integration"),
+          }
+
+          platform_labels = ("macos", "linux", "kde")
+          type_labels = ("bug", "idea", "prompt")
+
+          existing_raw = subprocess.check_output(
+              ["gh", "issue", "view", issue_number, "--repo", repo, "--json", "labels"],
+              text=True,
+          )
+          existing = {
+              item["name"].lower()
+              for item in json.loads(existing_raw).get("labels", [])
+          }
+
+          to_add = set()
+          to_remove = set()
+
+          # Parse checked platform boxes from the structured "### Platform / Area" form section.
+          section_match = re.search(
+              r"(?im)^###\s+Platform\s*/\s*Area\s*$(.*?)(?=^###\s|\Z)",
+              body,
+              re.DOTALL,
+          )
+          if section_match:
+              section = section_match.group(1)
+              for label in platform_labels:
+                  checked = re.search(
+                      rf"(?im)^\s*-\s*\[x\]\s+{label}\b",
+                      section,
+                  )
+                  unchecked = re.search(
+                      rf"(?im)^\s*-\s*\[\s\]\s+{label}\b",
+                      section,
+                  )
+                  if checked:
+                      to_add.add(label)
+                  elif unchecked and label in existing:
+                      to_remove.add(label)
+
+          # Fallback type detection for blank issues using [Bug], [Idea], or [Prompt] title prefixes.
+          if not any(label in existing for label in type_labels):
+              prefix_match = re.match(r"^\s*\[(bug|idea|prompt)\]", title, re.IGNORECASE)
+              if prefix_match:
+                  to_add.add(prefix_match.group(1).lower())
+
+          to_add -= existing
+
+          if not to_add and not to_remove:
+              print("No label changes needed.")
+              raise SystemExit(0)
+
+          # Ensure required labels exist before editing the issue.
+          repo_labels_raw = subprocess.check_output(
+              ["gh", "label", "list", "--repo", repo, "--limit", "200", "--json", "name"],
+              text=True,
+          )
+          repo_labels = {
+              item["name"].lower()
+              for item in json.loads(repo_labels_raw)
+          }
+          for label in sorted(to_add):
+              if label not in repo_labels and label in label_defs:
+                  color, description = label_defs[label]
+                  subprocess.check_call([
+                      "gh", "label", "create", label,
+                      "--repo", repo,
+                      "--color", color,
+                      "--description", description,
+                  ])
+
+          cmd = ["gh", "issue", "edit", issue_number, "--repo", repo]
+          if to_add:
+              cmd.extend(["--add-label", ",".join(sorted(to_add))])
+          if to_remove:
+              cmd.extend(["--remove-label", ",".join(sorted(to_remove))])
+          subprocess.check_call(cmd)
+          print(f"Updated labels on #{issue_number}: +{sorted(to_add)} -{sorted(to_remove)}")
+          PY

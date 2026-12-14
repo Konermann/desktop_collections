@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Release & Versioning Guide
+    url: https://github.com/Konermann/desktop-collections/blob/main/docs/releasing.md
+    about: How independent macOS and Linux/KDE releases and tags work.
+  - name: Architecture Overview
+    url: https://github.com/Konermann/desktop-collections/blob/main/docs/architecture.md
+    about: Cross-platform repository layout and native macOS / Linux boundaries.

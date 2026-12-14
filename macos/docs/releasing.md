@@ -1,12 +1,12 @@
 # Releasing — macOS
 
-Desktop Collections macOS releases are arm64-only, Developer ID signed, hardened, notarized, and stapled. GitHub Actions (`.github/workflows/macos-release.yml`) publishes a ZIP archive, SHA-256 checksum, and generated release notes when a `macos-v*` tag is pushed.
+Desktop Collections macOS releases are arm64-only bundles with the hardened runtime. GitHub Actions (`.github/workflows/macos-release.yml`) publishes a ZIP archive, SHA-256 checksum, and generated release notes when a `macos-v*` tag is pushed — using Apple Developer ID signing + notarization + stapling when all 7 Apple signing secrets are configured, or falling back automatically to an ad-hoc signed release when none are configured. Every `macOS CI` run (`.github/workflows/macos-ci.yml`) also packages and uploads a downloadable `macos-arm64-build` ZIP artifact.
 
 See also the [cross-platform versioning and release guide](../../docs/releasing.md).
 
 ## Repository Secrets
 
-Configure these GitHub Actions secrets before creating a macOS release:
+Configure all 7 GitHub Actions secrets to enable Developer ID signing and notarization (leave all 7 unset to publish ad-hoc signed releases automatically):
 
 - `MACOS_CERTIFICATE`: base64-encoded Developer ID Application `.p12`.
 - `MACOS_CERTIFICATE_PASSWORD`: password used when exporting the `.p12`.
@@ -20,8 +20,8 @@ Do not commit certificates, passwords, API keys, or provisioning profiles. The r
 
 ## Publish a Version
 
-1. Bump the macOS version on a short-lived branch from `main` via `python3 scripts/bump_version.py macos <X.Y.Z>` (or `<X.Y.Z>-rc.1` for a prerelease) and curate `macos/CHANGELOG.md`.
-2. Run `sh macos/scripts/check_quality.sh` locally and merge the PR into `main` once CI passes.
+1. Merge completed macOS changes into `dev`, bump the macOS version via `python3 scripts/bump_version.py macos <X.Y.Z>` (or `<X.Y.Z>-rc.1` for a prerelease), and curate `macos/CHANGELOG.md`.
+2. Run `sh macos/scripts/check_quality.sh` locally and merge the complete version release from `dev` into `main` via PR once CI passes.
 3. Create and push an annotated semantic version tag on `main`, for example `macos-v0.1.0` (or `macos-v0.2.0-rc.1`).
 4. Watch the **macOS Release** workflow finish signing, notarizing, stapling, and publishing `Desktop-Collections-macos-<version>-arm64.zip` and its `.sha256` checksum.
 5. Download the published ZIP and verify first launch on a Mac that has not trusted a development build.

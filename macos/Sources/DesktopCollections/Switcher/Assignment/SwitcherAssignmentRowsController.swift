@@ -333,26 +333,28 @@ final class SwitcherAssignmentRowsController {
     func switcherIcon(for entry: SwitcherKnownApp, runningRecords: [SwitcherRunningAppRecord]) -> NSImage {
         if let record = runningRecords.first(where: { $0.aliases.contains(entry.id) }) {
             if let iconPath = record.iconPathOverride,
-               FileManager.default.fileExists(atPath: iconPath) {
-                return NSWorkspace.shared.icon(forFile: iconPath)
+               let cached = SwitcherIconCache.shared.icon(forFilePath: iconPath) {
+                return cached
             }
-            if let icon = record.application.icon {
+            if let icon = SwitcherIconCache.shared.icon(forApplication: record.application) {
                 return icon
             }
         }
 
         if let shortcut = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps().first(where: {
             $0.bundleID == entry.id || $0.bundlePath == entry.id
-        }) {
-            return NSWorkspace.shared.icon(forFile: shortcut.bundlePath)
+        }),
+           let cached = SwitcherIconCache.shared.icon(forFilePath: shortcut.bundlePath) {
+            return cached
         }
 
-        if let bundleURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.id) {
-            return NSWorkspace.shared.icon(forFile: bundleURL.path)
+        if let launchPath = app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(for: entry)?.path,
+           let cached = SwitcherIconCache.shared.icon(forFilePath: launchPath) {
+            return cached
         }
 
-        if FileManager.default.fileExists(atPath: entry.id) {
-            return NSWorkspace.shared.icon(forFile: entry.id)
+        if let cached = SwitcherIconCache.shared.icon(forFilePath: entry.id) {
+            return cached
         }
 
         return NSImage(named: NSImage.applicationIconName) ?? NSImage(size: NSSize(width: 48, height: 48))

@@ -5,6 +5,7 @@ final class ShortcutField: NSTextField {
     var onEndRecording: (() -> Void)?
     var onShortcutChanged: ((KeyboardShortcut) -> Bool)?
     var onShortcutCleared: (() -> Bool)?
+    var onShortcutReset: (() -> Bool)?
     private var committedValue = ""
     private var isRecording = false
 
@@ -37,11 +38,12 @@ final class ShortcutField: NSTextField {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 {
+        let modifiers = event.modifierFlags.intersection([.control, .option, .shift, .command])
+        if event.keyCode == 53 && modifiers.isEmpty {
             cancelRecording()
             return
         }
-        if event.keyCode == 51 || event.keyCode == 117 {
+        if (event.keyCode == 51 || event.keyCode == 117) && modifiers.isEmpty {
             clearShortcut(nil)
             return
         }
@@ -76,6 +78,16 @@ final class ShortcutField: NSTextField {
 
         committedValue = "None"
         stringValue = committedValue
+        endRecording(restoreCommittedValue: false)
+        window?.makeFirstResponder(nil)
+    }
+
+    @objc func resetShortcut(_ sender: Any?) {
+        guard onShortcutReset?() == true else {
+            cancelRecording()
+            return
+        }
+
         endRecording(restoreCommittedValue: false)
         window?.makeFirstResponder(nil)
     }

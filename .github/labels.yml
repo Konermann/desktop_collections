@@ -1,0 +1,23 @@
+# Repository issue taxonomy (managed alongside .github/ISSUE_TEMPLATE/ and issue-triage.yml)
+labels:
+  # Issue types
+  - name: bug
+    color: d73a4a
+    description: Something isn't working
+  - name: idea
+    color: a2eeef
+    description: Feature idea, improvement, or design proposal
+  - name: prompt
+    color: 7057ff
+    description: AI agent task prompt or structured implementation brief
+
+  # Target platforms & desktop environments
+  - name: macos
+    color: 0e8a16
+    description: macOS native Swift / AppKit / SwiftUI implementation
+  - name: linux
+    color: fbca04
+    description: Linux C++/Qt companion or Rust/GPUI implementation
+  - name: kde
+    color: 1d76db
+    description: KDE Plasma / KWin / Wayland integration

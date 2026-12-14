@@ -18,6 +18,7 @@ swiftc \
   -framework ServiceManagement \
   -o "$TEST_BINARY" \
   "$SOURCE_ROOT"/Spaces/SpaceTypes.swift \
+  "$SOURCE_ROOT"/Spaces/FullscreenSpaceOriginTracker.swift \
   "$SOURCE_ROOT"/Spaces/NativeDesktopOrder.swift \
   "$SOURCE_ROOT"/Spaces/NativeDesktopSpaceMap.swift \
   "$SOURCE_ROOT"/Spaces/WorkspaceNameFormatter.swift \
@@ -40,6 +41,8 @@ swiftc \
   "$SOURCE_ROOT"/System/DirectCollectionShortcutPolicy.swift \
   "$SOURCE_ROOT"/Spaces/SpaceSwitcher.swift \
   "$SOURCE_ROOT"/Links/LinkRoutingPolicy.swift \
+  "$SOURCE_ROOT"/Links/LinkDeliveryPipelinePolicy.swift \
+  "$SOURCE_ROOT"/Links/BrowserInitialTabCleanupPolicy.swift \
   "$SOURCE_ROOT"/Links/IncomingLinkPolicy.swift \
   "$SOURCE_ROOT"/Links/RoutedApplicationPathPolicy.swift \
   "$SOURCE_ROOT"/Switcher/Activation/SwitcherActivationService.swift \
@@ -53,6 +56,7 @@ swiftc \
   "$SOURCE_ROOT"/Statistics/UsageStatisticsStore.swift \
   "$SOURCE_ROOT"/Statistics/UsageStatisticsLedger.swift \
   "$SOURCE_ROOT"/Switcher/Input/SwitcherModifierStateMachine.swift \
+  "$SOURCE_ROOT"/Switcher/Input/SwitcherScrollAccumulator.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherModelBuilder.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherEverywhereWindowPlanner.swift \
   "$SOURCE_ROOT"/Switcher/Discovery/SwitcherSearchOnlyWindowPlanner.swift \

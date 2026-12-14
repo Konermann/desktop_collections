@@ -4,6 +4,26 @@ final class SettingsStore {
     static let maximumFileBytes: UInt64 = 1_048_576
 
     private let url: URL
+    private let saveQueue = DispatchQueue(
+        label: "io.github.konermann.desktopcollections.settings-store",
+        qos: .utility
+    )
+    private let stateLock = NSLock()
+    private var pendingSettings: AppSettings?
+    private var pendingSaveWorkItem: DispatchWorkItem?
+    private var _lastLoadErrorDescription: String?
+
+    var lastLoadErrorDescription: String? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _lastLoadErrorDescription
+    }
+
+    private func setLastLoadErrorDescription(_ value: String?) {
+        stateLock.lock()
+        _lastLoadErrorDescription = value
+        stateLock.unlock()
+    }
 
     var settingsURL: URL {
         url
@@ -14,6 +34,7 @@ final class SettingsStore {
     }
 
     func load(displays: [DisplayInfo]) -> AppSettings {
+        setLastLoadErrorDescription(nil)
         if FileManager.default.fileExists(atPath: url.path) {
             secureExistingSettings()
             do {
@@ -30,6 +51,7 @@ final class SettingsStore {
                 Self.prepareLoadedSettings(&settings, displays: displays)
                 return settings
             } catch {
+                setLastLoadErrorDescription(error.localizedDescription)
                 preserveInvalidSettings(error: error)
             }
         }
@@ -54,6 +76,65 @@ final class SettingsStore {
 
     @discardableResult
     func save(_ settings: AppSettings) -> Bool {
+        let succeeded = saveQueue.sync { () -> Bool in
+            pendingSaveWorkItem?.cancel()
+            pendingSaveWorkItem = nil
+            pendingSettings = nil
+            return writeSettings(settings)
+        }
+        if succeeded {
+            setLastLoadErrorDescription(nil)
+        }
+        return succeeded
+    }
+
+    func scheduleSave(
+        _ settings: AppSettings,
+        delay: TimeInterval = 0.15,
+        onCompletion: ((Bool) -> Void)? = nil
+    ) {
+        saveQueue.async { [weak self] in
+            guard let self else {
+                return
+            }
+            self.pendingSettings = settings
+            self.pendingSaveWorkItem?.cancel()
+            let workItem = DispatchWorkItem { [weak self] in
+                guard let self,
+                      let snapshot = self.pendingSettings else {
+                    return
+                }
+                self.pendingSettings = nil
+                self.pendingSaveWorkItem = nil
+                let succeeded = self.writeSettings(snapshot)
+                if succeeded {
+                    self.setLastLoadErrorDescription(nil)
+                }
+                onCompletion?(succeeded)
+            }
+            self.pendingSaveWorkItem = workItem
+            self.saveQueue.asyncAfter(deadline: .now() + max(0, delay), execute: workItem)
+        }
+    }
+
+    @discardableResult
+    func flush() -> Bool {
+        let result = saveQueue.sync { () -> (wrote: Bool, succeeded: Bool) in
+            pendingSaveWorkItem?.cancel()
+            pendingSaveWorkItem = nil
+            guard let snapshot = pendingSettings else {
+                return (false, true)
+            }
+            pendingSettings = nil
+            return (true, writeSettings(snapshot))
+        }
+        if result.wrote && result.succeeded {
+            setLastLoadErrorDescription(nil)
+        }
+        return result.succeeded
+    }
+
+    private func writeSettings(_ settings: AppSettings) -> Bool {
         do {
             let data = try Self.prettyJSONEncoder().encode(settings)
             guard data.count <= Int(Self.maximumFileBytes) else {

@@ -25,19 +25,25 @@ final class IncomingURLCoordinator {
         processNext()
     }
 
+    func resumePendingAfterUnlock() {
+        processNext()
+    }
+
     private func processNext() {
-        guard isPrepared, !isProcessing, !pendingURLs.isEmpty else {
+        guard isPrepared,
+              !isProcessing,
+              !app.sessionLifecycleController.isSessionLocked,
+              !pendingURLs.isEmpty else {
             return
         }
         isProcessing = true
         let url = pendingURLs.removeFirst()
         switch url.scheme?.lowercased() {
         case "http", "https":
-            app.linkRoutingController.handle([url])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            app.linkRoutingController.handle([url]) { [weak self] in
                 self?.finishCurrent()
             }
-        case "vscode":
+        case "vscode", "vscodium", "cursor":
             app.codeLinkRoutingController.handle(url) { [weak self] in
                 self?.finishCurrent()
             }

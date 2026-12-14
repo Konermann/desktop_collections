@@ -18,6 +18,7 @@ final class AppCoordinator: NSObject {
     lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
+    lazy var sessionLifecycleController = SessionLifecycleController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
     lazy var spacesDiagnosticsController = SpacesDiagnosticsController(app: self)
     lazy var spacesOutputFormatter = SpacesOutputFormatter(app: self)
@@ -28,6 +29,7 @@ final class AppCoordinator: NSObject {
     lazy var collectionSpaceReconciler = CollectionSpaceReconciler(app: self)
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsTabController = CollectionsTabController(app: self)
+    lazy var appleEventURLDeliveryService = AppleEventURLDeliveryService()
     lazy var linkRoutingController = LinkRoutingController(app: self)
     lazy var routedApplicationResolver = RoutedApplicationResolver(app: self)
     lazy var applicationLinkDeliveryService = ApplicationLinkDeliveryService(
@@ -98,7 +100,14 @@ final class AppCoordinator: NSObject {
         settingsService.load(displays: displays)
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
-        saveSettings()
+        if let loadError = settingsService.lastLoadErrorDescription {
+            setStatus(
+                "Previous settings.json was invalid (\(loadError)) and was preserved as settings.invalid.json.",
+                isError: true
+            )
+        } else {
+            saveSettings()
+        }
         if OnboardingPolicy.requiresOnboarding(settings: settings) {
             onboardingCoordinator.show()
         } else {
@@ -127,15 +136,20 @@ final class AppCoordinator: NSObject {
 
         isConsentedRuntimeActive = true
         let nativeOrderedDisplays = spaceService.nativeSpaceOrderedDisplays()
-        if !realignGeneratedDesktopAssignments(to: nativeOrderedDisplays) {
+        let didModifyAssignments = realignGeneratedDesktopAssignments(to: nativeOrderedDisplays)
+        if !didModifyAssignments {
             settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
         }
-        saveSettings()
+        if settingsService.lastLoadErrorDescription == nil {
+            saveSettings()
+        }
         switcherCoordinator.prepareForRuntime()
         switcherCoordinator.settingsAppSnapshotController.schedulePreload()
         switcherCoordinator.placementSnapshotController.start()
         incomingURLCoordinator.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
+        sessionLifecycleController.start()
+        spaceService.observeCurrentSpaces()
         installApplicationActivationObserver()
         installScreenParametersObserver()
         if requestAccessibility {
@@ -155,9 +169,11 @@ final class AppCoordinator: NSObject {
     }
 
     func applicationWillTerminate() {
+        _ = settingsService.flush()
         if isConsentedRuntimeActive {
             switcherCoordinator.usageController.flush()
             switcherCoordinator.placementSnapshotController.stop()
+            sessionLifecycleController.stop()
             hotKeyCoordinator.removeHotKeyMonitors()
         }
         spacesDiagnosticsController.stopSpacesWatcher()
@@ -242,13 +258,28 @@ final class AppCoordinator: NSObject {
             return
         }
         switcherCoordinator.activationController.markApplicationUsed(application)
-        switcherCoordinator.settingsAppSnapshotController.schedulePreload()
         switcherCoordinator.placementSnapshotController.scheduleRefresh()
     }
 
     @discardableResult
     func saveSettings() -> Bool {
-        let succeeded = settingsService.save()
+        settingsService.scheduleSave { [weak self] succeeded in
+            DispatchQueue.main.async {
+                guard let self else {
+                    return
+                }
+                self.hasUnsavedSettingsChanges = !succeeded
+                if !succeeded {
+                    self.setStatus("Could not save settings. The previous settings file was left unchanged.", isError: true)
+                }
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    func flushSettings() -> Bool {
+        let succeeded = settingsService.flush()
         hasUnsavedSettingsChanges = !succeeded
         if !succeeded {
             setStatus("Could not save settings. The previous settings file was left unchanged.", isError: true)
@@ -291,6 +322,9 @@ final class AppCoordinator: NSObject {
     }
 
     private func scheduleScreenParametersRefresh() {
+        if switcherCoordinator.renderer.panel?.isVisible == true {
+            switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+        }
         screenParametersRefreshWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else {

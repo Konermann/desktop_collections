@@ -45,6 +45,8 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>vscode</string>
+				<string>vscodium</string>
+				<string>cursor</string>
 			</array>
 		</dict>
 		<dict>

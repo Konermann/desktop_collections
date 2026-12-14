@@ -18,6 +18,10 @@ final class SwitcherActivationController {
         app.switcherCoordinator.transitionController.cancel()
         app.switcherCoordinator.previousApplication =
             app.switcherCoordinator.activationService.capturePreviousApplication()
+        app.switcherCoordinator.originConfigurationID = app.settings.selectedConfigurationID
+        app.switcherCoordinator.didApplyCollectionWhileBrowsing = false
+        app.switcherCoordinator.scrollAccumulator.reset()
+        app.switcherCoordinator.lastMouseLocation = NSEvent.mouseLocation
         app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
         app.switcherCoordinator.searchController.resetSwitcherSearch()
 
@@ -25,9 +29,8 @@ final class SwitcherActivationController {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         }
         app.switcherCoordinator.replaceCollectionModel(model)
-        app.switcherCoordinator.placementSnapshotController.applyCachedSnapshotIfAvailable(
-            refreshSelection: false
-        )
+        let appliedCachedSnapshot = app.switcherCoordinator.placementSnapshotController
+            .applyCachedSnapshotIfAvailable(refreshSelection: false)
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
                 !app.switcherCoordinator.everywhereItems.isEmpty ||
                 !app.switcherCoordinator.searchOnlyItems.isEmpty else {
@@ -45,7 +48,7 @@ final class SwitcherActivationController {
         app.switcherCoordinator.inputSelectionController.resetSwitcherModifierStateFromCurrentFlags()
         app.switcherCoordinator.renderingController.buildSwitcherPanelIfNeeded()
         DesktopCollectionsProfiler.measure("Switcher.firstRender", thresholdMs: 5) {
-            app.switcherCoordinator.shouldDeferMissingPlacementStatus = true
+            app.switcherCoordinator.shouldDeferMissingPlacementStatus = !appliedCachedSnapshot
             app.switcherCoordinator.renderingController.renderSwitcherItems()
             app.switcherCoordinator.shouldDeferMissingPlacementStatus = false
         }
@@ -172,9 +175,9 @@ final class SwitcherActivationController {
     private func activateCollectionWindowApp(
         _ plan: CollectionWindowSwitcherPlan,
         item: SwitcherItem,
-        collectionIndex: Int
+        collectionIndex _: Int
     ) {
-        _ = applySwitcherCollectionIfNeeded(at: collectionIndex, force: true)
+        app.collectionWindowController.applyConfiguration(for: plan)
         app.collectionWindowController.performSwitcherPlanWithOutcome(plan) { [weak self, item] outcome in
             guard let self else {
                 return
@@ -432,9 +435,11 @@ final class SwitcherActivationController {
 
     func hideWindowSwitcher(restoreFocus: Bool = true) {
         app.switcherCoordinator.renderer.panel?.orderOut(nil)
+        app.switcherCoordinator.renderer.clearRenderedState()
         app.switcherCoordinator.inputController.removeMonitors()
 
         if restoreFocus {
+            restoreBrowsedCollectionIfNeeded()
             if let switcherPreviousApplication = app.switcherCoordinator.previousApplication,
                !switcherPreviousApplication.isTerminated {
                 switcherPreviousApplication.activate(options: [])
@@ -442,9 +447,26 @@ final class SwitcherActivationController {
         }
 
         app.switcherCoordinator.previousApplication = nil
+        app.switcherCoordinator.originConfigurationID = nil
+        app.switcherCoordinator.didApplyCollectionWhileBrowsing = false
         app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
+        app.switcherCoordinator.lastMouseLocation = nil
+        app.switcherCoordinator.scrollAccumulator.reset()
         app.switcherCoordinator.modifierStateMachine.reset()
         app.switcherCoordinator.searchController.resetSwitcherSearch()
+    }
+
+    private func restoreBrowsedCollectionIfNeeded() {
+        guard app.switcherCoordinator.didApplyCollectionWhileBrowsing,
+              let originID = app.switcherCoordinator.originConfigurationID,
+              originID != app.settings.selectedConfigurationID,
+              let originConfiguration = app.settings.configurations.first(where: { $0.id == originID }) else {
+            return
+        }
+        try? app.settingsService.selectConfiguration(id: originID)
+        app.saveSettings()
+        app.collectionsController.refreshAll()
+        app.collectionActionsController.apply(configuration: originConfiguration)
     }
 
     func usageScore(for application: NSRunningApplication) -> TimeInterval {

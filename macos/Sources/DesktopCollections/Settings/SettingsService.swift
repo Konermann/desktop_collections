@@ -13,6 +13,10 @@ final class SettingsService {
         store.settingsURL
     }
 
+    var lastLoadErrorDescription: String? {
+        store.lastLoadErrorDescription
+    }
+
     @discardableResult
     func load(displays: [DisplayInfo]) -> AppSettings {
         current = store.load(displays: displays)
@@ -22,6 +26,15 @@ final class SettingsService {
     @discardableResult
     func save() -> Bool {
         store.save(current)
+    }
+
+    func scheduleSave(delay: TimeInterval = 0.15, onCompletion: ((Bool) -> Void)? = nil) {
+        store.scheduleSave(current, delay: delay, onCompletion: onCompletion)
+    }
+
+    @discardableResult
+    func flush() -> Bool {
+        store.flush()
     }
 
     @discardableResult
@@ -228,6 +241,33 @@ final class SettingsService {
         var disabled = Set(current.disabledShortcuts ?? [])
         disabled.insert(kind)
         current.disabledShortcuts = ShortcutKind.allCases.filter(disabled.contains)
+    }
+
+    func defaultShortcut(for kind: ShortcutKind) -> KeyboardShortcut {
+        switch kind {
+        case .previous: .defaultPrevious
+        case .next: .defaultNext
+        case .show: .defaultShow
+        case .restore: .defaultRestore
+        case .windowSwitcher: .defaultWindowSwitcher
+        }
+    }
+
+    func resetShortcut(for kind: ShortcutKind) throws {
+        try setShortcut(defaultShortcut(for: kind), for: kind)
+    }
+
+    func conflictingShortcutKind(
+        for shortcut: KeyboardShortcut,
+        excluding excludedKind: ShortcutKind
+    ) -> ShortcutKind? {
+        for kind in ShortcutKind.allCases where kind != excludedKind {
+            if let existing = self.shortcut(for: kind),
+               existing.conflicts(with: shortcut) {
+                return kind
+            }
+        }
+        return nil
     }
 
     func shortcut(for kind: ShortcutKind) -> KeyboardShortcut? {

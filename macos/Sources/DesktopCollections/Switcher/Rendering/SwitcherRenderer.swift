@@ -3,10 +3,107 @@ import Foundation
 
 final class SwitcherRenderer {
     var panel: SwitcherPanel?
-    var stack: NSStackView?
+    var overlayView: SwitcherOverlayView?
+    var effectView: NSVisualEffectView?
+    var rowsCanvas: SwitcherRowsCanvasView?
     var titleOverlayView: SwitcherPassThroughOverlayView?
-    var containerWidthConstraint: NSLayoutConstraint?
-    var containerHeightConstraint: NSLayoutConstraint?
+    var renderedIconViewsByRowIndex: [Int: [SwitcherIconView]] = [:]
+    var highlightedRowIndex: Int?
+    var highlightedItemIndex: Int?
+    var lastRenderedMetrics: SwitcherLayoutMetrics?
+
+    private var rowPool: [SwitcherRowContainerView] = []
+    private var titleOverlayPool: [SwitcherLabelField] = []
+    private var titleTextCacheBySlot: [Int: String] = [:]
+    private var titleFontSizeCacheBySlot: [Int: CGFloat] = [:]
+    private var titleIsCurrentCacheBySlot: [Int: Bool] = [:]
+    private var activeRowCount = 0
+
+    func clearRenderedState() {
+        renderedIconViewsByRowIndex.removeAll(keepingCapacity: true)
+        highlightedRowIndex = nil
+        highlightedItemIndex = nil
+        lastRenderedMetrics = nil
+    }
+
+    func beginRenderPass() {
+        renderedIconViewsByRowIndex.removeAll(keepingCapacity: true)
+        activeRowCount = 0
+    }
+
+    func dequeueRowView(at slot: Int) -> SwitcherRowContainerView? {
+        guard let rowsCanvas else {
+            return nil
+        }
+        while rowPool.count <= slot {
+            let rowView = SwitcherRowContainerView()
+            rowView.isHidden = true
+            rowsCanvas.addSubview(rowView)
+            rowPool.append(rowView)
+        }
+        let rowView = rowPool[slot]
+        if rowView.isHidden {
+            rowView.isHidden = false
+        }
+        activeRowCount = max(activeRowCount, slot + 1)
+        return rowView
+    }
+
+    func configureTitleOverlay(
+        at slot: Int,
+        text: String,
+        attributedTitle: NSAttributedString,
+        fontSize: CGFloat,
+        isCurrent: Bool,
+        onClick: (() -> Void)?
+    ) {
+        guard let titleOverlayView else {
+            return
+        }
+        while titleOverlayPool.count <= slot {
+            let title = SwitcherLabelField(labelWithString: "")
+            title.translatesAutoresizingMaskIntoConstraints = true
+            title.alignment = .center
+            title.wantsLayer = true
+            title.layer?.zPosition = 10_001
+            title.isHidden = true
+            titleOverlayView.addSubview(title)
+            titleOverlayPool.append(title)
+        }
+        let title = titleOverlayPool[slot]
+        if title.isHidden {
+            title.isHidden = false
+        }
+        if titleTextCacheBySlot[slot] != text ||
+            titleFontSizeCacheBySlot[slot] != fontSize ||
+            titleIsCurrentCacheBySlot[slot] != isCurrent {
+            titleTextCacheBySlot[slot] = text
+            titleFontSizeCacheBySlot[slot] = fontSize
+            titleIsCurrentCacheBySlot[slot] = isCurrent
+            title.attributedStringValue = attributedTitle
+            title.alphaValue = isCurrent ? 1 : 0.36
+        }
+        title.onClick = onClick
+    }
+
+    func endRenderPass(metrics: SwitcherLayoutMetrics) {
+        lastRenderedMetrics = metrics
+        for slot in activeRowCount..<rowPool.count {
+            if !rowPool[slot].isHidden {
+                rowPool[slot].isHidden = true
+            }
+        }
+        for slot in activeRowCount..<titleOverlayPool.count {
+            if !titleOverlayPool[slot].isHidden {
+                titleOverlayPool[slot].isHidden = true
+            }
+        }
+        rowsCanvas?.activeRows = Array(rowPool.prefix(activeRowCount))
+        rowsCanvas?.activeTitles = Array(titleOverlayPool.prefix(activeRowCount))
+        overlayView?.panelSize = NSSize(width: metrics.panelWidth, height: metrics.panelHeight)
+        overlayView?.layout()
+        rowsCanvas?.layoutRowsAndTitles()
+    }
 
     func buildPanelIfNeeded(
         onScroll: @escaping (NSEvent) -> Void,
@@ -32,7 +129,7 @@ final class SwitcherRenderer {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.onScroll = onScroll
 
-        let overlayView = SwitcherOverlayView()
+        let overlayView = SwitcherOverlayView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
         overlayView.wantsLayer = true
         overlayView.layer?.backgroundColor = NSColor.clear.cgColor
         overlayView.onCancel = onCancel
@@ -40,56 +137,31 @@ final class SwitcherRenderer {
         overlayView.onMouseMoved = onMouseMoved
         panel.contentView = overlayView
 
-        let effectView = NSVisualEffectView()
+        let effectView = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 560, height: 124))
         effectView.material = .hudWindow
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
         effectView.layer?.cornerRadius = 14
-        effectView.translatesAutoresizingMaskIntoConstraints = false
+        effectView.translatesAutoresizingMaskIntoConstraints = true
 
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.distribution = .fill
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        effectView.addSubview(stack)
+        let rowsCanvas = SwitcherRowsCanvasView(frame: effectView.bounds)
+        rowsCanvas.translatesAutoresizingMaskIntoConstraints = true
+        effectView.addSubview(rowsCanvas)
 
-        let titleOverlayView = SwitcherPassThroughOverlayView()
+        let titleOverlayView = SwitcherPassThroughOverlayView(frame: effectView.bounds)
         titleOverlayView.wantsLayer = true
         titleOverlayView.layer?.zPosition = 10_000
-        titleOverlayView.translatesAutoresizingMaskIntoConstraints = false
+        titleOverlayView.translatesAutoresizingMaskIntoConstraints = true
         effectView.addSubview(titleOverlayView)
 
         overlayView.addSubview(effectView)
         overlayView.switcherContentView = effectView
 
-        let widthConstraint = effectView.widthAnchor.constraint(equalToConstant: 560)
-        let heightConstraint = effectView.heightAnchor.constraint(equalToConstant: 124)
-
-        NSLayoutConstraint.activate([
-            effectView.centerXAnchor.constraint(equalTo: overlayView.centerXAnchor),
-            effectView.centerYAnchor.constraint(equalTo: overlayView.centerYAnchor),
-            widthConstraint,
-            heightConstraint,
-            stack.centerXAnchor.constraint(equalTo: effectView.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: effectView.centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: effectView.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: effectView.trailingAnchor, constant: -14),
-            stack.topAnchor.constraint(greaterThanOrEqualTo: effectView.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: effectView.bottomAnchor, constant: -14),
-            titleOverlayView.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            titleOverlayView.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            titleOverlayView.topAnchor.constraint(equalTo: effectView.topAnchor),
-            titleOverlayView.bottomAnchor.constraint(equalTo: effectView.bottomAnchor)
-        ])
-
         self.panel = panel
-        self.stack = stack
+        self.overlayView = overlayView
+        self.effectView = effectView
+        self.rowsCanvas = rowsCanvas
         self.titleOverlayView = titleOverlayView
-        containerWidthConstraint = widthConstraint
-        containerHeightConstraint = heightConstraint
     }
 }
