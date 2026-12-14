@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
   workflow_dispatch:
 
@@ -58,6 +59,8 @@ jobs:
           sh -n macos/scripts/check_quality.sh
           sh -n macos/scripts/run_logic_tests.sh
           sh -n macos/scripts/check_release_bundle.sh
+          sh -n macos/scripts/package_release.sh
+          sh -n macos/scripts/benchmark_switcher.sh
           sh -n macos/scripts/generate_app_icon.sh
           bash -n linux/rebuild.sh
           bash -n linux/scripts/check_quality.sh
@@ -68,6 +71,8 @@ jobs:
             macos/scripts/check_quality.sh \
             macos/scripts/run_logic_tests.sh \
             macos/scripts/check_release_bundle.sh \
+            macos/scripts/package_release.sh \
+            macos/scripts/benchmark_switcher.sh \
             macos/scripts/generate_app_icon.sh \
             linux/rebuild.sh \
             linux/scripts/check_quality.sh \

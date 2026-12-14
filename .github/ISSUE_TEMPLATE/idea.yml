@@ -1,0 +1,39 @@
+name: Idea
+description: Propose a new feature, UX improvement, or optimization
+title: "[Idea]: "
+labels:
+  - idea
+body:
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Platform / Area
+      description: Select every target platform or desktop environment (labels are applied automatically).
+      options:
+        - label: "macos — macOS (Swift / AppKit / native Spaces)"
+        - label: "linux — Linux (C++/Qt companion or Rust/GPUI)"
+        - label: "kde — KDE Plasma / KWin / Wayland"
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem or Motivation
+      description: What workflow friction or opportunity does this idea address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: Describe the desired UX, behavior, or architecture.
+    validations:
+      required: true
+
+  - type: textarea
+    id: cross_platform
+    attributes:
+      label: Cross-Platform Notes / Alternatives
+      description: Optional notes on parity between macOS and Linux/KDE, shared specs, or trade-offs.
+    validations:
+      required: false
