@@ -1,11 +1,11 @@
 # Contributing to Desktop Collections
 
 ## Branching & Pull Request Workflow
-- **`main`** is the single authoritative, stable, and releasable branch.
-- Always create short-lived branches directly from `main` using descriptive prefixes (`feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `docs/<topic>`, `chore/<topic>`).
-- Do **not** maintain permanent platform-specific or long-lived development branches. Delete feature branches after merge.
-- All changes integrate into `main` through pull requests after required GitHub Actions checks pass (`Repository CI`, plus `macOS CI` and/or `Linux CI` depending on changed paths).
-- Never bypass failing quality gates or force-push `main`.
+- **`main`** is the stable, releasable branch — **only complete version releases** are merged into `main`.
+- **`dev`** is the integration branch for completed development work.
+- Do active development on platform-scoped branches created from `dev` (`dev-mac-gemini` for macOS features, `dev-linux-gemini` for Linux/KDE features, or descriptive branches from `dev`). Once work is finished and verified, merge it into `dev`.
+- Merge `dev` into `main` only when preparing a complete, versioned release (with updated `VERSION` and `CHANGELOG.md`) after required GitHub Actions checks pass (`Repository CI`, plus `macOS CI` and/or `Linux CI` depending on changed paths).
+- Never bypass failing quality gates or force-push `main` or `dev`.
 
 ## Monorepo Boundaries
 - Keep macOS implementation, build scripts, tests, resources, and docs inside `macos/`.

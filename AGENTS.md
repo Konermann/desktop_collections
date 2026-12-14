@@ -16,9 +16,14 @@ Desktop Collections is a cross-platform monorepo with independent native impleme
 - **No destructive Git operations or bypassed gates.** Never force-push `main`, rewrite published history, or skip failing quality checks.
 
 ## Branching, PR, and Release Workflow
-- `main` is the single authoritative, stable, releasable branch.
-- Do all work in short-lived branches created from `main` (`feat/...`, `fix/...`, `refactor/...`, `chore/...`). Never maintain permanent platform or dev branches.
-- Integrate changes into `main` via pull requests after required CI workflows pass (`repo-ci`, plus `macos-ci` and/or `linux-ci` as triggered by changed paths).
+- `main` is the stable, releasable branch — **only complete version releases** are merged into `main`.
+- `dev` is the integration branch for completed development work.
+- Do day-to-day agent development on platform-scoped branches created from `dev`:
+  - macOS features: `dev-mac-gemini`
+  - Linux / KDE features: `dev-linux-gemini`
+- After a change is finished and verified, merge it into `dev` (via PR or verified merge once CI passes).
+- Never force-push `main` or `dev`, rewrite published history, or merge incomplete / unversioned changes into `main`.
+- Integrate release-ready version updates from `dev` into `main` via pull requests after required CI workflows pass (`repo-ci`, plus `macos-ci` and/or `linux-ci` as triggered by changed paths).
 - Each platform uses independent Semantic Versioning (`macos/VERSION`, `linux/VERSION`), platform changelogs (`macos/CHANGELOG.md`, `linux/CHANGELOG.md`), and platform tags:
   - Stable: `macos-vX.Y.Z`, `linux-vX.Y.Z`
   - Prerelease channels: `macos-vX.Y.Z-(alpha|beta|rc).N`, `linux-vX.Y.Z-(alpha|beta|rc).N`

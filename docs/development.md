@@ -3,15 +3,17 @@
 This guide covers day-to-day development, local testing, and quality checks across the Desktop Collections monorepo.
 
 ## Branching & Pull Requests
-1. Sync `main` and create a short-lived branch from it:
+1. Sync `dev` and work on the platform-scoped development branch (`dev-mac-gemini` for macOS, `dev-linux-gemini` for Linux/KDE):
    ```sh
-   git checkout main
-   git pull --ff-only origin main
-   git checkout -b feat/my-change
+   git checkout dev
+   git pull --ff-only origin dev
+   git checkout dev-mac-gemini   # or dev-linux-gemini for Linux/KDE
+   git merge --ff-only dev
    ```
 2. Keep commits focused and avoid unrelated functional changes.
-3. Run the repo-wide checks and the quality gate for each affected platform before opening a PR.
-4. Merge into `main` only after PR CI checks pass, then delete the merged short-lived branch.
+3. Run the repo-wide checks and the quality gate for each affected platform before integrating into `dev`.
+4. After finishing a change on `dev-mac-gemini` or `dev-linux-gemini`, merge it into `dev` once CI/quality checks pass.
+5. Merge `dev` into `main` only for complete, versioned releases (`VERSION` + `CHANGELOG.md` finalized).
 
 ## Repository-Wide Checks
 Run from the repository root:
@@ -23,7 +25,7 @@ python3 scripts/validate_shared_fixtures.py
 git diff --check
 ```
 
-`Repository CI` (`.github/workflows/repo-ci.yml`) runs these checks plus `py_compile`, `sh -n`/`bash -n`, `shellcheck`, and release-notes extraction on every PR and push to `main`.
+`Repository CI` (`.github/workflows/repo-ci.yml`) runs these checks plus `py_compile`, `sh -n`/`bash -n`, `shellcheck`, and release-notes extraction on every PR and push to `main` or `dev`.
 
 ## macOS Development (`macos/`)
 Requirements: Apple Silicon Mac, macOS 13+, Apple Command Line Tools, and a local signing identity (`Desktop Collections Local Code Signing`) or explicit `DESKTOP_COLLECTIONS_ALLOW_ADHOC=1`.
