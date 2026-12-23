@@ -17,7 +17,7 @@ One shortcut brings them back, on all your displays.
 
 ## Install
 
-For **macOS** 13 or newer on Apple silicon and **Linux** with KDE Plasma 6 on Wayland:
+For **macOS** 13 or newer on Apple silicon and **Linux** (x86-64) with KDE Plasma 6 on Wayland:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Konermann/desktop_collections/main/install.sh | sh
