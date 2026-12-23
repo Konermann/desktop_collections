@@ -26,6 +26,11 @@ enum WorkspaceNameFormatter {
         return "\(identifier) - \(customName) (\(systemName))"
     }
 
+    /// Short location code that fits on a switcher tile, for example "M1 D2".
+    static func locationCode(displayIndex: Int, desktopNumber: Int) -> String {
+        "M\(displayIndex + 1) D\(desktopNumber)"
+    }
+
     static func desktopLabel(number: Int, customName: String?) -> String {
         guard let customName = normalizedName(customName) else {
             return "D\(number)"

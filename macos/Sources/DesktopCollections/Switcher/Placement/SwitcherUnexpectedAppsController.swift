@@ -78,13 +78,14 @@ final class SwitcherUnexpectedAppsController {
 
     private func switcherSpaceDescriptors() -> [SpaceID: SwitcherUnexpectedSpaceDescriptor] {
         var descriptors: [SpaceID: SwitcherUnexpectedSpaceDescriptor] = [:]
-        let context = app.switcherCoordinator.placementController.switcherPlacementContext()
         for (displayIndex, display) in app.displays.enumerated() {
-            let monitorLabel = context.monitorLabelForDisplayIndex(displayIndex)
             for (desktopNumber, spaceID) in app.desktopSpaceIDByDisplayID[display.id] ?? [:] {
                 descriptors[spaceID] = SwitcherUnexpectedSpaceDescriptor(
                     displayID: display.id,
-                    label: "\(monitorLabel) \(context.desktopLabelForNumber(desktopNumber))",
+                    label: WorkspaceNameFormatter.locationCode(
+                        displayIndex: displayIndex,
+                        desktopNumber: desktopNumber
+                    ),
                     order: displayIndex * 1_000 + desktopNumber
                 )
             }

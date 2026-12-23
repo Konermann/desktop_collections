@@ -1,5 +1,9 @@
 import Foundation
 
+// Whatever a test touches, it must never be the real settings of the person running it.
+AppPaths.overrideDirectory = FileManager.default.temporaryDirectory
+    .appendingPathComponent("desktop-collections-tests-\(UUID().uuidString)", isDirectory: true)
+
 do {
     var suite = TestSuite()
     try suite.run("spaces public diagnostics remain available", testSpacesPublicDiagnosticsRemainAvailableWithoutPrivateSymbols)
@@ -231,6 +235,13 @@ do {
     try suite.run("fresh window inventory tracks lookup failures", testSwitcherKnownWindowsBuilderTracksLookupFailures)
     try suite.run("unexpected placement formatter target arrow", testUnexpectedPlacementFormatterShowsTargetArrow)
     try suite.run("search-only remote placement warns about collection switch", testSearchOnlyRemotePlacementWarnsAboutCollectionSwitch)
+    try suite.run("search result from another collection names it", testSearchResultFromAnotherCollectionNamesItsCollection)
+    try suite.run(
+        "switcher placement tile uses short codes and tooltip uses names",
+        testSwitcherPlacementTileUsesShortCodesAndTooltipUsesNames
+    )
+    try suite.run("switcher tile content stays inside the tile", testSwitcherTileContentStaysInsideTile)
+    try suite.run("switcher tile shows a note that arrives later", testSwitcherTileShowsNoteThatArrivesLater)
     suite.finish()
 } catch {
     fputs("\(error)\n", stderr)

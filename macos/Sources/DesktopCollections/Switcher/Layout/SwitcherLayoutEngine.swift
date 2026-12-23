@@ -29,6 +29,11 @@ struct SwitcherLayoutRow {
 }
 
 struct SwitcherLayoutEngine {
+    /// Unscaled tile heights. They hold an icon at the default usage maximum plus the app name and
+    /// a two-line placement note.
+    static let currentTileHeight: CGFloat = 138
+    static let neighborTileHeight: CGFloat = 88
+
     var visibleFrame: NSRect
     var displayedRows: [SwitcherLayoutRow]
     var selectedRowID: UUID?
@@ -176,7 +181,7 @@ struct SwitcherLayoutEngine {
             let imageSize = 64 * scale
             let iconOverflow = imageSize * overflowScale
             let itemWidth = 112 * scale + iconOverflow
-            let itemHeight = 126 * scale + iconOverflow
+            let itemHeight = Self.currentTileHeight * scale + iconOverflow
             let horizontalSpacing = 14 * scale
             let verticalSpacing = 8 * scale
             let currentIconWidth = CGFloat(columnCountTarget) * itemWidth +
@@ -279,16 +284,17 @@ struct SwitcherLayoutEngine {
         if isCurrent {
             let imageSize = 64 * scale
             let iconOverflow = imageSize * overflowScale
+            let textScale = min(max(scale, 0.85), 1.4)
             return SwitcherRowAppearance(
                 itemSize: NSSize(
                     width: 112 * scale + iconOverflow,
-                    height: 126 * scale + iconOverflow
+                    height: currentTileHeight * scale + iconOverflow
                 ),
                 imageSize: imageSize,
                 titleFont: .systemFont(ofSize: 15 * scale, weight: .semibold),
-                appNameFont: .systemFont(ofSize: 11, weight: .medium),
+                appNameFont: .systemFont(ofSize: 11 * textScale, weight: .medium),
                 appNameLabelWidth: 104 * scale,
-                placementFontSize: 9 * scale,
+                placementFontSize: 9 * textScale,
                 placementLabelWidth: 104 * scale,
                 horizontalSpacing: 14 * scale,
                 verticalSpacing: 8 * scale,
@@ -300,7 +306,7 @@ struct SwitcherLayoutEngine {
         return SwitcherRowAppearance(
             itemSize: NSSize(
                 width: 68 + neighborIconOverflow,
-                height: 78 + neighborIconOverflow
+                height: neighborTileHeight + neighborIconOverflow
             ),
             imageSize: 37,
             titleFont: .systemFont(ofSize: 12, weight: .medium),

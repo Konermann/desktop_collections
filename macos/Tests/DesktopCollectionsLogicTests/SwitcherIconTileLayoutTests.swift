@@ -1,0 +1,82 @@
+import AppKit
+import Foundation
+
+func testSwitcherTileContentStaysInsideTile() throws {
+    let notes = ["", "Running", "M1 D2", "M1 D2\n→ M1 D1"]
+    for (isCurrent, scale) in [(true, 0.5), (true, 1), (true, 2), (false, 1)] {
+        let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent, scale: scale)
+        for iconScale in [0.7, 1, 1.3] {
+            for note in notes {
+                let tile = makeTile(appearance: appearance, iconScale: iconScale, note: note)
+                let context = "current=\(isCurrent) scale=\(scale) icon=\(iconScale) note=\(note.debugDescription)"
+                let content = tile.subviews.filter { !$0.isHidden && !$0.frame.isEmpty }
+                try expect(!content.isEmpty, "tile should lay out content: \(context)")
+                for view in content {
+                    try expect(
+                        tile.bounds.contains(view.frame),
+                        "\(type(of: view)) should stay inside the tile: \(context)"
+                    )
+                }
+                let image = try require(
+                    tile.subviews.compactMap { $0 as? NSImageView }.first,
+                    "tile should contain an image view"
+                )
+                try expect(image.frame.height > 12, "the icon should stay recognizable: \(context)")
+            }
+        }
+    }
+}
+
+func testSwitcherTileShowsNoteThatArrivesLater() throws {
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
+    let tile = makeTile(appearance: appearance, iconScale: 1, note: "")
+    tile.configure(tileConfiguration(appearance: appearance, iconScale: 1, note: "M1 D2"))
+    tile.applyLayoutIfNeeded()
+
+    let label = tile.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "M1 D2" }
+    try expect(
+        (label?.frame.height ?? 0) > 0,
+        "a placement note that resolves after the first render should become visible"
+    )
+}
+
+private func makeTile(
+    appearance: SwitcherRowAppearance,
+    iconScale: CGFloat,
+    note: String
+) -> SwitcherIconView {
+    let tile = SwitcherIconView(frame: NSRect(origin: .zero, size: appearance.itemSize))
+    tile.configure(tileConfiguration(appearance: appearance, iconScale: iconScale, note: note))
+    tile.applyLayoutIfNeeded()
+    return tile
+}
+
+private func tileConfiguration(
+    appearance: SwitcherRowAppearance,
+    iconScale: CGFloat,
+    note: String
+) -> SwitcherIconTileConfiguration {
+    SwitcherIconTileConfiguration(
+        name: "Browser",
+        image: nil,
+        imageAlpha: 1,
+        imageSize: appearance.imageSize * iconScale,
+        placementNote: note,
+        placementFont: .systemFont(ofSize: appearance.placementFontSize, weight: .semibold),
+        placementColor: .systemRed,
+        placementMaxLines: note.contains("\n") ? 2 : 1,
+        badgeText: "1",
+        badgeFont: .monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
+        tileAlpha: 1,
+        isSelected: false,
+        isMisplaced: note.contains("\n"),
+        showsGreenAccent: false,
+        showsEverywhereOpenWindowAccent: false,
+        toolTip: "",
+        accessibilityLabel: "Browser",
+        appearance: appearance,
+        onClick: nil,
+        onHover: nil,
+        onMouseMoved: nil
+    )
+}

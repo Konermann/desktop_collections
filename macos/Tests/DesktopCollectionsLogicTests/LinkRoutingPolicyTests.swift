@@ -379,7 +379,7 @@ func testCollectionWindowShortcuts() throws {
 func testCollectionWindowPlacementIsInformational() throws {
     let misplaced = SwitcherAppPlacementStatus(
         isMisplaced: true,
-        note: "M1 D1\n-> M1 D2",
+        note: "M1 D1\n→ M1 D2",
         detail: "Firefox is on M1 D1; expected M1 D2."
     )
     let status = CollectionWindowPolicy.placementStatus(

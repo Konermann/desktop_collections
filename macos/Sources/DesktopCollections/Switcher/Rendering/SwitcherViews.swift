@@ -169,6 +169,23 @@ final class SwitcherOverlayView: NSView {
     }
 }
 
+/// Evens out whatever shines through the panel, so labels stay readable over bright windows.
+final class SwitcherBackdropTintView: NSView {
+    static let tintColor = NSColor(name: "switcherBackdropTint") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+            NSColor(white: 0.08, alpha: 0.5) :
+            NSColor(white: 1, alpha: 0.5)
+    }
+
+    override var wantsUpdateLayer: Bool {
+        true
+    }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Self.tintColor.cgColor
+    }
+}
+
 final class SwitcherLabelField: NSTextField {
     var onClick: (() -> Void)?
 
@@ -198,7 +215,20 @@ final class SwitcherLabelField: NSTextField {
     }
 }
 
+/// Holds the row titles above everything else without taking clicks from the tiles.
 final class SwitcherPassThroughOverlayView: NSView {
+    override var isFlipped: Bool {
+        true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
+/// Lines between a Quick Access app and its window in the selected collection. The view sits below
+/// the rows, so a line never covers an icon or a label.
+final class SwitcherConnectionView: NSView {
     struct Connection {
         var source: NSView
         var destination: NSView
@@ -233,7 +263,7 @@ final class SwitcherPassThroughOverlayView: NSView {
             return
         }
 
-        SwitcherIconView.everywhereOpenWindowColor.withAlphaComponent(0.72).setStroke()
+        SwitcherIconView.everywhereOpenWindowColor.withAlphaComponent(0.6).setStroke()
         for connection in connections {
             guard connection.source.window === window,
                   connection.destination.window === window else {

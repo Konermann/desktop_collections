@@ -7,28 +7,28 @@ enum SwitcherUnexpectedPlacementFormatter {
         baseStatus: SwitcherAppPlacementStatus,
         targetConfigurationName: String? = nil
     ) -> SwitcherAppPlacementStatus {
+        // Search result from another collection: say where it leads instead of calling it misplaced.
+        if item.searchTargetConfigurationID != nil {
+            let targetName = targetConfigurationName ?? "another collection"
+            return SwitcherAppPlacementStatus(
+                isMisplaced: true,
+                note: "Switch to\n\(targetName)",
+                detail: "\(item.name) is in \(targetName). Selecting it will switch the full collection before focusing the app. \(baseStatus.detail)"
+            )
+        }
         if item.collectionRole == .searchOnly {
-            if item.searchTargetConfigurationID != nil {
-                let targetName = targetConfigurationName ?? "another collection"
-                return SwitcherAppPlacementStatus(
-                    isMisplaced: true,
-                    note: "Switch to \(targetName)",
-                    detail: "\(item.name) is open in \(targetName). Selecting it will switch the full collection before focusing the app. \(baseStatus.detail)"
-                )
-            }
             return SwitcherAppPlacementStatus(
                 isMisplaced: false,
                 note: baseStatus.note,
                 detail: "\(item.name) is available from Search Only. \(baseStatus.detail)"
             )
         }
-
         guard item.collectionRole == .unexpectedlyPresent else {
             return baseStatus
         }
 
         let targetSummary = summarizedTargetLabels(item.unexpectedTargetLabels)
-        let note = targetSummary.map { "\(baseStatus.note)\n-> \($0)" } ??
+        let note = targetSummary.map { "\(baseStatus.note)\n\(SwitcherAppPlacementStatus.targetArrow) \($0)" } ??
             "Unassigned\n\(baseStatus.note)"
         let destination = item.unexpectedTargetLabels.isEmpty ?
             "" :

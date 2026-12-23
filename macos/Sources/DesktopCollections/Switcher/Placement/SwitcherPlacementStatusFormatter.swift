@@ -1,9 +1,19 @@
 import Foundation
 
 struct SwitcherAppPlacementStatus {
+    static let targetArrow = "→"
+
     var isMisplaced: Bool
+    /// Short text on the tile. At most two lines.
     var note: String
+    /// Full sentence for the tooltip.
     var detail: String
+
+    /// The tile note as a single line that reads well when spoken.
+    var accessibilityNote: String {
+        note.replacingOccurrences(of: "\n\(Self.targetArrow) ", with: ", belongs on ")
+            .replacingOccurrences(of: "\n", with: " ")
+    }
 }
 
 struct SwitcherWindowPlacementSummary {
@@ -21,7 +31,24 @@ struct SwitcherSpaceLocation: Equatable {
     var displayIndex: Int
     var desktopNumber: Int
     var spaceID: SpaceID
+    /// Short code for the tile, for example "M1 D2".
     var label: String
+    /// Full monitor and desktop names for the tooltip.
+    var detailLabel: String
+
+    init(
+        displayIndex: Int,
+        desktopNumber: Int,
+        spaceID: SpaceID,
+        label: String,
+        detailLabel: String? = nil
+    ) {
+        self.displayIndex = displayIndex
+        self.desktopNumber = desktopNumber
+        self.spaceID = spaceID
+        self.label = label
+        self.detailLabel = detailLabel ?? label
+    }
 }
 
 enum SwitcherCollectionWindowPresence: Equatable {
@@ -65,15 +92,14 @@ struct SwitcherPlacementStatusFormatter {
         let knownSpaceIDs = Set(placements.flatMap(\.spaceIDs))
         let correctSpaceIDs = Set(correctPlacements.flatMap(\.expectedSpaceIDs))
         let displayedSpaceIDs = correctSpaceIDs.isEmpty ? knownSpaceIDs : correctSpaceIDs
-        let locations = formattedSpaceLocations(Array(knownSpaceIDs))
-        let displayedLocations = formattedSpaceLocations(Array(displayedSpaceIDs))
-        let expectedLocations = formattedSpaceLocations(Array(expectedSpaceIDs))
+        let locations = formattedSpaceLocations(knownSpaceIDs, as: \.detailLabel)
+        let displayedLocations = formattedSpaceLocations(displayedSpaceIDs, as: \.label)
+        let expectedLocations = formattedSpaceLocations(expectedSpaceIDs, as: \.detailLabel)
         let suggestedTargetSpaceID = placements
             .filter { !$0.isInExpectedCollection }
             .compactMap(\.suggestedTargetSpaceID)
             .first
-        let suggestedTargetLocation = suggestedTargetSpaceID
-            .flatMap { formattedSpaceLocations([$0]).first }
+        let suggestedTargetLocation = suggestedTargetSpaceID.flatMap(locationForSpaceID)
 
         let note: String
         if displayedLocations.isEmpty {
@@ -81,7 +107,7 @@ struct SwitcherPlacementStatusFormatter {
         } else if managedWindowCount > 0 && correctPlacements.isEmpty {
             let currentNote = summarizedSpaceLocations(displayedLocations)
             if let suggestedTargetLocation {
-                note = "\(currentNote)\n-> \(suggestedTargetLocation)"
+                note = "\(currentNote)\n\(SwitcherAppPlacementStatus.targetArrow) \(suggestedTargetLocation.label)"
             } else {
                 note = currentNote
             }
@@ -94,11 +120,16 @@ struct SwitcherPlacementStatusFormatter {
         if locations.isEmpty {
             detail = "\(appName): no Space-managed windows reported. Expected \(expectedLocations.joined(separator: ", "))."
         } else if isMisplaced {
-            let suggestion = suggestedTargetLocation.map { " Move a window to \($0) on the same monitor for this collection." } ?? ""
+            let suggestion = suggestedTargetLocation.map {
+                " Move a window to \($0.detailLabel) on the same monitor for this collection."
+            } ?? ""
             detail = "\(appName) is on \(locations.joined(separator: ", ")); expected \(expectedLocations.joined(separator: ", ")).\(suggestion)"
         } else if !correctSpaceIDs.isEmpty && correctSpaceIDs != knownSpaceIDs {
-            let correctLocations = formattedSpaceLocations(Array(correctSpaceIDs))
-            let otherLocations = formattedSpaceLocations(Array(knownSpaceIDs.subtracting(correctSpaceIDs)))
+            let correctLocations = formattedSpaceLocations(correctSpaceIDs, as: \.detailLabel)
+            let otherLocations = formattedSpaceLocations(
+                knownSpaceIDs.subtracting(correctSpaceIDs),
+                as: \.detailLabel
+            )
             detail = "\(appName) has a window in the selected collection on \(correctLocations.joined(separator: ", ")). Other windows are on \(otherLocations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
         } else {
             detail = "\(appName) is on \(locations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
@@ -111,7 +142,10 @@ struct SwitcherPlacementStatusFormatter {
         )
     }
 
-    func formattedSpaceLocations(_ spaceIDs: [SpaceID]) -> [String] {
+    private func formattedSpaceLocations(
+        _ spaceIDs: Set<SpaceID>,
+        as label: KeyPath<SwitcherSpaceLocation, String>
+    ) -> [String] {
         spaceIDs
             .compactMap(locationForSpaceID)
             .sorted { lhs, rhs in
@@ -123,7 +157,7 @@ struct SwitcherPlacementStatusFormatter {
                 }
                 return lhs.spaceID < rhs.spaceID
             }
-            .map(\.label)
+            .map { $0[keyPath: label] }
             .reduce(into: [String]()) { result, label in
                 if !result.contains(label) {
                     result.append(label)

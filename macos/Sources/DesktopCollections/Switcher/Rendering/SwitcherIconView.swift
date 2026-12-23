@@ -26,12 +26,16 @@ struct SwitcherIconTileConfiguration {
 }
 
 final class SwitcherIconView: NSView, NSViewToolTipOwner {
-    static let everywhereOpenWindowColor = NSColor(
-        calibratedRed: 0.08,
-        green: 0.24,
-        blue: 0.52,
-        alpha: 1
-    )
+    /// Blue for shared Quick Access apps. Follows the appearance so text, borders and connection
+    /// lines stay readable on both the light and the dark panel.
+    static let everywhereOpenWindowColor = NSColor(name: "switcherQuickAccess") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+            NSColor(calibratedRed: 0.42, green: 0.67, blue: 1, alpha: 1) :
+            NSColor(calibratedRed: 0.08, green: 0.24, blue: 0.52, alpha: 1)
+    }
+
+    /// Space kept free between the tile border and its content.
+    private static let verticalPadding: CGFloat = 5
 
     private let selectionLayer = CALayer()
     private let accentLayer = CALayer()
@@ -199,12 +203,10 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             layoutChanged = true
         }
 
+        let previousPlacementLineCount = placementLineCount
         if currentPlacementNote != config.placementNote {
             currentPlacementNote = config.placementNote
             placementLabel.stringValue = config.placementNote
-            if currentPlacementMaxLines > 1 {
-                layoutChanged = true
-            }
         }
         if placementLabel.font !== config.placementFont {
             placementLabel.font = config.placementFont
@@ -216,6 +218,8 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         if currentPlacementMaxLines != config.placementMaxLines {
             currentPlacementMaxLines = config.placementMaxLines
             placementLabel.maximumNumberOfLines = config.placementMaxLines
+        }
+        if placementLineCount != previousPlacementLineCount {
             layoutChanged = true
         }
 
@@ -246,6 +250,13 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
     }
 
+    private var placementLineCount: Int {
+        guard !currentPlacementNote.isEmpty else {
+            return 0
+        }
+        return currentPlacementMaxLines > 1 && currentPlacementNote.contains("\n") ? 2 : 1
+    }
+
     func applyLayoutIfNeeded() {
         if needsChildLayout || lastLayoutBounds != bounds {
             layout()
@@ -270,23 +281,19 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         let spacing = appearance.contentSpacing
         let nameLineHeight = ceil(appearance.appNameFont.ascender - appearance.appNameFont.descender + 2)
         let placementFont = placementLabel.font ?? NSFont.systemFont(ofSize: appearance.placementFontSize)
-        let singlePlacementLineHeight = ceil(placementFont.ascender - placementFont.descender + 2)
-        let placementHeight: CGFloat
-        if currentPlacementNote.isEmpty {
-            placementHeight = 0
-        } else if currentPlacementMaxLines > 1 && currentPlacementNote.count > 12 {
-            placementHeight = singlePlacementLineHeight * 2
-        } else {
-            placementHeight = singlePlacementLineHeight
-        }
+        let placementHeight = ceil(placementFont.ascender - placementFont.descender + 2) *
+            CGFloat(placementLineCount)
+        let textHeight = spacing + nameLineHeight + (placementHeight > 0 ? spacing + placementHeight : 0)
+        // Icons enlarged by usage give way to the labels, so text never crosses the tile border.
+        let imageSize = min(
+            currentImageSize,
+            max(0, floor(bounds.height - Self.verticalPadding * 2 - textHeight))
+        )
+        var y = floor((bounds.height - imageSize - textHeight) / 2)
 
-        let totalHeight = currentImageSize + spacing + nameLineHeight +
-            (placementHeight > 0 ? spacing + placementHeight : 0)
-        var y = floor((bounds.height - totalHeight) / 2)
-
-        let imageX = floor((bounds.width - currentImageSize) / 2)
-        imageView.frame = NSRect(x: imageX, y: y, width: currentImageSize, height: currentImageSize)
-        y += currentImageSize + spacing
+        let imageX = floor((bounds.width - imageSize) / 2)
+        imageView.frame = NSRect(x: imageX, y: y, width: imageSize, height: imageSize)
+        y += imageSize + spacing
 
         let nameWidth = min(bounds.width - 4, appearance.appNameLabelWidth)
         let nameX = floor((bounds.width - nameWidth) / 2)
@@ -380,6 +387,12 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     }
 
     private func updateHighlightLayers() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            applyHighlightColors()
+        }
+    }
+
+    private func applyHighlightColors() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 

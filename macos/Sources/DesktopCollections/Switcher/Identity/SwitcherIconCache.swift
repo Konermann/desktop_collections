@@ -27,7 +27,9 @@ final class SwitcherIconCache {
         guard FileManager.default.fileExists(atPath: path) else {
             return nil
         }
-        let image = NSWorkspace.shared.icon(forFile: path)
+        // The icon of a symbolic link, such as /Applications/Safari.app, carries an alias badge.
+        let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        let image = NSWorkspace.shared.icon(forFile: resolvedPath)
         cache.setObject(image, forKey: key)
         return image
     }

@@ -441,7 +441,11 @@ final class SwitcherPlacementService {
                 displayIndex: mapped.displayIndex,
                 desktopNumber: mapped.desktopNumber,
                 spaceID: spaceID,
-                label: "\(context.monitorLabelForDisplayIndex(mapped.displayIndex)) \(context.desktopLabelForNumber(mapped.desktopNumber))"
+                label: WorkspaceNameFormatter.locationCode(
+                    displayIndex: mapped.displayIndex,
+                    desktopNumber: mapped.desktopNumber
+                ),
+                detailLabel: "\(context.monitorLabelForDisplayIndex(mapped.displayIndex)) \(context.desktopLabelForNumber(mapped.desktopNumber))"
             )
         }
 
@@ -452,7 +456,8 @@ final class SwitcherPlacementService {
                 displayIndex: displayIndex,
                 desktopNumber: Int.max,
                 spaceID: spaceID,
-                label: "\(context.monitorLabelForDisplayIndex(displayIndex)) S\(spaceID)"
+                label: "M\(displayIndex + 1) S\(spaceID)",
+                detailLabel: "\(context.monitorLabelForDisplayIndex(displayIndex)) S\(spaceID)"
             )
         }
 
