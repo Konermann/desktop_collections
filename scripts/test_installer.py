@@ -47,6 +47,7 @@ class InstallerTest(unittest.TestCase):
             self.tool(name, RECORD)
         self.tool("pgrep", "#!/bin/sh\nexit ${STILL_RUNNING:-1}\n")
         self.tool("sleep", "#!/bin/sh\n")
+        self.tool("id", "#!/bin/sh\necho ${USER_ID:-1000}\n")
         # On macOS, the real one ignores TMPDIR, and leftovers would go unnoticed.
         self.tool("mktemp", '#!/bin/sh\nexec /usr/bin/mktemp -d "${2:-$TMPDIR/work.XXXXXX}"\n')
         releases = [{"tag_name": tag.format(self.platform), "body": '"tag_name": "macos-v9.9.9"'} for tag in self.tags]
@@ -185,6 +186,9 @@ class LinuxInstallerTest(InstallerTest):
         self.assert_refused(self.install(), "no Linux release")
         (self.served / next(path.name for path in self.served.iterdir())).unlink()
         self.assert_refused(self.install(), "Try again later")
+
+    def test_refuses_to_run_as_root(self):
+        self.assert_refused(self.install(USER_ID="0"), "without sudo")
 
     def test_from_source_builds_the_checkout_of_the_script(self):
         checkout = self.root / "checkout"
