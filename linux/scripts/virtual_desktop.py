@@ -29,10 +29,11 @@ OUTPUT = INSIDE / "output"
 STARTED = Path("/tmp/started")
 META_TAB = 0x11000001
 META_CTRL_UP = 0x15000013
+F12 = 0x0100003B
 KEYS = dict(zip("qwertyuiop", range(16, 26))) | dict(zip("asdfghjkl", range(30, 39)))
 KEYS |= dict(zip("zxcvbnm", range(44, 51))) | dict(zip("1234567890", range(2, 12)))
 KEYS |= {"Escape": 1, "Backspace": 14, "Tab": 15, "Return": 28, "Ctrl": 29, "Shift": 42, "Alt": 56}
-KEYS |= {"Space": 57, "Up": 103, "Left": 105, "Right": 106, "Down": 108, "Meta": 125}
+KEYS |= {"Space": 57, "F12": 88, "Up": 103, "Left": 105, "Right": 106, "Down": 108, "Meta": 125}
 
 
 def run_inside(program=PROGRAM, output=None):
@@ -427,6 +428,14 @@ class Desktop:
         service = "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel"
         answer = self.answers(*service, "globalShortcutsByKey", "(ai)(i)", 4, key, 0, 0, 0, 0)
         return APP_ID in (answer or "")
+
+    def set_keys(self, action, *keys):
+        """Give an action of Desktop Collections other keys, like the KDE settings do."""
+        service = "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel"
+        names = APP_ID, action, "Desktop Collections", action
+        numbers = [number for key in keys for number in (4, key, 0, 0, 0)]
+        arguments = len(names), *names, len(keys), *numbers
+        call(*service, "setForeignShortcutKeys", "asa(ai)", *arguments)
 
     def read_lines(self, stream):
         for line in stream:

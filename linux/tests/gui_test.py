@@ -13,7 +13,16 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from preview_story import prepare
-from virtual_desktop import APP_ID, META_CTRL_UP, META_TAB, PROGRAM, STARTED, run_inside, wait_for
+from virtual_desktop import (
+    APP_ID,
+    F12,
+    META_CTRL_UP,
+    META_TAB,
+    PROGRAM,
+    STARTED,
+    run_inside,
+    wait_for,
+)
 
 SETTINGS = Path.home() / ".config/desktop-collections/settings.json"
 AUTOSTART = Path.home() / f".config/autostart/{APP_ID}.desktop"
@@ -129,6 +138,20 @@ def main():
         check.press("Meta+Ctrl+1")
         check.expect_desktop("Work")
         wait_for(lambda: desktop.has_shortcut(META_CTRL_UP), "the shortcut")
+
+    step("Keep keys from the KDE settings")
+    for keys in ([META_TAB, F12], [F12]):
+        desktop.set_keys("switcher", *keys)
+        for _ in range(2):
+            desktop.stop_app()
+            desktop.start_app(shortcuts=False)
+            wait_for(lambda: all(map(desktop.has_shortcut, keys)), "the keys from the KDE settings")
+            check.press("F12", "o", "k", "Return")
+            check.expect_window("Chapter 4.pdf", "Study")
+            check.press("Meta+Ctrl+1")
+            check.expect_desktop("Work")
+    assert not desktop.has_shortcut(META_TAB), "A removed key came back"
+    desktop.set_keys("switcher", META_TAB)
 
     step("Remove the second screen")
     desktop.change_screen(1, "disable")

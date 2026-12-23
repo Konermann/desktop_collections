@@ -213,7 +213,8 @@ pub fn default_shortcuts() -> HashMap<String, String> {
 }
 
 pub fn read_json(path: &Path) -> ReadJson {
-    if !path.exists() {
+    // A link whose folder is missing is a problem. No file at all is just the first start.
+    if !path.exists() && !path.is_symlink() {
         return ReadJson::default();
     }
     let file_name = path

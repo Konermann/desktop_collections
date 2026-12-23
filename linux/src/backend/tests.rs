@@ -957,6 +957,11 @@ fn atomic_write_sets_0600_and_read_preserves_corrupted_json() {
     assert!(linked.is_symlink());
     assert!(read_json(&path).object.is_empty());
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+
+    // If the folder is not there yet, the app must not start over with a new file.
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(read_json(&linked).error, "Could not read linked.json.");
+    assert_eq!(read_json(&path).error, "");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1000,7 +1005,8 @@ fn qt_shortcut_encoding_round_trips() {
         let code = parse_qt_shortcut(sample).unwrap_or_else(|| panic!("parse failed for {sample}"));
         assert_eq!(format_qt_shortcut(code), sample);
     }
-    assert_eq!(parse_qt_shortcut("A"), None);
+    assert_eq!(parse_qt_shortcut("F12"), Some(0x0100_003b));
+    assert_eq!(parse_qt_shortcut("Meta"), None);
     assert_eq!(parse_qt_shortcut(""), None);
     assert_eq!(
         parse_qt_shortcut("Ctrl+Meta+Up"),
@@ -1070,12 +1076,13 @@ fn searches_while_meta_is_still_held() {
 }
 
 #[test]
-fn stores_only_shortcuts_that_have_a_name() {
-    use super::shortcuts::{parse_qt_shortcut, storable_key};
-    let tab = parse_qt_shortcut("Meta+Tab").unwrap();
-    assert_eq!(storable_key(&[tab]).as_deref(), Some("Meta+Tab"));
-    assert_eq!(storable_key(&[]).as_deref(), Some(""));
-    assert_eq!(storable_key(&[0x1100_00ff]), None);
+fn shows_a_key_that_kde_has() {
+    use super::shortcuts::key_to_show;
+    let show =
+        |keys: &[&str]| key_to_show("Meta+Tab", keys.iter().map(ToString::to_string).collect());
+    assert_eq!(show(&["F12", "Meta+Tab"]), "Meta+Tab");
+    assert_eq!(show(&["F12", "Meta+Space"]), "F12");
+    assert_eq!(show(&[]), "");
 }
 
 #[test]

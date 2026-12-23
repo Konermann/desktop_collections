@@ -116,10 +116,10 @@ pub struct ShortcutViewEntry {
 #[derive(Clone, Debug)]
 pub enum ShortcutEvent {
     Triggered(String),
-    /// KDE's settings gave an action another key. An empty text means that it has none.
+    /// These are the keys that KDE has for an action. KDE's settings can change them.
     ChangedElsewhere {
         id: String,
-        key: String,
+        keys: Vec<String>,
     },
     /// `view_entries` or `last_error` has something new.
     Changed,
@@ -181,12 +181,12 @@ pub fn key_owner(entries: Vec<ShortcutInfoWire>, action_id: &str) -> KeyOwner {
     owner
 }
 
-/// The text to save for the keys of an action. `None` means that the key has no name here.
-pub fn storable_key(combos: &[i32]) -> Option<String> {
-    let Some(combo) = combos.first() else {
-        return Some(String::new());
-    };
-    Some(format_qt_shortcut(*combo)).filter(|key| !key.is_empty())
+/// Which of the keys that KDE has for an action to save and show. There is only room for one.
+pub fn key_to_show(saved: &str, keys: Vec<String>) -> String {
+    if keys.iter().any(|key| key == saved) {
+        return saved.to_string();
+    }
+    keys.into_iter().next().unwrap_or_default()
 }
 
 fn action_id_vec(spec: ShortcutSpec) -> Vec<String> {
@@ -244,9 +244,6 @@ pub fn parse_qt_shortcut(raw: &str) -> Option<i32> {
     }
     let key_str = key_token?;
     let key_code = qt_key_from_name(&key_str)?;
-    if mods == 0 {
-        return None;
-    }
     Some(mods | key_code)
 }
 
@@ -444,21 +441,34 @@ impl ShortcutsManager {
             {
                 let id = action_id[1].clone();
                 let combos: Vec<i32> = new_keys.iter().filter_map(from_wire_seq).collect();
-                let key = storable_key(&combos);
+                self.report_keys(&id, &combos);
                 if let Ok(mut inner) = self.inner.lock() {
                     if id == "switcher" {
                         inner.switcher_bindings = combos.clone();
                     }
                     inner.conflicts.remove(&id);
-                    inner.effective.insert(id.clone(), combos);
+                    inner.effective.insert(id, combos);
                 }
-                // A key without a name works until the next start.
-                let _ = self.events_tx.try_send(match key {
-                    Some(key) => ShortcutEvent::ChangedElsewhere { id, key },
-                    None => ShortcutEvent::Changed,
-                });
             }
         }
+    }
+
+    fn report_keys(&self, id: &str, combos: &[i32]) {
+        let keys: Vec<String> = combos
+            .iter()
+            .map(|&combo| format_qt_shortcut(combo))
+            .filter(|key| !key.is_empty())
+            .collect();
+        // Keys without a name here work, but cannot be saved.
+        let nameless = keys.is_empty() && !combos.is_empty();
+        let _ = self.events_tx.try_send(if nameless {
+            ShortcutEvent::Changed
+        } else {
+            ShortcutEvent::ChangedElsewhere {
+                id: id.to_string(),
+                keys,
+            }
+        });
     }
 
     fn ensure_component_listener(&self) {
@@ -559,10 +569,13 @@ impl ShortcutsManager {
             .unwrap_or(false)
     }
 
-    /// Register the shortcuts from the preferences. Afterwards `last_error` tells what is wrong.
-    pub async fn enable_async(&self, preferences: &Preferences) {
+    /// Register the shortcuts. Afterwards `last_error` tells what is wrong.
+    ///
+    /// KDE remembers the keys of an application, and its settings can change them. With `keep_keys`
+    /// these stay, and the preferences only count for actions without a key.
+    pub async fn enable_async(&self, preferences: &Preferences, keep_keys: bool) {
         let _turn = self.turn.lock().await;
-        if let Err(problem) = self.register(preferences).await
+        if let Err(problem) = self.register(preferences, keep_keys).await
             && let Ok(mut inner) = self.inner.lock()
         {
             inner.last_error = problem.to_string();
@@ -570,7 +583,11 @@ impl ShortcutsManager {
         let _ = self.events_tx.try_send(ShortcutEvent::Changed);
     }
 
-    async fn register(&self, preferences: &Preferences) -> Result<(), &'static str> {
+    async fn register(
+        &self,
+        preferences: &Preferences,
+        keep_keys: bool,
+    ) -> Result<(), &'static str> {
         let conn = self
             .ensure_connection()
             .await
@@ -588,6 +605,7 @@ impl ShortcutsManager {
                 .or_else(|| defaults.get(id))
                 .and_then(|key| parse_qt_shortcut(key))
         };
+        let mut kept: HashMap<&str, Vec<i32>> = HashMap::new();
         for spec in SHORTCUT_SPECS {
             let action_id = action_id_vec(spec);
             proxy
@@ -610,25 +628,37 @@ impl ShortcutsManager {
                     ),
                 )
                 .await;
-            // KDE remembers keys. Give back the ones that another action may want now.
             let held: Vec<KeySeqWire> = proxy
                 .call("shortcutKeys", &(&action_id,))
                 .await
                 .unwrap_or_default();
-            if held
-                .iter()
-                .filter_map(from_wire_seq)
-                .any(|combo| Some(combo) != requested(spec.id))
-            {
+            let held: Vec<i32> = held.iter().filter_map(from_wire_seq).collect();
+            if keep_keys && !held.is_empty() {
+                kept.insert(spec.id, held);
+            } else if held.iter().any(|&combo| Some(combo) != requested(spec.id)) {
+                // Another action may want these keys now.
                 self.set_keys(&proxy, spec, None).await;
             }
         }
 
         let mut conflicts = Vec::new();
         let mut conflict_map: HashMap<String, String> = HashMap::new();
-        let mut assigned: HashSet<i32> = HashSet::new();
+        let mut assigned: HashSet<i32> = kept.values().flatten().copied().collect();
         let mut effective_map: HashMap<String, Vec<i32>> = HashMap::new();
         for spec in SHORTCUT_SPECS {
+            if let Some(combos) = kept.remove(spec.id) {
+                // KDE knows this action and keeps its keys. This says that the application runs.
+                let nothing: Vec<KeySeqWire> = Vec::new();
+                let _ = proxy
+                    .call::<_, _, Vec<KeySeqWire>>(
+                        "setShortcutKeys",
+                        &(&action_id_vec(spec), &nothing, FLAG_SET_PRESENT),
+                    )
+                    .await;
+                self.report_keys(spec.id, &combos);
+                effective_map.insert(spec.id.to_string(), combos);
+                continue;
+            }
             let mut wanted = requested(spec.id);
             if let Some(combo) = wanted {
                 let key = format_qt_shortcut(combo);
@@ -757,7 +787,8 @@ impl ShortcutsManager {
             };
         }
 
-        let Some(combo) = parse_qt_shortcut(&normalized) else {
+        let combo = parse_qt_shortcut(&normalized).filter(|combo| combo & QT_MOD_MASK != 0);
+        let Some(combo) = combo else {
             return ShortcutChangeResult {
                 id: id.to_string(),
                 key: normalized,

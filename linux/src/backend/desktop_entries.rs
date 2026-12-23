@@ -214,11 +214,17 @@ pub fn move_to_own_scope(app_id: &str, pid: u32) {
 pub fn scope_name(app_id: &str, unique: &str) -> String {
     let id = app_id.strip_suffix(".desktop").unwrap_or(app_id);
     let mut escaped = String::with_capacity(id.len());
-    for byte in id.bytes().take(120) {
+    for byte in id.bytes() {
+        let start = escaped.len();
         if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':') {
             escaped.push(char::from(byte));
         } else {
             escaped.push_str(&format!("\\x{byte:02x}"));
+        }
+        // The whole name may have 255 characters.
+        if escaped.len() > 200 {
+            escaped.truncate(start);
+            break;
         }
     }
     format!("app-{escaped}-{unique}.scope")
@@ -899,6 +905,12 @@ mod tests {
         assert_eq!(
             scope_name("org.example.My-App.desktop", "42"),
             "app-org.example.My\\x2dApp-42.scope"
+        );
+        let name = scope_name(&"\u{65e5}".repeat(60), &"0".repeat(32));
+        assert!(name.len() <= 255, "{name}");
+        assert!(
+            name.ends_with(&format!("\\x97-{}.scope", "0".repeat(32))),
+            "{name}"
         );
     }
 

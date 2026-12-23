@@ -13,7 +13,7 @@ use super::model::{
 use super::preferences::{
     self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
 };
-use super::shortcuts::{ShortcutEvent, ShortcutsManager};
+use super::shortcuts::{ShortcutEvent, ShortcutsManager, key_to_show};
 use crate::platform::{
     self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
     Count, Diagnostics, DiagnosticsWindow, Event, Link, OptionValue, Options, Output,
@@ -499,7 +499,7 @@ impl Controller {
             let (shortcuts, preferences) = (self.shortcuts.clone(), self.prefs.clone());
             thread::Builder::new()
                 .name("dc-shortcuts".to_string())
-                .spawn(move || smol::block_on(shortcuts.enable_async(&preferences)))
+                .spawn(move || smol::block_on(shortcuts.enable_async(&preferences, true)))
                 .ok();
         }
 
@@ -716,9 +716,13 @@ impl Controller {
     fn handle_shortcut_event(&mut self, event: ShortcutEvent) {
         match event {
             ShortcutEvent::Triggered(id) => self.trigger_shortcut(&id),
-            ShortcutEvent::ChangedElsewhere { id, key } => {
-                self.prefs.shortcuts.insert(id, key);
-                self.schedule_prefs_save();
+            ShortcutEvent::ChangedElsewhere { id, keys } => {
+                let saved = self.prefs.shortcuts.get(&id).cloned().unwrap_or_default();
+                let key = key_to_show(&saved, keys);
+                if key != saved {
+                    self.prefs.shortcuts.insert(id, key);
+                    self.schedule_prefs_save();
+                }
                 self.schedule_settings();
             }
             ShortcutEvent::Changed => {
@@ -3565,7 +3569,7 @@ impl Controller {
         }
         self.prefs.shortcuts_enabled = enabled;
         if enabled {
-            self.shortcuts.enable_async(&self.prefs).await;
+            self.shortcuts.enable_async(&self.prefs, false).await;
         } else {
             self.shortcuts.disable_async().await;
         }
