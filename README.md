@@ -113,14 +113,14 @@ If you mostly want live window previews, AltTab is a great choice.
 ## Benchmarks
 
 <!-- benchmarks:start -->
-| Action | macOS |
-| --- | ---: |
-| Open the switcher | 16 ms |
-| Select the next app | 2.5 ms |
-| Show the next collection | 19 ms |
-| Type a search letter | 13 ms |
+| Action | macOS | Linux |
+| --- | ---: | ---: |
+| Open the switcher | 16 ms | 3.5 ms |
+| Select the next app | 2.5 ms | 2.3 ms |
+| Show the next collection | 19 ms | 3.4 ms |
+| Type a search letter | 13 ms | 2.9 ms |
 
-<sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.2.0: Apple M4 Pro, macOS 26.6.</sub>
+<sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.2.0: Apple M4 Pro, macOS 26.6; Linux 0.2.0: AMD Ryzen 9 7950X3D, NVIDIA GeForce RTX 3070 Ti, Fedora Linux 45, Plasma 6.8.4.</sub>
 <!-- benchmarks:end -->
 
 Measure your own computer with `python3 scripts/update_benchmarks.py`. It runs the real switcher, stores the numbers in [`benchmarks/results.json`](benchmarks/results.json) and writes this table from them.
