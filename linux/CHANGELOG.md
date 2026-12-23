@@ -16,7 +16,6 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Changed
 
 - The app is a single program and needs neither Qt nor KDE libraries, so it no longer depends on the newest Fedora. The older Qt interface is gone.
-- The switcher opens faster, and the app needs less memory.
 - Names of apps in the other collections are easier to read.
 - Activity is stored in `~/.local/state/desktop-collections`, apart from the settings.
 
