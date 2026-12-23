@@ -9,6 +9,14 @@ struct DesktopScene {
     var display: DemoStory.Display
     var collection: DemoStory.Collection
     var size: NSSize
+    /// App that was just chosen, so its window is in front.
+    var chosenApp: String?
+
+    /// The last one is in front.
+    private var windows: [DemoWindow] {
+        let all = DemoWindows.windows(display: display, collection: collection)
+        return all.filter { $0.app != chosenApp } + all.filter { $0.app == chosenApp }
+    }
 
     /// Wallpaper only, for close-ups that should not show half a window.
     func wallpaper(scale: CGFloat) -> CGImage {
@@ -26,7 +34,7 @@ struct DesktopScene {
         let canvas = SceneCanvas(size: size, scale: scale)
         canvas.draw {
             drawWallpaper(in: canvas.bounds)
-            for window in DemoWindows.windows(display: display, collection: collection) {
+            for window in windows {
                 window.draw(in: Self.visibleFrame(for: size))
             }
             drawMenuBar(in: canvas.bounds)
@@ -87,7 +95,7 @@ struct DesktopScene {
         var x: CGFloat = 22
         symbol("apple.logo", center: NSPoint(x: x, y: bar.midY - 1), size: 14, color: white)
         x += 20
-        let frontApp = DemoWindows.windows(display: display, collection: collection).last?.app ?? "Finder"
+        let frontApp = windows.last?.app ?? "Finder"
         for (index, title) in [frontApp, "File", "Edit", "View", "Window", "Help"].enumerated() {
             x += text(title, at: NSPoint(x: x, y: 6), size: 13.5, weight: index == 0 ? .bold : .medium, color: white).width + 18
         }

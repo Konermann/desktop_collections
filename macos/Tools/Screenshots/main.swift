@@ -47,7 +47,7 @@ do {
     for (index, frame) in screenshots.demoFrames().enumerated() {
         let url = frames.appendingPathComponent(String(format: "%03d.png", index))
         try write(frame.image, to: url, as: .png)
-        list += "-lossy -q 80 -m 4 -d \(frame.milliseconds) \(url.lastPathComponent)\n"
+        list += "-lossy -q 92 -m 4 -d \(frame.milliseconds) \(url.lastPathComponent)\n"
     }
     list += "-o demo.webp\n"
     try list.write(to: frames.appendingPathComponent("frames.txt"), atomically: true, encoding: .utf8)

@@ -71,7 +71,7 @@ final class Screenshots {
             size: monitor,
             scale: 1
         )
-        let chosen = DesktopScene(display: .monitor, collection: .study, size: monitor).image(scale: 1)
+        let chosen = DesktopScene(display: .monitor, collection: .study, size: monitor, chosenApp: "Word").image(scale: 1)
         canvas.draw {
             fill(canvas.bounds, from: NSColor(hex: 0x141a2b), to: NSColor(hex: 0x222a44), radius: 26)
             drawDesk(monitor: choosing, laptop: desktop(.work), title: "Choose Study on one display", in: NSRect(x: 40, y: 34, width: 680, height: 560))
@@ -96,14 +96,16 @@ final class Screenshots {
             frames.append(Frame(image: screenImage(collection: .work, scale: 1, keys: keys), milliseconds: milliseconds))
         }
         frames.append(Frame(image: plain(.work, scale: 1), milliseconds: 900))
-        show(.work, app: "Google Chrome", keys: ["⌥ option", "⇥ tab"], 2_000)
-        show(.work, app: "VS Code", keys: ["⌥ option", "⇥ tab"], 700)
-        show(.work, app: "WhatsApp", keys: ["⌥ option", "⇥ tab"], 700)
-        show(.study, keys: ["⌥ option", "↓"], 1_500)
-        show(.personal, keys: ["⌥ option", "↓"], 1_300)
-        show(.work, search: "f", keys: ["⌥ option", "F"], 350)
-        show(.work, search: "fi", keys: ["⌥ option", "I"], 350)
-        show(.work, search: "fir", keys: ["⌥ option", "R"], 1_900)
+        show(.work, app: "Google Chrome", keys: ["⌥ option", "⇥ tab"], 1_900)
+        show(.work, app: "VS Code", keys: ["⇥ tab"], 800)
+        show(.work, app: "WhatsApp", keys: ["7"], 900)
+        show(.study, keys: ["↓"], 1_300)
+        show(.personal, keys: ["↓"], 1_100)
+        show(.work, keys: ["↓"], 600)
+        show(.work, search: "f", keys: ["F"], 300)
+        show(.work, search: "fi", keys: ["I"], 300)
+        show(.work, search: "fir", keys: ["R"], 1_500)
+        show(.work, search: "fir", keys: ["↩ return"], 600)
         let steps = 9
         for step in 1..<steps {
             let progress = CGFloat(step) / CGFloat(steps)
@@ -120,7 +122,10 @@ final class Screenshots {
         if let cached = desktops[collection] {
             return cached
         }
-        let image = DesktopScene(display: .laptop, collection: collection, size: Self.screen).image(scale: desktopScale)
+        // The animation reaches the Study desktop by choosing Firefox.
+        let chosenApp = collection == .study ? "Firefox" : nil
+        let image = DesktopScene(display: .laptop, collection: collection, size: Self.screen, chosenApp: chosenApp)
+            .image(scale: desktopScale)
         desktops[collection] = image
         return image
     }
