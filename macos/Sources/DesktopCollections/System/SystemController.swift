@@ -9,6 +9,21 @@ final class SystemController: NSObject, NSMenuDelegate {
         self.app = app
     }
 
+    /// What a problem report needs to know about this Mac.
+    func logStart() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let startAtLogin = switch SMAppService.mainApp.status {
+        case .enabled: "on"
+        case .requiresApproval: "needs approval"
+        default: "off"
+        }
+        desktopCollectionsDebugLog(
+            "started version=\(version ?? "unknown") macOS=\(ProcessInfo.processInfo.operatingSystemVersionString) " +
+                "accessibility=\(AXIsProcessTrusted()) startAtLogin=\(startAtLogin)",
+            category: "Lifecycle"
+        )
+    }
+
     @objc func copyDebugLog(_ sender: Any?) {
         let log = DesktopCollectionsDebugLog.shared.read()
         NSPasteboard.general.clearContents()
@@ -38,10 +53,6 @@ final class SystemController: NSObject, NSMenuDelegate {
     }
 
     func setStartAtLoginEnabled(_ enabled: Bool, reportsStatus: Bool = true) {
-        guard #available(macOS 13.0, *) else {
-            return
-        }
-
         do {
             if enabled {
                 switch SMAppService.mainApp.status {
@@ -86,11 +97,6 @@ final class SystemController: NSObject, NSMenuDelegate {
     }
 
     @objc func toggleStartAtLogin(_ sender: Any?) {
-        guard #available(macOS 13.0, *) else {
-            app.setStatus("Start at Login requires macOS 13 or newer.", isError: true)
-            return
-        }
-
         let shouldEnable: Bool
         if let control = sender as? NSButton {
             shouldEnable = control.state == .on
@@ -114,16 +120,6 @@ final class SystemController: NSObject, NSMenuDelegate {
             return
         }
 
-        guard #available(macOS 13.0, *) else {
-            app.settingsUI.startAtLoginMenuItem?.title = "Start at Login Unavailable"
-            app.settingsUI.startAtLoginMenuItem?.isEnabled = false
-            app.settingsUI.startAtLoginCheckbox?.isEnabled = false
-            app.settingsUI.startAtLoginCheckbox?.state = .off
-            return
-        }
-
-        app.settingsUI.startAtLoginMenuItem?.isEnabled = true
-        app.settingsUI.startAtLoginCheckbox?.isEnabled = true
         switch SMAppService.mainApp.status {
         case .enabled:
             app.settingsUI.startAtLoginMenuItem?.title = "Disable Start at Login"

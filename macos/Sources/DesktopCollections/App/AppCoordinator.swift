@@ -112,7 +112,7 @@ final class AppCoordinator: NSObject {
         } else {
             startConsentedRuntime(requestAccessibility: false)
         }
-        desktopCollectionsDebugLog("application did finish launching", category: "Lifecycle")
+        systemController.logStart()
     }
 
     func completeOnboarding(with choices: OnboardingChoices) {
