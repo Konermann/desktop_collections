@@ -16,8 +16,15 @@ private let copyWindowID: WindowIDFunction? = dlsym(
 /// Short access to other apps through the Accessibility API. Every call waits for the other app.
 extension AXUIElement {
     /// A frozen app must not freeze the switcher too. The system default is six seconds per call.
-    static func limitWaitingForOtherApps() {
-        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
+    static func limitWaitingForOtherApps(to seconds: Float = 0.5) {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), seconds)
+    }
+
+    /// For the Dock, which answers late while it animates Mission Control.
+    static func waitingLonger<Result>(_ work: () throws -> Result) rethrows -> Result {
+        limitWaitingForOtherApps(to: 3)
+        defer { limitWaitingForOtherApps() }
+        return try work()
     }
 
     func value(_ attribute: String) -> CFTypeRef? {

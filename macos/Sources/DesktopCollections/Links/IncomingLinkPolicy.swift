@@ -46,7 +46,7 @@ enum IncomingLinkError: LocalizedError, Equatable {
 enum IncomingLinkPolicy {
     static let maximumURLByteCount = 16 * 1024
     static let maximumWebURLByteCount = 2 * 1024 * 1024
-    /// Schemes that read local files or run script, whatever the target app declares.
+    /// Schemes that read local files or run scripts. Never allowed, whatever the app declares.
     private static let blockedPayloadSchemes: Set<String> = ["file", "javascript", "data", "blob"]
     static let desktopCollectionsScheme = "desktop-collections"
 
@@ -142,15 +142,17 @@ enum IncomingLinkPolicy {
         guard scheme != desktopCollectionsScheme else {
             throw IncomingLinkError.recursivePayload
         }
+        guard !blockedPayloadSchemes.contains(scheme) else {
+            throw IncomingLinkError.unsafePayload
+        }
         guard sanitizationEnabled else {
             return
         }
-        guard !blockedPayloadSchemes.contains(scheme),
-              declaredSchemes.contains(where: { $0.lowercased() == scheme }) else {
+        guard declaredSchemes.contains(where: { $0.lowercased() == scheme }) else {
             throw IncomingLinkError.unsafePayload
         }
-        if CodeEditorURLScheme.supportedSchemes.contains(scheme) {
-            try validateVSCodeURL(payloadURL, sanitizationEnabled: true)
+        if CodeEditorURLScheme.editorSchemes.contains(scheme) {
+            try validateEditorTarget(payloadURL)
         }
     }
 
@@ -178,9 +180,13 @@ enum IncomingLinkPolicy {
               CodeEditorURLScheme.supportedSchemes.contains(scheme) else {
             throw IncomingLinkError.unsupportedScheme
         }
-        guard sanitizationEnabled else {
-            return
+        if sanitizationEnabled {
+            try validateEditorTarget(url)
         }
+    }
+
+    /// Refuses links to extensions, which can do anything the extension offers.
+    private static func validateEditorTarget(_ url: URL) throws {
         let suppliedCredential = url.password
         guard url.user == nil, suppliedCredential == nil, url.port == nil,
               let host = url.host?.lowercased() else {
@@ -313,6 +319,10 @@ enum IncomingLinkPolicy {
 
 enum CodeEditorURLScheme {
     static let supportedSchemes = ["vscode", "vscodium", "cursor"]
+    /// Every known editor that understands VS Code links.
+    static let editorSchemes = Set(supportedSchemes + [
+        "vscode-insiders", "vscodium-insiders", "code-oss", "antigravity", "kiro", "positron", "trae", "void", "windsurf"
+    ])
 
     static func preferredDeclaredScheme(in schemes: Set<String>) -> String? {
         let normalized = Set(schemes.map { $0.lowercased() })

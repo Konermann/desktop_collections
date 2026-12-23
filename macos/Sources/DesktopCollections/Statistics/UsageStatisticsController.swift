@@ -167,7 +167,7 @@ final class UsageStatisticsController: NSObject {
                 label: item.displayName,
                 value: item.activationCount,
                 maximum: maximum,
-                detail: Self.shortDateFormatter.string(from: item.lastUsedAt)
+                detail: Self.lastUsedFormatter.string(from: item.lastUsedAt)
             ))
         }
         return stack
@@ -247,6 +247,12 @@ final class UsageStatisticsController: NSObject {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let lastUsedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd MMM"
         return formatter
     }()
 

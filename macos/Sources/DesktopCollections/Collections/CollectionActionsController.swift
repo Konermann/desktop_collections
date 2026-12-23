@@ -10,7 +10,6 @@ final class CollectionActionsController: NSObject {
 
     @objc func addConfiguration(_ sender: Any?) {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
 
         _ = app.settingsService.addConfiguration(
             displays: assignmentDisplays,
@@ -53,7 +52,6 @@ final class CollectionActionsController: NSObject {
 
     @objc func refreshDisplays(_ sender: Any?) {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.collectionsController.reloadDisplays()
         app.settingsService.addMissingDisplayAssignments(displays: assignmentDisplays)
         app.saveSettings()
@@ -76,7 +74,6 @@ final class CollectionActionsController: NSObject {
 
     @objc func equalizeCollectionSpaces(_ sender: Any?) {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.saveSettings()
         app.collectionsController.reloadDisplays(refreshSpaceCache: false)
         app.collectionsController.refreshAll()
@@ -85,7 +82,6 @@ final class CollectionActionsController: NSObject {
 
     @objc func saveConfiguration(_ sender: Any?) {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.saveSettings()
         app.collectionsController.reloadCollectionTable()
         app.setStatus("Saved.")
@@ -93,7 +89,6 @@ final class CollectionActionsController: NSObject {
 
     @objc func applyConfiguration(_ sender: Any?) {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.saveSettings()
         app.collectionsController.reloadCollectionTable()
 
@@ -114,7 +109,6 @@ final class CollectionActionsController: NSObject {
         }
 
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.saveSettings()
 
         guard let configuration = app.collectionsController.selectedConfiguration else {
@@ -172,7 +166,6 @@ final class CollectionActionsController: NSObject {
         }
 
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         guard !app.settings.configurations.isEmpty else {
             app.setStatus("Create a collection first.", isError: true)
             return

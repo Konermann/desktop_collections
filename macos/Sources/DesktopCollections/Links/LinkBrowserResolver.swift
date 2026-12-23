@@ -191,7 +191,15 @@ final class LinkBrowserResolver {
     }
 
     func runningApplication(for browser: LinkBrowserResolution) -> NSRunningApplication? {
-        let records = app.switcherCoordinator.discoveryController.switcherRunningAppRecords(includeBlocked: true)
+        app.switcherCoordinator.discoveryController.findRunningApplication { records in
+            runningApplication(for: browser, in: records)
+        }
+    }
+
+    private func runningApplication(
+        for browser: LinkBrowserResolution,
+        in records: [SwitcherRunningAppRecord]
+    ) -> NSRunningApplication? {
         if let shortcut = exactParallShortcut(
             for: browser.reference,
             launchURL: browser.launchURL

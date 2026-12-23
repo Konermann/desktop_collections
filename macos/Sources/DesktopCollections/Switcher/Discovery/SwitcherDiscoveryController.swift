@@ -137,6 +137,16 @@ final class SwitcherDiscoveryController {
         )
     }
 
+    /// For links, which can arrive while the app they belong to is still starting.
+    func findRunningApplication(
+        _ search: ([SwitcherRunningAppRecord]) -> NSRunningApplication?
+    ) -> NSRunningApplication? {
+        if let application = search(switcherRunningAppRecords(includeBlocked: true)) {
+            return application
+        }
+        return regularApplications.refresh() ? search(switcherRunningAppRecords(includeBlocked: true)) : nil
+    }
+
     func switcherRunningAppRecords(includeBlocked: Bool = false) -> [SwitcherRunningAppRecord] {
         let records = makeSwitcherRunningAppRecords(from: regularApplications.current())
         guard !includeBlocked else {

@@ -19,11 +19,17 @@ final class CodeLinkRoutingController {
 
     func prepareForRuntime() {
         defaultHandler.prepare()
-        guard app.settings.codeLinkRoutingEnabled ?? true,
-              !defaultHandler.isCurrentApplicationHandler(for: "vscode") else {
+        if app.settings.codeLinkRoutingEnabled ?? true {
+            applySetting()
+        }
+    }
+
+    func applySetting() {
+        let isEnabled = app.settings.codeLinkRoutingEnabled ?? true
+        guard isEnabled != defaultHandler.isCurrentApplicationHandler(for: "vscode") else {
             return
         }
-        enableRouting()
+        isEnabled ? enableRouting() : disableRouting()
     }
 
     func handle(_ url: URL, completion: @escaping () -> Void) {

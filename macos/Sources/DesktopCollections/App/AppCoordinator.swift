@@ -125,6 +125,7 @@ final class AppCoordinator: NSObject {
         onboardingCoordinator.dismiss()
         systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
         startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
+        codeLinkRoutingController.applySetting()
     }
 
     func startConsentedRuntime(requestAccessibility: Bool) {
@@ -416,6 +417,7 @@ final class AppCoordinator: NSObject {
     }
 
     func hideDesktopCollectionsWindow() {
+        collectionsController.commitEditing()
         window?.orderOut(nil)
         hideFromDockIfNoPrimaryWindowIsVisible()
     }

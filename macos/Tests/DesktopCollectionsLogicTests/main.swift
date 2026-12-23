@@ -23,6 +23,8 @@ do {
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
     try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
     try suite.run("direct collection shortcut numbers", testDirectCollectionShortcutNumbers)
+    try suite.run("shortcut monitor with a busy main thread", testShortcutMonitorDoesNotWaitForABusyMainThread)
+    try suite.run("only the edited desktop field is saved", testOnlyTheEditedDesktopFieldIsSaved)
     try suite.run(
         "settings shortcut conflicts use physical keys",
         testSettingsShortcutConflictsUsePhysicalKeysAndReserveCollectionChords

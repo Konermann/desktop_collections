@@ -227,10 +227,16 @@ final class BrowserInitialTabCleanupService {
 
     private func enableEnhancedAccessibilityIfNeeded(processID: pid_t) -> Bool {
         let axApp = AXUIElementCreateApplication(processID)
-        if axApp.boolean(Self.enhancedUserInterfaceAttribute) == true {
+        let attribute = Self.enhancedUserInterfaceAttribute as CFString
+        var value: CFTypeRef?
+        // Without an answer it could be on already, for VoiceOver, and must not be turned off later.
+        guard AXUIElementCopyAttributeValue(axApp, attribute, &value) != .cannotComplete,
+              (value as? NSNumber)?.boolValue != true else {
             return false
         }
-        return axApp.set(Self.enhancedUserInterfaceAttribute, to: kCFBooleanTrue)
+        // A busy browser answers too late but still turns it on.
+        let result = AXUIElementSetAttributeValue(axApp, attribute, kCFBooleanTrue)
+        return result == .success || result == .cannotComplete
     }
 
     private func restoreEnhancedAccessibility(processID: pid_t) {

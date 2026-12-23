@@ -64,8 +64,15 @@ final class RoutedApplicationResolver {
     }
 
     func runningApplication(for resolution: RoutedApplicationResolution) -> NSRunningApplication? {
-        let records = app.switcherCoordinator.discoveryController
-            .switcherRunningAppRecords(includeBlocked: true)
+        app.switcherCoordinator.discoveryController.findRunningApplication { records in
+            runningApplication(for: resolution, in: records)
+        }
+    }
+
+    private func runningApplication(
+        for resolution: RoutedApplicationResolution,
+        in records: [SwitcherRunningAppRecord]
+    ) -> NSRunningApplication? {
         if let shortcut = exactParallShortcut(
             for: resolution.reference,
             launchURL: resolution.launchURL

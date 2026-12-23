@@ -369,7 +369,7 @@ final class HammerspoonSpaces {
     }
 
     func closeMissionControl() throws {
-        if missionControlGroup(waitUpTo: 0.05) != nil {
+        if AXUIElement.waitingLonger({ missionControlGroup(waitUpTo: 0.05) }) != nil {
             try toggleMissionControl()
         }
     }
@@ -380,23 +380,25 @@ final class HammerspoonSpaces {
             // Mission Control would open, but its buttons could not be found, so it would stay open.
             throw HammerspoonSpacesError.missionControlUnavailable("Grant Accessibility access to Desktop Collections first.")
         }
-        let opensMissionControl = missionControlGroup(waitUpTo: 0.05) == nil
-        if opensMissionControl {
-            try toggleMissionControl()
-        }
-        Thread.sleep(forTimeInterval: missionControlWaitTime)
-        guard missionControlGroup(waitUpTo: 2) != nil else {
+        return try AXUIElement.waitingLonger {
+            let opensMissionControl = missionControlGroup(waitUpTo: 0.05) == nil
             if opensMissionControl {
-                try? toggleMissionControl()
+                try toggleMissionControl()
             }
-            throw HammerspoonSpacesError.missionControlUnavailable("Unable to get Mission Control data from the Dock.")
-        }
-        defer {
-            if close {
-                try? closeMissionControl()
+            Thread.sleep(forTimeInterval: missionControlWaitTime)
+            guard missionControlGroup(waitUpTo: 2) != nil else {
+                if opensMissionControl {
+                    try? toggleMissionControl()
+                }
+                throw HammerspoonSpacesError.missionControlUnavailable("Unable to get Mission Control data from the Dock.")
             }
+            defer {
+                if close {
+                    try? closeMissionControl()
+                }
+            }
+            return try work()
         }
-        return try work()
     }
 
     func dataMissionControlAXUIElementData(closeAfterCapture: Bool = true) throws -> MissionControlAXNode {

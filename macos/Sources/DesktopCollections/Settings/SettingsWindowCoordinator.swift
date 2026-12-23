@@ -63,7 +63,23 @@ final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSW
     }
 
     func windowWillClose(_ notification: Notification) {
+        app.collectionsController.commitEditing()
         app.hideFromDockIfNoPrimaryWindowIsVisible()
+    }
+
+    func windowWillMiniaturize(_ notification: Notification) {
+        app.collectionsController.commitEditing()
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        refreshSelectedSettingsTabControls()
+    }
+
+    /// A field that waits for a new shortcut has turned off all shortcuts.
+    func windowDidResignKey(_ notification: Notification) {
+        if app.hotKeyCoordinator.isEditingShortcut {
+            app.window?.makeFirstResponder(nil)
+        }
     }
 
     func installSettingsWindowMouseMonitor() {

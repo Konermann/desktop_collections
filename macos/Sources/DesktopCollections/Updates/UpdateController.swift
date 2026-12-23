@@ -107,9 +107,8 @@ final class UpdateController: NSObject, NSMenuItemValidation {
             }
             resultLabel?.stringValue = "Version \(update.version) is available."
             announce(update)
-            if askToInstall(update) {
-                try await install(update)
-            }
+            // Not in here, because shortcuts and links would have to wait for the answer.
+            perform(#selector(showAvailableUpdate(_:)), with: nil, afterDelay: 0)
         }
     }
 

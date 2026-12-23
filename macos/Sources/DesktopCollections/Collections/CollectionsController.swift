@@ -6,6 +6,9 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
     private var isRefreshingSelection = false
     private var editingCollectionNameRow: Int?
     private var isPreparingCollectionNameEdit = false
+    /// The collection in the desktop fields. While the settings are closed, it can differ from the selected one.
+    private var shownConfigurationID: UUID?
+    private var changedField: NSTextField?
 
     init(app: AppCoordinator) {
         self.app = app
@@ -144,7 +147,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
     }
 
     func selectCollection(at row: Int) {
-        saveFieldsIntoSelectedConfiguration()
+        commitEditing()
         do {
             _ = try app.settingsService.selectConfiguration(at: row)
         } catch {
@@ -179,7 +182,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         }
 
         commitEditing()
-        saveFieldsIntoSelectedConfiguration()
 
         let movedConfiguration: DesktopConfiguration
         do {
@@ -192,6 +194,11 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         refreshAll()
         app.setStatus("Moved \(movedConfiguration.name).")
         return true
+    }
+
+    /// AppKit calls this for the first change, not when a field gets the focus.
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        changedField = notification.object as? NSTextField
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
@@ -210,23 +217,39 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             return
         }
 
-        if app.settingsUI.collections.desktopFields.contains(where: { $0.value === field }) {
-            saveFieldsIntoSelectedConfiguration()
-            app.saveSettings()
-            app.invalidateSwitcherPlacementStatusCache()
-            reloadCollectionTable()
-            rebuildMonitorRows()
+        if field === changedField {
+            changedField = nil
+            save(field)
+        }
+    }
+
+    /// Never saves the other fields. They are not refreshed while the settings are closed, so they could
+    /// overwrite newer values.
+    private func save(_ field: NSTextField) {
+        let fields = app.settingsUI.collections
+        func displayID(in fields: [String: NSTextField]) -> String? {
+            fields.first { $0.value === field }?.key
+        }
+        if let displayID = displayID(in: fields.desktopFields) {
+            if let index = shownConfigurationIndex,
+               let number = Int(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                try? app.settingsService.updateDesktopAssignment(
+                    configurationIndex: index,
+                    displayID: displayID,
+                    desktopNumber: number
+                )
+            }
+        } else if let displayID = displayID(in: fields.monitorNameFields) {
+            app.settingsService.setMonitorName(field.stringValue, displayID: displayID)
+        } else if displayID(in: fields.desktopNameFields) != nil {
+            app.settingsService.setDesktopName(field.stringValue, desktopNumber: field.tag)
+        } else {
             return
         }
-
-        if app.settingsUI.collections.monitorNameFields.contains(where: { $0.value === field }) ||
-            app.settingsUI.collections.desktopNameFields.contains(where: { $0.value === field }) {
-            saveFieldsIntoSelectedConfiguration()
-            app.saveSettings()
-            app.invalidateSwitcherPlacementStatusCache()
-            reloadCollectionTable()
-            rebuildMonitorRows()
-        }
+        app.saveSettings()
+        app.invalidateSwitcherPlacementStatusCache()
+        reloadCollectionTable()
+        rebuildMonitorRows()
     }
 
     /// Does nothing while the settings are closed. Opening them refreshes the selected tab.
@@ -271,6 +294,9 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         guard app.settingsUI.collections.monitorStack != nil else {
             return
         }
+        if changedField != nil {
+            commitEditing()
+        }
 
         for subview in app.settingsUI.collections.monitorStack.arrangedSubviews {
             app.settingsUI.collections.monitorStack.removeArrangedSubview(subview)
@@ -282,6 +308,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         app.settingsUI.collections.monitorStackHeightConstraint?.constant = 0
         app.settingsUI.collections.assignmentTitleLabel?.stringValue = "Desktop Assignment"
 
+        shownConfigurationID = selectedConfiguration?.id
         guard let configuration = selectedConfiguration else {
             return
         }
@@ -338,6 +365,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
                 app.workspaceNaming.customDesktopName(for: desktopNumber) ?? "",
                 width: 150
             )
+            desktopNameField.tag = desktopNumber
             desktopNameField.placeholderString = "Name D\(desktopNumber)"
             desktopNameField.identifier = NSUserInterfaceItemIdentifier("desktop-name:\(display.id)")
             desktopNameField.target = app.collectionActionsController
@@ -368,7 +396,7 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
     @objc func changeDesktopAssignment(_ sender: NSStepper) {
         guard let displayID = sender.identifier?.rawValue,
               let field = app.settingsUI.collections.desktopFields[displayID],
-              let configurationIndex = selectedConfigurationIndex else {
+              let configurationIndex = shownConfigurationIndex else {
             return
         }
         field.integerValue = sender.integerValue
@@ -394,6 +422,10 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
             return nil
         }
         return app.settings.configurations.firstIndex(where: { $0.id == selectedID })
+    }
+
+    private var shownConfigurationIndex: Int? {
+        app.settings.configurations.firstIndex { $0.id == shownConfigurationID }
     }
 
     var selectedConfiguration: DesktopConfiguration? {
@@ -443,41 +475,9 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         app.setStatus("Renamed collection.")
     }
 
+    /// Ends the editing of a field, which saves it.
     func commitEditing() {
         app.window?.makeFirstResponder(nil)
-    }
-
-    func saveFieldsIntoSelectedConfiguration() {
-        guard let index = selectedConfigurationIndex else {
-            return
-        }
-
-        let previousAssignments = app.settings.configurations[index].assignments
-
-        for (displayID, field) in app.settingsUI.collections.desktopFields {
-            if let value = Int(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                try? app.settingsService.updateDesktopAssignment(
-                    configurationIndex: index,
-                    displayID: displayID,
-                    desktopNumber: value
-                )
-            }
-        }
-
-        for (displayID, field) in app.settingsUI.collections.monitorNameFields {
-            app.settingsService.setMonitorName(field.stringValue, displayID: displayID)
-        }
-
-        guard app.settings.configurations.indices.contains(index) else {
-            return
-        }
-        for (displayID, field) in app.settingsUI.collections.desktopNameFields {
-            guard let desktopNumber = app.settings.configurations[index].assignments[displayID],
-                  previousAssignments[displayID] == desktopNumber else {
-                continue
-            }
-            app.settingsService.setDesktopName(field.stringValue, desktopNumber: desktopNumber)
-        }
     }
 
     func desktopSummary(for configuration: DesktopConfiguration) -> String {

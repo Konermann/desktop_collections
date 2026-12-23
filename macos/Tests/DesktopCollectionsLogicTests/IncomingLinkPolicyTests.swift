@@ -71,6 +71,29 @@ func testGenericAppLinkPayloadSanitization() throws {
         declaredSchemes: ["my-app"],
         sanitizationEnabled: false
     )
+    for link in ["file:///tmp/run.command", "JavaScript:alert(1)", "data:text/html,x", "blob:x"] {
+        for sanitizationEnabled in [true, false] {
+            try expectThrows(IncomingLinkError.unsafePayload) {
+                try IncomingLinkPolicy.validateGenericPayload(
+                    URL(string: link),
+                    declaredSchemes: ["file", "javascript", "data", "blob"],
+                    sanitizationEnabled: sanitizationEnabled
+                )
+            }
+        }
+    }
+    try expectThrows(IncomingLinkError.unsafeVSCodeLink) {
+        try IncomingLinkPolicy.validateGenericPayload(
+            URL(string: "vscode-insiders://publisher.extension/run"),
+            declaredSchemes: ["vscode-insiders"],
+            sanitizationEnabled: true
+        )
+    }
+    try IncomingLinkPolicy.validateGenericPayload(
+        URL(string: "vscode-insiders://file/project/File.swift:10"),
+        declaredSchemes: ["vscode-insiders"],
+        sanitizationEnabled: true
+    )
 }
 
 func testVSCodeLinkSanitization() throws {

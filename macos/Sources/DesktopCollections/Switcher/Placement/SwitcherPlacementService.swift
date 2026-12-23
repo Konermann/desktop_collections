@@ -27,6 +27,7 @@ final class SwitcherPlacementService {
     private var managedDisplayIdentifierBySpaceIDSnapshot: [SpaceID: String] = [:]
     private var windowIDsByProcessIDSnapshot: [pid_t: [WindowID]]?
     private var windowInfoWasComplete = true
+    private var couldReadEverySpace = true
     private var knownWindowsByProcessID: [pid_t: SwitcherKnownWindows] = [:]
 
     func invalidateCache() {
@@ -37,6 +38,7 @@ final class SwitcherPlacementService {
         managedDisplayIdentifierBySpaceIDSnapshot.removeAll()
         windowIDsByProcessIDSnapshot = nil
         windowInfoWasComplete = true
+        couldReadEverySpace = true
         knownWindowsByProcessID.removeAll()
     }
 
@@ -302,7 +304,7 @@ final class SwitcherPlacementService {
             return windowIDsByProcessIDSnapshot
         }
         let windowInfo = windowInfo(for: managedSpaceWindowIDs(context: context))
-        windowInfoWasComplete = windowInfo != nil
+        windowInfoWasComplete = windowInfo != nil && couldReadEverySpace
         let indexed = SwitcherWindowInfoIndex.windowIDsByProcessID(from: windowInfo ?? [])
         windowIDsByProcessIDSnapshot = indexed
         return indexed
@@ -346,6 +348,7 @@ final class SwitcherPlacementService {
                             }
                         }
                     } catch {
+                        couldReadEverySpace = false
                         desktopCollectionsDebugLog(
                             "could not read windows for space=\(space.id) error=\(error.localizedDescription)",
                             category: "Placement"

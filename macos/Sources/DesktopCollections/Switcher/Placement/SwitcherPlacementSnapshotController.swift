@@ -123,7 +123,6 @@ final class SwitcherPlacementSnapshotController {
            applyCachedSnapshotIfAvailable(refreshSelection: true) {
             app.switcherCoordinator.placementController.finishVisiblePlacementRefresh()
         }
-        app.switcherCoordinator.discoveryController.regularApplications.checkInBackground()
         scheduleRefresh(after: 0)
     }
 
@@ -154,6 +153,7 @@ final class SwitcherPlacementSnapshotController {
             return
         }
 
+        app.switcherCoordinator.discoveryController.regularApplications.checkInBackground()
         let model = DesktopCollectionsProfiler.measure("Switcher.prewarmModel", thresholdMs: 5) {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         }

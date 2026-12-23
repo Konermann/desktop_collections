@@ -30,7 +30,11 @@ final class SwitcherSettingsAppSnapshotController {
     }
 
     func snapshot(forceRefresh: Bool = false) -> SwitcherSettingsAppSnapshot {
-        let applications = app.switcherCoordinator.discoveryController.regularApplications.current()
+        let regularApplications = app.switcherCoordinator.discoveryController.regularApplications
+        if forceRefresh {
+            regularApplications.refresh()
+        }
+        let applications = regularApplications.current()
         let signature = applicationSignature(for: applications)
         if !forceRefresh,
            let cachedSnapshot,

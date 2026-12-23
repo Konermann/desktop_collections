@@ -155,3 +155,28 @@ func testSettingsShortcutResetConflictIdentificationAndNamedKeys() throws {
     try expect(KeyboardShortcut.namedKeyName(for: 111) == "F12", "keyCode 111 should map to F12")
     try expect(KeyboardShortcut.namedKeyName(for: 90) == "F20", "keyCode 90 should map to F20")
 }
+
+func testShortcutMonitorDoesNotWaitForABusyMainThread() throws {
+    var selected: Int?
+    let monitor = DirectCollectionHotKeyMonitor(collectionCount: { 3 }, dispatch: { selected = $0 })
+    let event = try require(CGEvent(keyboardEventSource: nil, virtualKey: 19, keyDown: true), "expected a key event")
+    event.flags = [.maskControl, .maskAlternate]
+    let handled = DispatchSemaphore(value: 0)
+    let press = {
+        Thread.detachNewThread {
+            _ = monitor.handle(type: .keyDown, event: event)
+            handled.signal()
+        }
+    }
+
+    press()
+    // Waits on the main thread, which therefore cannot answer the monitor.
+    try expect(handled.wait(timeout: .now() + 2) == .success, "a busy main thread must not block typing")
+
+    press()
+    let deadline = Date().addingTimeInterval(2)
+    while selected == nil, Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    try expect(selected == 1, "Control+Option+2 must select the second collection")
+}

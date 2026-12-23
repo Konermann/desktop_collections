@@ -29,6 +29,7 @@ final class DirectCollectionHotKeyMonitor {
     private let collectionCount: () -> Int
     private let dispatch: (Int) -> Void
     private var eventTap: CFMachPort?
+    private var lastCollectionCount = 0
 
     var isInstalled: Bool {
         eventTap != nil
@@ -108,7 +109,7 @@ final class DirectCollectionHotKeyMonitor {
         }
         let action = DirectCollectionShortcutPolicy.action(
             keyCode: keyCode,
-            collectionCount: DispatchQueue.main.sync(execute: collectionCount),
+            collectionCount: currentCollectionCount(),
             isKeyDown: type == .keyDown,
             isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         )
@@ -124,5 +125,22 @@ final class DirectCollectionHotKeyMonitor {
             }
             return nil
         }
+    }
+
+    /// Uses the last known number if the main thread is busy, for example with Mission Control.
+    private func currentCollectionCount() -> Int {
+        final class Answer {
+            var count = 0
+        }
+        let answer = Answer()
+        let answered = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { [collectionCount] in
+            answer.count = collectionCount()
+            answered.signal()
+        }
+        if answered.wait(timeout: .now() + 0.1) == .success {
+            lastCollectionCount = answer.count
+        }
+        return lastCollectionCount
     }
 }

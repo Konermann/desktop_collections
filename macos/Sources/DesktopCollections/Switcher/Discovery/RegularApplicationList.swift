@@ -34,6 +34,15 @@ final class RegularApplicationList {
         return current
     }
 
+    /// Checks every process now. Returns whether there are apps that were not in the list.
+    @discardableResult
+    func refresh() -> Bool {
+        let known = Set(current())
+        let found = Self.read()
+        applications = found
+        return !known.isSuperset(of: found)
+    }
+
     /// Finds apps that got a Dock icon without starting or coming to the front.
     func checkInBackground() {
         queue.async { [weak self] in
