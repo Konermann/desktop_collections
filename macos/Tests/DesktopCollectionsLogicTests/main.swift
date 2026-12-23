@@ -148,6 +148,7 @@ do {
     try suite.run("switcher search-only All Desktops accent requires window", testSwitcherSearchOnlyAllDesktopsAccentRequiresOpenWindow)
     try suite.run("switcher search-only open windows join their collection", testSwitcherSearchOnlyOpenWindowsJoinOwningCollection)
     try suite.run("switcher search-only windowless apps remain hidden", testSwitcherSearchOnlyWindowlessAppsRemainSearchOnly)
+    try suite.run("switcher search accepts letters while Option is held", testSwitcherSearchAcceptsLettersWhileOptionIsHeld)
     try suite.run("switcher search ranks prefixes", testSwitcherSearchRanksPrefixesAndDeduplicates)
     try suite.run("switcher search across collections prefers current copy", testSwitcherSearchAcrossCollectionsPrefersCurrentCopy)
     try suite.run("switcher icon clicks ignore stale indices", testSwitcherIconClickResolutionIgnoresStaleIndices)

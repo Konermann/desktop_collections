@@ -1,7 +1,6 @@
 import AppKit
 
-/// Lives as long as the tests, like the real one, because its parts refer to it without keeping it alive.
-private let app = AppCoordinator()
+private let app = testApp
 
 /// Types into the real settings tab, in a window that is never shown.
 func testOnlyTheEditedDesktopFieldIsSaved() throws {

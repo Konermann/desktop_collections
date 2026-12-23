@@ -48,6 +48,9 @@ func expectThrows<Failure: Error & Equatable>(
     }
 }
 
+/// Lives as long as the tests, like the real one, because its parts refer to it without keeping it alive.
+let testApp = AppCoordinator()
+
 func display(_ id: String, name: String = "Display") -> DisplayInfo {
     DisplayInfo(id: id, name: name, frame: .zero)
 }
