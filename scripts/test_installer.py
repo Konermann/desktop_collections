@@ -47,6 +47,8 @@ class InstallerTest(unittest.TestCase):
             self.tool(name, RECORD)
         self.tool("pgrep", "#!/bin/sh\nexit ${STILL_RUNNING:-1}\n")
         self.tool("sleep", "#!/bin/sh\n")
+        # On macOS, the real one ignores TMPDIR, and leftovers would go unnoticed.
+        self.tool("mktemp", '#!/bin/sh\nexec /usr/bin/mktemp -d "${2:-$TMPDIR/work.XXXXXX}"\n')
         releases = [{"tag_name": tag.format(self.platform), "body": '"tag_name": "macos-v9.9.9"'} for tag in self.tags]
         self.serve(FEED, json.dumps(releases).encode())
 
@@ -64,7 +66,7 @@ class InstallerTest(unittest.TestCase):
         self.serve(url, data)
         self.serve(url + ".sha256", f"{checksum or hashlib.sha256(data).hexdigest()}  {name}\n".encode())
 
-    def install(self, *options, script=None, **variables):
+    def install(self, *options, script=None, command=("sh", "-s", "--"), **variables):
         environment = {
             **os.environ,
             "HOME": str(self.root),
@@ -75,7 +77,7 @@ class InstallerTest(unittest.TestCase):
             **variables,
         }
         result = subprocess.run(
-            ["sh", "-s", "--", *options],
+            [*command, *options],
             input=script or SCRIPT.read_bytes(),
             capture_output=True,
             env=environment,
@@ -183,6 +185,15 @@ class LinuxInstallerTest(InstallerTest):
         self.assert_refused(self.install(), "no Linux release")
         (self.served / next(path.name for path in self.served.iterdir())).unlink()
         self.assert_refused(self.install(), "Try again later")
+
+    def test_from_source_builds_the_checkout_of_the_script(self):
+        checkout = self.root / "checkout"
+        for name in ("macos/build.sh", "linux/rebuild.sh"):
+            (checkout / name).parent.mkdir(parents=True)
+            (checkout / name).write_text('echo "$0" >> "$SERVED/calls"\n')
+        shutil.copy(SCRIPT, checkout)
+        self.install("--from-source", command=("sh", str(checkout / "install.sh")))
+        self.assertEqual([str(checkout / "linux/rebuild.sh")], self.calls())
 
     def test_an_incomplete_script_does_nothing(self):
         self.release("0.10.0")

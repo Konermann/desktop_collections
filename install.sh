@@ -105,7 +105,8 @@ stop_app() {
 install_linux() {
   command -v python3 > /dev/null || fail "the installer needs Python 3."
   if [ "$from_source" = 1 ]; then
-    exec bash "$checkout/linux/rebuild.sh"
+    bash "$checkout/linux/rebuild.sh"
+    return
   fi
   version=${version:-$(newest_version linux)}
   [ -n "$version" ] || fail "there is no Linux release yet."
