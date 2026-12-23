@@ -29,21 +29,13 @@ def extract_changelog_section(platform: str, version: str) -> str:
     return body
 
 
-def previous_platform_tag(platform: str, current_tag: str) -> str:
-    result = subprocess.run(
-        ["git", "tag", "--list", f"{platform}-v*", "--sort=-v:refname"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        return ""
-    for line in result.stdout.splitlines():
-        tag = line.strip()
-        if tag and tag != current_tag:
-            return tag
-    return ""
+def previous_platform_tag(platform: str, channel: str) -> str:
+    """The release of this platform before HEAD. A stable release is compared with the last stable one."""
+    command = ["git", "describe", "--tags", "--abbrev=0", "--match", f"{platform}-v*"]
+    if channel == "stable":
+        command += ["--exclude", f"{platform}-v*-*"]
+    result = subprocess.run([*command, "HEAD^"], cwd=ROOT, capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def commit_highlights(platform: str, prev_tag: str) -> list[str]:
@@ -82,7 +74,7 @@ def main() -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
 
-    prev_tag = previous_platform_tag(args.platform, args.tag)
+    prev_tag = previous_platform_tag(args.platform, channel)
     commits = commit_highlights(args.platform, prev_tag)
 
     parts = [

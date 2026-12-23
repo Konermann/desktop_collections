@@ -10,9 +10,9 @@ body:
       label: Platform / Area
       description: Select every platform or desktop environment in scope (labels are applied automatically).
       options:
-        - label: "macos — macOS (Swift / AppKit / native Spaces)"
-        - label: "linux — Linux (C++/Qt companion or Rust/GPUI)"
-        - label: "kde — KDE Plasma / KWin / Wayland"
+        - label: "macos: Mac app"
+        - label: "linux: Linux app"
+        - label: "kde: KDE Plasma, KWin or Wayland"
 
   - type: textarea
     id: prompt_body

@@ -35,8 +35,11 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
           fetch-depth: 0
+
+      - name: Accept only commits that are on main
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - name: Validate release tag, macos/VERSION, and changelog
         id: meta
@@ -55,36 +58,27 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           set -euo pipefail
-          required=(
-            MACOS_CERTIFICATE
-            MACOS_CERTIFICATE_PASSWORD
-            KEYCHAIN_PASSWORD
-            DEVELOPER_ID_APPLICATION
-            APPLE_ID
-            APPLE_TEAM_ID
-            APPLE_APP_SPECIFIC_PASSWORD
-          )
-          present=()
-          missing=()
-          for var in "${required[@]}"; do
-            if [[ -n "${!var:-}" ]]; then
-              present+=("$var")
-            else
-              missing+=("$var")
-            fi
-          done
-
-          if (( ${#missing[@]} == 0 )); then
-            echo "mode=developer-id" >> "$GITHUB_OUTPUT"
-            echo "Using Apple Developer ID signing and notarization."
-          elif (( ${#present[@]} == 0 )); then
-            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
-            echo "note: Apple Developer ID secrets are not configured; publishing ad-hoc signed arm64 release." >&2
+          certificate=(MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD KEYCHAIN_PASSWORD DEVELOPER_ID_APPLICATION)
+          notarization=(APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD)
+          missing() {
+            for name in "$@"; do
+              [[ -n "${!name:-}" ]] || echo "$name"
+            done
+          }
+          missing_certificate=$(missing "${certificate[@]}")
+          missing_notarization=$(missing "${notarization[@]}")
+          if [[ -z "$missing_certificate$missing_notarization" ]]; then
+            mode=developer-id
+          elif [[ -z "$missing_certificate" && $(wc -l <<< "$missing_notarization") -eq ${#notarization[@]} ]]; then
+            mode=certificate
+          elif [[ $(wc -l <<< "$missing_certificate") -eq ${#certificate[@]} && $(wc -l <<< "$missing_notarization") -eq ${#notarization[@]} ]]; then
+            mode=adhoc
           else
-            echo "error: Apple Developer ID secrets are partially configured; missing: ${missing[*]}" >&2
-            echo "Configure all 7 secrets (or none for ad-hoc releases) as documented in docs/releasing.md." >&2
+            echo "error: some signing secrets are missing, see docs/releasing.md:" $missing_certificate $missing_notarization >&2
             exit 1
           fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Signing mode: $mode"
 
       - name: Run macOS quality checks and build arm64 bundle
         env:
@@ -93,15 +87,17 @@ jobs:
           DESKTOP_COLLECTIONS_BUILD_NUMBER: ${{ github.run_number }}
         run: sh macos/scripts/check_quality.sh
 
-      - name: Import Developer ID certificate
-        if: steps.signing.outputs.mode == 'developer-id'
+      - name: Import signing certificate
+        if: steps.signing.outputs.mode != 'adhoc'
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION }}
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           set -euo pipefail
-          certificate_path="$RUNNER_TEMP/developer-id.p12"
+          certificate_path="$RUNNER_TEMP/certificate.p12"
           keychain_path="$RUNNER_TEMP/desktop-collections.keychain-db"
           printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$certificate_path"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
@@ -111,20 +107,31 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$keychain_path"
           security list-keychain -d user -s "$keychain_path"
           rm -f "$certificate_path"
+          if [[ "$SIGNING_MODE" == certificate ]]; then
+            # codesign accepts a self-signed certificate only if this disposable runner trusts it.
+            security find-certificate -c "$IDENTITY" -p "$keychain_path" > "$RUNNER_TEMP/certificate.pem"
+            sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+              -k /Library/Keychains/System.keychain "$RUNNER_TEMP/certificate.pem"
+          fi
           echo "RELEASE_KEYCHAIN=$keychain_path" >> "$GITHUB_ENV"
 
-      - name: Build Developer ID signed release bundle
-        if: steps.signing.outputs.mode == 'developer-id'
+      - name: Build signed release bundle
+        if: steps.signing.outputs.mode != 'adhoc'
         env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           DESKTOP_COLLECTIONS_VERSION: ${{ steps.meta.outputs.version }}
           DESKTOP_COLLECTIONS_BUILD_NUMBER: ${{ github.run_number }}
           DESKTOP_COLLECTIONS_CODESIGN_IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION }}
-          DESKTOP_COLLECTIONS_CODESIGN_TIMESTAMP: "1"
         run: |
           set -euo pipefail
+          if [[ "$SIGNING_MODE" == developer-id ]]; then
+            export DESKTOP_COLLECTIONS_CODESIGN_TIMESTAMP=1 DESKTOP_COLLECTIONS_REQUIRE_TRUSTED_SIGNATURE=1
+          fi
           ./macos/build.sh
-          DESKTOP_COLLECTIONS_REQUIRE_TRUSTED_SIGNATURE=1 sh macos/scripts/check_release_bundle.sh
-          codesign -d --verbose=4 "macos/build/Desktop Collections.app" 2>&1 | grep -F "Authority=Developer ID Application"
+          sh macos/scripts/check_release_bundle.sh
+          if [[ "$SIGNING_MODE" == developer-id ]]; then
+            codesign -d --verbose=4 "macos/build/Desktop Collections.app" 2>&1 | grep -F "Authority=Developer ID Application"
+          fi
 
       - name: Notarize and staple Developer ID bundle
         if: steps.signing.outputs.mode == 'developer-id'
@@ -165,15 +172,12 @@ jobs:
             --platform macos \
             --tag "$RELEASE_TAG" \
             --output dist/release-notes.md
-          if [[ "$SIGNING_MODE" == "adhoc" ]]; then
+          if [[ "$SIGNING_MODE" != developer-id ]]; then
             cat >> dist/release-notes.md <<'EOF'
 
-          ### Signing & First Launch
-          This release archive is **ad-hoc signed** with the hardened runtime (not Apple Developer ID notarized).
-          On first launch, unzip `Desktop Collections.app` into `/Applications` (or a local folder), then either right-click the app and choose **Open**, or run:
-          ```sh
-          xattr -dr com.apple.quarantine "/Applications/Desktop Collections.app"
-          ```
+          ### First launch
+          Apple has not notarized this build, so macOS blocks its first launch. The one-line installer in the README avoids this.
+          After a manual download, open the app once, then choose **Open Anyway** in **System Settings > Privacy & Security**.
           EOF
           fi
 

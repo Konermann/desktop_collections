@@ -15,7 +15,7 @@ def validate_link_cases(path: Path) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("version") != 1:
         raise ValueError(f"{path}: expected version == 1")
-    for group in ("editorCases", "appLinkCases"):
+    for group in ("webCases", "editorCases", "appLinkCases"):
         items = data.get(group)
         if not isinstance(items, list) or not items:
             raise ValueError(f"{path}: '{group}' must be a non-empty list")

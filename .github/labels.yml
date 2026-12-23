@@ -17,7 +17,7 @@ labels:
     description: macOS native Swift / AppKit / SwiftUI implementation
   - name: linux
     color: fbca04
-    description: Linux C++/Qt companion or Rust/GPUI implementation
+    description: Linux app
   - name: kde
     color: 1d76db
     description: KDE Plasma / KWin / Wayland integration

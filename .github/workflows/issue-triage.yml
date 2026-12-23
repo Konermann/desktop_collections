@@ -39,7 +39,7 @@ jobs:
               "idea": ("a2eeef", "Feature idea, improvement, or design proposal"),
               "prompt": ("7057ff", "AI agent task prompt or structured implementation brief"),
               "macos": ("0e8a16", "macOS native Swift / AppKit / SwiftUI implementation"),
-              "linux": ("fbca04", "Linux C++/Qt companion or Rust/GPUI implementation"),
+              "linux": ("fbca04", "Linux app"),
               "kde": ("1d76db", "KDE Plasma / KWin / Wayland integration"),
           }
 
