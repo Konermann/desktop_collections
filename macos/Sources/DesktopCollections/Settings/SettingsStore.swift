@@ -186,10 +186,7 @@ final class SettingsStore {
     }
 
     private static func defaultURL() -> URL {
-        FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Desktop Collections", isDirectory: true)
-            .appendingPathComponent("settings.json")
+        AppPaths.support.appendingPathComponent("settings.json")
     }
 
     private static func prettyJSONEncoder() -> JSONEncoder {

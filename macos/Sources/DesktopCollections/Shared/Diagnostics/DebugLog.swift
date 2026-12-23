@@ -11,14 +11,27 @@ final class DesktopCollectionsDebugLog {
     private let formatter = ISO8601DateFormatter()
 
     private init() {
-        let baseURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Desktop Collections", isDirectory: true)
-        url = baseURL.appendingPathComponent("debug.log")
+        url = AppPaths.logs.appendingPathComponent("debug.log")
         do {
-            try SecureLocalStorage.prepareDirectory(baseURL)
+            try SecureLocalStorage.prepareDirectory(AppPaths.logs)
+            try Self.moveLegacyLog(to: url)
             try SecureLocalStorage.hardenFile(at: url)
         } catch {
             NSLog("Desktop Collections could not secure the debug log location: %@", error.localizedDescription)
+        }
+    }
+
+    /// Early builds kept the log next to the settings.
+    private static func moveLegacyLog(to url: URL) throws {
+        let legacyURL = AppPaths.support.appendingPathComponent("debug.log")
+        let fileManager = FileManager.default
+        guard legacyURL != url, fileManager.fileExists(atPath: legacyURL.path) else {
+            return
+        }
+        if fileManager.fileExists(atPath: url.path) {
+            try fileManager.removeItem(at: legacyURL)
+        } else {
+            try fileManager.moveItem(at: legacyURL, to: url)
         }
     }
 

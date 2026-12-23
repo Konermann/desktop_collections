@@ -4,20 +4,12 @@ enum PlacementDiagnostics {
     private static let maxLogBytes: UInt64 = 512 * 1024
     private static let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.placement-diagnostics")
 
-    static var logURL: URL? {
-        guard let libraryURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        return libraryURL
-            .appendingPathComponent("Logs", isDirectory: true)
-            .appendingPathComponent("Desktop Collections", isDirectory: true)
-            .appendingPathComponent("window-placement.log", isDirectory: false)
+    private static var logURL: URL {
+        AppPaths.logs.appendingPathComponent("window-placement.log", isDirectory: false)
     }
 
     static func secureExistingLog() {
-        guard let url = logURL else {
-            return
-        }
+        let url = logURL
         queue.sync {
             do {
                 try SecureLocalStorage.prepareDirectory(url.deletingLastPathComponent())
@@ -29,10 +21,7 @@ enum PlacementDiagnostics {
     }
 
     static func append(_ message: String) {
-        guard let url = logURL else {
-            return
-        }
-
+        let url = logURL
         queue.sync {
             do {
                 let timestamp = ISO8601DateFormatter().string(from: Date())
@@ -48,10 +37,7 @@ enum PlacementDiagnostics {
     }
 
     static func contents() -> String {
-        guard let url = logURL else {
-            return "Placement log path is unavailable."
-        }
-
+        let url = logURL
         return queue.sync {
             guard FileManager.default.fileExists(atPath: url.path) else {
                 return "No placement log yet.\n\nPath: \(url.path)"
