@@ -1,40 +1,38 @@
-# Repository Instructions (AGENTS.md)
+# Working on this repository
 
-Desktop Collections is a cross-platform monorepo with independent native implementations for macOS (`macos/`) and Linux / KDE Plasma Wayland (`linux/`), plus shared specifications, brand assets, and test fixtures (`shared/`).
+Desktop Collections is an app switcher that groups apps and desktops by project. The macOS app and the Linux app are separate native programs. They share behavior, not code.
 
-## Repository Layout
-- `macos/` — Native Swift / AppKit / SwiftUI app, tests, resources, scripts, docs, `VERSION`, and `CHANGELOG.md`. Read `macos/AGENTS.md` when editing macOS files.
-- `linux/` — Single-binary pure-Rust + standalone GPUI implementation for KDE Plasma Wayland (native Wayland/KWin protocols, D-Bus/KGlobalAccel, XDG desktop entries), unit tests, scripts, docs, `VERSION`, and `CHANGELOG.md`. Read `linux/AGENTS.md` when editing Linux files.
-- `shared/` — Shared behavioral specs (`shared/specs/`), language-neutral test fixtures (`shared/fixtures/`), and vector brand assets (`shared/assets/`). Do **not** introduce shared compiled runtime abstractions across platforms.
-- `scripts/` — Repository-wide validation and release tooling (`check_sensitive_data.sh`, `check_versions.py`, `bump_version.py`, `extract_release_notes.py`, `validate_shared_fixtures.py`).
-- `docs/` — Repository-wide development, architecture, and release guides.
+## Map
 
-## Core Principles
-- **Preserve native, independent implementations.** Keep OS/compositor integration idiomatic inside `macos/` and `linux/`. When changing cross-platform user-facing behavior, update `shared/specs/` and `shared/fixtures/` as applicable.
-- **Preserve existing user configurations.** Never break on-disk `settings.json` / usage compatibility or silently overwrite corrupted user config files.
-- **Security & privacy first.** Never commit secrets, certificates, `.dmg` images, local config files, personal paths, or email addresses. All tracked files must pass `sh scripts/check_sensitive_data.sh`.
-- **No destructive Git operations or bypassed gates.** Never force-push `main`, rewrite published history, or skip failing quality checks.
+| Path | What it is |
+| --- | --- |
+| `macos/` | Swift app. Read [`macos/AGENTS.md`](macos/AGENTS.md) before you change it. |
+| `linux/` | Rust app for KDE Plasma on Wayland. Read [`linux/AGENTS.md`](linux/AGENTS.md) before you change it. |
+| `shared/specs/` | The rules both apps follow |
+| `shared/fixtures/` | Test cases for these rules, run by the tests of both apps |
+| `scripts/` | Checks and release tools |
+| `install.sh` | The one-line installer |
+| `benchmarks/results.json` | The only place with benchmark numbers |
+| `docs/releasing.md` | How a release is made |
 
-## Branching, PR, and Release Workflow
-- `main` is the stable, releasable branch — **only complete version releases** are merged into `main`.
-- `dev` is the integration branch for completed development work.
-- Do day-to-day agent development on platform-scoped branches created from `dev`:
-  - macOS features: `dev-mac-gemini`
-  - Linux / KDE features: `dev-linux-gemini`
-- After a change is finished and verified, merge it into `dev` (via PR or verified merge once CI passes).
-- Never force-push `main` or `dev`, rewrite published history, or merge incomplete / unversioned changes into `main`.
-- Integrate release-ready version updates from `dev` into `main` via pull requests after required CI workflows pass (`repo-ci`, plus `macos-ci` and/or `linux-ci` as triggered by changed paths).
-- Each platform uses independent Semantic Versioning (`macos/VERSION`, `linux/VERSION`), platform changelogs (`macos/CHANGELOG.md`, `linux/CHANGELOG.md`), and platform tags:
-  - Stable: `macos-vX.Y.Z`, `linux-vX.Y.Z`
-  - Prerelease channels: `macos-vX.Y.Z-(alpha|beta|rc).N`, `linux-vX.Y.Z-(alpha|beta|rc).N`
-- Use `python3 scripts/bump_version.py <macos|linux> <version>` to bump versions and keep manifests synced.
+## Rules
 
-## Verification Commands
-- Repo-wide checks:
-  - `sh scripts/check_sensitive_data.sh`
-  - `python3 scripts/check_versions.py --platform all --require-changelog`
-  - `python3 scripts/validate_shared_fixtures.py`
-  - `git diff --check`
-- Platform quality gates:
-  - macOS: `sh macos/scripts/check_quality.sh` (set `DESKTOP_COLLECTIONS_ALLOW_ADHOC=1` only when intentionally ad-hoc signing)
-  - Linux: `bash linux/scripts/check_quality.sh`
+- **Personal data:** never commit names, email addresses, home folders, credentials, certificates or real settings. Use invented examples.
+- **Settings files:** people keep theirs across versions. Old files must stay readable, and a damaged file must never be overwritten without a copy.
+- **Shared behavior:** if a change affects both apps, update `shared/specs/` and `shared/fixtures/` as well.
+- **Changelog:** describe what users notice under `## [Unreleased]` in the changelog of the platform.
+- **Generated files:** do not edit these by hand.
+  - Benchmark table in `README.md`: `python3 scripts/update_benchmarks.py`
+  - `docs/images/`: `sh macos/scripts/generate_screenshots.sh`
+  - Version numbers: `python3 scripts/bump_version.py <macos|linux> <version>`
+- **Git:** branch from `dev` and open a pull request into `dev`. Only releases go from `dev` to `main`. Never force-push or rewrite either branch, and never skip a failing check.
+
+## Checks
+
+Run the first line for every change, and the line of each platform you touched:
+
+```sh
+sh scripts/check_repository.sh
+sh macos/scripts/check_quality.sh
+bash linux/scripts/check_quality.sh
+```

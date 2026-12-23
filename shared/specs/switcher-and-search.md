@@ -1,25 +1,39 @@
-# Behavioral Spec: Switcher, Layout, and Search
+# Switcher and search
 
-## Row Organization
-- The switcher displays the active collection row centered, with neighboring collection rows above and below.
-- **Quick Access** membership is independent of collection membership and supports three display modes: `separate`, `merged`, and `hidden`.
-- **Search Only** apps remain hidden when the search query is empty and appear when the user types a filter query (unless already running on the current desktop or explicitly assigned to the active collection).
-- **Hidden / Blocked** apps are excluded from both normal rows and search results.
-- **Window per Collection** apps reuse a live window matching the target collection or create/launch a new window for that collection.
-- **All Desktops** policy displays an app across collections while reflecting its actual OS placement state.
+## Rows
 
-## Search Ranking
-- Matching is case-insensitive and diacritic-folded (for example `cafe` matches `Café Notes`).
-- Ranked tiers (highest to lowest):
-  1. Prefix match at the start of the item name
-  2. Word-prefix match at the start of any subsequent word
-  3. Contiguous substring match
-  4. Ordered character subsequence match
-- Duplicate entries shared between collection and Quick Access rows are deduplicated in search results, preferring the current-collection representation.
-- Global search across collections can be enabled (`searchAll`), preserving the exact target collection and live window identity.
+- The current collection is in the middle. The others are above and below, smaller.
+- **Quick Access** is independent of collections. It is a separate row, part of every collection or hidden.
+- **Search Only** apps appear only in search results, or in the collection where they have a window.
+- **Hidden** apps appear nowhere, not even in search.
+- **Window per Collection** apps have their own window in each collection. If there is none, the app opens one.
+- **All Desktops** apps are on every desktop, so they never count as misplaced.
 
-## Placement Indicators & Controls
-- Normal local windows render without warning accents; cross-collection/remote windows highlight red with target placement (`→ destination`), unexpected local windows highlight green, and open Quick Access items highlight blue/shared accent.
-- Pointer hover only changes selection after real pointer motion, preventing a stationary cursor from hijacking keyboard selection.
-- `Enter` or click activates the selected window/app; `Escape` or outside click dismisses the switcher and restores the previously focused window and (if browsing applied desktops) prior desktops.
-- While the switcher overlay has exclusive focus, pressing modifier keys alone must not trigger external OS launcher menus.
+## Colors
+
+| Color | Meaning |
+| --- | --- |
+| none | The window is where it belongs, or the app is not running. |
+| red | The app belongs to this collection but its window is elsewhere. In search results: the app is in another collection. The label names the destination. |
+| green | The window is here but the app belongs to another collection. |
+| blue | A Quick Access app with an open window. |
+
+## Search
+
+- Capital letters and accents do not matter: `cafe` finds *Café Notes*.
+- Results are sorted by how well they match:
+  1. the name starts with the text
+  2. a later word starts with it
+  3. it appears anywhere in the name
+  4. its letters appear in this order
+- An app that is in several places appears once, preferably from the current collection.
+- Search covers all collections, unless the user limits it to the current one. Choosing a result from another collection goes there.
+
+The [test cases](../fixtures/search-ranking-cases.json) cover the order.
+
+## Keyboard and mouse
+
+- The switcher stays open until the user chooses or cancels. Letters and digits also work while the key of the shortcut is still held.
+- The pointer selects an app only after it has moved. A resting pointer does not disturb the keyboard.
+- Return or a click opens the app. Escape or a click outside closes the switcher, and the previous window has the focus again.
+- While the switcher is open, a modifier key on its own does not open a menu of the system.

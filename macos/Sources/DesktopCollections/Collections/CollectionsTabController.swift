@@ -49,20 +49,20 @@ final class CollectionsTabController {
 
         let refreshButton = toolbarButton(
             symbol: "arrow.clockwise",
-            toolTip: "Rescan connected displays and add missing display assignments.",
+            toolTip: "Refresh Displays: look for displays that were connected or removed.",
             target: app.collectionActionsController,
             action: #selector(CollectionActionsController.refreshDisplays(_:))
         )
         let resetButton = toolbarButton(
             symbol: "arrow.triangle.2.circlepath",
-            toolTip: "Reset all desktop assignments from the current collection count and macOS native Desktop order.",
+            toolTip: "Reset Desktop Numbers: number the desktops of all collections again, in the order macOS shows them.",
             target: app.collectionActionsController,
             action: #selector(CollectionActionsController.resetCollectionDesktopNumbers(_:))
         )
         let equalizeButton = toolbarButton(
             symbol: "rectangle.3.group",
-            toolTip: "Use Mission Control Accessibility to create or remove normal Spaces until every connected display has exactly one Space per collection, then reset desktop assignments. " +
-                "Fullscreen Spaces are ignored; removing a Space may relocate its windows.",
+            toolTip: "Match Desktops: add or remove desktops in Mission Control until every display has one per collection. " +
+                "Windows on a removed desktop move to another one.",
             target: app.collectionActionsController,
             action: #selector(CollectionActionsController.equalizeCollectionSpaces(_:))
         )

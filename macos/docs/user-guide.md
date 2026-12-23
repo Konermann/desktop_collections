@@ -1,0 +1,122 @@
+# Desktop Collections for macOS
+
+## Set up
+
+You need a Mac with Apple silicon and macOS 13 or newer. The welcome window helps with these steps:
+
+1. **Let macOS switch to your desktops.** In System Settings > Keyboard > Keyboard Shortcuts > Mission Control, turn on every *Switch to Desktop* entry. Use Control+1 to Control+0 for desktops 1 to 10 and Control+Option+1 to Control+Option+0 for desktops 11 to 20. An entry appears once its desktop exists.
+2. **Check two options** in System Settings > Desktop & Dock > Mission Control. *Displays have separate Spaces* must be on. *Automatically rearrange Spaces based on most recent use* should be off, so that desktops keep their numbers.
+3. **Allow Accessibility** when macOS asks. Shortcuts and the switcher need it.
+
+If macOS refuses to open the app because it cannot check it, choose System Settings > Privacy & Security > Open Anyway. This can happen if you downloaded the ZIP file yourself or used Homebrew.
+
+## Collections
+
+A collection has one desktop on every display. With three collections and two displays:
+
+| Collection | First display | Second display |
+| --- | --- | --- |
+| Work | Desktop 1 | Desktop 4 |
+| Study | Desktop 2 | Desktop 5 |
+| Personal | Desktop 3 | Desktop 6 |
+
+On the **Collections** page you add, rename and reorder collections and choose their desktops. The app adds and removes desktops in Mission Control so that each collection has its own. You can turn this off under General.
+
+| Shortcut | What it does |
+| --- | --- |
+| Control+Option+Left, Right | Go to the previous or next collection |
+| Control+Option+1 to 9, 0 | Go to collection 1 to 10 |
+| Control+Option+Down | Show all desktops of the current collection again, after you changed one by hand |
+| Control+Option+Up | Open or close the settings |
+| Option+Tab | Open the switcher |
+
+You can change or turn off all shortcuts except the numbers on the **Shortcuts** page.
+
+## Switcher
+
+| Key | What it does |
+| --- | --- |
+| Tab, Left, Right, mouse wheel | Select an app |
+| 1 to 9, 0 | Select app 1 to 10 |
+| Up, Down | Look into another collection |
+| Command | Go to Quick Access. Option goes back. |
+| Command+number | Select an app in Quick Access |
+| Letters | Search |
+| Return, click | Open the selected app |
+| Escape, click outside | Close the switcher |
+
+The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the second display.
+
+| Color | Meaning |
+| --- | --- |
+| Red | The app belongs to this collection, but its window is on another desktop. The arrow shows where the window should be. In search results: the app is in another collection. |
+| Green | The window is here, but the app belongs to another collection. |
+| Blue | A Quick Access app that is running. |
+
+On the **App Switcher** page you decide where each app appears:
+
+- **A collection:** the app is shown there. New apps start in the first collection.
+- **Quick Access:** the app is always shown at the top.
+- **Search Only:** the app appears only when you search for it.
+- **Window per Collection:** a browser or the Finder gets a separate window in each collection. If one is missing, the app opens it.
+- **All Desktops:** the app is on every desktop, so it never counts as misplaced.
+- **Hidden:** the app is never shown.
+
+Copies of an app made with Parall are treated as separate apps.
+
+## Links
+
+The **Link Routing** page has three independent parts:
+
+- **Web links** open in the browser of the current collection. Desktop Collections becomes the default browser for this and hands every link on. If you turn it off, your previous browser is the default again.
+- **VS Code links** (`vscode://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
+- **Application links** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
+
+  ```text
+  desktop-collections://open/<app>
+  desktop-collections://open/<app>?collection=<collection>
+  desktop-collections://open/<app>?url=<encoded address>
+  ```
+
+Links are checked before they are passed on, and they can never run commands. *Sanitize Incoming App Links* also refuses addresses that the target app has not declared. [All rules](../../shared/specs/link-routing.md)
+
+## Activity
+
+Counts how often Desktop Collections opened each app, and uses the counts to size the icons. You can turn it off, remove single apps or clear everything.
+
+## Updates
+
+Off by default. With **General > Install Updates Automatically**, the app looks for a new version on GitHub once a day, checks that it was signed by the same author and installs it while you are away. **Check Now** looks once.
+
+If you installed with Homebrew, the app only tells you about new versions. Update with `brew upgrade --cask desktop-collections`.
+
+## Files
+
+| What | Where |
+| --- | --- |
+| Settings and statistics | `~/Library/Application Support/Desktop Collections/` |
+| Log | `~/Library/Logs/Desktop Collections/` |
+
+Under General, **Reset Settings** keeps your collections and apps. **Factory Reset** deletes everything the app has stored.
+
+## Remove the app
+
+1. Turn off web and VS Code links, so that your browser and editor are the default again.
+2. Quit the app and move it to the Trash, or run `brew uninstall --cask desktop-collections`.
+3. Remove its entry in System Settings > Privacy & Security > Accessibility. If you like, delete the folders above.
+
+## If something does not work
+
+| Problem | Solution |
+| --- | --- |
+| Shortcuts do nothing | Check the Accessibility permission. If it is on, turn it off and on again. |
+| Some displays do not switch | Check the *Switch to Desktop* shortcuts from the setup. Every desktop needs one. |
+| The wrong desktop appears | Press Control+Option+Down. If it stays wrong, choose *Match Desktops* (three rectangles) on the Collections page. |
+| A display was added or removed | Choose *Refresh Displays* (round arrow) on the Collections page. |
+| Anything else | General > Copy Debug Log. It can contain app and collection names, so read it before you share it. |
+
+## Limits
+
+- macOS does not let apps move windows to another desktop. The switcher shows where a window should be, and you move it yourself.
+- Collections can use the desktops 1 to 20, because macOS has shortcuts only for these.
+- The **Space Diagnostics** page uses undocumented parts of macOS. A macOS update can break some of its commands. Switching collections does not depend on them.

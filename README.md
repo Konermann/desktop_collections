@@ -1,38 +1,138 @@
+<div align="center">
+
+<img src="shared/assets/icon.svg" width="84" alt="">
+
 # Desktop Collections
 
-Desktop Collections coordinates native virtual desktops across connected displays, groups apps into named collections with a fast collection-aware app switcher, and routes web, editor, and allowlisted application links to the active collection's targets—all locally with no accounts or telemetry.
+**The app switcher that knows what you are working on**
 
-## Platforms
+Every project gets its own apps and desktops.<br>
+One shortcut brings them back, on all your displays.
 
-Desktop Collections is a cross-platform monorepo with independent native implementations:
+[Install](#install) · [What it does](#what-it-does) · [Compare](#how-it-compares) · [Benchmarks](#benchmarks) · [Find your way](#find-your-way)
 
-| Platform | Directory | Stack | Version & Tag | Documentation |
-| --- | --- | --- | --- | --- |
-| **macOS** (Apple Silicon, macOS 13+) | [`macos/`](macos/) | Swift, AppKit, SwiftUI | [`macos/VERSION`](macos/VERSION) · `macos-vX.Y.Z` | [Install](macos/docs/installation.md) · [User Guide](macos/docs/documentation.md) · [Changelog](macos/CHANGELOG.md) |
-| **Linux** (KDE Plasma Wayland / Fedora) | [`linux/`](linux/) | Pure Rust + standalone GPUI (native Wayland/KWin & D-Bus) | [`linux/VERSION`](linux/VERSION) · `linux-vX.Y.Z` | [Linux Guide](linux/docs/linux.md) · [Changelog](linux/CHANGELOG.md) |
+<img src="docs/images/demo.webp" width="880" alt="Animation: the switcher opens over the Work desktop, shows the Study and Personal collections, finds Firefox after typing f, i, r and slides to the Study desktop.">
 
-## Highlights
+</div>
 
-- **Named, reorderable desktop collections** coordinated across every connected monitor, with optional automatic native desktop management and **Restore**.
-- **Collection-aware app switcher** (`Option+Tab` on macOS, `Meta+Tab` on Linux) with active and neighboring collection rows, independent Quick Access (`separate`, `merged`, `hidden`), Search Only apps, blocklists, diacritic-folded ranked search, and placement indicators.
-- **Window per Collection** and exact app/profile identity matching.
-- **Collection-aware link routing** for Web (`http`/`https`), VS Code/VSCodium/Cursor, and allowlisted `desktop-collections://` links with incoming URL sanitization.
-- **Local-only privacy**: salted/fingerprinted usage statistics for optional adaptive icon sizing, zero network services. See [Privacy](PRIVACY.md).
+## Install
 
-## Repository Layout
+For **macOS** 13 or newer on Apple silicon and **Linux** with KDE Plasma 6 on Wayland:
 
-- [`macos/`](macos/) — Native macOS app, logic tests, resources, build/quality scripts, and macOS docs.
-- [`linux/`](linux/) — Pure-Rust + standalone GPUI implementation for KDE Plasma Wayland (native Wayland/KWin & D-Bus), unit tests, installer (`linux/setup.py`), packaging/quality scripts, and Linux docs.
-- [`shared/`](shared/) — Shared behavioral specifications ([`shared/specs/`](shared/specs/)), language-neutral test fixtures ([`shared/fixtures/`](shared/fixtures/)), and shared brand icon ([`shared/assets/icon.svg`](shared/assets/icon.svg)).
-- [`scripts/`](scripts/) — Cross-platform repo validation, SemVer bumping/checking, and release-notes generation.
-- [`docs/`](docs/) — Cross-platform [Architecture](docs/architecture.md), [Development](docs/development.md), and [Releasing](docs/releasing.md) guides.
+```sh
+curl -fsSL https://raw.githubusercontent.com/Konermann/desktop_collections/main/install.sh | sh
+```
 
-## Start Here
+Or with Homebrew on macOS:
 
-- [Architecture overview](docs/architecture.md)
-- [Development & testing guide](docs/development.md)
-- [Contributing & branch workflow](CONTRIBUTING.md)
-- [Versioning & release process](docs/releasing.md)
-- [Privacy](PRIVACY.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+```sh
+brew tap konermann/desktop-collections https://github.com/Konermann/desktop_collections && brew install --cask konermann/desktop-collections/desktop-collections
+```
 
-Desktop Collections is available under the [MIT License](LICENSE), Copyright (c) 2026 Henning Konermann.
+The app guides you through the setup. Then press <kbd>Option</kbd> <kbd>Tab</kbd>, or <kbd>Meta</kbd> <kbd>Tab</kbd> on Linux.
+
+## What it does
+
+Robin works part time as a developer, studies, and has a life outside of both. In Desktop Collections, that is three **collections**: Work, Study and Personal.
+
+### Switch the project, not twelve windows
+
+Robin picks Study on the monitor. Both displays change together, and nothing has to be closed.
+
+<img src="docs/images/displays.jpg" alt="Left: a laptop and a monitor show the Work desktops while Study is selected in the switcher. Right: both show the Study desktops.">
+
+### See the apps that matter now
+
+The current collection is large, the others wait above and below. Apps used all the time sit in **Quick Access** at the top. Icons can grow with use.
+
+<img src="docs/images/switcher.jpg" alt="The switcher over a desktop with a browser and a chat: Quick Access at the top, Work in the middle, Personal and Study around it.">
+
+### Know where every window is
+
+| <img src="docs/images/tile-red.png" width="190" alt="VS Code in a red frame"> | <img src="docs/images/tile-green.png" width="190" alt="WhatsApp in a green frame"> | <img src="docs/images/tile-blue.png" width="190" alt="Notes in a blue frame"> |
+| :---: | :---: | :---: |
+| **Red: open elsewhere** | **Green: a guest** | **Blue: always at hand** |
+| VS Code belongs to Work, but its window is on a Study desktop. Choose it to go there. | WhatsApp belongs to Personal, but is open right here. | A running Quick Access app. A line shows its window in this collection. |
+
+### Find anything by typing
+
+A letter or two narrows it down. Results from other collections say where they take you.
+
+<p align="center"><img src="docs/images/search.jpg" width="520" alt="Typing fi shows Finder here, Firefox in Study and Safari in Personal."></p>
+
+### Open links in the right browser
+
+A link clicked in Work opens in the work browser, one clicked in Personal opens in the private one. VS Code links work the same way. You choose which kinds of links it handles.
+
+## Keys
+
+| Key | What happens |
+| --- | --- |
+| <kbd>Option</kbd> <kbd>Tab</kbd> · Linux: <kbd>Meta</kbd> <kbd>Tab</kbd> | Open the switcher. It stays open until you choose. |
+| <kbd>Tab</kbd> <kbd>←</kbd> <kbd>→</kbd> or <kbd>1</kbd> to <kbd>9</kbd> | Select an app |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Look into another collection |
+| Any letter | Search |
+| <kbd>Return</kbd> or a click | Go there |
+| <kbd>Esc</kbd> | Stay where you are |
+
+More shortcuts jump straight to a collection. You can change all of them in the settings.
+
+## Features
+
+| | macOS | Linux |
+| --- | :---: | :---: |
+| Collections that switch the desktops of all displays | ✅ | ✅ |
+| Desktops created and removed along with your collections | ✅ | ✅ |
+| Quick Access, Search Only and hidden apps | ✅ | ✅ |
+| Search across all collections | ✅ | ✅ |
+| Colors for windows on another desktop | ✅ | ✅ |
+| A separate window per collection, for browsers and file managers | ✅ | ✅ |
+| Web, VS Code and app links that follow the collection | ✅ | ✅ |
+| Icon sizes that follow use or the free space | ✅ | ✅ |
+| Automatic updates, off by default | ✅ | ✅ |
+| Move a window to its own desktop from the switcher | macOS does not allow it | ✅ |
+
+## How it compares
+
+| | Desktop Collections | Command+Tab | [AltTab](https://alt-tab.app) | [Contexts](https://contexts.co) | [Witch](https://manytricks.com/witch) |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Groups apps by project | ✅ | no | no | no | no |
+| Switches the desktops of all displays | ✅ | no | no | no | no |
+| Links follow the project | ✅ | no | no | no | no |
+| Shows where a window is | ✅ | no | ✅ | ✅ | ✅ |
+| Search by typing | ✅ | no | Pro | ✅ | ✅ |
+| Window previews | no | no | ✅ | no | ✅ |
+| Close or quit apps | no | ✅ | ✅ | ✅ | ✅ |
+| Runs on | macOS, KDE Plasma | macOS | macOS | macOS | macOS |
+| Price | free, MIT | part of macOS | free, GPL · Pro $9.99 | $9.99 | $14 |
+
+<sub>From the product pages in December 2026. "No" means that the page does not mention it. The Task Switcher of KDE Plasma can filter windows by desktop, activity and display.</sub>
+
+If you mostly want live window previews, AltTab is a great choice.
+
+## Benchmarks
+
+<!-- benchmarks:start -->
+<!-- benchmarks:end -->
+
+Measure your own computer with `python3 scripts/update_benchmarks.py`. It runs the real switcher, stores the numbers in [`benchmarks/results.json`](benchmarks/results.json) and writes this table from them.
+
+## Private by design
+
+No account, no analytics, no ads. Your collections and statistics stay on your computer, and the app goes online only to look for updates, if you want that. [What is stored and why](PRIVACY.md)
+
+## Find your way
+
+For people and coding agents alike:
+
+| You want to | Read |
+| --- | --- |
+| set up and use the app | [macOS guide](macos/docs/user-guide.md) · [Linux guide](linux/docs/linux.md) |
+| understand the code | [macOS architecture](macos/docs/architecture.md) · [Linux guide](linux/docs/linux.md) |
+| know the exact rules both apps follow | [Specifications](shared/specs/) and their [test cases](shared/fixtures/) |
+| change something | [Contributing](CONTRIBUTING.md) · [rules for agents](AGENTS.md) |
+| see what changed | [macOS changelog](macos/CHANGELOG.md) · [Linux changelog](linux/CHANGELOG.md) |
+| publish a release | [Releasing](docs/releasing.md) |
+| report a security problem | [Security](SECURITY.md) |
+
+[MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · The pictures show the real switcher on a drawn desktop. App names and icons belong to their owners.

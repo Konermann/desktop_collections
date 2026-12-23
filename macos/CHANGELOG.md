@@ -1,17 +1,49 @@
-# Changelog — macOS
+# Changelog of the macOS app
 
-All notable changes to Desktop Collections for macOS are documented in this file.
-
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this platform uses independent [Semantic Versioning](https://semver.org/spec/v2.0.0.html) released under `macos-vX.Y.Z` tags.
+What changed for users, newest first. Versions follow [Semantic Versioning](https://semver.org/) and are tagged `macos-vX.Y.Z`. The Linux app has [its own versions](../linux/CHANGELOG.md).
 
 ## [Unreleased]
 
+### Added
+
+- Install with one line in the Terminal or with Homebrew. The app now belongs in the Applications folder.
+- Automatic updates. They are off until you turn them on.
+- Letters also search while Option is still held after Option+Tab.
+- **Factory Reset** also deletes the log and shows the welcome window again.
+
+### Changed
+
+- The switcher opens and changes collections almost twice as fast.
+- Titles are centered, and each tile names its desktop in a short form. Connection lines run behind the icons, and names stay readable over bright windows.
+- An app found in another collection shows where it is, for example "Switch to Study", instead of looking misplaced.
+- Activity counts only apps that you opened with Desktop Collections, by days of your time zone.
+- There is a single log file, in `~/Library/Logs/Desktop Collections`. It contains no links or window titles.
+- **Reset Settings** keeps your choice for VS Code links.
+- Settings have titled groups, and the welcome window is clearer.
+
+### Fixed
+
+- Collection shortcuts work right after you allow Accessibility, without a restart of the app.
+- If one display belongs to a desktop above 20, for which macOS has no shortcut, the other displays still switch, and the app names the desktop that did not.
+- Fullscreen windows stay in their collection, and the switcher goes straight to them.
+- Changing one setting no longer overwrites other settings with old values.
+- Web links that contain a user name or encoded line breaks open. A slow browser gets a link only once, and a failed desktop switch no longer loses it.
+- Shortcuts keep working if you leave the settings while recording one.
+- Mission Control closes again if adding or removing a desktop fails.
+- The app saves everything when it is stopped and stays in the background when it restarts.
+- Safari and other apps behind a link in the file system no longer look like an alias.
+
+### Security
+
+- Links that read files or run scripts (`file`, `javascript`, `data`, `blob`) are always refused, and so are links to extensions of all editors based on VS Code.
+- Damaged settings are never overwritten without a copy.
+
 ## [0.1.0] - 2026-12-13
 
-### Added
-- Named, reorderable desktop collections coordinating native macOS Spaces across displays via Mission Control shortcuts.
-- Option+Tab collection-aware app switcher with active and neighboring collection rows, Quick Access modes (`separate`, `merged`, `hidden`), Search Only apps, blocklists, ranked diacritic-folded search, and unexpected placement indicators.
-- Exact app and Parall variant identity matching plus Window per Collection multi-window creation.
-- Collection-aware routing for Web (`http`/`https`), VS Code/VSCodium/Cursor, and allowlisted `desktop-collections://` application links with incoming URL sanitization.
-- Local-only salted usage statistics with adaptive icon sizing and full reset/opt-out controls.
-- Menu-bar lifecycle, onboarding guide, Spaces diagnostics, and Developer ID signed/notarized arm64 release packaging.
+The first version.
+
+- Collections: named groups of desktops across all displays, with shortcuts to switch between them.
+- A switcher for the apps of the current collection and its neighbors, with search, Quick Access, Search Only and hidden apps, and colors for windows that are in the wrong place.
+- A separate window for each collection, and separate handling of app copies made with Parall.
+- Links open in the browser or editor of the current collection.
+- Activity counts that stay on the Mac and can size the icons.

@@ -24,11 +24,8 @@ PLATFORMS = {
 
 
 def time(metrics, identifier):
-    for metric in metrics:
-        if metric["id"] == identifier:
-            value = metric["median_ms"]
-            return f"{value:.0f} ms" if value >= 10 else f"{value:.1f} ms"
-    return "–"
+    value = next(metric["median_ms"] for metric in metrics if metric["id"] == identifier)
+    return f"{value:.0f} ms" if value >= 10 else f"{value:.1f} ms"
 
 
 def table(results):

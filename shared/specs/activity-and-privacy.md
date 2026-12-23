@@ -1,11 +1,8 @@
-# Behavioral Spec: Local Activity and Privacy
+# Activity
 
-## Local-Only Guarantee
-- Desktop Collections has no accounts, network telemetry, analytics, or remote services.
-- All settings and usage statistics stay strictly on the local machine under owner-only permissions.
-
-## Usage Tracking & Adaptive Sizing
-- Activations increment bounded per-app counters (capped below 1000 per app, bounded total tracked apps) and record per-day activity counts for a 7-day rolling summary.
-- Stored app identifiers in usage files are salted and hashed/fingerprinted so raw app paths and bundle/desktop IDs are not persisted in plaintext usage logs.
-- Adaptive icon sizing maps normalized usage counts linearly within the configured `usageMin`..`usageMax` multiplier bounds and `iconMin`..`iconMax` pixel bounds, returning `1.0` when there is no tracked usage.
-- Users can disable tracking, remove a single app's history, or clear all usage data at any time.
+- An app is counted each time Desktop Collections brings it to the front or starts it. Other ways to open an app are not counted.
+- For each app the count and the time of the last use are kept, plus one total per day for the last 30 days in local time.
+- Apps are stored under a SHA-256 fingerprint of their identifier or path. The macOS app also stores the display name, because it lists apps that are no longer installed.
+- Only the user can read the file. It is never sent anywhere.
+- Counting can be turned off. Single apps and all counts can be deleted.
+- If icons follow use, the most used app gets the largest size of the chosen range. An app that was never counted gets the normal size as long as there are no counts at all.

@@ -126,6 +126,16 @@
       ]
     },
     {
+      "name": "reject_extension_payload_of_another_vscode_based_editor",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=vscode-insiders%3A%2F%2Fpublisher.extension%2Frun",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "vscode-insiders"
+      ]
+    },
+    {
       "name": "reject_file_payload_even_if_declared",
       "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
       "query": "?url=file%3A%2F%2F%2Ftmp%2Ftest",

@@ -1,31 +1,46 @@
-# Contributing to Desktop Collections
+# Contributing
 
-## Branching & Pull Request Workflow
-- **`main`** is the stable, releasable branch — **only complete version releases** are merged into `main`.
-- **`dev`** is the integration branch for completed development work.
-- Do active development on platform-scoped branches created from `dev` (`dev-mac-gemini` for macOS features, `dev-linux-gemini` for Linux/KDE features, or descriptive branches from `dev`). Once work is finished and verified, merge it into `dev`.
-- Merge `dev` into `main` only when preparing a complete, versioned release (with updated `VERSION` and `CHANGELOG.md`) after required GitHub Actions checks pass (`Repository CI`, plus `macOS CI` and/or `Linux CI` depending on changed paths).
-- Never bypass failing quality gates or force-push `main` or `dev`.
+Bug reports, ideas and pull requests are welcome. For anything larger than a fix, open an issue first, so that nobody works for nothing.
 
-## Monorepo Boundaries
-- Keep macOS implementation, build scripts, tests, resources, and docs inside `macos/`.
-- Keep Linux implementation, build scripts, tests, packaging, and docs inside `linux/`.
-- Keep shared behavioral specifications, language-neutral test fixtures, and brand assets inside `shared/`. Do not introduce unnecessary cross-platform runtime abstractions.
-- Read the root [`AGENTS.md`](AGENTS.md) and the platform-specific `macos/AGENTS.md` or `linux/AGENTS.md` before making structural changes.
+## How a change gets in
 
-## Local Checks Before Opening a Pull Request
-1. Run repo-wide checks:
-   ```sh
-   sh scripts/check_sensitive_data.sh
-   python3 scripts/check_versions.py --platform all
-   python3 scripts/validate_shared_fixtures.py
-   git diff --check
-   ```
-2. Run the quality gate for every platform you touched:
-   - macOS: `sh macos/scripts/check_quality.sh` (set `DESKTOP_COLLECTIONS_ALLOW_ADHOC=1` only if ad-hoc signing is intentional)
-   - Linux: `bash linux/scripts/check_quality.sh`
-3. Record user-visible changes under `## [Unreleased]` in `macos/CHANGELOG.md` and/or `linux/CHANGELOG.md`.
+1. Create a branch from `dev`.
+2. Read [`AGENTS.md`](AGENTS.md). It has a map of the repository and the few rules, for people as well as for coding agents.
+3. Make the change and add a test that fails without it.
+4. Describe what users will notice under `## [Unreleased]` in the changelog of the platform.
+5. Run the checks and open a pull request into `dev`.
 
-## Security & Privacy
-- Never commit secrets, certificates, signing keys, `.dmg` images, local `settings.json` / usage files, personal home paths, or email addresses.
-- Keep user configuration migrations backward-compatible and non-destructive.
+```sh
+sh scripts/check_repository.sh        # always
+sh macos/scripts/check_quality.sh     # if you touched macos/ or shared/
+bash linux/scripts/check_quality.sh   # if you touched linux/ or shared/
+```
+
+GitHub runs the same checks. `main` only receives finished [releases](docs/releasing.md).
+
+## macOS
+
+You need a Mac with Apple silicon and the command line tools from Apple (`xcode-select --install`). Create a free signing certificate once:
+
+```sh
+sh macos/scripts/create_signing_certificate.sh
+```
+
+macOS ties the Accessibility permission to this certificate. Without it, you would have to allow the app again after every build. To use a different certificate, write its name into the file `macos/.desktop-collections-codesign-identity`, which Git ignores.
+
+```sh
+sh macos/scripts/run_logic_tests.sh   # unit tests
+sh install.sh --from-source           # build, install into Applications and start
+```
+
+[How the macOS app works](macos/docs/architecture.md)
+
+## Linux
+
+Building, testing and running the app safely next to your own desktop is described in the [Linux guide](linux/docs/linux.md).
+
+## Good to know
+
+- Pictures in the README come from the real switcher code. If you change how it looks, run `sh macos/scripts/generate_screenshots.sh` and commit the result.
+- If a change could affect speed, compare `python3 scripts/update_benchmarks.py` before and after.
+- Security problems: please use the [private way](SECURITY.md), not an issue.
