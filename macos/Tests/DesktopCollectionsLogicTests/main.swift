@@ -244,6 +244,7 @@ do {
     )
     try suite.run("switcher tile content stays inside the tile", testSwitcherTileContentStaysInsideTile)
     try suite.run("switcher tile shows a note that arrives later", testSwitcherTileShowsNoteThatArrivesLater)
+    try suite.run("switcher tile shows the icon of its app", testSwitcherTileShowsTheIconOfItsApp)
     try suite.run("damaged settings without backup are never replaced", testDamagedSettingsWithoutBackupAreNeverReplaced)
     try suite.run("unknown choices keep the collections", testUnknownChoicesFromNewerVersionsKeepTheCollections)
     try suite.run("collection shortcuts let other keys pass", testCollectionShortcutsLetOtherKeysPass)

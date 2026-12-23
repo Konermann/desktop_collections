@@ -39,11 +39,15 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
 
     private let selectionLayer = CALayer()
     private let accentLayer = CALayer()
-    private let imageView = NSImageView()
+    /// Not an image view, because that prepares a placeholder for every new icon, which used to be
+    /// most of the time needed to open the switcher.
+    let imageLayer = CALayer()
     private let nameLabel = NSTextField(labelWithString: "")
     private let placementLabel = NSTextField(labelWithString: "")
     private let badgeLabel = SwitcherLabelField(labelWithString: "")
 
+    private var currentImage: NSImage?
+    private var imageLayerNeedsContents = true
     private var currentImageSize: CGFloat = 64
     private var currentAppearance: SwitcherRowAppearance?
     private var currentName = ""
@@ -116,12 +120,10 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         selectionLayer.isHidden = true
         accentLayer.cornerRadius = 12
         accentLayer.isHidden = true
+        imageLayer.contentsGravity = .resizeAspect
         layer?.addSublayer(selectionLayer)
         layer?.addSublayer(accentLayer)
-
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.translatesAutoresizingMaskIntoConstraints = true
-        addSubview(imageView)
+        layer?.addSublayer(imageLayer)
 
         nameLabel.textColor = .labelColor
         nameLabel.alignment = .center
@@ -172,15 +174,17 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             currentTileAlpha = config.tileAlpha
             alphaValue = config.tileAlpha
         }
-        if currentImageAlpha != config.imageAlpha {
-            currentImageAlpha = config.imageAlpha
-            imageView.alphaValue = config.imageAlpha
-        }
-        if imageView.image !== config.image {
-            imageView.image = config.image
-        }
 
         var layoutChanged = false
+        if currentImageAlpha != config.imageAlpha {
+            currentImageAlpha = config.imageAlpha
+            layoutChanged = true
+        }
+        if currentImage !== config.image {
+            currentImage = config.image
+            imageLayerNeedsContents = true
+            layoutChanged = true
+        }
         if currentImageSize != config.imageSize {
             currentImageSize = config.imageSize
             layoutChanged = true
@@ -271,13 +275,6 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         lastLayoutBounds = bounds
         needsChildLayout = false
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let highlightFrame = bounds.insetBy(dx: 3, dy: 3)
-        selectionLayer.frame = highlightFrame
-        accentLayer.frame = highlightFrame
-        CATransaction.commit()
-
         let spacing = appearance.contentSpacing
         let nameLineHeight = ceil(appearance.appNameFont.ascender - appearance.appNameFont.descender + 2)
         let placementFont = placementLabel.font ?? NSFont.systemFont(ofSize: appearance.placementFontSize)
@@ -291,8 +288,14 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         )
         var y = floor((bounds.height - imageSize - textHeight) / 2)
 
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let highlightFrame = bounds.insetBy(dx: 3, dy: 3)
+        selectionLayer.frame = highlightFrame
+        accentLayer.frame = highlightFrame
         let imageX = floor((bounds.width - imageSize) / 2)
-        imageView.frame = NSRect(x: imageX, y: y, width: imageSize, height: imageSize)
+        showImage(in: NSRect(x: imageX, y: y, width: imageSize, height: imageSize))
+        CATransaction.commit()
         y += imageSize + spacing
 
         let nameWidth = min(bounds.width - 4, appearance.appNameLabelWidth)
@@ -317,9 +320,44 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
     }
 
+    private func showImage(in frame: NSRect) {
+        let scale = window?.backingScaleFactor ?? 2
+        if imageLayer.frame.size != frame.size || imageLayer.contentsScale != scale {
+            imageLayerNeedsContents = true
+        }
+        imageLayer.frame = frame
+        imageLayer.contentsScale = scale
+        imageLayer.opacity = Float(currentImageAlpha)
+        guard imageLayerNeedsContents else {
+            return
+        }
+        imageLayerNeedsContents = false
+        // Icons can look different in dark mode.
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            var proposedRect = NSRect(origin: .zero, size: frame.size)
+            imageLayer.contents = currentImage?.cgImage(
+                forProposedRect: &proposedRect,
+                context: nil,
+                hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: scale))]
+            )
+        }
+    }
+
+    private func reloadImage() {
+        imageLayerNeedsContents = true
+        needsChildLayout = true
+        needsLayout = true
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        reloadImage()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateHighlightLayers()
+        reloadImage()
     }
 
     override func updateTrackingAreas() {

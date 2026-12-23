@@ -17,11 +17,9 @@ func testSwitcherTileContentStaysInsideTile() throws {
                         "\(type(of: view)) should stay inside the tile: \(context)"
                     )
                 }
-                let image = try require(
-                    tile.subviews.compactMap { $0 as? NSImageView }.first,
-                    "tile should contain an image view"
-                )
-                try expect(image.frame.height > 12, "the icon should stay recognizable: \(context)")
+                let icon = tile.imageLayer.frame
+                try expect(tile.bounds.contains(icon), "the icon should stay inside the tile: \(context)")
+                try expect(icon.height > 12, "the icon should stay recognizable: \(context)")
             }
         }
     }
@@ -40,6 +38,31 @@ func testSwitcherTileShowsNoteThatArrivesLater() throws {
     )
 }
 
+func testSwitcherTileShowsTheIconOfItsApp() throws {
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
+    let tile = makeTile(appearance: appearance, iconScale: 1, note: "")
+    try expect(tile.imageLayer.contents == nil, "a tile without an icon should stay empty")
+
+    var pictures: [ObjectIdentifier] = []
+    for color in [NSColor.red, .blue] {
+        let icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            color.setFill()
+            rect.fill()
+            return true
+        }
+        // Tiles are reused for other apps.
+        tile.configure(tileConfiguration(appearance: appearance, iconScale: 1, note: "", image: icon))
+        tile.applyLayoutIfNeeded()
+        let picture = try require(tile.imageLayer.contents as AnyObject?, "expected a picture") as! CGImage
+        try expect(
+            CGFloat(picture.width) == tile.imageLayer.frame.width * tile.imageLayer.contentsScale,
+            "the icon should be drawn for the resolution of the display"
+        )
+        pictures.append(ObjectIdentifier(picture))
+    }
+    try expect(pictures[0] != pictures[1], "a reused tile should show the icon of its new app")
+}
+
 private func makeTile(
     appearance: SwitcherRowAppearance,
     iconScale: CGFloat,
@@ -54,11 +77,12 @@ private func makeTile(
 private func tileConfiguration(
     appearance: SwitcherRowAppearance,
     iconScale: CGFloat,
-    note: String
+    note: String,
+    image: NSImage? = nil
 ) -> SwitcherIconTileConfiguration {
     SwitcherIconTileConfiguration(
         name: "Browser",
-        image: nil,
+        image: image,
         imageAlpha: 1,
         imageSize: appearance.imageSize * iconScale,
         placementNote: note,
