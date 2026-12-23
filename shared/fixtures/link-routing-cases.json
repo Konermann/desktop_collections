@@ -147,6 +147,47 @@
       ]
     },
     {
+      "name": "reject_extension_payload_of_an_editor_variant",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=windsurf-next%3A%2F%2Fpublisher.extension%2Frun",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "windsurf-next"
+      ]
+    },
+    {
+      "name": "reject_file_payload_without_sanitizing",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=file%3A%2F%2F%2Ftmp%2Ftest",
+      "sanitize": false,
+      "expectValid": false,
+      "declaredSchemes": [
+        "file",
+        "https"
+      ]
+    },
+    {
+      "name": "reject_script_payload_without_sanitizing",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=javascript%3Aalert(1)",
+      "sanitize": false,
+      "expectValid": false,
+      "declaredSchemes": [
+        "https"
+      ]
+    },
+    {
+      "name": "valid_undeclared_payload_without_sanitizing",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=my-app%3A%2F%2Fopen",
+      "sanitize": false,
+      "expectValid": true,
+      "declaredSchemes": [
+        "https"
+      ]
+    },
+    {
       "name": "reject_payload_that_cannot_be_decoded",
       "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
       "query": "?url=my-app%3A%2F%2Fx%3Fq%3D%250A%25FF",

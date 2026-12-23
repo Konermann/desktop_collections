@@ -13,9 +13,7 @@ const ROUTE_SCHEME: &str = "desktop-collections";
 /// Editors that share links with each other.
 const EDITOR_SCHEMES: [&str; 3] = ["vscode", "vscodium", "cursor"];
 /// Other editors based on VS Code. Their links can reach extensions in the same way.
-const OTHER_EDITOR_SCHEMES: [&str; 9] = [
-    "vscode-insiders",
-    "vscodium-insiders",
+const OTHER_EDITOR_SCHEMES: [&str; 7] = [
     "code-oss",
     "antigravity",
     "kiro",
@@ -182,15 +180,23 @@ fn safe_editor_url(raw: &str, url: &Url) -> bool {
     }
 }
 
+/// Whether links with this scheme can reach extensions of an editor based on VS Code. This includes
+/// variants such as `vscode-insiders`.
+fn is_editor_scheme(scheme: &str) -> bool {
+    EDITOR_SCHEMES
+        .iter()
+        .chain(&OTHER_EDITOR_SCHEMES)
+        .filter_map(|editor| scheme.strip_prefix(editor))
+        .any(|variant| variant.is_empty() || variant.starts_with('-'))
+}
+
 /// Whether an application link may hand this address to an application with these URL schemes.
 fn safe_payload(raw: &str, url: &Url, declared_schemes: &[String]) -> bool {
     let scheme = url.scheme();
-    let editor = EDITOR_SCHEMES.contains(&scheme) || OTHER_EDITOR_SCHEMES.contains(&scheme);
-    !BLOCKED_PAYLOAD_SCHEMES.contains(&scheme)
-        && declared_schemes
-            .iter()
-            .any(|declared| declared.eq_ignore_ascii_case(scheme))
-        && (!editor || safe_editor_url(raw, url))
+    declared_schemes
+        .iter()
+        .any(|declared| declared.eq_ignore_ascii_case(scheme))
+        && (!is_editor_scheme(scheme) || safe_editor_url(raw, url))
 }
 
 fn browser_family(app: &Application) -> &'static str {
@@ -315,8 +321,8 @@ fn explicit_route(raw: &str, url: &Url, preferences: &Preferences, inventory: &I
         };
     }
     if let Some((raw, target)) = &payload
-        && preferences.sanitize
-        && !safe_payload(raw, target, &app.schemes)
+        && (BLOCKED_PAYLOAD_SCHEMES.contains(&target.scheme())
+            || (preferences.sanitize && !safe_payload(raw, target, &app.schemes)))
     {
         return Link {
             error: "This application cannot open the address in the link.".to_string(),

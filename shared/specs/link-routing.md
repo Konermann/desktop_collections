@@ -29,6 +29,6 @@ A link is data. It is never run as a command and never becomes a program, an opt
 **With sanitizing on** (the default), these are refused as well:
 
 - an address in `url=` whose scheme the target app has not declared,
-- editor links other than files without `..`, one setting, or a folder on a server through `ssh-remote+<server>`. This applies to all editors based on VS Code and keeps links away from extensions, which can do anything.
+- editor links other than files without `..`, one setting, or a folder on a server through `ssh-remote+<server>`. This applies to all editors based on VS Code and their variants, such as `vscode-insiders`, and keeps links away from extensions, which can do anything.
 
 The [test cases](../fixtures/link-routing-cases.json) cover each rule.

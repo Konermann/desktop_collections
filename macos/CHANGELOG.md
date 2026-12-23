@@ -37,7 +37,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Security
 
-- Links that read files or run scripts (`file`, `javascript`, `data`, `blob`) are always refused, and so are links to extensions of all editors based on VS Code.
+- Links that read files or run scripts (`file`, `javascript`, `data`, `blob`) are always refused. The check for editor links covers all editors based on VS Code.
 - Damaged settings are never overwritten without a copy.
 
 ## [0.1.0] - 2026-12-13

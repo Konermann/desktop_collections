@@ -151,7 +151,7 @@ enum IncomingLinkPolicy {
         guard declaredSchemes.contains(where: { $0.lowercased() == scheme }) else {
             throw IncomingLinkError.unsafePayload
         }
-        if CodeEditorURLScheme.editorSchemes.contains(scheme) {
+        if CodeEditorURLScheme.isEditorScheme(scheme) {
             try validateEditorTarget(payloadURL)
         }
     }
@@ -319,10 +319,15 @@ enum IncomingLinkPolicy {
 
 enum CodeEditorURLScheme {
     static let supportedSchemes = ["vscode", "vscodium", "cursor"]
-    /// Every known editor that understands VS Code links.
-    static let editorSchemes = Set(supportedSchemes + [
-        "vscode-insiders", "vscodium-insiders", "code-oss", "antigravity", "kiro", "positron", "trae", "void", "windsurf"
-    ])
+    /// Editors based on VS Code. Their links can reach extensions in the same way.
+    private static let editorSchemes = supportedSchemes + [
+        "code-oss", "antigravity", "kiro", "positron", "trae", "void", "windsurf"
+    ]
+
+    /// Includes variants such as `vscode-insiders`.
+    static func isEditorScheme(_ scheme: String) -> Bool {
+        editorSchemes.contains { scheme == $0 || scheme.hasPrefix("\($0)-") }
+    }
 
     static func preferredDeclaredScheme(in schemes: Set<String>) -> String? {
         let normalized = Set(schemes.map { $0.lowercased() })

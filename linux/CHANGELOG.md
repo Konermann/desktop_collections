@@ -23,6 +23,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Fixed
 
 - With the keyboard, *Remove collection* asks before it removes one. Collections can be selected and renamed, and the focus stays in place when you change the page.
+- Keys that you change in the KDE settings stay after a restart.
 - The switcher opens while a link is still waiting for the browser to start.
 - Settings that you change quickly one after the other are all applied.
 - Web links with characters that join others, as in Persian, open.
@@ -31,7 +32,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Security
 
-- Links that read files or run scripts (`file`, `javascript`, `data`, `blob`) are always refused, and so are links to extensions of all editors based on VS Code.
+- Links that read files or run scripts (`file`, `javascript`, `data`, `blob`) are always refused. The check for editor links covers all editors based on VS Code.
 - Every release contains the licenses of all its parts.
 
 ## [0.1.0] - 2026-12-13
