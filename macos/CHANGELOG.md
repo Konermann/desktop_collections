@@ -4,6 +4,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - Install with one line in the Terminal or with Homebrew. The app now belongs in the Applications folder.

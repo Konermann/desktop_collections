@@ -113,6 +113,14 @@ If you mostly want live window previews, AltTab is a great choice.
 ## Benchmarks
 
 <!-- benchmarks:start -->
+| Action | macOS |
+| --- | ---: |
+| Open the switcher | 16 ms |
+| Select the next app | 2.5 ms |
+| Show the next collection | 19 ms |
+| Type a search letter | 13 ms |
+
+<sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.2.0: Apple M4 Pro, macOS 26.6.</sub>
 <!-- benchmarks:end -->
 
 Measure your own computer with `python3 scripts/update_benchmarks.py`. It runs the real switcher, stores the numbers in [`benchmarks/results.json`](benchmarks/results.json) and writes this table from them.
@@ -127,8 +135,8 @@ For people and coding agents alike:
 
 | You want to | Read |
 | --- | --- |
-| set up and use the app | [macOS guide](macos/docs/user-guide.md) · [Linux guide](linux/docs/linux.md) |
-| understand the code | [macOS architecture](macos/docs/architecture.md) · [Linux guide](linux/docs/linux.md) |
+| set up and use the app | [macOS guide](macos/docs/user-guide.md) · [Linux guide](linux/docs/user-guide.md) |
+| understand the code | [macOS architecture](macos/docs/architecture.md) · [Linux architecture](linux/docs/architecture.md) |
 | know the exact rules both apps follow | [Specifications](shared/specs/) and their [test cases](shared/fixtures/) |
 | change something | [Contributing](CONTRIBUTING.md) · [rules for agents](AGENTS.md) |
 | see what changed | [macOS changelog](macos/CHANGELOG.md) · [Linux changelog](linux/CHANGELOG.md) |

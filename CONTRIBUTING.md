@@ -37,7 +37,7 @@ sh install.sh --from-source           # build, install into Applications and sta
 
 ## Linux
 
-Building, testing and running the app safely next to your own desktop is described in the [Linux guide](linux/docs/linux.md).
+How to build the app and try it without touching your own desktop is described under [Build and test](linux/docs/architecture.md#build-and-test).
 
 ## Good to know
 
