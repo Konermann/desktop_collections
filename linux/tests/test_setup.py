@@ -487,6 +487,8 @@ class UpdateTest(SetupTest):
             self.assertIn(line, timer)
         name = "desktop-collections-update.timer"
         self.assertEqual(self.log("systemctl.log"), ["--user daemon-reload", f"--user enable --now {name}"])
+        self.run_setup("install", self.build)
+        self.assertEqual(self.log("systemctl.log"), ["--user daemon-reload"])
         self.run_setup("updates", "off")
         self.assertEqual(
             self.log("systemctl.log"),

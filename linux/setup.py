@@ -338,6 +338,8 @@ def install(program, restart=None, settings=False):
     files[MENU] = menu_file()
     can_restart = restart and os.environ.get("WAYLAND_DISPLAY")
     write_files(files, before=quit_app if can_restart else None)
+    if TIMER in files:
+        systemctl("daemon-reload")
     OLD_LINKS.unlink(missing_ok=True)
     AVAILABLE.unlink(missing_ok=True)
     remove_old_programs()
