@@ -49,7 +49,7 @@ The current collection is large, the others wait above and below. Apps used all 
 
 ### Know where every window is
 
-| <img src="docs/images/tile-red.png" width="190" alt="VS Code in a red frame"> | <img src="docs/images/tile-green.png" width="190" alt="WhatsApp in a green frame"> | <img src="docs/images/tile-blue.png" width="190" alt="Notes in a blue frame"> |
+| <img src="docs/images/tile-red.png" height="200" alt="VS Code in a red frame"> | <img src="docs/images/tile-green.png" height="200" alt="WhatsApp in a green frame"> | <img src="docs/images/tile-blue.png" height="200" alt="Notes in a blue frame"> |
 | :---: | :---: | :---: |
 | **Red: open elsewhere** | **Green: a guest** | **Blue: always at hand** |
 | VS Code belongs to Work, but its window is on a Study desktop. Choose it to go there. | WhatsApp belongs to Personal, but is open right here. | A running Quick Access app. A line shows its window in this collection. |

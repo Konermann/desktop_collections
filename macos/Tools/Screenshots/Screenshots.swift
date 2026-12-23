@@ -42,16 +42,12 @@ final class Screenshots {
         guard let tile = switcher.tileFrame(app: app, in: row) else {
             fatalError("\(app) is not visible in this row.")
         }
+        // Wide enough to show the panel around the tile, but none of its neighbors.
+        let margin = tile.height * 0.1
         let panel = panelFrame()
-        let side = max(tile.width, tile.height) * 1.12
-        let frame = NSRect(
-            x: panel.minX + tile.midX - side / 2,
-            y: panel.minY + tile.midY - side / 2,
-            width: side,
-            height: side
-        )
+        let frame = tile.offsetBy(dx: panel.minX, dy: panel.minY).insetBy(dx: -margin, dy: -margin)
         let image = screenImage(collection: .work, scale: scale).cropping(to: frame.scaled(by: scale))!
-        let canvas = SceneCanvas(size: NSSize(width: 240, height: 240), scale: 2)
+        let canvas = SceneCanvas(size: NSSize(width: 240 * frame.width / frame.height, height: 240), scale: 2)
         canvas.draw {
             withClip(canvas.bounds, radius: 26) { draw(image, in: canvas.bounds) }
         }
@@ -73,7 +69,7 @@ final class Screenshots {
         )
         let chosen = DesktopScene(display: .monitor, collection: .study, size: monitor, chosenApp: "Word").image(scale: 1)
         canvas.draw {
-            fill(canvas.bounds, from: NSColor(hex: 0x141a2b), to: NSColor(hex: 0x222a44), radius: 26)
+            fill(canvas.bounds, from: NSColor(hex: 0x141a2b), to: NSColor(hex: 0x222a44))
             drawDesk(monitor: choosing, laptop: desktop(.work), title: "Choose Study on one display", in: NSRect(x: 40, y: 34, width: 680, height: 560))
             drawDesk(monitor: chosen, laptop: desktop(.study), title: "Both displays switch", in: NSRect(x: 780, y: 34, width: 680, height: 560))
             symbol("arrow.right.circle.fill", center: NSPoint(x: 750, y: 236), size: 46, weight: .semibold, color: NSColor(hex: 0x4d8dff), badge: .white)
