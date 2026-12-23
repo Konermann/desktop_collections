@@ -13,7 +13,7 @@ final class OnboardingCoordinator: NSObject, NSWindowDelegate {
         },
         onOpenPrivacy: {
             guard let url = URL(
-                string: "https://github.com/Konermann/desktop-collections/blob/main/PRIVACY.md"
+                string: "https://github.com/\(UpdateFeed.repository)/blob/main/PRIVACY.md"
             ) else {
                 return
             }
@@ -104,7 +104,7 @@ private struct OnboardingView: View {
 
                     consentToggle(
                         title: "Enable Global Shortcuts and App Switching",
-                        detail: "Requests Accessibility access so shortcuts and the collection-aware app switcher work everywhere.",
+                        detail: "Asks macOS for the Accessibility permission, which the shortcuts and the switcher need.",
                         isOn: $model.choices.requestAccessibility
                     )
                     consentToggle(
@@ -114,23 +114,28 @@ private struct OnboardingView: View {
                     )
                     consentToggle(
                         title: "Route VS Code Links by Collection",
-                        detail: "Registers Desktop Collections for vscode:// links and forwards them to your chosen editor.",
+                        detail: "Opens vscode:// links in the editor that you chose for the current collection.",
                         isOn: $model.choices.routeCodeLinks
                     )
                     consentToggle(
                         title: "Store Local Activity Statistics",
-                        detail: "Stores bounded app-use counts on this Mac to improve app-switcher sizing. No telemetry is sent.",
+                        detail: "Counts on this Mac how often you open each app, to make its icon larger. Nothing is sent.",
                         isOn: $model.choices.storeUsageStatistics
+                    )
+                    consentToggle(
+                        title: "Install Updates Automatically",
+                        detail: "Looks for a new version on GitHub once a day. Without it, the app stays offline.",
+                        isOn: $model.choices.installUpdates
                     )
 
                     Divider()
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Privacy and compatibility")
                             .font(.headline)
-                        Text("Desktop Collections works locally and has no account, analytics, advertising, or remote service. It inspects displays, Spaces, running apps, and window metadata to provide its features.")
+                        Text("Desktop Collections works on this Mac only, without an account, analytics, or ads. To do its job, it reads your displays, Spaces, running apps, and window titles.")
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("Native-Space window movement is unavailable on recent macOS versions. The app reports a suggested destination instead.")
+                        Text("macOS does not let apps move windows to another Space. The switcher marks windows on an unexpected desktop instead.")
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -166,7 +171,7 @@ private struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Desktop Collections")
                     .font(.largeTitle.bold())
-                Text("Keep one coordinated desktop collection across all of your displays.")
+                Text("Group your desktops and switch all displays at once.")
                     .font(.title3)
                     .foregroundStyle(.secondary)
             }
@@ -175,9 +180,9 @@ private struct OnboardingView: View {
 
     private var missionControlSetup: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Required macOS shortcut setup")
+            Text("Let macOS switch to your desktops")
                 .font(.headline)
-            Text("Create the needed desktops first. Then open Keyboard Settings, choose Keyboard Shortcuts > Mission Control, and enable every Switch to Desktop entry. Use Control+1 through Control+0 for Desktops 1-10 and add Option for Desktops 11-20.")
+            Text("In Keyboard Settings, choose Keyboard Shortcuts > Mission Control and turn on every Switch to Desktop entry. An entry appears once its desktop exists. Use Control+1 to Control+0 for Desktops 1-10 and Control+Option+1 to Control+Option+0 for Desktops 11-20.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -201,6 +206,7 @@ private struct OnboardingView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.switch)
     }

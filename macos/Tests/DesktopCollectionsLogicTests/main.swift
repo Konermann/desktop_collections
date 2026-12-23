@@ -249,6 +249,11 @@ do {
     try suite.run("shared link fixtures", testSharedLinkFixtures)
     try suite.run("shared search fixtures", testSharedSearchFixtures)
     try suite.run("rejected parameter names are not repeated", testRejectedParameterNamesAreNotRepeated)
+    try suite.run("update feed offers the newest finished macOS release", testUpdateFeedOffersTheNewestFinishedRelease)
+    try suite.run("update feed accepts files of this repository only", testUpdateFeedAcceptsFilesOfThisRepositoryOnly)
+    try suite.run("update checksum must match", testUpdateChecksumMustMatch)
+    try suite.run("updates replace only the same app of the same signer", testUpdatesReplaceOnlyTheSameAppOfTheSameSigner)
+    try suite.run("automatic updates are off by default", testAutomaticUpdatesAreOffByDefault)
     suite.finish()
 } catch {
     fputs("\(error)\n", stderr)

@@ -19,6 +19,7 @@ final class AppCoordinator: NSObject {
     lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
+    lazy var updateController = UpdateController(app: self)
     lazy var sessionLifecycleController = SessionLifecycleController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
     lazy var spacesDiagnosticsController = SpacesDiagnosticsController(app: self)
@@ -118,7 +119,9 @@ final class AppCoordinator: NSObject {
         settings.onboardingVersion = OnboardingPolicy.currentVersion
         settings.codeLinkRoutingEnabled = choices.routeCodeLinks
         settings.switcherUsageTrackingEnabled = choices.storeUsageStatistics
+        settings.automaticUpdatesEnabled = choices.installUpdates ? true : nil
         saveSettings()
+        updateController.applySetting()
         onboardingCoordinator.dismiss()
         systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
         startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
@@ -149,6 +152,7 @@ final class AppCoordinator: NSObject {
         sessionLifecycleController.start()
         installApplicationActivationObserver()
         installScreenParametersObserver()
+        updateController.start()
         if requestAccessibility {
             SpaceSwitcher.requestAccessibilityPrompt()
         }

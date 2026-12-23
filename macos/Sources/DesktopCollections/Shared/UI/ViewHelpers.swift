@@ -204,11 +204,15 @@ func addSettingsGroup(
         return
     }
 
+    // A box with its own colors does not draw a title.
+    let titleLabel = copyableLabel(title)
+    titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+    contentStack.insertArrangedSubview(titleLabel, at: 0)
+    contentStack.setCustomSpacing(4, after: titleLabel)
+
     let box = NSBox()
     box.boxType = .custom
-    box.title = title
-    box.titlePosition = .atTop
-    box.titleFont = .systemFont(ofSize: 13, weight: .semibold)
+    box.titlePosition = .noTitle
     box.borderColor = .separatorColor
     box.cornerRadius = 6
     box.fillColor = NSColor.controlBackgroundColor.withAlphaComponent(0.35)

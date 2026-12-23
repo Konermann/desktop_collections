@@ -308,6 +308,7 @@ struct AppSettings: Codable {
     var monitorNames: [String: String]? = nil
     var desktopNames: [String: String]? = nil
     var automaticallyManageSpacesForCollections: Bool? = nil
+    var automaticUpdatesEnabled: Bool? = nil
 }
 
 /// `AppSettings` decodes through these. A choice that only a newer version knows is ignored,

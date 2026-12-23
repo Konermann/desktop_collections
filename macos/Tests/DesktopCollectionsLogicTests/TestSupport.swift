@@ -23,8 +23,8 @@ struct TestSuite {
     }
 }
 
-func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
-    guard condition() else {
+func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
+    guard try condition() else {
         throw TestFailure(description: message)
     }
 }

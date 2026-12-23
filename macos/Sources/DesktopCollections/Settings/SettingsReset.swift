@@ -22,6 +22,7 @@ enum SettingsReset {
         settings.linkRoutingUseAnyAssignedBrowserFallback = true
         settings.sanitizeIncomingAppLinks = true
         settings.automaticallyManageSpacesForCollections = true
+        settings.automaticUpdatesEnabled = nil
     }
 
     /// The welcome window asks for every permission again, so nothing is counted until then.

@@ -238,7 +238,6 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         }
 
         app.systemController.refreshStartAtLoginMenuItem()
-
         app.shortcutSettingsController.refreshShortcutFields()
         app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
         app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()

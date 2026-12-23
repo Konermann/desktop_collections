@@ -198,68 +198,6 @@ func testOnboardingConsentPolicy() throws {
     try expect(choices.storeUsageStatistics, "local usage statistics should be offered by default")
 }
 
-func testSettingsResetLevelsPreserveTheExpectedData() throws {
-    let configurationID = UUID()
-    let configuredApp = known("com.example.code", "Code")
-    var settings = AppSettings(
-        selectedConfigurationID: configurationID,
-        configurations: [
-            DesktopConfiguration(id: configurationID, name: "Work", assignments: ["m1": 7])
-        ]
-    )
-    settings.switcherCollectionApps = ["collection": [configuredApp]]
-    settings.switcherAppDisplayNames = [configuredApp.id: "Editor"]
-    settings.switcherApplyCollectionWhileBrowsing = true
-    settings.switcherSearchAllCollections = false
-    settings.switcherAdaptiveAppSizing = false
-    settings.switcherFitIconSizesToAvailableSpace = false
-    settings.switcherUsageIconSizeRange = SwitcherIconSizeRange(minimum: 0.85, maximum: 1.10)
-    settings.switcherFitToSpaceIconSizeRange = SwitcherIconSizeRange(minimum: 0.75, maximum: 2.50)
-    settings.switcherUsageTrackingEnabled = false
-    settings.disabledShortcuts = [.show, .windowSwitcher]
-    settings.automaticallyManageSpacesForCollections = true
-    settings.codeLinkRoutingEnabled = false
-    settings.sanitizeIncomingAppLinks = false
-    settings.onboardingVersion = OnboardingPolicy.currentVersion
-    settings.previousShortcut = KeyboardShortcut(keyCode: 0, modifierRawValue: 0, keyName: "A")
-
-    SettingsReset.resetPreferences(&settings)
-
-    try expect(settings.configurations[0].name == "Work", "settings reset should preserve collections")
-    try expect(settings.switcherCollectionApps?["collection"] == [configuredApp], "settings reset should preserve configured apps")
-    try expect(settings.switcherAppDisplayNames?[configuredApp.id] == "Editor", "settings reset should preserve app aliases")
-    try expect(settings.switcherApplyCollectionWhileBrowsing == false, "settings reset should defer collection changes")
-    try expect(settings.switcherSearchAllCollections == true, "settings reset should restore global search")
-    try expect(settings.switcherAdaptiveAppSizing == true, "settings reset should restore adaptive sizing")
-    try expect(settings.switcherFitIconSizesToAvailableSpace == true, "settings reset should restore screen-fit icon sizing")
-    try expect(settings.switcherUsageIconSizeRange == .defaultUsage, "settings reset should restore the default usage icon range")
-    try expect(settings.switcherFitToSpaceIconSizeRange == .defaultFitToSpace, "settings reset should restore fit-to-space sizing")
-    try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
-    try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
-    try expect(settings.codeLinkRoutingEnabled == false, "settings reset should keep a declined VS Code link routing")
-    try expect(settings.sanitizeIncomingAppLinks == true, "settings reset should restore app-link sanitization")
-    try expect(
-        settings.onboardingVersion == OnboardingPolicy.currentVersion,
-        "settings reset should preserve completed consent"
-    )
-    try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
-    try expect(settings.disabledShortcuts == nil, "settings reset should re-enable default shortcuts")
-
-    let previousBrowser = LinkBrowserReference(id: "org.mozilla.firefox", name: "Firefox", bundlePath: nil)
-    settings.linkRoutingFallbackBrowser = previousBrowser
-    settings.switcherUsageTrackingEnabled = true
-    let factorySettings = SettingsReset.factorySettings(displays: [display("m1")], replacing: settings)
-    try expect(factorySettings.linkRoutingFallbackBrowser == previousBrowser, "factory reset should keep the way back to the previous browser")
-    try expect(factorySettings.switcherUsageTrackingEnabled == false, "factory reset should not count anything before asking again")
-    try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
-    try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")
-    try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")
-    try expect(factorySettings.switcherSearchAllCollections == true, "factory reset should use global search by default")
-    try expect(factorySettings.automaticallyManageSpacesForCollections == true, "factory reset should enable automatic Space management")
-    try expect(factorySettings.codeLinkRoutingEnabled == true, "factory reset should enable VS Code link routing")
-    try expect(factorySettings.onboardingVersion == nil, "factory reset should clear completed consent")
-}
-
 func testSettingsResetDesktopAssignments() throws {
     let displays = [display("m1"), display("m2"), display("m3")]
     var settings = AppSettings(

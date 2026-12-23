@@ -159,6 +159,10 @@ final class SystemController: NSObject, NSMenuDelegate {
     }
 
     @objc func restartDesktopCollections(_ sender: Any?) {
+        restart()
+    }
+
+    func restart(arguments: [String] = []) {
         let bundleURL = Bundle.main.bundleURL.standardizedFileURL
         guard FileManager.default.fileExists(atPath: bundleURL.path) else {
             app.setStatus(
@@ -188,12 +192,13 @@ final class SystemController: NSObject, NSMenuDelegate {
                 sleep 0.05
                 attempts=$((attempts + 1))
             done
-            exec /usr/bin/open -n "$bundle"
+            shift 2
+            exec /usr/bin/open -n -g "$bundle" --args "$@"
             """,
             "desktop-collections-restart",
             String(ProcessInfo.processInfo.processIdentifier),
             bundleURL.path
-        ]
+        ] + arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -274,6 +279,7 @@ final class SystemController: NSObject, NSMenuDelegate {
         app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControls()
         app.linkRoutingSettingsController.refreshControls()
         app.usageStatisticsController.refreshControls()
+        app.updateController.applySetting()
         app.settingsWindowCoordinator.refreshSelectedSettingsTabControls()
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
         app.setStatus(factoryReset ? "Desktop Collections was restored to factory defaults." : "Settings restored to defaults.")
@@ -290,6 +296,12 @@ final class SystemController: NSObject, NSMenuDelegate {
             description: "Controls how Desktop Collections participates in your macOS session.",
             to: stack,
             content: addSystemSettings
+        )
+        addSettingsGroup(
+            title: "Updates",
+            description: "Desktop Collections contacts GitHub only if this is on or if you choose Check Now.",
+            to: stack,
+            content: app.updateController.addSettings
         )
         addSettingsGroup(
             title: "Desktop Collections",

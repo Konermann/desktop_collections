@@ -13,4 +13,5 @@ struct OnboardingChoices {
     var startAtLogin = true
     var routeCodeLinks = true
     var storeUsageStatistics = true
+    var installUpdates = false
 }
