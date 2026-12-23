@@ -8,6 +8,8 @@ on:
     paths:
       - "linux/**"
       - "shared/**"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - "scripts/validate_shared_fixtures.py"
@@ -17,6 +19,8 @@ on:
     paths:
       - "linux/**"
       - "shared/**"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - "scripts/validate_shared_fixtures.py"
@@ -33,13 +37,13 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Linux Fedora 45 pure-Rust lint, tests, release build, and packaging
+    name: Linux checks, tests, build, and package
     runs-on: ubuntu-latest
     timeout-minutes: 35
     container:
       image: registry.fedoraproject.org/fedora:45
     steps:
-      - name: Install Fedora pure-Rust and Wayland/Vulkan build dependencies
+      - name: Install the build tools and libraries
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             git \
@@ -62,10 +66,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure git safe directory
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Prepare Git and Cargo for the container
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "CARGO_HOME=$GITHUB_WORKSPACE/build/gpui-cargo" >> "$GITHUB_ENV"
 
-      - name: Cache Cargo registry and build target
+      - name: Reuse downloaded crates and the last build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -77,16 +83,13 @@ jobs:
           restore-keys: |
             linux-fedora45-rust-
 
-      - name: Run Linux quality gate
-        env:
-          CARGO_HOME: ${{ github.workspace }}/build/gpui-cargo
-          DC_CARGO_OFFLINE: "0"
+      - name: Run the Linux checks
         run: bash linux/scripts/check_quality.sh
 
-      - name: Verify reproducible Linux release archive packaging
+      - name: Pack the release archive
         run: bash linux/scripts/package_release.sh
 
-      - name: Upload Linux x86_64 build artifact
+      - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-x86_64-build
@@ -94,7 +97,7 @@ jobs:
           retention-days: 14
 
   security-audit:
-    name: Rust dependency security audit
+    name: Known security problems in Rust crates
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -103,16 +106,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Cache cargo-audit binary
+      - name: Reuse cargo-audit
         id: cache-audit
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-0.23.0
 
-      - name: Install pinned cargo-audit
+      - name: Install cargo-audit
         if: steps.cache-audit.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-audit --version 0.23.0
 
-      - name: Audit Linux Cargo.lock against RustSec
+      - name: Compare Cargo.lock with the RustSec database
         run: cargo audit --file linux/Cargo.lock

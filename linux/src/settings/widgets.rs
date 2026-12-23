@@ -59,7 +59,6 @@ fn control(
 ) -> Stateful<Div> {
     let action = Rc::new(act);
     let click = action.clone();
-    let keyboard = action.clone();
     div()
         .id(id)
         .role(Role::Button)
@@ -75,15 +74,10 @@ fn control(
                 .tab_index(0)
                 .cursor_pointer()
                 .focus_visible(move |style| style.border_color(p.blue))
+                // GPUI reports Enter and Space on the focused control as clicks.
                 .on_click(move |_, window, cx| click(window, cx))
                 .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
                     action(window, cx)
-                })
-                .on_key_down(move |event, window, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        keyboard(window, cx);
-                        cx.stop_propagation();
-                    }
                 })
         })
 }

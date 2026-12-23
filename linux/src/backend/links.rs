@@ -5,8 +5,27 @@ use std::collections::{HashMap, HashSet};
 use url::Url;
 use uuid::Uuid;
 
+/// Linux passes at most 128 KiB in one program argument. The rest is room for a prefix like `--url=`.
+pub const MAX_WEB_LINK: usize = 127 * 1024;
+/// Limit for application and editor links.
+const MAX_LINK: usize = 16 * 1024;
 const ROUTE_SCHEME: &str = "desktop-collections";
+/// Editors that share links with each other.
 const EDITOR_SCHEMES: [&str; 3] = ["vscode", "vscodium", "cursor"];
+/// Other editors based on VS Code. Their links can reach extensions in the same way.
+const OTHER_EDITOR_SCHEMES: [&str; 9] = [
+    "vscode-insiders",
+    "vscodium-insiders",
+    "code-oss",
+    "antigravity",
+    "kiro",
+    "positron",
+    "trae",
+    "void",
+    "windsurf",
+];
+/// Schemes that read local files or run script, whatever the target application declares.
+const BLOCKED_PAYLOAD_SCHEMES: [&str; 4] = ["file", "javascript", "data", "blob"];
 const BROWSER_FAMILIES: [&str; 7] = [
     "firefox", "chromium", "chrome", "brave", "vivaldi", "opera", "edge",
 ];
@@ -54,70 +73,50 @@ fn has_control(text: &str) -> bool {
     text.chars().any(is_control_or_format)
 }
 
-fn percent_decode_lossy(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(h), Some(l)) = (from_hex(bytes[i + 1]), from_hex(bytes[i + 2]))
-        {
-            out.push((h << 4) | l);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn from_hex(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn has_valid_percent_escapes(input: &str) -> bool {
-    let bytes = input.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 2 >= bytes.len()
-                || from_hex(bytes[i + 1]).is_none()
-                || from_hex(bytes[i + 2]).is_none()
-            {
-                return false;
-            }
-            i += 3;
+/// Decode percent escapes. `None` means that an escape is malformed or that the result is not text.
+fn percent_decode(input: &str) -> Option<String> {
+    let mut bytes = input.bytes();
+    let mut out = Vec::with_capacity(input.len());
+    while let Some(byte) = bytes.next() {
+        out.push(if byte == b'%' {
+            hex_digit(bytes.next()?)? << 4 | hex_digit(bytes.next()?)?
         } else {
-            i += 1;
-        }
+            byte
+        });
     }
-    true
+    String::from_utf8(out).ok()
+}
+
+fn hex_digit(byte: u8) -> Option<u8> {
+    char::from(byte).to_digit(16).map(|digit| digit as u8)
+}
+
+fn is_web(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+/// Browsers check web links themselves. This app can be the default browser, so a link refused here
+/// is a dead click: only refuse what is no web address or cannot be passed on.
+fn valid_web_url(value: &str, url: &Url) -> bool {
+    !value.chars().any(char::is_control)
+        && url.host_str().is_some_and(|host| !host.is_empty())
+        && url.as_str().len() <= MAX_WEB_LINK
 }
 
 fn validate_url(value: &str) -> Option<Url> {
-    if value.len() > 16384
-        || !has_valid_percent_escapes(value)
-        || has_control(value)
-        || has_control(&percent_decode_lossy(value))
-    {
-        return None;
-    }
-    // Reject leading/trailing ASCII whitespace (QUrl::StrictMode rejects whitespace)
-    if value.trim() != value || value.chars().any(|c| c.is_whitespace()) {
-        return None;
-    }
     let url = Url::parse(value).ok()?;
-    if url.scheme().is_empty() {
-        return None;
-    }
-    Some(url)
+    let valid = if is_web(&url) {
+        valid_web_url(value, &url)
+    } else {
+        value.len() <= MAX_LINK
+            && !value.contains(char::is_whitespace)
+            && !has_control(value)
+            // An address that is no text once decoded could hide control characters. The parts of
+            // an application link are decoded and checked one by one instead.
+            && (url.scheme() == ROUTE_SCHEME
+                || percent_decode(value).is_some_and(|decoded| !has_control(&decoded)))
+    };
+    valid.then_some(url)
 }
 
 fn raw_encoded_path(raw: &str) -> Option<&str> {
@@ -151,8 +150,9 @@ fn safe_editor_url(raw: &str, url: &Url) -> bool {
         return false;
     }
     for part in &parts {
-        let decoded = percent_decode_lossy(part);
-        if decoded == "." || decoded == ".." || decoded.contains('/') || decoded.contains('\\') {
+        let safe = percent_decode(part)
+            .is_some_and(|name| name != "." && name != ".." && !name.contains(['/', '\\']));
+        if !safe {
             return false;
         }
     }
@@ -168,20 +168,29 @@ fn safe_editor_url(raw: &str, url: &Url) -> bool {
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
         }
         Some("vscode-remote") => {
-            let decoded_target = percent_decode_lossy(parts[0]);
-            if let Some(rest) = decoded_target.strip_prefix("ssh-remote+") {
-                !rest.is_empty()
-                    && rest.len() <= 255
-                    && rest.bytes().all(|b| {
+            let target = percent_decode(parts[0]).unwrap_or_default();
+            target.strip_prefix("ssh-remote+").is_some_and(|server| {
+                !server.is_empty()
+                    && server.len() <= 255
+                    && server.bytes().all(|b| {
                         b.is_ascii_alphanumeric()
                             || matches!(b, b'.' | b'_' | b'@' | b':' | b'[' | b']' | b'-')
                     })
-            } else {
-                false
-            }
+            })
         }
         _ => false,
     }
+}
+
+/// Whether an application link may hand this address to an application with these URL schemes.
+fn safe_payload(raw: &str, url: &Url, declared_schemes: &[String]) -> bool {
+    let scheme = url.scheme();
+    let editor = EDITOR_SCHEMES.contains(&scheme) || OTHER_EDITOR_SCHEMES.contains(&scheme);
+    !BLOCKED_PAYLOAD_SCHEMES.contains(&scheme)
+        && declared_schemes
+            .iter()
+            .any(|declared| declared.eq_ignore_ascii_case(scheme))
+        && (!editor || safe_editor_url(raw, url))
 }
 
 fn browser_family(app: &Application) -> &'static str {
@@ -257,15 +266,15 @@ fn explicit_route(raw: &str, url: &Url, preferences: &Preferences, inventory: &I
         error: String::new(),
     };
     let mut seen = HashSet::new();
-    let mut payload_url: Option<Url> = None;
+    let mut payload: Option<(String, Url)> = None;
 
     if let Some(query) = url.query()
         && !query.is_empty()
     {
         for pair in query.split('&') {
-            let (raw_k, raw_v) = pair.split_once('=').unwrap_or((pair, ""));
-            let name = percent_decode_lossy(raw_k);
-            let value = percent_decode_lossy(raw_v);
+            let (raw_name, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
+            let name = percent_decode(raw_name).unwrap_or_default();
+            let value = percent_decode(raw_value).unwrap_or_default();
             if (name != "collection" && name != "url") || !seen.insert(name.clone()) {
                 return Link {
                     error: "Invalid application link parameter.".to_string(),
@@ -275,20 +284,16 @@ fn explicit_route(raw: &str, url: &Url, preferences: &Preferences, inventory: &I
             if name == "collection" {
                 link.collection = value;
             } else {
-                let Some(validated) = validate_url(&value) else {
+                let Some(target) =
+                    validate_url(&value).filter(|target| target.scheme() != ROUTE_SCHEME)
+                else {
                     return Link {
                         error: "Invalid application link payload.".to_string(),
                         ..Link::default()
                     };
                 };
-                if validated.scheme() == ROUTE_SCHEME {
-                    return Link {
-                        error: "Invalid application link payload.".to_string(),
-                        ..Link::default()
-                    };
-                }
-                link.payload = validated.to_string();
-                payload_url = Some(validated);
+                link.payload = target.to_string();
+                payload = Some((value, target));
             }
         }
     }
@@ -309,15 +314,12 @@ fn explicit_route(raw: &str, url: &Url, preferences: &Preferences, inventory: &I
             ..Link::default()
         };
     }
-    if let Some(payload) = &payload_url
+    if let Some((raw, target)) = &payload
         && preferences.sanitize
-        && !app
-            .schemes
-            .iter()
-            .any(|scheme| scheme.eq_ignore_ascii_case(payload.scheme()))
+        && !safe_payload(raw, target, &app.schemes)
     {
         return Link {
-            error: "The selected application does not declare this URL scheme.".to_string(),
+            error: "This application cannot open the address in the link.".to_string(),
             ..Link::default()
         };
     }
@@ -355,16 +357,9 @@ pub fn route_link(
     if url.scheme() == ROUTE_SCHEME {
         return explicit_route(input, &url, preferences, inventory);
     }
-    let web = url.scheme() == "http" || url.scheme() == "https";
+    let web = is_web(&url);
     let editor = EDITOR_SCHEMES.contains(&url.scheme());
-    if (!web && !editor)
-        || (web
-            && (url.host_str().is_none_or(str::is_empty)
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || raw_authority(input).is_some_and(|auth| auth.contains('@'))))
-        || (editor && preferences.sanitize && !safe_editor_url(input, &url))
-    {
+    if (!web && !editor) || (editor && preferences.sanitize && !safe_editor_url(input, &url)) {
         return Link {
             error: "This link format cannot be routed.".to_string(),
             ..Link::default()
@@ -386,7 +381,7 @@ pub fn route_link(
     let mut choices: Vec<(i32, &Application)> = Vec::new();
     let default_rule = super::model::AppRule::default();
 
-    for app in inventory.apps.values() {
+    for app in inventory.apps.values().map(AsRef::as_ref) {
         if !app.can_launch
             || app.id == self_desktop
             || (if web {

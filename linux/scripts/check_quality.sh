@@ -1,103 +1,76 @@
 #!/usr/bin/env bash
+# Run all checks for the Linux app. They change nothing outside of build/.
 set -euo pipefail
 
 LINUX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "$LINUX_DIR/.." && pwd)"
-CARGO_TARGET="${CARGO_TARGET_DIR:-$REPO_ROOT/build/gpui-target}"
-CARGO_HOME_DIR="${CARGO_HOME:-}"
-CONTAINER="${DC_TOOLBOX:-desktop-collections-dev}"
-USE_TOOLBOX=0
-
-if [[ -z "$CARGO_HOME_DIR" && -d "$REPO_ROOT/build/gpui-cargo" ]]; then
-    CARGO_HOME_DIR="$REPO_ROOT/build/gpui-cargo"
-fi
-
-if ! command -v cargo >/dev/null 2>&1; then
-    if command -v toolbox >/dev/null 2>&1; then
-        USE_TOOLBOX=1
-    else
-        echo "error: cargo is required (or run inside the Fedora dev container/Toolbx)." >&2
-        exit 1
-    fi
-fi
-
-run_in_env() {
-    if [[ "$USE_TOOLBOX" -eq 1 ]]; then
-        toolbox run --container "$CONTAINER" "$@"
-    else
-        "$@"
-    fi
-}
-
+BINARY="${CARGO_TARGET_DIR:-$REPO_ROOT/build/gpui-target}/release/desktop-collections"
+FLAGS=(--manifest-path "$LINUX_DIR/Cargo.toml" --locked)
 cd "$REPO_ROOT"
 
-echo "==> Checking diff whitespace"
+step() {
+    printf '==> %s\n' "$1"
+}
+
+cargo() {
+    "$LINUX_DIR/scripts/cargo.sh" "$@"
+}
+
+step "Repository checks"
 git --no-pager diff --check
+sh scripts/check_sensitive_data.sh
+python3 scripts/check_versions.py --platform linux
+python3 scripts/validate_shared_fixtures.py
 
-echo "==> Checking tracked sensitive data"
-sh "$REPO_ROOT/scripts/check_sensitive_data.sh"
-
-echo "==> Checking Linux version metadata"
-python3 "$REPO_ROOT/scripts/check_versions.py" --platform linux
-
-echo "==> Validating shared fixtures and assets"
-python3 "$REPO_ROOT/scripts/validate_shared_fixtures.py"
-
-echo "==> Checking Python and shell script syntax"
-python3 -m py_compile \
-    "$LINUX_DIR/setup.py" \
-    "$LINUX_DIR/scripts/check_licenses.py" \
-    "$REPO_ROOT/scripts/check_versions.py" \
-    "$REPO_ROOT/scripts/bump_version.py" \
-    "$REPO_ROOT/scripts/extract_release_notes.py" \
-    "$REPO_ROOT/scripts/validate_shared_fixtures.py"
-bash -n "$LINUX_DIR/rebuild.sh"
-bash -n "$LINUX_DIR/scripts/check_quality.sh"
-bash -n "$LINUX_DIR/scripts/package_release.sh"
+step "Scripts"
+for script in linux/rebuild.sh linux/scripts/*.sh; do
+    bash -n "$script"
+done
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -S warning \
-        "$LINUX_DIR/rebuild.sh" \
-        "$LINUX_DIR/scripts/check_quality.sh" \
-        "$LINUX_DIR/scripts/package_release.sh"
+    shellcheck -S warning linux/rebuild.sh linux/scripts/*.sh
+fi
+python3 -B - linux/setup.py linux/scripts/*.py linux/tests/*.py <<'PYTHON'
+import ast, pathlib, sys
+for name in sys.argv[1:]:
+    ast.parse(pathlib.Path(name).read_text(encoding="utf-8"), name)
+PYTHON
+python3 -B -m unittest discover -s linux/tests
+
+step "Formatting"
+cargo fmt --manifest-path "$LINUX_DIR/Cargo.toml" -- --check
+
+step "Licenses"
+cargo metadata "${FLAGS[@]}" --format-version 1 \
+    --filter-platform "$(uname -m)-unknown-linux-gnu" | python3 linux/scripts/check_licenses.py
+
+step "Lints"
+if ! cargo clippy --version >/dev/null 2>&1; then
+    echo "error: clippy is missing. On Fedora: dnf install clippy" >&2
+    exit 1
+fi
+cargo clippy "${FLAGS[@]}" --all-targets -- -D warnings
+
+step "Release build"
+cargo build "${FLAGS[@]}" --release
+# The program must start on a desktop without these libraries.
+if ldd "$BINARY" | grep -E 'libQt|libKF6|libLayerShellQt|libstdc\+\+'; then
+    echo "error: $BINARY needs the libraries above." >&2
+    exit 1
+fi
+if grep -qaF -e "$REPO_ROOT/" -e "$HOME/" "$BINARY"; then
+    echo "error: $BINARY contains folders of this computer. linux/scripts/cargo.sh should replace them." >&2
+    exit 1
+fi
+# This version came out in early 2024, like Plasma 6.
+OLDEST_GLIBC=2.39
+glibc="$(grep -aoE 'GLIBC_2\.[0-9]+' "$BINARY" | cut -d _ -f 2 | sort -Vu | tail -n 1)"
+if [[ "$(printf '%s\n' "$glibc" "$OLDEST_GLIBC" | sort -V | tail -n 1)" != "$OLDEST_GLIBC" ]]; then
+    echo "error: $BINARY needs glibc $glibc, but it must start with $OLDEST_GLIBC." >&2
+    echo "'objdump -T' shows which functions need it. linux/src/math.rs shows a way around them." >&2
+    exit 1
 fi
 
-CARGO_ENV=("CARGO_TARGET_DIR=$CARGO_TARGET")
-CARGO_FLAGS=(--manifest-path "$LINUX_DIR/Cargo.toml" --locked)
-if [[ -n "$CARGO_HOME_DIR" ]]; then
-    CARGO_ENV+=("CARGO_HOME=$CARGO_HOME_DIR")
-    if [[ "${DC_CARGO_OFFLINE:-1}" == "1" ]]; then
-        CARGO_FLAGS+=(--offline)
-    fi
-fi
-
-echo "==> Checking Rust formatting"
-run_in_env env "${CARGO_ENV[@]}" cargo fmt --manifest-path "$LINUX_DIR/Cargo.toml" -- --check
-
-echo "==> Checking Rust crate licenses"
-run_in_env env "${CARGO_ENV[@]}" cargo metadata "${CARGO_FLAGS[@]}" \
-    --filter-platform "$(uname -m)-unknown-linux-gnu" --format-version 1 \
-    | python3 "$LINUX_DIR/scripts/check_licenses.py"
-
-if run_in_env cargo clippy --version >/dev/null 2>&1; then
-    echo "==> Running cargo clippy"
-    run_in_env env "${CARGO_ENV[@]}" cargo clippy "${CARGO_FLAGS[@]}" --all-targets -- -D warnings
-fi
-
-echo "==> Building Desktop Collections (release)"
-run_in_env env "${CARGO_ENV[@]}" cargo build "${CARGO_FLAGS[@]}" --release
-
-echo "==> Verifying zero Qt/KF6/C++ runtime library dependencies"
-BINARY="$CARGO_TARGET/release/desktop-collections"
-if command -v ldd >/dev/null 2>&1; then
-    LDD_OUT="$(ldd "$BINARY")"
-    if grep -qE 'libQt|libKF6|libLayerShellQt|libstdc\+\+' <<< "$LDD_OUT"; then
-        echo "error: unexpected Qt/KF6/C++ dynamic library linked into $BINARY:" >&2
-        printf '%s\n' "$LDD_OUT" >&2
-        exit 1
-    fi
-fi
-
-echo "==> Running Rust unit and shared-fixture tests"
-run_in_env env "${CARGO_ENV[@]}" cargo test "${CARGO_FLAGS[@]}" --release
+step "Tests"
+cargo test "${FLAGS[@]}" --release
 
 echo "Linux quality checks passed."

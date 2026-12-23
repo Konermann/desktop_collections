@@ -1,4 +1,4 @@
-use super::{FieldTarget, Settings, widgets::*};
+use super::{FieldTarget, Page, Settings, widgets::*};
 use crate::platform::{AppFieldValue, Application, Collection, Count, UiCommand};
 use crate::style::{BOLD, MEDIUM, Palette, icon};
 use gpui::{
@@ -79,8 +79,8 @@ impl Settings {
             let chosen = entry.id == self.collection;
             let active = entry.id == active_id;
             let is_renaming = renaming_id.as_deref() == Some(entry.id.as_str());
-            let entry_id = entry.id.clone();
-            let double_click_id = entry.id.clone();
+            let pressed_id = entry.id.clone();
+            let clicked_id = entry.id.clone();
             let summary_text = summary_for(entry);
             let full_summary = detail_summary_for(entry);
             let name_cell: AnyElement = if is_renaming {
@@ -137,20 +137,18 @@ impl Settings {
                         MouseButton::Left,
                         cx.listener(move |me, event: &MouseDownEvent, window, cx| {
                             if event.click_count >= 2 {
-                                me.start_collection_rename(double_click_id.clone(), window, cx);
+                                me.start_collection_rename(pressed_id.clone(), window, cx);
                                 window.prevent_default();
                                 cx.stop_propagation();
                             } else {
-                                me.collection.clone_from(&entry_id);
-                                if me.renaming_collection.as_deref() != Some(entry_id.as_str()) {
-                                    me.renaming_collection = None;
-                                }
-                                me.open_menu.clear();
-                                me.confirmation.clear();
-                                cx.notify();
+                                me.select_collection(&pressed_id, cx);
                             }
                         }),
                     )
+                    // Also covers Enter and Space on a focused row.
+                    .on_click(cx.listener(move |me, _, _, cx| {
+                        me.select_collection(&clicked_id, cx);
+                    }))
                     .child(name_cell)
                     .child(
                         div()
@@ -590,7 +588,34 @@ impl Settings {
                 })
                 .into_any_element()
         });
-        row()
+        // A new user would otherwise press the key in vain.
+        let hint = (self.data.ready && !self.data.options.shortcuts_enabled).then(|| {
+            let key = self.switcher_key();
+            section(p)
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .child(format!(
+                    "The shortcuts are off. Turn them on to open the switcher with {key}."
+                ))
+                .child(
+                    button(
+                        "set-up-shortcuts",
+                        "Set Up Shortcuts",
+                        true,
+                        true,
+                        p,
+                        cx,
+                        |me, window, cx| {
+                            me.page(Page::Shortcuts, window, cx);
+                            me.focus.focus(window, cx);
+                        },
+                    )
+                    .child("Set Up Shortcuts"),
+                )
+        });
+        let content = row()
             .when(width < 680.0, |content| content.flex_col().items_stretch())
             .items_start()
             .gap(px(18.0))
@@ -601,7 +626,11 @@ impl Settings {
                     "Waiting for KWin and the application catalog.",
                     p,
                 ))
-            })
+            });
+        column()
+            .gap(px(14.0))
+            .children(hint)
+            .child(content)
             .into_any_element()
     }
 
@@ -1231,7 +1260,7 @@ impl Settings {
                             (
                                 "Last Used",
                                 if usage.last.is_empty() {
-                                    "—".to_owned()
+                                    "Never".to_owned()
                                 } else {
                                     usage.last.clone()
                                 },

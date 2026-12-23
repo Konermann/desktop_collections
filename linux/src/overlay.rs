@@ -76,11 +76,21 @@ impl Overlay {
         }
     }
 
+    /// Background activity, such as a changed window title in another row, sends equal states.
+    /// Only a visible change draws a frame.
     pub fn update(&mut self, mut state: OverlayUpdate, cx: &mut Context<Self>) {
-        if let Some(rows) = state.rows.take() {
+        let rows = state.rows.take().filter(|rows| *rows != self.rows);
+        let options = state
+            .options
+            .take()
+            .filter(|options| *options != self.options);
+        if rows.is_none() && options.is_none() && state == self.state {
+            return;
+        }
+        if let Some(rows) = rows {
             self.rows = rows;
         }
-        if let Some(options) = state.options.take() {
+        if let Some(options) = options {
             self.options = options;
         }
         self.state = state;
@@ -132,6 +142,7 @@ impl Overlay {
         index: usize,
         active: bool,
         width: f32,
+        strength: f32,
         cx: &Context<Self>,
     ) -> AnyElement {
         let tile = &row.items[index];
@@ -155,20 +166,22 @@ impl Overlay {
             } else {
                 status.as_str()
             };
-        let subdued = if tile.window.is_empty() {
-            0.53
-        } else if active || row.quick {
-            1.0
-        } else {
-            0.84
-        };
+        let icon_opacity = strength
+            * if tile.window.is_empty() {
+                0.53
+            } else if active || row.quick {
+                1.0
+            } else {
+                0.84
+            };
         let position = (index < 10 && active).then(|| ((index + 1) % 10).to_string());
         let background = if selected {
             color.select
         } else {
-            accent.map_or(rgba_clear(), |accent| accent.alpha(0.13))
+            accent.map_or(rgba_clear(), |accent| accent.alpha(0.13 * strength))
         };
-        let border = accent.unwrap_or_else(rgba_clear);
+        let border = accent.map_or(rgba_clear(), |accent| accent.alpha(strength));
+        let arrow_color = accent.unwrap_or(color.dim);
         let name = tile.name.clone();
         let row_id = row.id.clone();
         let token = tile.token.clone();
@@ -216,7 +229,7 @@ impl Overlay {
                 element.aria_keyshortcuts(number)
             })
             .w(px(width))
-            .h(px(if active { 119.0 } else { 73.0 }))
+            .h(px(tile_height(active)))
             .flex_shrink_0()
             .flex()
             .flex_col()
@@ -263,16 +276,15 @@ impl Overlay {
                         .absolute()
                         .top(px(4.0))
                         .right(px(6.0))
-                        .text_size(px(8.0))
-                        .text_color(text)
-                        .opacity(if selected { 0.9 } else { 0.55 })
+                        .text_size(px(9.0))
+                        .text_color(if selected { color.text } else { color.dim })
                         .child(number),
                 )
             })
             .child(
                 div()
                     .w_full()
-                    .h(px(if active { 80.0 } else { 48.0 }))
+                    .h(px(if active { 80.0 } else { 46.0 }))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -281,7 +293,7 @@ impl Overlay {
                         &tile.icon,
                         &name,
                         icon_size,
-                        subdued,
+                        icon_opacity,
                         color,
                     )),
             )
@@ -291,8 +303,8 @@ impl Overlay {
                     .px(px(4.0))
                     .truncate()
                     .text_center()
-                    .text_size(px(if active { 11.0 } else { 8.5 }))
-                    .line_height(px(if active { 14.0 } else { 11.0 }))
+                    .text_size(px(if active { 12.0 } else { 9.5 }))
+                    .line_height(px(if active { 15.0 } else { 12.0 }))
                     .font_weight(if active { BOLD } else { MEDIUM })
                     .text_color(text)
                     .child(name),
@@ -304,8 +316,8 @@ impl Overlay {
                     .truncate()
                     .text_center()
                     .font_weight(MEDIUM)
-                    .text_size(px(if active { 9.0 } else { 7.5 }))
-                    .line_height(px(if active { 11.0 } else { 9.0 }))
+                    .text_size(px(if active { 10.0 } else { 8.5 }))
+                    .line_height(px(if active { 12.0 } else { 11.0 }))
                     .text_color(accent.unwrap_or(color.dim))
                     .child(location.to_owned()),
             )
@@ -317,9 +329,9 @@ impl Overlay {
                         .truncate()
                         .text_center()
                         .font_weight(BOLD)
-                        .text_size(px(if active { 8.5 } else { 7.0 }))
-                        .line_height(px(if active { 10.0 } else { 8.0 }))
-                        .text_color(border)
+                        .text_size(px(if active { 10.0 } else { 8.5 }))
+                        .line_height(px(if active { 12.0 } else { 11.0 }))
+                        .text_color(arrow_color)
                         .child(target),
                 )
             })
@@ -446,7 +458,7 @@ impl Render for Overlay {
                 .gap(px(4.0))
                 .h(px(18.0))
                 .line_height(px(18.0))
-                .text_size(px(if active { 14.0 } else { 11.5 }))
+                .text_size(px(if active { 14.0 } else { 12.0 }))
                 .text_color(if active { color.text } else { color.dim })
                 .font_weight(if active { BOLD } else { MEDIUM })
                 .on_click(move |_, _, _| {
@@ -472,7 +484,8 @@ impl Render for Overlay {
                             .child(format!("Search: {}", self.state.query)),
                     )
                 });
-            let subdued = if active {
+            // Other rows step back through their icons. Their text stays readable.
+            let strength = if active {
                 1.0
             } else if row.quick {
                 0.72
@@ -484,7 +497,7 @@ impl Render for Overlay {
                 .flex()
                 .gap(px(TILE_GAP))
                 .justify_center()
-                .h(px(if active { 119.0 } else { 73.0 }))
+                .h(px(tile_height(active)))
                 .when(row.items.is_empty(), |element| {
                     element.items_center().child(
                         div().text_color(color.dim).text_size(px(12.0)).child(
@@ -518,7 +531,7 @@ impl Render for Overlay {
                 })
                 .children(
                     (geometry.start..geometry.end)
-                        .map(|index| self.tile(row, index, active, geometry.tile, cx)),
+                        .map(|index| self.tile(row, index, active, geometry.tile, strength, cx)),
                 );
             panel = panel.child(
                 div()
@@ -527,7 +540,6 @@ impl Render for Overlay {
                     .flex_col()
                     .items_center()
                     .gap(px(3.0))
-                    .opacity(subdued)
                     .child(row_title)
                     .child(tiles),
             );
@@ -549,8 +561,8 @@ impl Render for Overlay {
                     .truncate()
                     .text_center()
                     .text_color(color.dim)
-                    .text_size(px(10.0))
-                    .line_height(px(13.0))
+                    .text_size(px(11.0))
+                    .line_height(px(14.0))
                     .font_weight(MEDIUM)
                     .child(if notice.is_empty() {
                         context
@@ -647,6 +659,12 @@ fn rgba_clear() -> Rgba {
 }
 
 const TILE_GAP: f32 = 14.0;
+
+/// Enough for the icon, the name and two lines that tell where the window is.
+fn tile_height(active: bool) -> f32 {
+    if active { 124.0 } else { 85.0 }
+}
+
 struct Layout {
     start: usize,
     end: usize,
@@ -655,7 +673,7 @@ struct Layout {
 }
 
 fn layout(count: usize, active: bool, selected: usize, limit: f32) -> Layout {
-    let natural = if active { 107.0 } else { 63.0 };
+    let natural = if active { 107.0 } else { 70.0 };
     let minimum = if active { 72.0 } else { 50.0 };
     let slots = (((limit + TILE_GAP) / (minimum + TILE_GAP)) as usize).max(1);
     let shown = slots.min(count);
@@ -688,7 +706,7 @@ fn connections(
     let mut y = initial_y;
     for (row, layout) in rows.iter().zip(layouts) {
         let active = row.id == state.selected_row;
-        let height = if active { 119.0 } else { 73.0 };
+        let height = tile_height(active);
         let tiles = if row.quick {
             Some(&mut quick_tiles)
         } else if row.id == state.selected_row || state.selected_row == "@quick" {
@@ -766,6 +784,6 @@ mod tests {
         let row = layout(40, true, 37, 640.0);
         assert!(row.start <= 37 && row.end > 37);
         assert!(row.width <= 640.0);
-        assert_eq!(layout(2, false, 0, 480.0).tile, 63.0);
+        assert_eq!(layout(2, false, 0, 480.0).tile, 70.0);
     }
 }

@@ -1,3 +1,6 @@
+// Desktop Collections modification under Apache-2.0.
+// Export the Wayland activation and shortcut inhibition helpers.
+
 #![cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 

@@ -1,18 +1,26 @@
-use super::model::{Application, DESKTOP_FILE_ID};
+use super::inotify::{self, Inotify};
+use super::model::{Application, Applications, DESKTOP_FILE_ID};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
-use std::ffi::CString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
+use uuid::Uuid;
+use zbus::Variant;
+
+/// Folders below an applications folder that are searched. Real ones are one or two levels deep.
+const MAX_FOLDER_DEPTH: usize = 6;
 
 #[derive(Clone, Debug)]
 pub struct DesktopEntry {
-    pub app: Application,
+    pub app: Arc<Application>,
     pub path: PathBuf,
     pub exec: String,
     pub working_dir: String,
@@ -22,14 +30,24 @@ pub struct DesktopEntry {
 
 #[derive(Clone, Debug, Default)]
 pub struct DesktopCatalog {
-    pub apps: HashMap<String, Application>,
-    pub entries: HashMap<String, DesktopEntry>,
+    pub apps: Applications,
+    entries: HashMap<String, DesktopEntry>,
 }
 
 impl DesktopCatalog {
+    pub fn new(entries: impl IntoIterator<Item = DesktopEntry>) -> Self {
+        let entries: HashMap<String, DesktopEntry> = entries
+            .into_iter()
+            .map(|entry| (entry.app.id.clone(), entry))
+            .collect();
+        Self {
+            apps: Applications::new(entries.values().map(|entry| entry.app.clone())),
+            entries,
+        }
+    }
+
     pub fn scan() -> Self {
-        let mut apps = HashMap::new();
-        let mut entries = HashMap::new();
+        let mut entries = Vec::new();
         let mut seen = HashSet::new();
         let locales = preferred_locales();
         let desktops = current_desktops();
@@ -37,35 +55,24 @@ impl DesktopCatalog {
         let handler_id = format!("{DESKTOP_FILE_ID}.LinkHandler.desktop");
 
         for dir in application_dirs() {
-            if !dir.is_dir() {
-                continue;
-            }
-            let mut files = Vec::new();
-            collect_desktop_files(&dir, &dir, &mut files);
-            files.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut listing = Listing::default();
+            listing.add(&dir, &dir, 0);
+            listing.files.sort();
 
-            for (id, path) in files {
+            for (id, path) in listing.files {
                 if !seen.insert(id.clone()) {
                     continue;
                 }
-                if !id.ends_with(".desktop")
-                    || id.contains('/')
-                    || id == self_id
-                    || id == handler_id
-                {
-                    continue;
-                }
-                if let Some(entry) = parse_desktop_file(&id, &path, &locales, &desktops) {
-                    apps.insert(id.clone(), entry.app.clone());
-                    entries.insert(id, entry);
+                if id != self_id && id != handler_id {
+                    entries.extend(parse_desktop_file(&id, &path, &locales, &desktops));
                 }
             }
         }
-        Self { apps, entries }
+        Self::new(entries)
     }
 
     pub fn new_window_action(&self, app_id: &str, preferred: &str) -> String {
-        let Some(app) = self.apps.get(app_id) else {
+        let Some(app) = self.apps.by_id.get(app_id) else {
             return String::new();
         };
         if !preferred.is_empty() {
@@ -111,7 +118,7 @@ impl DesktopCatalog {
         action_id: &str,
         url: &str,
         activation_token: &str,
-    ) -> Result<u32, String> {
+    ) -> Result<Child, String> {
         let Some(entry) = self.entries.get(app_id) else {
             return Err("This application has no launchable desktop entry.".to_string());
         };
@@ -174,9 +181,47 @@ impl DesktopCatalog {
 
         command
             .spawn()
-            .map(|child| child.id())
             .map_err(|err| format!("Could not launch {}: {err}", entry.app.name))
     }
+}
+
+/// Move a launched application into a systemd scope of its own, like Plasma does. It then stays open
+/// when Desktop Collections restarts, and system monitors count its memory separately.
+pub fn move_to_own_scope(app_id: &str, pid: u32) {
+    let name = scope_name(app_id, &Uuid::new_v4().simple().to_string());
+    let _ = smol::block_on(async {
+        let connection = zbus::Connection::session().await?;
+        let properties: [(&str, Variant<'_>); 4] = [
+            ("PIDs", Variant::from(vec![pid])),
+            ("Slice", Variant::from("app.slice")),
+            ("CollectMode", Variant::from("inactive-or-failed")),
+            ("Description", Variant::from(app_id)),
+        ];
+        let related: Vec<(&str, Vec<(&str, Variant<'_>)>)> = Vec::new();
+        connection
+            .call_method(
+                Some("org.freedesktop.systemd1"),
+                "/org/freedesktop/systemd1",
+                Some("org.freedesktop.systemd1.Manager"),
+                "StartTransientUnit",
+                &(name.as_str(), "fail", &properties[..], related),
+            )
+            .await
+    });
+}
+
+/// A unit name in the form that <https://systemd.io/DESKTOP_ENVIRONMENTS> describes.
+pub fn scope_name(app_id: &str, unique: &str) -> String {
+    let id = app_id.strip_suffix(".desktop").unwrap_or(app_id);
+    let mut escaped = String::with_capacity(id.len());
+    for byte in id.bytes().take(120) {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':') {
+            escaped.push(char::from(byte));
+        } else {
+            escaped.push_str(&format!("\\x{byte:02x}"));
+        }
+    }
+    format!("app-{escaped}-{unique}.scope")
 }
 
 pub fn spawn_application_watcher(notify: async_channel::Sender<()>) {
@@ -186,66 +231,115 @@ pub fn spawn_application_watcher(notify: async_channel::Sender<()>) {
         .ok();
 }
 
+/// Report changes in the applications folders, once per burst of changes.
 fn watch_application_dirs(notify: async_channel::Sender<()>) {
-    let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    if fd < 0 {
-        return;
-    }
-    let mask = libc::IN_CREATE
-        | libc::IN_DELETE
-        | libc::IN_MOVED_FROM
-        | libc::IN_MOVED_TO
-        | libc::IN_CLOSE_WRITE
-        | libc::IN_ATTRIB;
+    const QUIET: Duration = Duration::from_millis(300);
+    const LONGEST_WAIT: Duration = Duration::from_secs(3);
 
-    let mut watched = HashSet::new();
-    for dir in application_dirs() {
-        for candidate in [Some(dir.as_path()), dir.parent()] {
-            if let Some(path) = candidate
-                && path.is_dir()
-                && watched.insert(path.to_path_buf())
-                && let Ok(c_path) = CString::new(path.as_os_str().as_encoded_bytes())
-            {
-                unsafe {
-                    libc::inotify_add_watch(fd, c_path.as_ptr(), mask);
-                }
+    let Some(watcher) = Inotify::new() else {
+        return;
+    };
+    let mut watched = Watched::start(&watcher, &application_dirs());
+    // Time of the first and the last change of the current burst.
+    let mut burst: Option<(Instant, Instant)> = None;
+    loop {
+        let timeout = burst.map(|(first, last)| {
+            (last + QUIET)
+                .min(first + LONGEST_WAIT)
+                .saturating_duration_since(Instant::now())
+        });
+        let changes = watcher.wait(timeout);
+        if changes.iter().any(|change| watched.concerns(change)) {
+            let now = Instant::now();
+            burst = Some((burst.map_or(now, |(first, _)| first), now));
+        }
+        if let Some((first, last)) = burst
+            && (last.elapsed() >= QUIET || first.elapsed() >= LONGEST_WAIT)
+        {
+            burst = None;
+            // The change may have added folders.
+            watched = Watched::start(&watcher, &application_dirs());
+            if notify.try_send(()).is_err() && notify.is_closed() {
+                return;
             }
         }
     }
+}
 
-    let mut buf = [0u8; 4096];
-    let mut pending_since: Option<Instant> = None;
-    loop {
-        let timeout_ms = if pending_since.is_some() { 100 } else { 2000 };
-        let mut pfd = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
-        if rc > 0 && (pfd.revents & libc::POLLIN) != 0 {
-            loop {
-                let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
-                if n <= 0 {
+/// The folders to watch for new and changed applications.
+struct Watched {
+    /// Applications folders with their subfolders.
+    folders: HashSet<i32>,
+    /// Folders above them, with the names that lead to an applications folder. It may not exist yet.
+    above: HashMap<i32, HashSet<OsString>>,
+}
+
+impl Watched {
+    fn start(watcher: &Inotify, dirs: &[PathBuf]) -> Self {
+        let files = inotify::ENTRIES | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB;
+        let mut folders = HashSet::new();
+        let mut above: HashMap<i32, HashSet<OsString>> = HashMap::new();
+        for dir in dirs {
+            let mut listing = Listing::default();
+            listing.add(dir, dir, 0);
+            folders.extend(
+                listing
+                    .folders
+                    .iter()
+                    .filter_map(|folder| watcher.watch(folder, files)),
+            );
+            let mut child = dir.as_path();
+            while let (Some(parent), Some(name)) = (child.parent(), child.file_name()) {
+                if let Some(id) = watcher.watch(parent, inotify::ENTRIES) {
+                    above.entry(id).or_default().insert(name.to_os_string());
                     break;
                 }
-                pending_since.get_or_insert_with(Instant::now);
+                child = parent;
             }
         }
-        if let Some(since) = pending_since
-            && since.elapsed() >= Duration::from_millis(300)
-        {
-            pending_since = None;
-            if notify.try_send(()).is_err() && notify.is_closed() {
-                break;
-            }
-        }
-        if notify.is_closed() {
-            break;
-        }
+        Self { folders, above }
     }
-    unsafe {
-        libc::close(fd);
+
+    fn concerns(&self, change: &inotify::Change) -> bool {
+        change.overflow
+            || self
+                .above
+                .get(&change.folder)
+                .is_some_and(|names| names.contains(&change.name))
+            || (self.folders.contains(&change.folder)
+                && (change.is_folder || change.name.as_bytes().ends_with(b".desktop")))
+    }
+}
+
+/// The desktop files below an applications folder, and the folders that were searched.
+#[derive(Default)]
+struct Listing {
+    folders: Vec<PathBuf>,
+    files: Vec<(String, PathBuf)>,
+}
+
+impl Listing {
+    fn add(&mut self, root: &Path, folder: &Path, depth: usize) {
+        let Ok(entries) = fs::read_dir(folder) else {
+            return;
+        };
+        self.folders.push(folder.to_path_buf());
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_folder = entry
+                .file_type()
+                .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && path.is_dir()));
+            if is_folder {
+                if depth < MAX_FOLDER_DEPTH {
+                    self.add(root, &path, depth + 1);
+                }
+            } else if path.extension() == Some(OsStr::new("desktop"))
+                && let Ok(relative) = path.strip_prefix(root)
+            {
+                let id = relative.to_string_lossy().replace('/', "-");
+                self.files.push((id, path));
+            }
+        }
     }
 }
 
@@ -285,27 +379,6 @@ pub fn application_dirs() -> Vec<PathBuf> {
     push_unique(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
     push_unique(PathBuf::from("/var/lib/snapd/desktop/applications"));
     dirs
-}
-
-fn collect_desktop_files(root: &Path, current: &Path, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(read_dir) = fs::read_dir(current) else {
-        return;
-    };
-    for entry in read_dir.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_desktop_files(root, &path, out);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("desktop")
-            && let Ok(rel) = path.strip_prefix(root)
-        {
-            let id = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("-");
-            out.push((id, path));
-        }
-    }
 }
 
 fn preferred_locales() -> Vec<String> {
@@ -532,7 +605,7 @@ pub fn parse_desktop_text(
 
     let can_launch = !exec.trim().is_empty();
     Some(DesktopEntry {
-        app: Application {
+        app: Arc::new(Application {
             id: id.to_string(),
             name,
             icon,
@@ -541,7 +614,7 @@ pub fn parse_desktop_text(
             actions,
             can_launch,
             listed,
-        },
+        }),
         path: path.to_path_buf(),
         exec,
         working_dir,
@@ -705,6 +778,8 @@ fn url_to_file_or_str(input: &str) -> String {
     input.to_string()
 }
 
+/// Split a command line into arguments. Like Plasma, replace an unquoted `~/` at the start of an
+/// argument with the home folder.
 fn split_exec_tokens(input: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -741,6 +816,10 @@ fn split_exec_tokens(input: &str) -> Vec<String> {
                         in_token = false;
                     }
                 }
+                '~' if !in_token && chars.peek() == Some(&'/') => {
+                    in_token = true;
+                    current.push_str(&env::var("HOME").unwrap_or_else(|_| "~".to_string()));
+                }
                 _ => {
                     in_token = true;
                     current.push(ch);
@@ -775,4 +854,65 @@ fn wrap_terminal(argv: &[String]) -> (String, Vec<String>) {
         }
     }
     (argv[0].clone(), argv[1..].to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notices_applications_in_folders_that_appear_later() {
+        let root = env::temp_dir().join(format!("dc-watch-{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&root).unwrap();
+        let dirs = [root.join("share/applications")];
+        let watcher = Inotify::new().unwrap();
+        let noticed = |watched: &Watched| {
+            watcher
+                .changes()
+                .iter()
+                .any(|change| watched.concerns(change))
+        };
+
+        let watched = Watched::start(&watcher, &dirs);
+        fs::write(root.join("unrelated"), "").unwrap();
+        assert!(!noticed(&watched));
+        fs::create_dir_all(dirs[0].join("vendor")).unwrap();
+        assert!(noticed(&watched));
+
+        let watched = Watched::start(&watcher, &dirs);
+        fs::write(dirs[0].join("mimeinfo.cache"), "").unwrap();
+        assert!(!noticed(&watched));
+        fs::write(dirs[0].join("vendor/app.desktop"), "").unwrap();
+        assert!(noticed(&watched));
+        fs::remove_file(dirs[0].join("vendor/app.desktop")).unwrap();
+        assert!(noticed(&watched));
+
+        let mut listing = Listing::default();
+        fs::write(dirs[0].join("vendor/app.desktop"), "").unwrap();
+        listing.add(&dirs[0], &dirs[0], 0);
+        assert_eq!(listing.files[0].0, "vendor-app.desktop");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn names_scopes_like_other_desktops_do() {
+        assert_eq!(
+            scope_name("org.example.My-App.desktop", "42"),
+            "app-org.example.My\\x2dApp-42.scope"
+        );
+    }
+
+    #[test]
+    fn replaces_the_home_folder_only_where_a_shell_would() {
+        let home = env::var("HOME").unwrap();
+        assert_eq!(
+            split_exec_tokens(r#"~/bin/app "~/literal" a~/b --file=~/c"#),
+            [
+                format!("{home}/bin/app"),
+                "~/literal".to_string(),
+                "a~/b".to_string(),
+                "--file=~/c".to_string(),
+            ]
+        );
+    }
 }

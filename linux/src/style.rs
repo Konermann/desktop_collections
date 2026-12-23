@@ -217,9 +217,12 @@ fn valid_icon_key(key: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'+'))
 }
 
-fn icon_cache() -> &'static Mutex<HashMap<(String, String), Option<PathBuf>>> {
-    static CACHE: OnceLock<Mutex<HashMap<(String, String), Option<PathBuf>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+/// Icon files by theme and name.
+type IconCache = Mutex<HashMap<(String, String), Option<PathBuf>>>;
+
+fn icon_cache() -> &'static IconCache {
+    static CACHE: OnceLock<IconCache> = OnceLock::new();
+    CACHE.get_or_init(IconCache::default)
 }
 
 pub fn clear_icon_cache() {
@@ -247,4 +250,42 @@ fn icon_path(theme: &str, name: &str) -> Option<PathBuf> {
         cache.insert(key, found.clone());
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contrast as defined by the Web Content Accessibility Guidelines.
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let luminance = |color: Rgba| {
+            let linear = |value: f32| {
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+        };
+        let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn text_stays_readable() {
+        for palette in [Palette::new(true), Palette::new(false)] {
+            for text in [palette.text, palette.dim] {
+                for background in [
+                    palette.overlay,
+                    palette.surface,
+                    palette.well,
+                    palette.raised,
+                ] {
+                    assert!(contrast(text, background) >= 4.5);
+                }
+            }
+            assert!(contrast(palette.quiet, palette.surface) >= 4.5);
+        }
+    }
 }

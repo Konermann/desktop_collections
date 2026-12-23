@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="org_kde_plasma_virtual_desktop">
+  <copyright><![CDATA[
+    SPDX-FileCopyrightText: 2018 Marco Martin
+
+    SPDX-License-Identifier: LGPL-2.1-or-later
+
+    From https://invent.kde.org/libraries/plasma-wayland-protocols
+    Changed for Desktop Collections on 2026-12-14: without descriptions.
+  ]]></copyright>
+
   <interface name="org_kde_plasma_virtual_desktop_management" version="4">
     <request name="get_virtual_desktop">
       <arg name="id" type="new_id" interface="org_kde_plasma_virtual_desktop"/>

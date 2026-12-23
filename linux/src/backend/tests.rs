@@ -1,10 +1,11 @@
+use super::controller::typed_text;
 use super::links::route_link;
 use super::model::{
-    ActivationKind, AppRule, Appearance, Application, Collection, Desktop, Preferences, QUICK_ROW,
-    QuickMode, Selection, WindowInfo, Workspace, build_model, desktop_targets, inventory,
-    local_window, matching_collection, plan_desktop_reconciliation,
-    reset_collection_desktop_assignments, resolve_activation, resolve_app, search_rank,
-    usage_scale,
+    ActivationKind, AppRule, Appearance, Application, Applications, Collection, Desktop,
+    Preferences, QUICK_ROW, QuickMode, Selection, WindowInfo, Workspace, assigned_classes,
+    build_model, desktop_targets, inventory, local_window, matching_collection,
+    plan_desktop_reconciliation, reset_collection_desktop_assignments, resolve_activation,
+    resolve_app, search_rank, usage_scale,
 };
 use super::preferences::{
     Usage, default_shortcuts, normalize_shortcut_text, parse_preferences, preferences_json,
@@ -13,6 +14,7 @@ use super::preferences::{
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const EDITOR_ID: &str = "org.example.Editor.desktop";
 const WEB_ID: &str = "org.example.Web.desktop";
@@ -82,38 +84,37 @@ fn sample_workspace() -> Workspace {
     }
 }
 
-fn sample_entries() -> HashMap<String, Application> {
-    HashMap::from([
-        (
-            EDITOR_ID.to_string(),
-            Application {
-                id: EDITOR_ID.to_string(),
-                name: "Café Editor".to_string(),
-                schemes: vec!["vscodium".to_string()],
-                can_launch: true,
-                ..Application::default()
-            },
-        ),
-        (
-            WEB_ID.to_string(),
-            Application {
-                id: WEB_ID.to_string(),
-                name: "Web Browser".to_string(),
-                schemes: vec!["http".to_string(), "https".to_string()],
-                can_launch: true,
-                ..Application::default()
-            },
-        ),
-        (
-            NOTES_ID.to_string(),
-            Application {
-                id: NOTES_ID.to_string(),
-                name: "Notes".to_string(),
-                can_launch: true,
-                ..Application::default()
-            },
-        ),
-    ])
+fn sample_apps() -> Vec<Application> {
+    vec![
+        Application {
+            id: EDITOR_ID.to_string(),
+            name: "Café Editor".to_string(),
+            schemes: vec!["vscodium".to_string()],
+            can_launch: true,
+            ..Application::default()
+        },
+        Application {
+            id: WEB_ID.to_string(),
+            name: "Web Browser".to_string(),
+            schemes: vec!["http".to_string(), "https".to_string()],
+            can_launch: true,
+            ..Application::default()
+        },
+        Application {
+            id: NOTES_ID.to_string(),
+            name: "Notes".to_string(),
+            can_launch: true,
+            ..Application::default()
+        },
+    ]
+}
+
+fn applications(apps: Vec<Application>) -> Applications {
+    Applications::new(apps.into_iter().map(Arc::new))
+}
+
+fn sample_entries() -> Applications {
+    applications(sample_apps())
 }
 
 fn sample_window(id: &str, app: &str, desktop: &str) -> WindowInfo {
@@ -127,6 +128,12 @@ fn sample_window(id: &str, app: &str, desktop: &str) -> WindowInfo {
         movable: true,
         ..WindowInfo::default()
     }
+}
+
+fn temp_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("dc-rust-test-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
 }
 
 fn shared_fixtures_dir() -> PathBuf {
@@ -151,40 +158,52 @@ fn ranks_folded_queries() {
 
 #[test]
 fn matches_exact_variants_and_rejects_shared_aliases() {
-    let mut apps = sample_entries();
+    let mut apps = sample_apps();
     let prof = "org.example.Editor.Profile.desktop";
-    apps.insert(
-        prof.to_string(),
-        Application {
-            id: prof.to_string(),
-            name: "Editor Personal".to_string(),
-            startup_class: "EditorShared".to_string(),
-            can_launch: true,
-            ..Application::default()
-        },
-    );
-    apps.get_mut(EDITOR_ID).unwrap().startup_class = "EditorShared".to_string();
+    apps[0].startup_class = "EditorShared".to_string();
+    apps[2].startup_class = "NotesClass".to_string();
+    apps.push(Application {
+        id: prof.to_string(),
+        name: "Editor Personal".to_string(),
+        startup_class: "EditorShared".to_string(),
+        can_launch: true,
+        ..Application::default()
+    });
+    let apps = applications(apps);
+    let resolve = |window: &WindowInfo, rules: &HashMap<String, AppRule>| {
+        resolve_app(window, &apps, &assigned_classes(&apps, rules))
+    };
 
     let unresolved = sample_window("window-1", "EditorShared", "one");
-    assert_eq!(
-        resolve_app(&unresolved, &apps, &HashMap::new()),
-        "kwin:editorshared"
-    );
+    assert_eq!(resolve(&unresolved, &HashMap::new()), "kwin:editorshared");
 
     let mut exact = sample_window("window-2", prof, "one");
     exact.resource_name = "EditorShared".to_string();
-    assert_eq!(resolve_app(&exact, &apps, &HashMap::new()), prof);
+    assert_eq!(resolve(&exact, &HashMap::new()), prof);
 
-    let rules = HashMap::from([(
-        prof.to_string(),
-        AppRule {
-            r#match: "PersonalClass".to_string(),
-            ..AppRule::default()
-        },
-    )]);
+    let mut by_class = sample_window("window-4", "notesclass", "one");
+    assert_eq!(resolve(&by_class, &HashMap::new()), NOTES_ID);
+    by_class.resource_name = "org.example.Notes".to_string();
+    assert_eq!(resolve(&by_class, &HashMap::new()), NOTES_ID);
+    let nameless = sample_window("window-5", "", "one");
+    assert_eq!(resolve(&nameless, &HashMap::new()), "window:window-5");
+
+    let rule = AppRule {
+        r#match: "PersonalClass".to_string(),
+        ..AppRule::default()
+    };
+    let mut rules = HashMap::from([
+        (prof.to_string(), rule.clone()),
+        ("org.example.Removed.desktop".to_string(), rule.clone()),
+    ]);
     let mut variant = sample_window("window-3", EDITOR_ID, "one");
     variant.resource_name = "PersonalClass".to_string();
-    assert_eq!(resolve_app(&variant, &apps, &rules), prof);
+    assert_eq!(resolve(&variant, &rules), prof);
+
+    // Two applications with the same class: neither may take the window.
+    rules.insert(WEB_ID.to_string(), rule);
+    variant.app_id = "PersonalClass".to_string();
+    assert_eq!(resolve(&variant, &rules), "kwin:personalclass");
 }
 
 #[test]
@@ -792,6 +811,22 @@ fn matches_shared_link_and_search_fixtures() {
     prefs.collections[0].browser = WEB_ID.to_string();
     let work = sample_workspace();
     let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
+    for item in link_json.object["webCases"].as_array().unwrap() {
+        let routed = route_link(
+            item["url"].as_str().unwrap(),
+            &prefs,
+            &work,
+            &state,
+            &HashMap::new(),
+        );
+        assert_eq!(
+            routed.error.is_empty(),
+            item["expectValid"].as_bool().unwrap(),
+            "{}: {}",
+            item["name"],
+            routed.error
+        );
+    }
     for entry in link_json.object["editorCases"].as_array().unwrap() {
         let item = entry.as_object().unwrap();
         let name = item["name"].as_str().unwrap();
@@ -825,6 +860,11 @@ fn matches_shared_link_and_search_fixtures() {
             .get("sanitize")
             .and_then(Value::as_bool)
             .unwrap_or(true);
+        let mut apps = sample_apps();
+        if let Some(schemes) = item.get("declaredSchemes") {
+            apps[1].schemes = serde_json::from_value(schemes.clone()).unwrap();
+        }
+        let state = inventory(&applications(apps), &HashMap::new(), &prefs, &work);
         let url = format!(
             "desktop-collections://open/{route_id}{}",
             item["query"].as_str().unwrap()
@@ -842,20 +882,17 @@ fn matches_shared_link_and_search_fixtures() {
     assert!(search_json.error.is_empty(), "{}", search_json.error);
     for entry in search_json.object["cases"].as_array().unwrap() {
         let item = entry.as_object().unwrap();
-        let mut fixture_entries = HashMap::new();
+        let mut fixture_apps = Vec::new();
         let mut search_prefs = sample_preferences();
         for (idx, candidate) in item["candidates"].as_array().unwrap().iter().enumerate() {
             let id = format!("org.example.app{idx}.desktop");
-            fixture_entries.insert(
-                id.clone(),
-                Application {
-                    id: id.clone(),
-                    name: candidate.as_str().unwrap().to_string(),
-                    can_launch: true,
-                    listed: true,
-                    ..Application::default()
-                },
-            );
+            fixture_apps.push(Application {
+                id: id.clone(),
+                name: candidate.as_str().unwrap().to_string(),
+                can_launch: true,
+                listed: true,
+                ..Application::default()
+            });
             search_prefs.apps.insert(
                 id,
                 AppRule {
@@ -868,7 +905,12 @@ fn matches_shared_link_and_search_fixtures() {
         let model = build_model(
             &search_prefs,
             &work,
-            &inventory(&fixture_entries, &HashMap::new(), &search_prefs, &work),
+            &inventory(
+                &applications(fixture_apps),
+                &HashMap::new(),
+                &search_prefs,
+                &work,
+            ),
         );
         let actual: Vec<String> = model
             .items("alpha", "alpha", item["query"].as_str().unwrap())
@@ -888,11 +930,10 @@ fn matches_shared_link_and_search_fixtures() {
 #[test]
 fn atomic_write_sets_0600_and_read_preserves_corrupted_json() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("dc-rust-test-{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = temp_dir();
     let prefs = sample_preferences();
-    write_json_atomic(&dir, "settings.json", &preferences_json(&prefs)).unwrap();
     let path = dir.join("settings.json");
+    write_json_atomic(&path, &preferences_json(&prefs)).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     let read_ok = read_json(&path);
@@ -908,7 +949,37 @@ fn atomic_write_sets_0600_and_read_preserves_corrupted_json() {
             .contains("is invalid. The existing file is preserved.")
     );
     assert_eq!(std::fs::read(&corrupt).unwrap(), b"{not valid json");
-    let _ = std::fs::remove_dir_all(&dir);
+
+    // Settings may be a link into a dotfiles folder. It has to stay one.
+    let linked = dir.join("linked.json");
+    std::os::unix::fs::symlink("settings.json", &linked).unwrap();
+    write_json_atomic(&linked, &Map::new()).unwrap();
+    assert!(linked.is_symlink());
+    assert!(read_json(&path).object.is_empty());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn moves_usage_data_once_and_without_loss() {
+    use super::preferences::move_state_files;
+    let dir = temp_dir();
+    let (config, state) = (dir.join("config"), dir.join("state"));
+    std::fs::create_dir(&config).unwrap();
+    std::fs::write(config.join("settings.json"), "{}").unwrap();
+    std::fs::write(config.join("usage.json"), "old").unwrap();
+
+    move_state_files(&config, &state);
+    assert_eq!(std::fs::read(state.join("usage.json")).unwrap(), b"old");
+    assert!(!config.join("usage.json").exists());
+    assert!(config.join("settings.json").exists());
+
+    // An older version ran again. Its file must not replace the current one.
+    std::fs::write(config.join("usage.json"), "older").unwrap();
+    move_state_files(&config, &state);
+    assert_eq!(std::fs::read(state.join("usage.json")).unwrap(), b"old");
+    assert!(config.join("usage.json").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -935,6 +1006,108 @@ fn qt_shortcut_encoding_round_trips() {
         parse_qt_shortcut("Ctrl+Meta+Up"),
         parse_qt_shortcut("Meta+Ctrl+Up")
     );
+}
+
+#[test]
+fn recognizes_its_own_shortcuts() {
+    use super::shortcuts::{COMPONENT_ID, COMPONENT_NAME, KeyOwner, ShortcutInfoWire, key_owner};
+    let entry =
+        |action: &str, action_name: &str, component: &str, name: &str| -> ShortcutInfoWire {
+            (
+                action.to_string(),
+                action_name.to_string(),
+                component.to_string(),
+                name.to_string(),
+                "default".to_string(),
+                "Default Context".to_string(),
+                vec![0x1100_0001],
+                vec![0x1100_0001],
+            )
+        };
+    let ours = entry(
+        "switcher",
+        "Open or advance switcher",
+        COMPONENT_ID,
+        COMPONENT_NAME,
+    );
+    let foreign = entry("Overview", "", "kwin", "KWin");
+    assert_eq!(key_owner(vec![], "switcher"), KeyOwner::Nobody);
+    // KDE still lists our keys from the last session. They are no conflict.
+    assert_eq!(
+        key_owner(vec![ours.clone()], "switcher"),
+        KeyOwner::ThisAction
+    );
+    assert_eq!(
+        key_owner(vec![ours.clone()], "settings"),
+        KeyOwner::Other("Desktop Collections (Open or advance switcher)".to_string())
+    );
+    assert_eq!(
+        key_owner(vec![ours, foreign], "switcher"),
+        KeyOwner::Other("KWin (Overview)".to_string())
+    );
+}
+
+#[test]
+fn searches_while_meta_is_still_held() {
+    let (shift, ctrl, alt, meta) = (1, 2, 4, 8);
+    assert_eq!(typed_text("f", 0, "f"), "f");
+    assert_eq!(typed_text("f", meta, "f"), "f");
+    assert_eq!(typed_text("f", meta, ""), "f");
+    assert_eq!(typed_text("f", meta | shift, "F"), "F");
+    assert_eq!(typed_text("space", meta, " "), " ");
+    // The key of a Cyrillic layout has a Latin name.
+    assert_eq!(typed_text("a", meta, "\u{444}"), "\u{444}");
+
+    for mods in [ctrl, alt, meta | ctrl, meta | alt] {
+        assert_eq!(typed_text("f", mods, "f"), "");
+        assert_eq!(typed_text("f", mods, ""), "");
+    }
+    // Without Meta, a key without text is the first half of an accented letter.
+    assert_eq!(typed_text("e", 0, ""), "");
+    for key in ["dead_acute", "escape", "."] {
+        assert_eq!(typed_text(key, meta, ""), "");
+    }
+}
+
+#[test]
+fn stores_only_shortcuts_that_have_a_name() {
+    use super::shortcuts::{parse_qt_shortcut, storable_key};
+    let tab = parse_qt_shortcut("Meta+Tab").unwrap();
+    assert_eq!(storable_key(&[tab]).as_deref(), Some("Meta+Tab"));
+    assert_eq!(storable_key(&[]).as_deref(), Some(""));
+    assert_eq!(storable_key(&[0x1100_00ff]), None);
+}
+
+#[test]
+fn maps_desktops_to_connected_screens_only() {
+    use super::kwin::{ScreenInfo, visible_desktops_by_screen};
+    let screen = |name: &str| ScreenInfo {
+        name: name.to_string(),
+        ..ScreenInfo::default()
+    };
+    let both = [screen("DP-1"), screen("DP-2")];
+    let reported = HashMap::from([
+        ("DP-1".to_string(), "one".to_string()),
+        ("DP-2".to_string(), "two".to_string()),
+    ]);
+    assert_eq!(
+        visible_desktops_by_screen(&both, &reported, "one", 4),
+        reported
+    );
+    // KWin keeps the entry of an unplugged screen. It must not count.
+    assert_eq!(
+        visible_desktops_by_screen(&both[..1], &reported, "one", 4),
+        HashMap::from([("DP-1".to_string(), "one".to_string())])
+    );
+    // Before Plasma 6.7 all screens share one desktop, and KWin reports only that one.
+    assert_eq!(
+        visible_desktops_by_screen(&both, &HashMap::new(), "three", 3),
+        HashMap::from([
+            ("DP-1".to_string(), "three".to_string()),
+            ("DP-2".to_string(), "three".to_string()),
+        ])
+    );
+    assert!(visible_desktops_by_screen(&both, &HashMap::new(), "", 3).is_empty());
 }
 
 #[test]
@@ -1018,33 +1191,50 @@ fn parses_kwinrc_and_kdeglobals() {
 }
 
 #[test]
+fn reads_icons_of_the_global_theme() {
+    use super::dbus_service::kdeglobals_theme;
+    let dir = temp_dir();
+    let folders = [dir.join("user"), dir.join("theme"), dir.join("system")];
+    for folder in &folders {
+        std::fs::create_dir(folder).unwrap();
+    }
+    std::fs::write(folders[2].join("kdeglobals"), "[Icons]\nTheme=system\n").unwrap();
+    std::fs::write(
+        folders[0].join("kdeglobals"),
+        "[Colors:Window]\nBackgroundNormal=30,32,36\n",
+    )
+    .unwrap();
+    assert_eq!(kdeglobals_theme(&folders).icon_theme, "system");
+    std::fs::write(folders[1].join("kdeglobals"), "[Icons]\nTheme=papirus\n").unwrap();
+    let info = kdeglobals_theme(&folders);
+    assert_eq!(info.icon_theme, "papirus");
+    assert_eq!(info.dark, Some(true));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn link_routing_hardening_local_window_priority_and_fallbacks() {
     let mut prefs = sample_preferences();
     let work = sample_workspace();
     let route = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
     let ff_work = "work-profile.desktop";
     let chrome = "com.google.Chrome.desktop";
-    let mut apps = sample_entries();
-    apps.insert(
-        ff_work.to_string(),
-        Application {
-            id: ff_work.to_string(),
-            name: "Work Firefox".to_string(),
-            schemes: vec!["HTTP".to_string(), "HTTPS".to_string()],
-            can_launch: true,
-            ..Application::default()
-        },
-    );
-    apps.insert(
-        chrome.to_string(),
-        Application {
-            id: chrome.to_string(),
-            name: "Google Chrome".to_string(),
-            schemes: vec!["http".to_string(), "https".to_string()],
-            can_launch: true,
-            ..Application::default()
-        },
-    );
+    let mut apps = sample_apps();
+    apps.push(Application {
+        id: ff_work.to_string(),
+        name: "Work Firefox".to_string(),
+        schemes: vec!["HTTP".to_string(), "HTTPS".to_string()],
+        can_launch: true,
+        ..Application::default()
+    });
+    apps.push(Application {
+        id: chrome.to_string(),
+        name: "Google Chrome".to_string(),
+        schemes: vec!["http".to_string(), "https".to_string()],
+        can_launch: true,
+        ..Application::default()
+    });
+    let apps = applications(apps);
     prefs.routes.insert(route.to_string(), ff_work.to_string());
     prefs.collections[0].editor = EDITOR_ID.to_string();
     prefs.apps.insert(
@@ -1109,35 +1299,33 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
     assert!(routed_http.error.is_empty(), "{}", routed_http.error);
     assert_eq!(routed_http.app, WEB_ID);
 
-    // Reject malformed percent escapes
+    // The browser decides about odd web links. Only what cannot be passed on is refused.
     prefs.active = "alpha".to_string();
-    assert!(
-        !route_link(
-            "https://example.test/%ZZ",
-            &prefs,
-            &work,
-            &state,
-            &fallbacks
-        )
-        .error
-        .is_empty()
-    );
-    assert!(
-        !route_link("https://example.test/%2", &prefs, &work, &state, &fallbacks)
+    let valid = |url: &str| {
+        route_link(url, &prefs, &work, &state, &fallbacks)
             .error
             .is_empty()
-    );
-    assert!(
-        route_link(
-            "https://example.test/100%25",
-            &prefs,
-            &work,
-            &state,
-            &fallbacks
-        )
-        .error
-        .is_empty()
-    );
+    };
+    let long = |length: usize| format!("https://example.test/{}", "a".repeat(length));
+    for url in [
+        "https://example.test/%ZZ",
+        "https://example.test/%2",
+        "https://example.test/100%25",
+        "https://example.test/a b",
+        &long(20_000),
+    ] {
+        assert!(valid(url), "{url:.60}");
+    }
+    for url in [
+        "https://example.test/a\nb",
+        "https://",
+        "mailto:someone",
+        "vscode://file/%ZZ",
+        "vscode://file/a%FF",
+        &long(200_000),
+    ] {
+        assert!(!valid(url), "{url:.60}");
+    }
 
     // Case-insensitive OPEN authority and percent-encoded ssh-remote+
     let upper_route = route_link(
@@ -1218,9 +1406,7 @@ Exec=/usr/bin/custom-browser --ProfileManager
         ]
     );
 
-    let mut catalog = DesktopCatalog::default();
-    catalog.apps.insert(entry.app.id.clone(), entry.app.clone());
-    catalog.entries.insert(entry.app.id.clone(), entry);
+    let catalog = DesktopCatalog::new([entry]);
     assert!(catalog.new_window_action_accepts_url("org.example.Wrapper.desktop", "new-window"));
     assert!(!catalog.new_window_action_accepts_url("org.example.Wrapper.desktop", "profile-mgr"));
 }

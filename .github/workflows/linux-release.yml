@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build, verify, and package Linux release
+    name: Check, build, and package the Linux release
     runs-on: ubuntu-latest
     timeout-minutes: 40
     container:
@@ -33,7 +33,7 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       artifact_name: ${{ steps.package.outputs.artifact_name }}
     steps:
-      - name: Install Fedora pure-Rust, Wayland/Vulkan, and packaging dependencies
+      - name: Install the build tools and libraries
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             git \
@@ -57,17 +57,22 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
           fetch-depth: 0
 
-      - name: Configure git safe directory
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Prepare Git and Cargo for the container
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "CARGO_HOME=$GITHUB_WORKSPACE/build/gpui-cargo" >> "$GITHUB_ENV"
+
+      - name: Accept only commits that are on main
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - name: Validate release tag, linux/VERSION, and changelog
         id: meta
         run: python3 scripts/check_versions.py --platform linux --tag "$RELEASE_TAG" --github-output
 
-      - name: Cache Cargo registry and build target
+      - name: Reuse downloaded crates and the last build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -79,13 +84,10 @@ jobs:
           restore-keys: |
             linux-fedora45-rust-
 
-      - name: Run Linux quality gate
-        env:
-          CARGO_HOME: ${{ github.workspace }}/build/gpui-cargo
-          DC_CARGO_OFFLINE: "0"
+      - name: Run the Linux checks
         run: bash linux/scripts/check_quality.sh
 
-      - name: Package reproducible Linux release archive and checksums
+      - name: Pack the release archive
         id: package
         env:
           DESKTOP_COLLECTIONS_VERSION: ${{ steps.meta.outputs.version }}
@@ -96,7 +98,7 @@ jobs:
           artifact="desktop-collections-linux-${DESKTOP_COLLECTIONS_VERSION}-${arch}.tar.gz"
           echo "artifact_name=$artifact" >> "$GITHUB_OUTPUT"
 
-      - name: Sign Linux checksum file with GPG when configured
+      - name: Sign the checksum file, if there is a key
         env:
           LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
           LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
@@ -104,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${LINUX_GPG_PRIVATE_KEY:-}" ]]; then
-            echo "note: LINUX_GPG_PRIVATE_KEY is not configured; skipping detached GPG signature." >&2
+            echo "LINUX_GPG_PRIVATE_KEY is not set, so this release has no signature." >&2
             exit 0
           fi
           gnupg_home=$(mktemp -d)
@@ -118,14 +120,14 @@ jobs:
             --output "dist/${ARTIFACT_NAME}.sha256.asc" \
             "dist/${ARTIFACT_NAME}.sha256"
 
-      - name: Generate release notes
+      - name: Take the release notes from the changelog
         run: |
           python3 scripts/extract_release_notes.py \
             --platform linux \
             --tag "$RELEASE_TAG" \
             --output dist/release-notes.md
 
-      - name: Upload staged Linux release bundle
+      - name: Hand the files to the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-release-dist
@@ -133,7 +135,7 @@ jobs:
           retention-days: 7
 
   audit:
-    name: Rust dependency security audit
+    name: Known security problems in Rust crates
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -142,24 +144,24 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
 
-      - name: Cache cargo-audit binary
+      - name: Reuse cargo-audit
         id: cache-audit
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-0.23.0
 
-      - name: Install pinned cargo-audit
+      - name: Install cargo-audit
         if: steps.cache-audit.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-audit --version 0.23.0
 
-      - name: Audit Linux Cargo.lock against RustSec
+      - name: Compare Cargo.lock with the RustSec database
         run: cargo audit --file linux/Cargo.lock
 
   publish:
-    name: Publish Linux GitHub Release
+    name: Publish the Linux release
     needs: [build, audit]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -172,7 +174,7 @@ jobs:
       IS_PRERELEASE: ${{ needs.build.outputs.prerelease }}
       ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
     steps:
-      - name: Download staged release bundle
+      - name: Get the files from the build job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-release-dist
@@ -189,15 +191,16 @@ jobs:
           if [[ -f "dist/$ARTIFACT_NAME.sha256.asc" ]]; then
             assets+=("dist/$ARTIFACT_NAME.sha256.asc")
           fi
-          args=(
-            release create "$RELEASE_TAG"
-            "${assets[@]}"
+          details=(
             --repo "$GITHUB_REPOSITORY"
-            --verify-tag
             --title "Desktop Collections for Linux $RELEASE_VERSION"
             --notes-file dist/release-notes.md
+            "--prerelease=$IS_PRERELEASE"
           )
-          if [[ "$IS_PRERELEASE" == "true" ]]; then
-            args+=(--prerelease)
+          # A second run replaces the files of a release that exists already.
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" "${details[@]}"
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag "${details[@]}"
           fi
-          gh "${args[@]}"

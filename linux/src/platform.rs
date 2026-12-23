@@ -9,6 +9,9 @@ pub const APP_ID: &str = "io.github.Konermann.DesktopCollections";
 
 #[derive(Clone, Debug)]
 pub struct Arguments {
+    /// This executable. An update may replace the file while the app runs, and then the system no
+    /// longer knows the path.
+    program: PathBuf,
     pub setup: Option<PathBuf>,
     pub explicit_setup: bool,
     pub daemon: bool,
@@ -23,12 +26,8 @@ pub struct Arguments {
 
 impl Arguments {
     pub fn parse() -> Result<Self, String> {
-        let directory = std::env::current_exe()
-            .map_err(|error| error.to_string())?
-            .parent()
-            .ok_or("Missing executable directory")?
-            .to_path_buf();
-        let default_setup = directory.join("desktop-collections-setup");
+        let program = std::env::current_exe().map_err(|error| error.to_string())?;
+        let default_setup = program.with_file_name("desktop-collections-setup");
         let mut setup = default_setup.is_file().then_some(default_setup);
         let mut explicit_setup = false;
         let mut daemon = false;
@@ -75,6 +74,7 @@ impl Arguments {
             .map_err(|e| format!("Invalid --setup path: {e}"))?;
 
         Ok(Self {
+            program,
             setup,
             explicit_setup,
             daemon,
@@ -98,7 +98,7 @@ impl Arguments {
     }
 
     pub fn relaunch(&self) -> io::Result<()> {
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = Command::new(&self.program);
         command.arg("--settings");
         if self.explicit_setup
             && let Some(setup) = &self.setup
@@ -260,6 +260,9 @@ pub enum UiCommand {
         feature: String,
         on: bool,
     },
+    Update {
+        install: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -275,11 +278,7 @@ impl Connection {
     }
 
     pub fn send(&self, command: UiCommand) {
-        if let Err(error) = self.0.try_send(command)
-            && error.is_full()
-        {
-            eprintln!("Desktop Collections: the controller request queue is full.");
-        }
+        let _ = self.0.try_send(command);
     }
 }
 
@@ -318,7 +317,7 @@ pub enum Event {
     ShortcutResult(ShortcutResult),
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct OverlayUpdate {
     pub session: i64,
     pub visible: bool,
@@ -335,7 +334,7 @@ pub struct OverlayUpdate {
     pub options: Option<Options>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Row {
     pub id: String,
     pub label: String,
@@ -344,7 +343,7 @@ pub struct Row {
     pub items: Vec<Tile>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Tile {
     pub token: String,
     pub app: String,
@@ -367,7 +366,7 @@ pub struct Tile {
     pub scale: f32,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Options {
     pub appearance: Appearance,
     pub fit: bool,
@@ -546,6 +545,10 @@ pub struct DiagnosticsWindow {
 pub struct Setup {
     pub installed: bool,
     pub autostart: bool,
+    /// Whether the system looks for a new version every day.
+    pub updates: bool,
+    /// The new version that the last look found.
+    pub available: String,
     pub web: bool,
     pub editor: bool,
     pub application: bool,

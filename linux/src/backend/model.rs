@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 
 pub const QUICK_ROW: &str = "@quick";
@@ -122,6 +123,33 @@ impl Default for Application {
             can_launch: false,
             listed: true,
         }
+    }
+}
+
+/// All known desktop entries, plus an index from window class names to entries. Building the index
+/// once per scan keeps the work per window small.
+#[derive(Clone, Debug, Default)]
+pub struct Applications {
+    pub by_id: HashMap<String, Arc<Application>>,
+    by_class: HashMap<String, Vec<String>>,
+}
+
+impl Applications {
+    pub fn new(apps: impl IntoIterator<Item = Arc<Application>>) -> Self {
+        let mut result = Self::default();
+        for app in apps {
+            for class in BTreeSet::from([identity(&app.id), identity(&app.startup_class)]) {
+                if !class.is_empty() {
+                    result
+                        .by_class
+                        .entry(class)
+                        .or_default()
+                        .push(app.id.clone());
+                }
+            }
+            result.by_id.insert(app.id.clone(), app);
+        }
+        result
     }
 }
 
@@ -314,7 +342,7 @@ pub struct ModelRow {
 
 #[derive(Clone, Debug, Default)]
 pub struct Inventory {
-    pub apps: HashMap<String, Application>,
+    pub apps: HashMap<String, Arc<Application>>,
     pub windows: HashMap<String, WindowInfo>,
     pub app_for_window: HashMap<String, String>,
     pub windows_for_app: HashMap<String, Vec<String>>,
@@ -741,23 +769,45 @@ fn grouped_items(
     items
 }
 
+/// The window classes that the user assigned to an application by hand.
+pub fn assigned_classes<'a>(
+    entries: &Applications,
+    rules: &'a HashMap<String, AppRule>,
+) -> HashMap<String, Vec<&'a str>> {
+    let mut result: HashMap<String, Vec<&str>> = HashMap::new();
+    for (id, rule) in rules {
+        let class = identity(&rule.r#match);
+        if !class.is_empty() && entries.by_id.contains_key(id) {
+            result.entry(class).or_default().push(id);
+        }
+    }
+    result
+}
+
+/// The entry of a set that has exactly one.
+fn only(ids: &BTreeSet<&str>) -> Option<String> {
+    ids.first()
+        .filter(|_| ids.len() == 1)
+        .map(|id| (*id).to_string())
+}
+
 pub fn resolve_app(
     window: &WindowInfo,
-    entries: &HashMap<String, Application>,
-    rules: &HashMap<String, AppRule>,
+    entries: &Applications,
+    assigned: &HashMap<String, Vec<&str>>,
 ) -> String {
     let app = identity(&window.app_id);
     let resource = identity(&window.resource_name);
-    let matches = |value: &str| !value.is_empty() && (value == app || value == resource);
+    let classes = BTreeSet::from([app.as_str(), resource.as_str()]);
 
-    let mut overrides = Vec::new();
-    for (key, rule) in rules {
-        if entries.contains_key(key) && matches(&identity(&rule.r#match)) {
-            overrides.push(key.clone());
-        }
-    }
-    if overrides.len() == 1 {
-        return overrides.remove(0);
+    let overrides: BTreeSet<&str> = classes
+        .iter()
+        .filter_map(|class| assigned.get(*class))
+        .flatten()
+        .copied()
+        .collect();
+    if let Some(id) = only(&overrides) {
+        return id;
     }
 
     let exact = if window.app_id.ends_with(".desktop") {
@@ -765,18 +815,20 @@ pub fn resolve_app(
     } else {
         format!("{}.desktop", window.app_id)
     };
-    if entries.contains_key(&exact) {
+    if entries.by_id.contains_key(&exact) {
         return exact;
     }
 
-    let mut aliases = Vec::new();
-    for (key, entry) in entries {
-        if matches(&identity(&entry.id)) || matches(&identity(&entry.startup_class)) {
-            aliases.push(key.clone());
-        }
-    }
-    if aliases.len() == 1 && overrides.is_empty() {
-        return aliases.remove(0);
+    let aliases: BTreeSet<&str> = classes
+        .iter()
+        .filter_map(|class| entries.by_class.get(*class))
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    if overrides.is_empty()
+        && let Some(id) = only(&aliases)
+    {
+        return id;
     }
     if app.is_empty() && resource.is_empty() {
         return format!("window:{}", window.id);
@@ -785,17 +837,18 @@ pub fn resolve_app(
 }
 
 pub fn inventory(
-    entries: &HashMap<String, Application>,
+    entries: &Applications,
     windows: &HashMap<String, WindowInfo>,
     preferences: &Preferences,
     workspace: &Workspace,
 ) -> Inventory {
     let mut result = Inventory {
-        apps: entries.clone(),
+        apps: entries.by_id.clone(),
         windows: windows.clone(),
         app_for_window: HashMap::new(),
         windows_for_app: HashMap::new(),
     };
+    let assigned = assigned_classes(entries, &preferences.apps);
     let mut ordered: Vec<&WindowInfo> = windows
         .values()
         .filter(|window| on_activity(window, workspace))
@@ -807,7 +860,7 @@ pub fn inventory(
     });
 
     for window in ordered {
-        let id = resolve_app(window, entries, &preferences.apps);
+        let id = resolve_app(window, entries, &assigned);
         result.app_for_window.insert(window.id.clone(), id.clone());
         result
             .windows_for_app
@@ -829,12 +882,12 @@ pub fn inventory(
             }
             result.apps.insert(
                 id.clone(),
-                Application {
+                Arc::new(Application {
                     id,
                     name,
                     icon: window.icon.clone(),
                     ..Application::default()
-                },
+                }),
             );
         }
     }
@@ -842,11 +895,11 @@ pub fn inventory(
         if !result.apps.contains_key(key) {
             result.apps.insert(
                 key.clone(),
-                Application {
+                Arc::new(Application {
                     id: key.clone(),
                     name: key.clone(),
                     ..Application::default()
-                },
+                }),
             );
         }
     }
@@ -947,6 +1000,23 @@ pub fn build_model(
         });
     };
 
+    // An application without a rule and without a window is in no row.
+    let default_rule = AppRule::default();
+    let relevant: BTreeSet<&String> = preferences
+        .apps
+        .keys()
+        .chain(inventory.windows_for_app.keys())
+        .collect();
+    let apps: Vec<(&Application, &AppRule, bool)> = relevant
+        .into_iter()
+        .filter_map(|id| {
+            let app = inventory.apps.get(id)?;
+            let rule = preferences.apps.get(id).unwrap_or(&default_rule);
+            let running = inventory.windows_for_app.contains_key(id);
+            (!rule.blocked && app.id != self_desktop).then_some((app.as_ref(), rule, running))
+        })
+        .collect();
+
     for collection in &preferences.collections {
         let mut row = ModelRow {
             id: collection.id.clone(),
@@ -955,14 +1025,8 @@ pub fn build_model(
         };
         let mut quick = Vec::new();
         let mut search = Vec::new();
-        let default_rule = AppRule::default();
 
-        for app in inventory.apps.values() {
-            let rule = preferences.apps.get(&app.id).unwrap_or(&default_rule);
-            if rule.blocked || app.id == self_desktop {
-                continue;
-            }
-            let running = inventory.windows_for_app.contains_key(&app.id);
+        for &(app, rule, running) in &apps {
             let assigned = rule.collections.contains(&collection.id);
             let has_valid_membership = rule
                 .collections

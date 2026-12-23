@@ -9,8 +9,8 @@ use crate::platform::{
 };
 use crate::style::{BOLD, Palette};
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, KeyDownEvent, Render, ScrollHandle, SharedString,
-    Window, div, point, prelude::*, px,
+    AnyElement, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Render, ScrollHandle,
+    SharedString, Window, div, point, prelude::*, px,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -224,6 +224,16 @@ impl Settings {
         self.bridge.send(command);
     }
 
+    /// The key that opens the switcher, or words for it.
+    fn switcher_key(&self) -> &str {
+        let shortcuts = self.data.shortcuts.iter();
+        shortcuts
+            .filter(|shortcut| shortcut.id == "switcher" && !shortcut.key.is_empty())
+            .map(|shortcut| shortcut.key.as_str())
+            .next()
+            .unwrap_or("a shortcut")
+    }
+
     fn page(&mut self, next: Page, window: &mut Window, cx: &mut Context<Self>) {
         if self.page != next {
             self.page = next;
@@ -234,7 +244,10 @@ impl Settings {
             self.shortcut_feedback = None;
             self.confirmation.clear();
             self.renaming_collection = None;
-            self.focus.focus(window, cx);
+            // A key press comes from the button in the header, which keeps the focus.
+            if !window.last_input_was_keyboard() {
+                self.focus.focus(window, cx);
+            }
             if next == Page::Diagnostics {
                 self.send(UiCommand::RequestDiagnostics);
             }
@@ -397,6 +410,29 @@ impl Settings {
         cx.notify();
     }
 
+    fn select_collection(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.collection = id.to_owned();
+        if self.renaming_collection.as_deref() != Some(id) {
+            self.renaming_collection = None;
+        }
+        self.open_menu.clear();
+        self.confirmation.clear();
+        cx.notify();
+    }
+
+    fn end_collection_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.renaming_collection = None;
+        // The field also ends when the focus moves on. Then it has to stay where it went.
+        if self
+            .fields
+            .get(&format!("inline-rename-{id}"))
+            .is_some_and(|field| field.focus_handle(cx).is_focused(window))
+        {
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
     fn start_collection_rename(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self
             .data
@@ -474,7 +510,7 @@ impl Settings {
                 cx.notify();
             }
             (FieldTarget::InlineCollectionName(id), TextFieldEvent::Submit(name)) => {
-                self.renaming_collection = None;
+                self.end_collection_rename(&id, window, cx);
                 let trimmed = name.trim();
                 let current = self
                     .data
@@ -493,13 +529,9 @@ impl Settings {
                     });
                     self.notice = "Renamed collection.".into();
                 }
-                self.focus.focus(window, cx);
-                cx.notify();
             }
-            (FieldTarget::InlineCollectionName(_), TextFieldEvent::Cancel) => {
-                self.renaming_collection = None;
-                self.focus.focus(window, cx);
-                cx.notify();
+            (FieldTarget::InlineCollectionName(id), TextFieldEvent::Cancel) => {
+                self.end_collection_rename(&id, window, cx);
             }
             (FieldTarget::AppAlias(id), TextFieldEvent::Submit(value)) => {
                 self.send(UiCommand::AppEdit {

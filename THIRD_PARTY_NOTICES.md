@@ -28,10 +28,31 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Linux Pure-Rust GPUI Implementation
+## Linux app
 
-The Linux implementation builds the standalone GPUI framework (`gpui`, `gpui_platform`, `gpui_platform_linux`, `gpui_renderer_wgpu` `0.3.0`) from crates.io under Apache 2.0. [Upstream GPUI repository](https://github.com/zed-industries/gpui)
+Every Linux release contains the full license texts mentioned here in its folder `licenses`.
 
-Desktop Collections carries modified copies of the Apache-licensed `gpui_renderer_wgpu` `0.3.0` and `gpui_platform_linux` `0.3.0` crates for pooled Wayland layer surfaces, keyboard-shortcut inhibition while the overlay is open, Vulkan-first adapter selection, and Wayland activation helpers. [Renderer changes and attribution](linux/vendor/gpui_renderer_wgpu/README.md) · [Renderer license](linux/vendor/gpui_renderer_wgpu/LICENSE-APACHE) · [Linux backend changes and attribution](linux/vendor/gpui_platform_linux/README.md) · [Linux backend license](linux/vendor/gpui_platform_linux/LICENSE-APACHE)
+### Rust crates
 
-All direct Linux crate dependencies (`gpui`, `gpui_platform`, `gpui_platform_linux`, `wayland-client`, `wayland-protocols`, `wayland-protocols-plasma`, `wayland-protocols-wlr`, `wayland-scanner`, `zbus`, `freedesktop-icons`, `jiff`, `sha2`, `url`, `unicode-normalization`, `unicode-segmentation`, `serde`, `serde_json`, `smol`, `futures-lite`, `async-channel`, `uuid`, `libc`, `env_logger`) use permissive licenses (MIT, Apache-2.0, Unlicense). The pinned Linux dependency graph includes transitive `option-ext` under MPL 2.0 (via `dirs-sys` / `zed-font-kit` / `freedesktop-icons`) and uses the Apache 2.0 option for `self_cell`. [option-ext source and license](https://github.com/soc/option-ext) · [self_cell source and license](https://github.com/Voultapher/self_cell)
+The app is built from the crates listed in `linux/Cargo.lock`. `linux/scripts/check_licenses.py` accepts only permissive licenses and collects their texts for each release in `licenses/rust-crates.txt`. There is one exception: `option-ext` is used unchanged under the Mozilla Public License 2.0. [Source code and license](https://github.com/soc/option-ext)
+
+If a crate offers several licenses, the permissive one applies, for example the Apache License 2.0 for [`self_cell`](https://github.com/Voultapher/self_cell).
+
+### GPUI
+
+[GPUI](https://github.com/zed-industries/gpui) 0.3.0 draws the interface. It is licensed under the Apache License 2.0. This repository contains changed copies of two of its crates:
+
+| Crate | Changes | License |
+| --- | --- | --- |
+| `gpui_platform_linux` | [README](linux/vendor/gpui_platform_linux/README.md) | [LICENSE-APACHE](linux/vendor/gpui_platform_linux/LICENSE-APACHE) |
+| `gpui_renderer_wgpu` | [README](linux/vendor/gpui_renderer_wgpu/README.md) | [LICENSE-APACHE](linux/vendor/gpui_renderer_wgpu/LICENSE-APACHE) |
+
+### KDE protocol descriptions
+
+The XML files in `linux/protocols/` describe the messages that KWin and other programs exchange. They contain names, numbers and data types, but no program code. They come from [plasma-wayland-protocols](https://invent.kde.org/libraries/plasma-wayland-protocols) and are shortened, as noted in each file.
+
+| File | Copyright | License |
+| --- | --- | --- |
+| `plasma-window-management.xml` | 2013-2014 Pier Luigi Fiorini | [LGPL 2.1 or later](linux/protocols/LGPL-2.1-or-later.txt) |
+| `plasma-virtual-desktop.xml` | 2018 Marco Martin | [LGPL 2.1 or later](linux/protocols/LGPL-2.1-or-later.txt) |
+| `kde-output-device-v2.xml` | 2008-2011 Kristian Høgsberg, 2010-2011 Intel Corporation, 2012-2013 Collabora, Ltd., 2015 Sebastian Kügler, 2021 Méven Car | [MIT-CMU](linux/protocols/MIT-CMU.txt) |

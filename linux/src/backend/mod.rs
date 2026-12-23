@@ -1,6 +1,7 @@
 pub mod controller;
 pub mod dbus_service;
 pub mod desktop_entries;
+mod inotify;
 pub mod kwin;
 pub mod links;
 pub mod model;

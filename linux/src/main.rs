@@ -1,4 +1,5 @@
 mod backend;
+mod math;
 mod overlay;
 mod platform;
 mod settings;
@@ -90,14 +91,34 @@ impl Shell {
     }
 }
 
+const HELP: &str = "\
+Desktop Collections, an app switcher for KDE Plasma on Wayland
+
+  --settings            Open Settings (default)
+  --switcher            Open the switcher or move to the next app
+  --daemon              Start in the background
+  --quit                Quit the running app
+  --route URL           Open a link in the app of the current collection
+  --enable-shortcuts    Register the global shortcuts
+  --disable-shortcuts   Remove the global shortcuts
+  --version             Print the version
+
+For development:
+  --setup PATH          Use another setup helper
+  --metrics             Print timings";
+
 fn main() -> ExitCode {
-    if std::env::args()
-        .skip(1)
-        .any(|arg| arg == "--help" || arg == "-h")
-    {
-        println!(
-            "Desktop Collections for KDE Plasma Wayland\n  desktop-collections [--settings | --switcher | --daemon | --quit | --route URL | --enable-shortcuts | --disable-shortcuts]\n  Development: [--setup PATH] [--metrics]"
-        );
+    let asks_for = |long, short| {
+        std::env::args()
+            .skip(1)
+            .any(|arg| arg == long || arg == short)
+    };
+    if asks_for("--help", "-h") {
+        println!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    if asks_for("--version", "-V") {
+        println!("desktop-collections {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let outcome = run();
@@ -175,8 +196,9 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     )
     .init();
 
-    let (ui_cmd_tx, ui_cmd_rx) = async_channel::bounded::<UiCommand>(256);
-    let (events_tx, events_rx) = async_channel::bounded::<Event>(64);
+    // Without a limit, because a lost message would leave a closed switcher on the screen.
+    let (ui_cmd_tx, ui_cmd_rx) = async_channel::unbounded::<UiCommand>();
+    let (events_tx, events_rx) = async_channel::unbounded::<Event>();
     let bridge = Connection::new(ui_cmd_tx);
 
     let ctrl =

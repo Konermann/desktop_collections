@@ -1,8 +1,8 @@
-//! Single-process pure-Rust controller replacing the Qt/C++ companion and stdio JSON pipe.
+//! The state of the app and everything it does. Runs on its own thread, next to the UI.
 use super::dbus_service::{self, ServiceEvent};
 use super::desktop_entries::{self, DesktopCatalog};
-use super::kwin::{self, KWinEvent, KWinHandle, KWinSnapshot, ScreenInfo};
-use super::links::{editor_scheme, is_browser, route_link};
+use super::kwin::{self, KWinHandle, KWinReports, KWinSnapshot, ScreenInfo};
+use super::links::{MAX_WEB_LINK, editor_scheme, is_browser, route_link};
 use super::model::{
     self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
     Item, Preferences as ModelPreferences, QUICK_ROW, QuickMode, Selection, SwitcherModel,
@@ -20,13 +20,15 @@ use crate::platform::{
     OverlayUpdate, Preferences as UiPreferences, Row, Rule, Setup, Shortcut, ShortcutResult, Tile,
     UiCommand, Usage as UiUsage, monotonic_micros,
 };
+use futures_lite::FutureExt;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -41,19 +43,20 @@ const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
 const WANT_SWITCHER_TIMEOUT: Duration = Duration::from_millis(2000);
 const PREFS_SAVE_DEBOUNCE: Duration = Duration::from_millis(200);
 const USAGE_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+const CATCH_UP_DELAY: Duration = Duration::from_millis(250);
 const SETTINGS_EMIT_DEBOUNCE: Duration = Duration::from_millis(24);
 
 /// Standalone `--disable-shortcuts` when no primary daemon is running.
 pub fn run_standalone_disable_shortcuts() -> Result<(), String> {
-    let dir = preferences::config_dir();
-    let settings = read_json(&dir.join("settings.json"));
+    let path = preferences::config_dir().join("settings.json");
+    let settings = read_json(&path);
     let mut prefs = parse_preferences(&settings.object);
     prefs.shortcuts_enabled = false;
     let (tx, _rx) = async_channel::bounded(8);
     let shortcuts = ShortcutsManager::new(tx);
     shortcuts.disable();
     if settings.error.is_empty() {
-        preferences::write_json_atomic(&dir, "settings.json", &preferences_json(&prefs))?;
+        preferences::write_json_atomic(&path, &preferences_json(&prefs))?;
     }
     Ok(())
 }
@@ -77,41 +80,54 @@ pub fn spawn_controller(
     ui_events_tx: async_channel::Sender<Event>,
     dbus_events_rx: async_channel::Receiver<ServiceEvent>,
 ) -> Result<ControllerHandle, String> {
-    let (kwin_tx, kwin_rx) = async_channel::bounded::<KWinEvent>(64);
-    let kwin = kwin::spawn_kwin(kwin_tx)?;
+    // Only the newest state of the desktop matters.
+    let (snapshot_tx, snapshots) = async_channel::bounded(1);
+    let (shield_tx, shield_clicks) = async_channel::bounded(4);
+    let kwin = kwin::spawn_kwin(KWinReports {
+        snapshots: snapshot_tx,
+        shield_clicks: shield_tx,
+    })?;
 
-    let (shortcut_tx, shortcut_rx) = async_channel::bounded::<ShortcutEvent>(32);
+    let (shortcut_tx, shortcut_events) = async_channel::bounded::<ShortcutEvent>(32);
     let shortcuts = ShortcutsManager::new(shortcut_tx);
 
-    let (app_watch_tx, app_watch_rx) = async_channel::bounded::<()>(4);
+    let (app_watch_tx, apps_changed) = async_channel::bounded::<()>(4);
     desktop_entries::spawn_application_watcher(app_watch_tx);
 
-    let (file_err_tx, file_err_rx) = async_channel::bounded::<String>(8);
-    let dir = preferences::config_dir();
-    let files = LocalFiles::new(dir.clone(), file_err_tx);
+    let (file_err_tx, file_errors) = async_channel::bounded::<String>(8);
+    let files = LocalFiles::new(file_err_tx);
 
     let handle = thread::Builder::new()
         .name("dc-controller".to_string())
         .spawn(move || {
             smol::block_on(async move {
+                let (catalog_tx, catalogs) = async_channel::bounded(4);
+                let (launch_tx, launches) = async_channel::bounded(16);
+                let (setup_tx, setup_outcomes) = async_channel::bounded(4);
+                let sources = Sources {
+                    ui: ui_cmd_rx,
+                    shortcuts: shortcut_events,
+                    services: dbus_events_rx,
+                    shield_clicks,
+                    snapshots,
+                    launches,
+                    catalogs,
+                    setup_outcomes,
+                    apps_changed,
+                    file_errors,
+                };
                 let mut ctrl = Controller::new(
-                    dir,
                     files,
                     kwin,
                     shortcuts,
                     args,
                     startup_token,
                     ui_events_tx,
+                    catalog_tx,
+                    launch_tx,
+                    setup_tx,
                 );
-                ctrl.run(
-                    ui_cmd_rx,
-                    kwin_rx,
-                    dbus_events_rx,
-                    shortcut_rx,
-                    app_watch_rx,
-                    file_err_rx,
-                )
-                .await;
+                ctrl.run(sources).await;
             });
         })
         .map_err(|e| format!("Could not spawn controller thread: {e}"))?;
@@ -173,7 +189,8 @@ struct DesktopReconcile {
 
 enum AfterClose {
     Restore {
-        origin: Option<model::WindowInfo>,
+        /// The window that had the focus before the switcher opened.
+        window: Option<String>,
         desktops: HashMap<String, String>,
         collection: String,
         activity: String,
@@ -185,13 +202,15 @@ enum AfterClose {
 enum SetupOutcome {
     Status(Setup),
     Error(String),
-    Refresh,
+    /// The helper changed something. Its answer is for the user and can be empty.
+    Done(String),
 }
 
 enum CtrlMsg {
     Ui(UiCommand),
     UiClosed,
-    KWin(KWinEvent),
+    Snapshot(Box<KWinSnapshot>),
+    ShieldClicked,
     Service(ServiceEvent),
     Shortcut(ShortcutEvent),
     AppsDirty,
@@ -205,14 +224,71 @@ enum CtrlMsg {
     Tick,
 }
 
+/// Everything the controller listens to.
+struct Sources {
+    ui: async_channel::Receiver<UiCommand>,
+    shortcuts: async_channel::Receiver<ShortcutEvent>,
+    services: async_channel::Receiver<ServiceEvent>,
+    shield_clicks: async_channel::Receiver<()>,
+    snapshots: async_channel::Receiver<Box<KWinSnapshot>>,
+    launches: async_channel::Receiver<(u64, Result<u32, String>)>,
+    catalogs: async_channel::Receiver<DesktopCatalog>,
+    setup_outcomes: async_channel::Receiver<SetupOutcome>,
+    apps_changed: async_channel::Receiver<()>,
+    file_errors: async_channel::Receiver<String>,
+}
+
+impl Sources {
+    /// The next message. User input comes first when several are waiting.
+    async fn next(&self, deadline: Option<Instant>) -> CtrlMsg {
+        async fn from<T>(source: &async_channel::Receiver<T>, wrap: fn(T) -> CtrlMsg) -> CtrlMsg {
+            match source.recv().await {
+                Ok(message) => wrap(message),
+                Err(_) => std::future::pending().await,
+            }
+        }
+        let ui = async {
+            match self.ui.recv().await {
+                Ok(command) => CtrlMsg::Ui(command),
+                Err(_) => CtrlMsg::UiClosed,
+            }
+        };
+        let timer = async {
+            match deadline {
+                Some(at) => {
+                    smol::Timer::at(at).await;
+                    CtrlMsg::Tick
+                }
+                None => std::future::pending().await,
+            }
+        };
+        // `or` prefers its first argument when both are ready.
+        ui.or(from(&self.shortcuts, CtrlMsg::Shortcut))
+            .or(from(&self.services, CtrlMsg::Service))
+            .or(from(&self.shield_clicks, |()| CtrlMsg::ShieldClicked))
+            .or(from(&self.snapshots, CtrlMsg::Snapshot))
+            .or(from(&self.launches, |(serial, result)| CtrlMsg::Launched {
+                serial,
+                result,
+            }))
+            .or(from(&self.catalogs, CtrlMsg::CatalogScanned))
+            .or(from(&self.setup_outcomes, CtrlMsg::SetupFinished))
+            .or(from(&self.apps_changed, |()| CtrlMsg::AppsDirty))
+            .or(from(&self.file_errors, CtrlMsg::FileError))
+            .or(timer)
+            .await
+    }
+}
+
 struct Controller {
     config_dir: PathBuf,
+    state_dir: PathBuf,
     files: LocalFiles,
     prefs: ModelPreferences,
     usage: ModelUsage,
     kwin: KWinHandle,
     kwin_snapshot: KWinSnapshot,
-    catalog: DesktopCatalog,
+    catalog: Arc<DesktopCatalog>,
     apps_ready: bool,
     shortcuts: ShortcutsManager,
     work: Workspace,
@@ -222,16 +298,14 @@ struct Controller {
 
     ui_tx: async_channel::Sender<Event>,
     catalog_tx: async_channel::Sender<DesktopCatalog>,
-    catalog_rx: async_channel::Receiver<DesktopCatalog>,
     launch_tx: async_channel::Sender<(u64, Result<u32, String>)>,
-    launch_rx: async_channel::Receiver<(u64, Result<u32, String>)>,
     setup_tx: async_channel::Sender<SetupOutcome>,
-    setup_rx: async_channel::Receiver<SetupOutcome>,
 
     args: Arguments,
     startup_token: String,
     setup_path: Option<PathBuf>,
     setup_running: bool,
+    setup_queue: VecDeque<Vec<String>>,
     metrics: bool,
 
     // Appearance state
@@ -283,20 +357,28 @@ struct Controller {
     focus_watchdog_deadline: Option<(Instant, i64)>,
     close_barrier_deadline: Option<(Instant, i64)>,
     want_switcher_deadline: Option<Instant>,
+    /// Set when the windows changed since `running` and `model` were built.
+    catch_up_deadline: Option<Instant>,
 }
 
 impl Controller {
+    #[allow(clippy::too_many_arguments)]
     fn new(
-        config_dir: PathBuf,
         files: LocalFiles,
         kwin: KWinHandle,
         shortcuts: ShortcutsManager,
         args: Arguments,
         startup_token: String,
         ui_tx: async_channel::Sender<Event>,
+        catalog_tx: async_channel::Sender<DesktopCatalog>,
+        launch_tx: async_channel::Sender<(u64, Result<u32, String>)>,
+        setup_tx: async_channel::Sender<SetupOutcome>,
     ) -> Self {
+        let config_dir = preferences::config_dir();
+        let state_dir = preferences::state_dir();
+        preferences::move_state_files(&config_dir, &state_dir);
         let settings = read_json(&config_dir.join("settings.json"));
-        let statistics = read_json(&config_dir.join("usage.json"));
+        let statistics = read_json(&state_dir.join("usage.json"));
         let prefs = parse_preferences(&settings.object);
         let mut usage = ModelUsage::default();
         usage.load(&statistics.object);
@@ -318,18 +400,15 @@ impl Controller {
         let warmup_pending =
             args.daemon && !args.switcher && !args.settings && args.route.is_none();
 
-        let (catalog_tx, catalog_rx) = async_channel::bounded(4);
-        let (launch_tx, launch_rx) = async_channel::bounded(16);
-        let (setup_tx, setup_rx) = async_channel::bounded(4);
-
         Self {
             config_dir,
+            state_dir,
             files,
             prefs,
             usage,
             kwin,
             kwin_snapshot: KWinSnapshot::default(),
-            catalog: DesktopCatalog::default(),
+            catalog: Arc::default(),
             apps_ready: false,
             shortcuts,
             work: Workspace::default(),
@@ -338,15 +417,13 @@ impl Controller {
             selected: Selection::default(),
             ui_tx,
             catalog_tx,
-            catalog_rx,
             launch_tx,
-            launch_rx,
             setup_tx,
-            setup_rx,
             args,
             startup_token,
             setup_path,
             setup_running: false,
+            setup_queue: VecDeque::new(),
             metrics,
             system_dark,
             icon_theme,
@@ -390,42 +467,19 @@ impl Controller {
             focus_watchdog_deadline: None,
             close_barrier_deadline: None,
             want_switcher_deadline: None,
+            catch_up_deadline: None,
         }
     }
 
-    async fn run(
-        &mut self,
-        ui_cmd_rx: async_channel::Receiver<UiCommand>,
-        kwin_rx: async_channel::Receiver<KWinEvent>,
-        dbus_rx: async_channel::Receiver<ServiceEvent>,
-        shortcut_rx: async_channel::Receiver<ShortcutEvent>,
-        app_watch_rx: async_channel::Receiver<()>,
-        file_err_rx: async_channel::Receiver<String>,
-    ) {
-        // 1. Greet UI immediately so it knows palette, icon theme, and setup availability
+    async fn run(&mut self, sources: Sources) {
+        // The UI needs the palette and the icon theme before anything else.
         self.emit(Event::Hello {
             theme: self.last_theme.clone(),
             dark: self.last_dark,
             setup: self.setup_path.is_some(),
         });
-
-        // 2. Start initial async .desktop application scan immediately
         self.spawn_catalog_scan();
 
-        // 3. Apply initial shortcut state or explicit CLI flags
-        if self.args.enable_shortcuts || self.args.disable_shortcuts {
-            let enable = self.args.enable_shortcuts && !self.args.disable_shortcuts;
-            self.enable_shortcuts(enable).await;
-        } else if self.prefs.shortcuts_enabled {
-            let ok = self.shortcuts.enable_async(&self.prefs).await;
-            let err = self.shortcuts.last_error();
-            if !ok || !err.is_empty() {
-                self.set_notice(err);
-            }
-            self.schedule_settings();
-        }
-
-        // 4. Dispatch initial startup action
         let startup_token = std::mem::take(&mut self.startup_token);
         if self.args.settings {
             self.show_settings_with_token(&startup_token);
@@ -437,85 +491,41 @@ impl Controller {
             self.route(&url, &startup_token);
         }
 
-        // 5. Main reactive loop
+        if self.args.enable_shortcuts || self.args.disable_shortcuts {
+            let enable = self.args.enable_shortcuts && !self.args.disable_shortcuts;
+            self.enable_shortcuts(enable).await;
+        } else if self.prefs.shortcuts_enabled {
+            // This takes a while, and the switcher may already be wanted.
+            let (shortcuts, preferences) = (self.shortcuts.clone(), self.prefs.clone());
+            thread::Builder::new()
+                .name("dc-shortcuts".to_string())
+                .spawn(move || smol::block_on(shortcuts.enable_async(&preferences)))
+                .ok();
+        }
+
         while !self.shutting_down {
-            // Drain ready messages in priority order before blocking
-            if let Ok(cmd) = ui_cmd_rx.try_recv() {
-                self.handle_ui_command(cmd).await;
-                continue;
+            self.process_due_timers();
+            let message = sources.next(self.earliest_deadline()).await;
+            if !matches!(message, CtrlMsg::Snapshot(_)) {
+                self.catch_up();
             }
-            if let Ok(ev) = kwin_rx.try_recv() {
-                self.handle_kwin_event(ev);
-                continue;
-            }
-            if let Ok(ev) = shortcut_rx.try_recv() {
-                self.handle_shortcut_event(ev);
-                continue;
-            }
-            if let Ok(ev) = dbus_rx.try_recv() {
-                self.handle_service_event(ev).await;
-                continue;
-            }
-            if let Ok(catalog) = self.catalog_rx.try_recv() {
-                self.catalog = catalog;
-                self.apps_ready = true;
-                self.rebuild();
-                continue;
-            }
-            if let Ok((serial, result)) = self.launch_rx.try_recv() {
-                self.handle_launch_result(serial, result);
-                continue;
-            }
-            if let Ok(outcome) = self.setup_rx.try_recv() {
-                self.handle_setup_outcome(outcome);
-                continue;
-            }
-            if app_watch_rx.try_recv().is_ok() {
-                self.spawn_catalog_scan();
-                continue;
-            }
-            if let Ok(err) = file_err_rx.try_recv() {
-                self.set_notice(err);
-                continue;
-            }
-
-            if self.process_due_timers() {
-                continue;
-            }
-
-            let next_deadline = self.earliest_deadline();
-            let msg = next_message(
-                &ui_cmd_rx,
-                &kwin_rx,
-                &dbus_rx,
-                &shortcut_rx,
-                &app_watch_rx,
-                &self.catalog_rx,
-                &self.launch_rx,
-                &self.setup_rx,
-                &file_err_rx,
-                next_deadline,
-            )
-            .await;
-
-            match msg {
-                CtrlMsg::Ui(cmd) => self.handle_ui_command(cmd).await,
+            match message {
+                CtrlMsg::Ui(command) => self.handle_ui_command(command).await,
                 CtrlMsg::UiClosed => self.shutting_down = true,
-                CtrlMsg::KWin(ev) => self.handle_kwin_event(ev),
-                CtrlMsg::Service(ev) => self.handle_service_event(ev).await,
-                CtrlMsg::Shortcut(ev) => self.handle_shortcut_event(ev),
+                CtrlMsg::Snapshot(snapshot) => self.handle_snapshot(*snapshot),
+                CtrlMsg::ShieldClicked => self.cancel(true),
+                CtrlMsg::Service(event) => self.handle_service_event(event).await,
+                CtrlMsg::Shortcut(event) => self.handle_shortcut_event(event),
                 CtrlMsg::AppsDirty => self.spawn_catalog_scan(),
                 CtrlMsg::CatalogScanned(catalog) => {
-                    self.catalog = catalog;
+                    self.catalog = Arc::new(catalog);
                     self.apps_ready = true;
                     self.rebuild();
                 }
                 CtrlMsg::Launched { serial, result } => self.handle_launch_result(serial, result),
                 CtrlMsg::SetupFinished(outcome) => self.handle_setup_outcome(outcome),
-                CtrlMsg::FileError(err) => self.set_notice(err),
-                CtrlMsg::Tick => {
-                    self.process_due_timers();
-                }
+                CtrlMsg::FileError(error) => self.set_notice(error),
+                CtrlMsg::Tick => {}
             }
         }
 
@@ -527,11 +537,12 @@ impl Controller {
             self.visible = false;
             self.kwin.clear_click_shields();
         }
+        // `LocalFiles` finishes its queue before the app ends.
         if self.prefs_save_deadline.take().is_some() {
-            self.save_preferences_sync();
+            self.save_preferences();
         }
         if self.usage_save_deadline.take().is_some() {
-            self.save_usage_sync();
+            self.save_usage();
         }
         self.shortcuts.shutdown_inactive_async().await;
         self.kwin.shutdown();
@@ -578,22 +589,20 @@ impl Controller {
         consider(self.focus_watchdog_deadline.map(|(t, _)| t));
         consider(self.close_barrier_deadline.map(|(t, _)| t));
         consider(self.want_switcher_deadline);
+        consider(self.catch_up_deadline);
         earliest
     }
 
-    fn process_due_timers(&mut self) -> bool {
+    fn process_due_timers(&mut self) {
         let now = Instant::now();
-        let mut ran = false;
 
         if self.prefs_save_deadline.is_some_and(|d| d <= now) {
             self.prefs_save_deadline = None;
             self.save_preferences();
-            ran = true;
         }
         if self.usage_save_deadline.is_some_and(|d| d <= now) {
             self.usage_save_deadline = None;
             self.save_usage();
-            ran = true;
         }
         if self.settings_emit_deadline.is_some_and(|d| d <= now) {
             self.settings_emit_deadline = None;
@@ -601,7 +610,6 @@ impl Controller {
                 let state = self.settings_state();
                 self.emit(Event::Settings(Box::new(state)));
             }
-            ran = true;
         }
         if let Some((d, opened)) = self.focus_watchdog_deadline
             && d <= now
@@ -611,7 +619,6 @@ impl Controller {
                 self.cancel(false);
                 self.set_notice("KWin did not give the switcher keyboard focus.");
             }
-            ran = true;
         }
         if let Some((d, session)) = self.close_barrier_deadline
             && d <= now
@@ -622,7 +629,6 @@ impl Controller {
                 self.awaiting_close = false;
                 self.set_notice("The switcher did not confirm that its surface closed.");
             }
-            ran = true;
         }
         if self.want_switcher_deadline.is_some_and(|d| d <= now) {
             self.want_switcher_deadline = None;
@@ -631,56 +637,58 @@ impl Controller {
                 self.set_notice("Waiting for KWin Wayland and an active output.");
                 self.show_settings_with_token("");
             }
-            ran = true;
         }
         if self.operation_deadline.is_some_and(|d| d <= now) {
             self.operation_deadline = None;
             self.timed_out();
-            ran = true;
         }
         if self.reconcile_deadline.is_some_and(|d| d <= now) {
             self.reconcile_deadline = None;
             self.finish_desktop_reconciliation(true);
-            ran = true;
         }
-
-        ran
     }
 
-    fn handle_kwin_event(&mut self, event: KWinEvent) {
-        match event {
-            KWinEvent::Snapshot(snapshot) => {
-                // Detect screen removal while overlay is open
-                if self.visible {
-                    let prev_names: HashSet<&str> = self
-                        .kwin_snapshot
-                        .screens
-                        .iter()
-                        .map(|s| s.name.as_str())
-                        .collect();
-                    let next_names: HashSet<&str> =
-                        snapshot.screens.iter().map(|s| s.name.as_str()).collect();
-                    if prev_names.iter().any(|name| !next_names.contains(name)) {
-                        self.cancel(false);
-                    }
-                }
-                self.kwin_snapshot = *snapshot;
-                self.work = self.kwin_snapshot.workspace.clone();
-                self.rebuild();
-            }
-            KWinEvent::ShieldClicked => {
-                if self.visible {
-                    self.cancel(true);
-                }
-            }
-            KWinEvent::Disconnected => {
-                if self.visible {
-                    self.cancel(false);
-                }
-                self.kwin_snapshot.connected = false;
-                self.kwin_snapshot.ready = false;
-                self.rebuild();
-            }
+    fn handle_snapshot(&mut self, snapshot: KWinSnapshot) {
+        let before = std::mem::replace(&mut self.kwin_snapshot, snapshot);
+        self.work = self.kwin_snapshot.workspace.clone();
+        let now = &self.kwin_snapshot;
+        let screen_lost = before
+            .screens
+            .iter()
+            .any(|screen| now.screen(&screen.name).is_none());
+        let only_windows_changed = (before.connected, before.ready, before.locked)
+            == (now.connected, now.ready, now.locked)
+            && before.workspace == now.workspace
+            && before.screens == now.screens
+            && before.primary_screen == now.primary_screen;
+        if self.visible && screen_lost {
+            self.cancel(false);
+        }
+        if only_windows_changed && self.is_idle() {
+            // Window titles change all the time. Collect changes unless somebody looks.
+            self.catch_up_deadline
+                .get_or_insert_with(|| Instant::now() + CATCH_UP_DELAY);
+        } else {
+            self.rebuild();
+        }
+    }
+
+    /// Whether nobody sees or waits for the state of the windows.
+    fn is_idle(&self) -> bool {
+        self.ready_observed
+            && !self.visible
+            && !self.settings_open
+            && !self.want_switcher
+            && !self.warmup_pending
+            && self.operation.is_none()
+            && self.desktop_reconcile.is_none()
+            && self.queued_links.is_empty()
+            && self.settings_focus_until <= monotonic_micros()
+    }
+
+    fn catch_up(&mut self) {
+        if self.catch_up_deadline.is_some() {
+            self.rebuild();
         }
     }
 
@@ -708,6 +716,11 @@ impl Controller {
     fn handle_shortcut_event(&mut self, event: ShortcutEvent) {
         match event {
             ShortcutEvent::Triggered(id) => self.trigger_shortcut(&id),
+            ShortcutEvent::ChangedElsewhere { id, key } => {
+                self.prefs.shortcuts.insert(id, key);
+                self.schedule_prefs_save();
+                self.schedule_settings();
+            }
             ShortcutEvent::Changed => {
                 let err = self.shortcuts.last_error();
                 if !err.is_empty() {
@@ -787,7 +800,7 @@ impl Controller {
                         self.settings_ready = true;
                         self.focus_settings_window();
                         self.schedule_settings();
-                        self.run_setup(Vec::new());
+                        self.run_setup(&[]);
                     }
                 }
             }
@@ -844,6 +857,7 @@ impl Controller {
             UiCommand::OpenConfig => self.open_config_dir(),
             UiCommand::OpenKcm { panel } => self.open_kcm(&panel),
             UiCommand::Setup { feature, on } => self.handle_setup_command(&feature, on),
+            UiCommand::Update { install } => self.update_app(install),
         }
     }
 
@@ -921,6 +935,7 @@ impl Controller {
     }
 
     fn rebuild(&mut self) {
+        self.catch_up_deadline = None;
         if self.kwin_snapshot.locked {
             if self.visible {
                 self.cancel(false);
@@ -950,6 +965,7 @@ impl Controller {
 
         self.continue_desktop_reconciliation();
 
+        let started = monotonic_micros();
         self.running = inventory(
             &self.catalog.apps,
             &self.kwin_snapshot.windows,
@@ -957,6 +973,9 @@ impl Controller {
             &self.work,
         );
         self.model = build_model(&self.prefs, &self.work, &self.running);
+        if self.metrics {
+            eprintln!("dc rebuild_us {}", monotonic_micros() - started);
+        }
 
         if self.visible {
             if self.model.row(&self.selected.base).is_none() {
@@ -1061,13 +1080,20 @@ impl Controller {
             self.want_switcher_deadline = Some(Instant::now() + WANT_SWITCHER_TIMEOUT);
             return;
         }
-        if self.operation.as_ref().is_some_and(|op| op.link) {
+        if self
+            .operation
+            .as_ref()
+            .is_some_and(|op| op.link && !op.url_handed_off)
+        {
+            // The link has to reach its application first.
             self.want_switcher = true;
             return;
         }
-        if self.operation.is_some() {
-            self.operation = None;
-            self.operation_deadline = None;
+        self.operation_deadline = None;
+        if let Some(op) = self.operation.take()
+            && op.url_handed_off
+        {
+            self.mark_used(&op.item.app);
         }
 
         self.last_opened = monotonic_micros();
@@ -1146,7 +1172,7 @@ impl Controller {
             && self.work.activity == self.previous_activity
         {
             let action = AfterClose::Restore {
-                origin: self.previous.clone(),
+                window: self.previous.as_ref().map(|window| window.id.clone()),
                 desktops: self.previous_desktops.clone(),
                 collection: self.previous_collection.clone(),
                 activity: self.previous_activity.clone(),
@@ -1167,7 +1193,7 @@ impl Controller {
     fn run_after_close(&mut self, action: AfterClose) {
         match action {
             AfterClose::Restore {
-                origin,
+                window,
                 desktops,
                 collection,
                 activity,
@@ -1179,10 +1205,8 @@ impl Controller {
                         }
                         self.set_collection_active(&collection);
                     }
-                    if let Some(origin) = origin
-                        && !origin.id.is_empty()
-                    {
-                        self.kwin.focus_window(origin.id);
+                    if let Some(window) = window {
+                        self.kwin.focus_window(window);
                     }
                 }
             }
@@ -1330,7 +1354,6 @@ impl Controller {
             && let Some(ch) = key.chars().next()
             && ch.is_ascii_digit()
             && !ctrl
-            && !meta
         {
             if alt {
                 self.choose_row(QUICK_ROW);
@@ -1380,18 +1403,11 @@ impl Controller {
                 }
             }
             _ => {
-                if !alt
-                    && !ctrl
-                    && !meta
-                    && !text.is_empty()
-                    && self.selected.query.chars().count() + text.chars().count() <= 32
-                    && text.chars().all(|c| {
-                        c.is_alphabetic()
-                            || unicode_normalization::char::is_combining_mark(c)
-                            || c == ' '
-                    })
+                let typed = typed_text(key, mods, text);
+                if !typed.is_empty()
+                    && self.selected.query.chars().count() + typed.chars().count() <= 32
                 {
-                    let next = format!("{}{}", self.selected.query, text);
+                    let next = format!("{}{typed}", self.selected.query);
                     self.selected.search(&self.model, &next);
                     self.mark_highlight();
                     self.send_overlay(true);
@@ -1450,18 +1466,21 @@ impl Controller {
             return;
         }
         let Some(collection) = find_collection(&self.prefs, &item.collection).cloned() else {
-            self.set_notice("Choose an available collection.");
-            if link && !self.visible {
-                dbus_service::send_desktop_notification("Choose an available collection.");
+            let problem = "Choose an available collection.";
+            if link {
+                self.report_link_problem(problem);
+            } else {
+                self.set_notice(problem);
             }
             return;
         };
         let mut activation =
             resolve_activation(&item, &self.prefs, &self.work, &self.running, link);
         if activation.kind == ActivationKind::Unavailable {
-            self.set_notice(&activation.error);
-            if link && !self.visible {
-                dbus_service::send_desktop_notification(&activation.error);
+            if link {
+                self.report_link_problem(&activation.error);
+            } else {
+                self.set_notice(activation.error);
             }
             return;
         }
@@ -2040,14 +2059,23 @@ impl Controller {
         } else {
             url
         };
+        self.spawn_launch(serial, item.app, launch_action, launch_url, token);
+    }
+
+    fn spawn_launch(&self, serial: u64, app: String, action: String, url: String, token: String) {
         let catalog = self.catalog.clone();
-        let app_id = item.app;
-        let tx = self.launch_tx.clone();
+        let results = self.launch_tx.clone();
         thread::Builder::new()
             .name("dc-launch".to_string())
             .spawn(move || {
-                let result = catalog.launch(&app_id, &launch_action, &launch_url, &token);
-                let _ = tx.send_blocking((serial, result));
+                let started = catalog.launch(&app, &action, &url, &token);
+                let pid = started.as_ref().map(Child::id).map_err(String::clone);
+                let _ = results.send_blocking((serial, pid));
+                if let Ok(mut child) = started {
+                    desktop_entries::move_to_own_scope(&app, child.id());
+                    // Without this, the ended process would stay in the process list.
+                    let _ = child.wait();
+                }
             })
             .ok();
     }
@@ -2071,15 +2099,7 @@ impl Controller {
             )
         };
         self.operation_deadline = Some(Instant::now() + LAUNCH_TIMEOUT);
-        let catalog = self.catalog.clone();
-        let tx = self.launch_tx.clone();
-        thread::Builder::new()
-            .name("dc-launch".to_string())
-            .spawn(move || {
-                let result = catalog.launch(&app_id, "", &url, &token);
-                let _ = tx.send_blocking((serial, result));
-            })
-            .ok();
+        self.spawn_launch(serial, app_id, String::new(), url, token);
     }
 
     fn handle_launch_result(&mut self, serial: u64, result: Result<u32, String>) {
@@ -2851,7 +2871,7 @@ impl Controller {
             out_of_sync: self.out_of_sync(),
             usage: UiUsage {
                 total: self.usage.total().max(0) as u32,
-                tracked: self.usage.tracked().max(0) as u32,
+                tracked: self.usage.tracked() as u32,
                 last: format_epoch_ms(self.usage.last_activation(), "%-d %b %Y at %H:%M"),
                 apps: used,
                 recent,
@@ -2925,31 +2945,20 @@ impl Controller {
 
     fn save_preferences(&mut self) {
         if self.settings_error.is_empty() {
-            self.files
-                .save("settings.json", preferences_json(&self.prefs));
+            self.files.save(
+                self.config_dir.join("settings.json"),
+                preferences_json(&self.prefs),
+            );
         } else {
             let err = self.settings_error.clone();
             self.set_notice(err);
         }
     }
 
-    fn save_preferences_sync(&mut self) {
-        if self.settings_error.is_empty() {
-            let _ = self
-                .files
-                .save_sync("settings.json", &preferences_json(&self.prefs));
-        }
-    }
-
     fn save_usage(&mut self) {
         if self.usage_error.is_empty() {
-            self.files.save("usage.json", self.usage.json());
-        }
-    }
-
-    fn save_usage_sync(&mut self) {
-        if self.usage_error.is_empty() {
-            let _ = self.files.save_sync("usage.json", &self.usage.json());
+            self.files
+                .save(self.state_dir.join("usage.json"), self.usage.json());
         }
     }
 
@@ -3330,7 +3339,13 @@ impl Controller {
                 self.prefs.collections[idx].output = value.to_string();
             }
             "browser" => {
-                if !value.is_empty() && !self.running.apps.get(value).is_some_and(is_browser) {
+                if !value.is_empty()
+                    && !self
+                        .running
+                        .apps
+                        .get(value)
+                        .is_some_and(|app| is_browser(app))
+                {
                     return;
                 }
                 self.prefs.collections[idx].browser = value.to_string();
@@ -3550,11 +3565,7 @@ impl Controller {
         }
         self.prefs.shortcuts_enabled = enabled;
         if enabled {
-            let ok = self.shortcuts.enable_async(&self.prefs).await;
-            let err = self.shortcuts.last_error();
-            if !ok || !err.is_empty() {
-                self.set_notice(err);
-            }
+            self.shortcuts.enable_async(&self.prefs).await;
         } else {
             self.shortcuts.disable_async().await;
         }
@@ -3580,13 +3591,22 @@ impl Controller {
     }
 
     fn route(&mut self, url: &str, token: &str) {
-        if url.len() <= 16_384
-            && self.queued_links.len() < 32
+        if url.len() > MAX_WEB_LINK {
+            self.report_link_problem("This link is too long to open.");
+        } else if self.queued_links.len() < 32
             && !(self.kwin_snapshot.ready && self.kwin_snapshot.locked)
         {
             self.queued_links
                 .push_back((url.to_string(), token.chars().take(512).collect()));
             self.process_links();
+        }
+    }
+
+    /// Links are clicked in other applications, so a notice in this one may stay unseen.
+    fn report_link_problem(&mut self, problem: &str) {
+        self.set_notice(problem);
+        if !self.visible {
+            dbus_service::send_desktop_notification(problem);
         }
     }
 
@@ -3599,7 +3619,7 @@ impl Controller {
             let Some((url, caller_token)) = self.queued_links.pop_front() else {
                 break;
             };
-            let state = read_json(&self.config_dir.join("links-state.json"));
+            let state = read_json(&self.state_dir.join("links-state.json"));
             let mut fallbacks = HashMap::new();
             if let Some(prev) = state.object.get("fallbacks").and_then(Value::as_object) {
                 for (k, v) in prev {
@@ -3610,25 +3630,18 @@ impl Controller {
             }
             let link = route_link(&url, &self.prefs, &self.work, &self.running, &fallbacks);
             if !link.error.is_empty() {
-                self.set_notice(&link.error);
-                if !self.visible {
-                    dbus_service::send_desktop_notification(&link.error);
-                }
+                self.report_link_problem(&link.error);
                 continue;
             }
-            let Some(app) = self.running.apps.get(&link.app).cloned() else {
-                let msg = "No application could handle this link.";
-                self.set_notice(msg);
-                if !self.visible {
-                    dbus_service::send_desktop_notification(msg);
-                }
+            let Some(app) = self.running.apps.get(&link.app) else {
+                self.report_link_problem("No application could handle this link.");
                 continue;
             };
             let rule = self.prefs.apps.get(&link.app).cloned().unwrap_or_default();
             let item = Item {
-                app: app.id,
+                app: app.id.clone(),
                 name: if rule.name.is_empty() {
-                    app.name
+                    app.name.clone()
                 } else {
                     rule.name
                 },
@@ -3662,63 +3675,48 @@ impl Controller {
     }
 
     fn handle_setup_command(&mut self, feature: &str, on: bool) {
-        let args = if feature == "autostart" {
-            vec![
-                "autostart".to_string(),
-                if on { "on" } else { "off" }.to_string(),
-            ]
-        } else if matches!(feature, "web" | "editor" | "application") {
-            vec![
-                if on { "links-enable" } else { "links-disable" }.to_string(),
-                feature.to_string(),
-            ]
-        } else {
-            return;
-        };
-        self.run_setup(args);
+        match feature {
+            "autostart" | "updates" => self.run_setup(&[feature, if on { "on" } else { "off" }]),
+            "web" | "editor" | "application" => {
+                self.run_setup(&[if on { "links-enable" } else { "links-disable" }, feature]);
+            }
+            _ => {}
+        }
     }
 
-    fn run_setup(&mut self, arguments: Vec<String>) {
+    fn update_app(&mut self, install: bool) {
+        if self.setup_path.is_some() {
+            self.set_notice(if install {
+                "Installing the new version…"
+            } else {
+                "Looking for a new version…"
+            });
+            self.run_setup(&["update", if install { "--settings" } else { "--check" }]);
+        }
+    }
+
+    /// Run the setup helper. Without arguments, it reports the current state.
+    fn run_setup(&mut self, arguments: &[&str]) {
+        self.queue_setup(arguments.iter().map(ToString::to_string).collect());
+    }
+
+    fn queue_setup(&mut self, arguments: Vec<String>) {
         let Some(setup_path) = self.setup_path.clone() else {
             return;
         };
         if self.setup_running {
+            // One after the other, because they change the same files.
+            if !self.setup_queue.contains(&arguments) {
+                self.setup_queue.push_back(arguments);
+            }
             return;
         }
         self.setup_running = true;
-        let tx = self.setup_tx.clone();
-        let is_status = arguments.is_empty();
+        let outcomes = self.setup_tx.clone();
         thread::Builder::new()
             .name("dc-setup".to_string())
             .spawn(move || {
-                let mut cmd = Command::new(&setup_path);
-                if is_status {
-                    cmd.arg("status");
-                } else {
-                    cmd.args(&arguments);
-                }
-                let outcome = match cmd.output() {
-                    Ok(output) if output.status.success() => {
-                        if is_status {
-                            match serde_json::from_slice::<Setup>(&output.stdout) {
-                                Ok(status) => SetupOutcome::Status(status),
-                                Err(err) => SetupOutcome::Error(err.to_string()),
-                            }
-                        } else {
-                            SetupOutcome::Refresh
-                        }
-                    }
-                    Ok(output) => {
-                        let msg = String::from_utf8_lossy(&output.stderr)
-                            .trim()
-                            .chars()
-                            .take(300)
-                            .collect();
-                        SetupOutcome::Error(msg)
-                    }
-                    Err(err) => SetupOutcome::Error(err.to_string()),
-                };
-                let _ = tx.send_blocking(outcome);
+                let _ = outcomes.send_blocking(call_setup(&setup_path, &arguments));
             })
             .ok();
     }
@@ -3731,102 +3729,72 @@ impl Controller {
                     self.emit(Event::Setup(setup));
                 }
             }
-            SetupOutcome::Error(err) => {
-                if !err.is_empty() {
-                    self.set_notice(err);
-                }
+            SetupOutcome::Error(message) => self.set_notice(message),
+            SetupOutcome::Done(message) => {
+                self.set_notice(message);
+                self.run_setup(&[]);
             }
-            SetupOutcome::Refresh => self.run_setup(Vec::new()),
+        }
+        if !self.setup_running
+            && let Some(next) = self.setup_queue.pop_front()
+        {
+            self.queue_setup(next);
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn next_message(
-    ui_cmd_rx: &async_channel::Receiver<UiCommand>,
-    kwin_rx: &async_channel::Receiver<KWinEvent>,
-    dbus_rx: &async_channel::Receiver<ServiceEvent>,
-    shortcut_rx: &async_channel::Receiver<ShortcutEvent>,
-    app_watch_rx: &async_channel::Receiver<()>,
-    catalog_rx: &async_channel::Receiver<DesktopCatalog>,
-    launch_rx: &async_channel::Receiver<(u64, Result<u32, String>)>,
-    setup_rx: &async_channel::Receiver<SetupOutcome>,
-    file_err_rx: &async_channel::Receiver<String>,
-    deadline: Option<Instant>,
-) -> CtrlMsg {
-    let f_ui = async {
-        match ui_cmd_rx.recv().await {
-            Ok(cmd) => CtrlMsg::Ui(cmd),
-            Err(_) => CtrlMsg::UiClosed,
-        }
+/// Run the setup helper and wait for it. Without arguments, ask for the current state.
+fn call_setup(program: &Path, arguments: &[String]) -> SetupOutcome {
+    let mut command = Command::new(program);
+    if arguments.is_empty() {
+        command.arg("status");
+    } else {
+        command.args(arguments);
+    }
+    let output = match command.stdin(Stdio::null()).output() {
+        Ok(output) => output,
+        Err(error) => return SetupOutcome::Error(error.to_string()),
     };
-    let f_kwin = async {
-        match kwin_rx.recv().await {
-            Ok(ev) => CtrlMsg::KWin(ev),
-            Err(_) => std::future::pending().await,
-        }
+    let text = |bytes: &[u8]| -> String {
+        String::from_utf8_lossy(bytes)
+            .trim()
+            .chars()
+            .take(300)
+            .collect()
     };
-    let f_dbus = async {
-        match dbus_rx.recv().await {
-            Ok(ev) => CtrlMsg::Service(ev),
-            Err(_) => std::future::pending().await,
+    if !output.status.success() {
+        let message = text(&output.stderr);
+        SetupOutcome::Error(if message.is_empty() {
+            "The setup helper failed.".to_string()
+        } else {
+            message
+        })
+    } else if arguments.is_empty() {
+        match serde_json::from_slice(&output.stdout) {
+            Ok(setup) => SetupOutcome::Status(setup),
+            Err(error) => SetupOutcome::Error(error.to_string()),
         }
-    };
-    let f_shortcut = async {
-        match shortcut_rx.recv().await {
-            Ok(ev) => CtrlMsg::Shortcut(ev),
-            Err(_) => std::future::pending().await,
-        }
-    };
-    let f_apps = async {
-        match app_watch_rx.recv().await {
-            Ok(()) => CtrlMsg::AppsDirty,
-            Err(_) => std::future::pending().await,
-        }
-    };
-    let f_catalog = async {
-        match catalog_rx.recv().await {
-            Ok(c) => CtrlMsg::CatalogScanned(c),
-            Err(_) => std::future::pending().await,
-        }
-    };
-    let f_launch = async {
-        match launch_rx.recv().await {
-            Ok((serial, result)) => CtrlMsg::Launched { serial, result },
-            Err(_) => std::future::pending().await,
-        }
-    };
-    let f_setup = async {
-        match setup_rx.recv().await {
-            Ok(outcome) => CtrlMsg::SetupFinished(outcome),
-            Err(_) => std::future::pending().await,
-        }
-    };
-    let f_file_err = async {
-        match file_err_rx.recv().await {
-            Ok(err) => CtrlMsg::FileError(err),
-            Err(_) => std::future::pending().await,
-        }
-    };
-    let f_timer = async {
-        match deadline {
-            Some(at) => {
-                smol::Timer::at(at).await;
-                CtrlMsg::Tick
-            }
-            None => std::future::pending().await,
-        }
-    };
+    } else {
+        SetupOutcome::Done(text(&output.stdout))
+    }
+}
 
-    let group_a = futures_lite::future::or(
-        futures_lite::future::or(f_ui, f_kwin),
-        futures_lite::future::or(f_shortcut, f_dbus),
-    );
-    let group_b = futures_lite::future::or(
-        futures_lite::future::or(f_catalog, f_launch),
-        futures_lite::future::or(f_setup, futures_lite::future::or(f_apps, f_file_err)),
-    );
-    futures_lite::future::or(futures_lite::future::or(group_a, group_b), f_timer).await
+/// The letters that a key press adds to the search. Meta may still be held after Meta+Tab.
+pub(super) fn typed_text<'a>(key: &'a str, mods: u8, text: &'a str) -> &'a str {
+    let (ctrl, alt, meta) = (mods & 2 != 0, mods & 4 != 0, mods & 8 != 0);
+    // A held modifier can take the text away from the key.
+    let typed = if text.is_empty() && meta && key.chars().count() == 1 {
+        key
+    } else {
+        text
+    };
+    let is_letter = |c: char| {
+        c.is_alphabetic() || unicode_normalization::char::is_combining_mark(c) || c == ' '
+    };
+    if ctrl || alt || !typed.chars().all(is_letter) {
+        return "";
+    }
+    typed
 }
 
 fn effective_dark(appearance: ModelAppearance, system_dark: bool) -> bool {
@@ -3900,5 +3868,8 @@ fn spawn_detached(program: &str, args: &[&str]) {
             Ok(())
         });
     }
-    let _ = cmd.spawn();
+    if let Ok(mut child) = cmd.spawn() {
+        // Without this, the ended process would stay in the process list.
+        thread::spawn(move || child.wait());
+    }
 }

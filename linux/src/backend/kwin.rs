@@ -1,3 +1,4 @@
+use super::inotify::{self, Inotify};
 use super::model::{DESKTOP_FILE_ID, Desktop, Rect, WindowInfo, Workspace};
 use super::plasma_protocols::output_device_v2::{
     kde_output_device_mode_v2, kde_output_device_registry_v2, kde_output_device_v2,
@@ -12,13 +13,12 @@ use super::plasma_protocols::{
     STATE_ACTIVE, STATE_MINIMIZED, STATE_ON_ALL_DESKTOPS, STATE_SKIPSWITCHER, STATE_SKIPTASKBAR,
     STATE_VIRTUAL_DESKTOP_CHANGEABLE,
 };
+use super::preferences::xdg_home;
 use futures_lite::StreamExt;
 use std::collections::{HashMap, HashSet};
-use std::env;
 use std::ffi::CString;
 use std::fs;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -34,7 +34,7 @@ use wayland_protocols_plasma::output_order::v1::client::kde_output_order_v1;
 use wayland_protocols_plasma::primary_output::v1::client::kde_primary_output_v1;
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScreenInfo {
     pub name: String,
     pub geometry: Rect,
@@ -68,11 +68,25 @@ impl KWinSnapshot {
     }
 }
 
-#[derive(Debug)]
-pub enum KWinEvent {
-    Snapshot(Box<KWinSnapshot>),
-    ShieldClicked,
-    Disconnected,
+/// The desktop that each connected screen shows. KWin reports this per screen since version 4 of its
+/// protocol (Plasma 6.7). Before that, one desktop is active on all screens.
+pub fn visible_desktops_by_screen(
+    screens: &[ScreenInfo],
+    reported: &HashMap<String, String>,
+    shared_desktop: &str,
+    protocol_version: u32,
+) -> HashMap<String, String> {
+    screens
+        .iter()
+        .filter_map(|screen| {
+            let desktop = if protocol_version >= 4 {
+                reported.get(&screen.name)?.as_str()
+            } else {
+                shared_desktop
+            };
+            (!desktop.is_empty()).then(|| (screen.name.clone(), desktop.to_string()))
+        })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -152,7 +166,20 @@ impl KWinHandle {
     }
 }
 
-pub fn spawn_kwin(events: async_channel::Sender<KWinEvent>) -> Result<KWinHandle, String> {
+/// Where the KWin thread reports. `snapshots` holds one entry, and a newer one replaces it.
+#[derive(Clone)]
+pub struct KWinReports {
+    pub snapshots: async_channel::Sender<Box<KWinSnapshot>>,
+    pub shield_clicks: async_channel::Sender<()>,
+}
+
+impl KWinReports {
+    fn disconnected(&self) {
+        let _ = self.snapshots.force_send(Box::new(KWinSnapshot::default()));
+    }
+}
+
+pub fn spawn_kwin(reports: KWinReports) -> Result<KWinHandle, String> {
     let mut fds = [0i32; 2];
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) } != 0 {
         return Err("Failed to create KWin wakeup pipe.".to_string());
@@ -183,7 +210,7 @@ pub fn spawn_kwin(events: async_channel::Sender<KWinEvent>) -> Result<KWinHandle
         .name("dc-kwin-wl".to_string())
         .spawn(move || {
             let _keep_write_fd = wake_write;
-            run_wayland_loop(conn, wake_read, cmd_rx, events);
+            run_wayland_loop(conn, wake_read, cmd_rx, reports);
         })
         .map_err(|err| format!("Could not spawn KWin Wayland thread: {err}"))?;
 
@@ -200,69 +227,44 @@ async fn run_kwin_dbus_monitors(handle: KWinHandle) {
         return;
     };
 
-    // Query initial ScreenSaver active state (1500ms timeout; ServiceUnknown => unlocked, other error => fail-closed locked)
+    let report_lock = |locked| {
+        handle.send(KWinCommand::LockChanged {
+            locked,
+            known: true,
+        });
+    };
     let lock_task = async {
-        let proxy = match zbus::Proxy::new(
+        let Ok(proxy) = zbus::Proxy::new(
             &conn,
             "org.freedesktop.ScreenSaver",
             "/ScreenSaver",
             "org.freedesktop.ScreenSaver",
         )
         .await
-        {
-            Ok(p) => p,
-            Err(_) => {
-                handle.send(KWinCommand::LockChanged {
-                    locked: true,
-                    known: true,
-                });
-                return;
-            }
+        else {
+            report_lock(true);
+            return;
         };
 
-        let call = proxy.call::<_, _, bool>("GetActive", &());
-        let timeout = async {
-            smol::Timer::after(Duration::from_millis(1500)).await;
-            Err(zbus::Error::Failure("timeout".to_string()))
-        };
-        match futures_lite::future::or(call, timeout).await {
-            Ok(active) => {
-                handle.send(KWinCommand::LockChanged {
-                    locked: active,
-                    known: true,
-                });
-            }
-            Err(zbus::Error::FDO(err))
-                if matches!(err.as_ref(), zbus::fdo::Error::ServiceUnknown(_)) =>
-            {
-                handle.send(KWinCommand::LockChanged {
-                    locked: false,
-                    known: true,
-                });
-            }
-            Err(zbus::Error::MethodError(name, _, _))
-                if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
-            {
-                handle.send(KWinCommand::LockChanged {
-                    locked: false,
-                    known: true,
-                });
-            }
-            Err(_) => {
-                handle.send(KWinCommand::LockChanged {
-                    locked: true,
-                    known: true,
-                });
+        // Subscribe first, so that no change is missed while the first answer is pending.
+        let changes = proxy.receive_signal("ActiveChanged").await;
+        // Without an answer, stay locked and ask again: a slow login must not block the switcher.
+        loop {
+            match screen_locked(&proxy).await {
+                Some(locked) => {
+                    report_lock(locked);
+                    break;
+                }
+                None => {
+                    report_lock(true);
+                    smol::Timer::after(Duration::from_secs(2)).await;
+                }
             }
         }
-
-        if let Ok(mut stream) = proxy.receive_signal("ActiveChanged").await {
-            while let Some(msg) = stream.next().await {
-                if let Ok(locked) = msg.body().deserialize::<bool>() {
-                    handle.send(KWinCommand::LockChanged {
-                        locked,
-                        known: true,
-                    });
+        if let Ok(mut changes) = changes {
+            while let Some(message) = changes.next().await {
+                if let Ok(locked) = message.body().deserialize::<bool>() {
+                    report_lock(locked);
                 }
             }
         }
@@ -299,6 +301,30 @@ async fn run_kwin_dbus_monitors(handle: KWinHandle) {
     };
 
     futures_lite::future::zip(lock_task, activity_task).await;
+}
+
+/// Ask whether the screen is locked. `None` means there was no usable answer in time.
+async fn screen_locked(proxy: &zbus::Proxy<'_>) -> Option<bool> {
+    let call = proxy.call::<_, _, bool>("GetActive", &());
+    let timeout = async {
+        smol::Timer::after(Duration::from_millis(1500)).await;
+        Err(zbus::Error::Failure("timeout".to_string()))
+    };
+    match futures_lite::future::or(call, timeout).await {
+        Ok(locked) => Some(locked),
+        // No screen locker is running, so nothing can be locked.
+        Err(zbus::Error::FDO(error))
+            if matches!(error.as_ref(), zbus::fdo::Error::ServiceUnknown(_)) =>
+        {
+            Some(false)
+        }
+        Err(zbus::Error::MethodError(name, _, _))
+            if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
+        {
+            Some(false)
+        }
+        Err(_) => None,
+    }
 }
 
 struct TrackedWindow {
@@ -350,7 +376,7 @@ struct ClickShield {
 
 struct WaylandState {
     qh: QueueHandle<Self>,
-    events_tx: async_channel::Sender<KWinEvent>,
+    reports: KWinReports,
 
     // Globals
     window_manager: Option<org_kde_plasma_window_management::OrgKdePlasmaWindowManagement>,
@@ -379,7 +405,8 @@ struct WaylandState {
     pending_output_order: Vec<String>,
     primary_output: String,
 
-    visible_desktops: HashMap<String, String>,
+    /// As last reported by KWin. Unplugged screens stay in here, in case they come back.
+    reported_desktops: HashMap<String, String>,
     legacy_desktop: String,
     activity: String,
     locked: bool,
@@ -397,10 +424,10 @@ struct WaylandState {
 }
 
 impl WaylandState {
-    fn new(qh: QueueHandle<Self>, events_tx: async_channel::Sender<KWinEvent>) -> Self {
+    fn new(qh: QueueHandle<Self>, reports: KWinReports) -> Self {
         Self {
             qh,
-            events_tx,
+            reports,
             window_manager: None,
             window_global: 0,
             desktop_manager: None,
@@ -423,7 +450,7 @@ impl WaylandState {
             output_order: Vec::new(),
             pending_output_order: Vec::new(),
             primary_output: String::new(),
-            visible_desktops: HashMap::new(),
+            reported_desktops: HashMap::new(),
             legacy_desktop: String::new(),
             activity: String::new(),
             locked: true,
@@ -436,6 +463,22 @@ impl WaylandState {
             pointer_surface: None,
             dirty: true,
         }
+    }
+
+    fn desktop_protocol_version(&self) -> u32 {
+        self.desktop_manager
+            .as_ref()
+            .map(Proxy::version)
+            .unwrap_or(0)
+    }
+
+    fn visible_desktops(&self, screens: &[ScreenInfo]) -> HashMap<String, String> {
+        visible_desktops_by_screen(
+            screens,
+            &self.reported_desktops,
+            &self.legacy_desktop,
+            self.desktop_protocol_version(),
+        )
     }
 
     fn ordered_screens(&self) -> Vec<ScreenInfo> {
@@ -522,7 +565,7 @@ impl WaylandState {
             .collect();
         for id in removed_desktops {
             self.desktops.remove(&id);
-            self.visible_desktops.retain(|_, v| v != &id);
+            self.reported_desktops.retain(|_, v| v != &id);
             if self.legacy_desktop == id {
                 self.legacy_desktop.clear();
             }
@@ -576,11 +619,8 @@ impl WaylandState {
             output_scales.insert(screen.name.clone(), screen.scale);
         }
 
-        let desktop_ver = self
-            .desktop_manager
-            .as_ref()
-            .map(Proxy::version)
-            .unwrap_or(0);
+        let desktop_ver = self.desktop_protocol_version();
+        let visible_desktops = self.visible_desktops(&screens);
 
         let all_desktops_initial =
             !self.desktops.is_empty() && self.desktops.values().all(|d| d.initial);
@@ -595,7 +635,7 @@ impl WaylandState {
 
         let workspace = Workspace {
             desktops,
-            visible_desktops: self.visible_desktops.clone(),
+            visible_desktops,
             output_scales,
             legacy_desktop: self.legacy_desktop.clone(),
             activity: self.activity.clone(),
@@ -621,9 +661,7 @@ impl WaylandState {
         }
         self.dirty = false;
         let snapshot = self.cleanup_and_snapshot();
-        let _ = self
-            .events_tx
-            .try_send(KWinEvent::Snapshot(Box::new(snapshot)));
+        let _ = self.reports.snapshots.force_send(Box::new(snapshot));
     }
 
     fn ensure_shield_buffer(&mut self) -> Option<wl_buffer::WlBuffer> {
@@ -756,11 +794,8 @@ impl WaylandState {
                 if targets.is_empty() {
                     return true;
                 }
-                let desktop_ver = self
-                    .desktop_manager
-                    .as_ref()
-                    .map(Proxy::version)
-                    .unwrap_or(0);
+                let desktop_ver = self.desktop_protocol_version();
+                let visible = self.visible_desktops(&self.ordered_screens());
                 // Validate all targets before applying
                 for (output, desktop_id) in &targets {
                     if !self
@@ -770,19 +805,20 @@ impl WaylandState {
                     {
                         return true;
                     }
-                    if !output.is_empty() && !self.visible_desktops.contains_key(output) {
+                    if !output.is_empty() && !visible.contains_key(output) {
                         return true;
                     }
                 }
+                let mut activated = HashSet::new();
                 for (output, desktop_id) in targets {
                     if let Some(desktop) = self.desktops.get(&desktop_id) {
                         if output.is_empty() || desktop_ver < 4 {
-                            if self.legacy_desktop != desktop_id {
+                            if self.legacy_desktop != desktop_id
+                                && activated.insert(desktop_id.clone())
+                            {
                                 desktop.proxy.request_activate();
                             }
-                        } else if self.visible_desktops.get(&output).map(String::as_str)
-                            != Some(desktop_id.as_str())
-                        {
+                        } else if visible.get(&output) != Some(&desktop_id) {
                             desktop.proxy.request_enter_output(output);
                         }
                     }
@@ -798,8 +834,9 @@ impl WaylandState {
                     } else {
                         trimmed
                     };
-                    let pos = position.min(self.desktops.len() as u32);
-                    manager.request_create_virtual_desktop(label, pos);
+                    // Several requests in a row arrive before the first new desktop is known here, so
+                    // a clamp to the known count would reverse their order. KWin clamps by itself.
+                    manager.request_create_virtual_desktop(label, position);
                 }
             }
             KWinCommand::RemoveDesktop(id) => {
@@ -846,27 +883,29 @@ fn run_wayland_loop(
     conn: Connection,
     wake_read: OwnedFd,
     cmd_rx: mpsc::Receiver<KWinCommand>,
-    events_tx: async_channel::Sender<KWinEvent>,
+    reports: KWinReports,
 ) {
     let mut queue: EventQueue<WaylandState> = conn.new_event_queue();
     let qh = queue.handle();
     let display = conn.display();
     let _registry = display.get_registry(&qh, ());
 
-    let mut state = WaylandState::new(qh, events_tx.clone());
+    let mut state = WaylandState::new(qh, reports.clone());
     if queue.roundtrip(&mut state).is_err() {
-        let _ = events_tx.try_send(KWinEvent::Disconnected);
+        reports.disconnected();
         return;
     }
     // Second roundtrip to receive initial windows, desktops, and xdg_output info
     let _ = queue.roundtrip(&mut state);
     state.flush_snapshot_if_dirty();
 
-    // Watch kwinrc directory via inotify for live PerOutputVirtualDesktops changes
-    let inotify_fd = setup_kwinrc_inotify();
+    // Notice changes of PerOutputVirtualDesktops in kwinrc.
+    let config_changes = Inotify::new();
+    if let Some(changes) = &config_changes {
+        changes.watch(&xdg_home("XDG_CONFIG_HOME", ".config"), inotify::WRITTEN);
+    }
 
     let mut wake_buf = [0u8; 64];
-    let mut inotify_buf = [0u8; 1024];
 
     'outer: loop {
         // Drain pending commands
@@ -877,8 +916,6 @@ fn run_wayland_loop(
         }
 
         if queue.dispatch_pending(&mut state).is_err() {
-            state.connected = false;
-            let _ = events_tx.try_send(KWinEvent::Disconnected);
             break;
         }
         state.flush_snapshot_if_dirty();
@@ -886,8 +923,6 @@ fn run_wayland_loop(
         if let Err(err) = conn.flush()
             && !is_would_block(&err)
         {
-            state.connected = false;
-            let _ = events_tx.try_send(KWinEvent::Disconnected);
             break;
         }
 
@@ -909,9 +944,9 @@ fn run_wayland_loop(
                 revents: 0,
             },
         ];
-        if let Some(ref ifd) = inotify_fd {
+        if let Some(changes) = &config_changes {
             pfds.push(libc::pollfd {
-                fd: ifd.as_raw_fd(),
+                fd: changes.as_raw_fd(),
                 events: libc::POLLIN,
                 revents: 0,
             });
@@ -923,15 +958,11 @@ fn run_wayland_loop(
             if err.kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
-            state.connected = false;
-            let _ = events_tx.try_send(KWinEvent::Disconnected);
             break;
         }
 
         if (pfds[0].revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0 {
             drop(read_guard);
-            state.connected = false;
-            let _ = events_tx.try_send(KWinEvent::Disconnected);
             break;
         }
 
@@ -940,11 +971,7 @@ fn run_wayland_loop(
                 Ok(_) => {}
                 Err(wayland_client::backend::WaylandError::Io(ref io_err))
                     if io_err.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(_) => {
-                    state.connected = false;
-                    let _ = events_tx.try_send(KWinEvent::Disconnected);
-                    break;
-                }
+                Err(_) => break,
             }
         } else {
             drop(read_guard);
@@ -965,21 +992,13 @@ fn run_wayland_loop(
             }
         }
 
-        if pfds.len() > 2 && (pfds[2].revents & libc::POLLIN) != 0 {
-            if let Some(ref ifd) = inotify_fd {
-                loop {
-                    let n = unsafe {
-                        libc::read(
-                            ifd.as_raw_fd(),
-                            inotify_buf.as_mut_ptr().cast(),
-                            inotify_buf.len(),
-                        )
-                    };
-                    if n <= 0 {
-                        break;
-                    }
-                }
-            }
+        if let Some(changes) = &config_changes
+            && pfds[2].revents & libc::POLLIN != 0
+            && changes
+                .changes()
+                .iter()
+                .any(|change| change.overflow || change.name == "kwinrc")
+        {
             let updated = read_kwinrc_per_output_desktops();
             if updated != state.independent_kwinrc {
                 state.independent_kwinrc = updated;
@@ -988,6 +1007,7 @@ fn run_wayland_loop(
         }
     }
 
+    reports.disconnected();
     state.clear_click_shields();
     if let Some(reg) = state.output_device_registry.take() {
         reg.stop();
@@ -1003,25 +1023,9 @@ fn is_would_block(err: &wayland_client::backend::WaylandError) -> bool {
     )
 }
 
-fn kwinrc_path() -> PathBuf {
-    if let Ok(xdg) = env::var("XDG_CONFIG_HOME")
-        && !xdg.is_empty()
-    {
-        return PathBuf::from(xdg).join("kwinrc");
-    }
-    if let Ok(home) = env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(".config/kwinrc");
-    }
-    PathBuf::from(".config/kwinrc")
-}
-
 pub fn read_kwinrc_per_output_desktops() -> bool {
-    let Ok(text) = fs::read_to_string(kwinrc_path()) else {
-        return false;
-    };
-    parse_kwinrc_per_output_desktops(&text)
+    let kwinrc = xdg_home("XDG_CONFIG_HOME", ".config").join("kwinrc");
+    fs::read_to_string(kwinrc).is_ok_and(|text| parse_kwinrc_per_output_desktops(&text))
 }
 
 pub fn parse_kwinrc_per_output_desktops(text: &str) -> bool {
@@ -1043,24 +1047,6 @@ pub fn parse_kwinrc_per_output_desktops(text: &str) -> bool {
         }
     }
     false
-}
-
-fn setup_kwinrc_inotify() -> Option<OwnedFd> {
-    let raw_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    if raw_fd < 0 {
-        return None;
-    }
-    let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-    let path = kwinrc_path();
-    let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_MODIFY;
-    if let Some(parent) = path.parent()
-        && let Ok(c_parent) = CString::new(parent.as_os_str().as_encoded_bytes())
-    {
-        unsafe {
-            libc::inotify_add_watch(fd.as_raw_fd(), c_parent.as_ptr(), mask);
-        }
-    }
-    Some(fd)
 }
 
 // --- Wayland Dispatch implementations ---
@@ -1187,7 +1173,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
             wl_registry::Event::GlobalRemove { name } => {
                 if name == state.window_global || name == state.desktop_global {
                     state.connected = false;
-                    let _ = state.events_tx.try_send(KWinEvent::Disconnected);
+                    state.dirty = true;
                 } else {
                     state.wl_outputs.retain(|_, o| {
                         if o.global_name == name {
@@ -1422,7 +1408,7 @@ impl Dispatch<org_kde_plasma_virtual_desktop::OrgKdePlasmaVirtualDesktop, String
             }
             org_kde_plasma_virtual_desktop::Event::OutputEntered { output_name } => {
                 state
-                    .visible_desktops
+                    .reported_desktops
                     .insert(output_name, desktop_id.clone());
                 state.dirty = true;
             }
@@ -1675,7 +1661,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandState {
                 if let Some(ref sid) = state.pointer_surface
                     && state.shields.iter().any(|s| s.surface.id() == *sid)
                 {
-                    let _ = state.events_tx.try_send(KWinEvent::ShieldClicked);
+                    let _ = state.reports.shield_clicks.try_send(());
                 }
             }
             _ => {}

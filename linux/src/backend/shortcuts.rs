@@ -1,7 +1,7 @@
 use super::model::{DESKTOP_FILE_ID, Preferences};
 use super::preferences::{default_shortcuts, normalize_shortcut_text};
 use futures_lite::StreamExt;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use zbus::OwnedObjectPath;
@@ -116,12 +116,20 @@ pub struct ShortcutViewEntry {
 #[derive(Clone, Debug)]
 pub enum ShortcutEvent {
     Triggered(String),
+    /// KDE's settings gave an action another key. An empty text means that it has none.
+    ChangedElsewhere {
+        id: String,
+        key: String,
+    },
+    /// `view_entries` or `last_error` has something new.
     Changed,
 }
 
 type KeySeqWire = (Vec<i32>,);
 type MatchTypeWire = (i32,);
-type ShortcutInfoWire = (
+/// One result of `globalShortcutsByKey`: action id and name, component id and name, context id and
+/// name, keys, default keys.
+pub type ShortcutInfoWire = (
     String,
     String,
     String,
@@ -138,6 +146,47 @@ fn to_wire_seq(combo: i32) -> KeySeqWire {
 
 fn from_wire_seq(seq: &KeySeqWire) -> Option<i32> {
     seq.0.first().copied().filter(|&v| v != 0)
+}
+
+/// Who has a key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyOwner {
+    Nobody,
+    /// The action that asks for it.
+    ThisAction,
+    /// Another action, as readable text.
+    Other(String),
+}
+
+/// Find the owner of a key in the results of `globalShortcutsByKey`.
+pub fn key_owner(entries: Vec<ShortcutInfoWire>, action_id: &str) -> KeyOwner {
+    let mut owner = KeyOwner::Nobody;
+    for (id, name, component_id, component_name, ..) in entries {
+        if component_id == COMPONENT_ID && id == action_id {
+            owner = KeyOwner::ThisAction;
+            continue;
+        }
+        let application = if component_name.is_empty() {
+            component_id
+        } else {
+            component_name
+        };
+        let action = if name.is_empty() { id } else { name };
+        return KeyOwner::Other(if action.is_empty() {
+            application
+        } else {
+            format!("{application} ({action})")
+        });
+    }
+    owner
+}
+
+/// The text to save for the keys of an action. `None` means that the key has no name here.
+pub fn storable_key(combos: &[i32]) -> Option<String> {
+    let Some(combo) = combos.first() else {
+        return Some(String::new());
+    };
+    Some(format_qt_shortcut(*combo)).filter(|key| !key.is_empty())
 }
 
 fn action_id_vec(spec: ShortcutSpec) -> Vec<String> {
@@ -318,6 +367,8 @@ pub struct ShortcutsManager {
     inner: Arc<Mutex<ShortcutsInner>>,
     events_tx: async_channel::Sender<ShortcutEvent>,
     conn: Arc<Mutex<Option<zbus::Connection>>>,
+    /// Held while shortcuts are registered or changed.
+    turn: Arc<smol::lock::Mutex<()>>,
 }
 
 impl ShortcutsManager {
@@ -333,6 +384,7 @@ impl ShortcutsManager {
             })),
             events_tx,
             conn: Arc::new(Mutex::new(None)),
+            turn: Arc::default(),
         };
 
         // Connect to session bus & subscribe to yourShortcutsChanged asynchronously
@@ -392,13 +444,19 @@ impl ShortcutsManager {
             {
                 let id = action_id[1].clone();
                 let combos: Vec<i32> = new_keys.iter().filter_map(from_wire_seq).collect();
+                let key = storable_key(&combos);
                 if let Ok(mut inner) = self.inner.lock() {
                     if id == "switcher" {
                         inner.switcher_bindings = combos.clone();
                     }
-                    inner.effective.insert(id, combos);
+                    inner.conflicts.remove(&id);
+                    inner.effective.insert(id.clone(), combos);
                 }
-                let _ = self.events_tx.try_send(ShortcutEvent::Changed);
+                // A key without a name works until the next start.
+                let _ = self.events_tx.try_send(match key {
+                    Some(key) => ShortcutEvent::ChangedElsewhere { id, key },
+                    None => ShortcutEvent::Changed,
+                });
             }
         }
     }
@@ -422,65 +480,40 @@ impl ShortcutsManager {
         thread::Builder::new()
             .name("dc-shortcuts-comp".to_string())
             .spawn(move || {
-                smol::block_on(mgr.run_component_listener());
+                let _ = smol::block_on(mgr.report_pressed_shortcuts());
+                if let Ok(mut inner) = mgr.inner.lock() {
+                    inner.component_listening = false;
+                }
             })
             .ok();
     }
 
-    async fn run_component_listener(self) {
-        let Some(conn) = self.ensure_connection().await else {
-            if let Ok(mut inner) = self.inner.lock() {
-                inner.component_listening = false;
-            }
-            return;
-        };
-        let Some(proxy) = self.kglobalaccel_proxy(&conn).await else {
-            if let Ok(mut inner) = self.inner.lock() {
-                inner.component_listening = false;
-            }
-            return;
-        };
-        let comp_path: OwnedObjectPath = match proxy.call("getComponent", &(COMPONENT_ID,)).await {
-            Ok(path) => path,
-            Err(_) => {
-                if let Ok(mut inner) = self.inner.lock() {
-                    inner.component_listening = false;
-                }
-                return;
-            }
-        };
-        let Ok(comp_proxy) = zbus::Proxy::new(
+    /// Runs until the connection ends.
+    async fn report_pressed_shortcuts(&self) -> Option<()> {
+        let conn = self.ensure_connection().await?;
+        let proxy = self.kglobalaccel_proxy(&conn).await?;
+        let path: OwnedObjectPath = proxy.call("getComponent", &(COMPONENT_ID,)).await.ok()?;
+        let component = zbus::Proxy::new(
             &conn,
             "org.kde.kglobalaccel",
-            comp_path,
+            path,
             "org.kde.kglobalaccel.Component",
         )
         .await
-        else {
-            if let Ok(mut inner) = self.inner.lock() {
-                inner.component_listening = false;
-            }
-            return;
-        };
-
-        let Ok(mut stream) = comp_proxy.receive_signal("globalShortcutPressed").await else {
-            if let Ok(mut inner) = self.inner.lock() {
-                inner.component_listening = false;
-            }
-            return;
-        };
-
-        while let Some(msg) = stream.next().await {
-            if let Ok((comp, action_id, _timestamp)) =
-                msg.body().deserialize::<(String, String, i64)>()
-                && comp == COMPONENT_ID
+        .ok()?;
+        let mut pressed = component
+            .receive_signal("globalShortcutPressed")
+            .await
+            .ok()?;
+        while let Some(message) = pressed.next().await {
+            if let Ok((component_id, id, _time)) =
+                message.body().deserialize::<(String, String, i64)>()
+                && component_id == COMPONENT_ID
             {
-                let _ = self.events_tx.try_send(ShortcutEvent::Triggered(action_id));
+                let _ = self.events_tx.try_send(ShortcutEvent::Triggered(id));
             }
         }
-        if let Ok(mut inner) = self.inner.lock() {
-            inner.component_listening = false;
-        }
+        Some(())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -526,45 +559,47 @@ impl ShortcutsManager {
             .unwrap_or(false)
     }
 
-    pub async fn enable_async(&self, preferences: &Preferences) -> bool {
-        let Some(conn) = self.ensure_connection().await else {
-            if let Ok(mut inner) = self.inner.lock() {
-                inner.last_error = "Could not connect to KDE global shortcuts service.".to_string();
-            }
-            return false;
-        };
-        let Some(proxy) = self.kglobalaccel_proxy(&conn).await else {
-            if let Ok(mut inner) = self.inner.lock() {
-                inner.last_error = "KDE global shortcuts service is unavailable.".to_string();
-            }
-            return false;
-        };
+    /// Register the shortcuts from the preferences. Afterwards `last_error` tells what is wrong.
+    pub async fn enable_async(&self, preferences: &Preferences) {
+        let _turn = self.turn.lock().await;
+        if let Err(problem) = self.register(preferences).await
+            && let Ok(mut inner) = self.inner.lock()
+        {
+            inner.last_error = problem.to_string();
+        }
+        let _ = self.events_tx.try_send(ShortcutEvent::Changed);
+    }
+
+    async fn register(&self, preferences: &Preferences) -> Result<(), &'static str> {
+        let conn = self
+            .ensure_connection()
+            .await
+            .ok_or("Could not connect to the global shortcuts of KDE.")?;
+        let proxy = self
+            .kglobalaccel_proxy(&conn)
+            .await
+            .ok_or("The global shortcuts of KDE are unavailable.")?;
 
         let defaults = default_shortcuts();
-        let mut conflicts = Vec::new();
-        let mut conflict_map: HashMap<String, String> = HashMap::new();
-        let mut seen_internal: HashMap<i32, &str> = HashMap::new();
-        let mut effective_map: HashMap<String, Vec<i32>> = HashMap::new();
-        let mut switcher_bindings = Vec::new();
-
+        let requested = |id: &str| {
+            preferences
+                .shortcuts
+                .get(id)
+                .or_else(|| defaults.get(id))
+                .and_then(|key| parse_qt_shortcut(key))
+        };
         for spec in SHORTCUT_SPECS {
             let action_id = action_id_vec(spec);
-            if proxy
+            proxy
                 .call::<_, _, ()>("doRegister", &(&action_id,))
                 .await
-                .is_err()
-            {
-                if let Ok(mut inner) = self.inner.lock() {
-                    inner.last_error =
-                        "Could not register shortcuts with KGlobalAccel.".to_string();
-                }
-                return false;
-            }
-
-            let default_str = defaults.get(spec.id).map(String::as_str).unwrap_or("");
-            let default_keys: Vec<KeySeqWire> = parse_qt_shortcut(default_str)
-                .map(|c| vec![to_wire_seq(c)])
-                .unwrap_or_default();
+                .map_err(|_| "Could not register the shortcuts with KDE.")?;
+            let default_keys: Vec<KeySeqWire> = defaults
+                .get(spec.id)
+                .and_then(|key| parse_qt_shortcut(key))
+                .map(to_wire_seq)
+                .into_iter()
+                .collect();
             let _ = proxy
                 .call::<_, _, Vec<KeySeqWire>>(
                     "setShortcutKeys",
@@ -575,73 +610,77 @@ impl ShortcutsManager {
                     ),
                 )
                 .await;
-
-            let raw = preferences
-                .shortcuts
-                .get(spec.id)
-                .map(String::as_str)
-                .unwrap_or(default_str);
-            let requested = parse_qt_shortcut(raw);
-            let mut active_keys: Vec<KeySeqWire> = Vec::new();
-
-            if let Some(combo) = requested {
-                if seen_internal.contains_key(&combo) {
-                    let msg = format!("{} is already assigned", format_qt_shortcut(combo));
-                    conflicts.push(format!("{}: {msg}", spec.label));
-                    conflict_map.insert(spec.id.to_string(), msg);
-                } else if let Some((owner, act)) =
-                    self.check_external_conflict(&proxy, spec.id, combo).await
-                {
-                    let who = if act.is_empty() {
-                        owner
-                    } else {
-                        format!("{owner} ({act})")
-                    };
-                    let msg = format!("Used by {who}");
-                    conflicts.push(format!(
-                        "{}: {} is reserved by {who}",
-                        spec.label,
-                        format_qt_shortcut(combo)
-                    ));
-                    conflict_map.insert(spec.id.to_string(), msg);
-                } else {
-                    seen_internal.insert(combo, spec.id);
-                    active_keys.push(to_wire_seq(combo));
-                }
-            }
-
-            let applied = proxy
-                .call::<_, _, Vec<KeySeqWire>>(
-                    "setShortcutKeys",
-                    &(
-                        &action_id,
-                        &active_keys,
-                        FLAG_SET_PRESENT | FLAG_NO_AUTOLOADING,
-                    ),
-                )
+            // KDE remembers keys. Give back the ones that another action may want now.
+            let held: Vec<KeySeqWire> = proxy
+                .call("shortcutKeys", &(&action_id,))
                 .await
                 .unwrap_or_default();
-            let combos: Vec<i32> = applied.iter().filter_map(from_wire_seq).collect();
-            if spec.id == "switcher" {
-                switcher_bindings = combos.clone();
+            if held
+                .iter()
+                .filter_map(from_wire_seq)
+                .any(|combo| Some(combo) != requested(spec.id))
+            {
+                self.set_keys(&proxy, spec, None).await;
             }
+        }
+
+        let mut conflicts = Vec::new();
+        let mut conflict_map: HashMap<String, String> = HashMap::new();
+        let mut assigned: HashSet<i32> = HashSet::new();
+        let mut effective_map: HashMap<String, Vec<i32>> = HashMap::new();
+        for spec in SHORTCUT_SPECS {
+            let mut wanted = requested(spec.id);
+            if let Some(combo) = wanted {
+                let key = format_qt_shortcut(combo);
+                let problem = if assigned.contains(&combo) {
+                    Some(format!("{key} is already assigned"))
+                } else if let KeyOwner::Other(owner) = self.owner(&proxy, spec.id, combo).await {
+                    Some(format!("{key} is used by {owner}"))
+                } else {
+                    assigned.insert(combo);
+                    None
+                };
+                if let Some(problem) = problem {
+                    conflicts.push(format!("{}: {problem}", spec.label));
+                    conflict_map.insert(spec.id.to_string(), problem);
+                    wanted = None;
+                }
+            }
+            let combos = self.set_keys(&proxy, spec, wanted).await;
             effective_map.insert(spec.id.to_string(), combos);
         }
 
         if let Ok(mut inner) = self.inner.lock() {
             inner.enabled = true;
+            inner.switcher_bindings = effective_map.get("switcher").cloned().unwrap_or_default();
             inner.effective = effective_map;
             inner.conflicts = conflict_map;
-            inner.switcher_bindings = switcher_bindings;
-            inner.last_error = if conflicts.is_empty() {
-                String::new()
-            } else {
-                conflicts.join(" · ")
-            };
+            inner.last_error = conflicts.join(" · ");
         }
         self.ensure_component_listener();
-        let _ = self.events_tx.try_send(ShortcutEvent::Changed);
-        true
+        Ok(())
+    }
+
+    /// Give an action a key, or none. Returns the keys that it has now.
+    async fn set_keys(
+        &self,
+        proxy: &zbus::Proxy<'_>,
+        spec: ShortcutSpec,
+        combo: Option<i32>,
+    ) -> Vec<i32> {
+        let keys: Vec<KeySeqWire> = combo.map(to_wire_seq).into_iter().collect();
+        let applied: Vec<KeySeqWire> = proxy
+            .call(
+                "setShortcutKeys",
+                &(
+                    &action_id_vec(spec),
+                    &keys,
+                    FLAG_SET_PRESENT | FLAG_NO_AUTOLOADING,
+                ),
+            )
+            .await
+            .unwrap_or_default();
+        applied.iter().filter_map(from_wire_seq).collect()
     }
 
     pub fn disable(&self) {
@@ -649,18 +688,12 @@ impl ShortcutsManager {
     }
 
     pub async fn disable_async(&self) {
+        let _turn = self.turn.lock().await;
         if let Some(conn) = self.ensure_connection().await
             && let Some(proxy) = self.kglobalaccel_proxy(&conn).await
         {
             for spec in SHORTCUT_SPECS {
-                let action_id = action_id_vec(spec);
-                let empty: Vec<KeySeqWire> = Vec::new();
-                let _ = proxy
-                    .call::<_, _, Vec<KeySeqWire>>(
-                        "setShortcutKeys",
-                        &(&action_id, &empty, FLAG_SET_PRESENT | FLAG_NO_AUTOLOADING),
-                    )
-                    .await;
+                self.set_keys(&proxy, spec, None).await;
                 let _ = proxy
                     .call::<_, _, bool>("unregister", &(COMPONENT_ID, spec.id))
                     .await;
@@ -697,6 +730,7 @@ impl ShortcutsManager {
         force: bool,
         preferences: &mut Preferences,
     ) -> ShortcutChangeResult {
+        let _turn = self.turn.lock().await;
         let Some(spec) = shortcut_spec(id) else {
             return ShortcutChangeResult {
                 id: id.to_string(),
@@ -769,20 +803,15 @@ impl ShortcutsManager {
             None => None,
         };
         if let Some(proxy) = &proxy_opt
-            && let Some((owner, act)) = self.check_external_conflict(proxy, id, combo).await
+            && let KeyOwner::Other(owner) = self.owner(proxy, id, combo).await
         {
             if !force {
-                let detail = if act.is_empty() {
-                    owner.clone()
-                } else {
-                    format!("{owner} ({act})")
-                };
                 return ShortcutChangeResult {
                     ok: false,
                     id: id.to_string(),
                     key: canonical.clone(),
-                    error: format!("{canonical} is currently assigned to {detail}."),
-                    conflict_owner: detail,
+                    error: format!("{canonical} is currently assigned to {owner}."),
+                    conflict_owner: owner,
                     can_reassign: true,
                 };
             }
@@ -831,17 +860,10 @@ impl ShortcutsManager {
         let Some(proxy) = self.kglobalaccel_proxy(&conn).await else {
             return;
         };
-        let action_id = action_id_vec(spec);
-        let _ = proxy.call::<_, _, ()>("doRegister", &(&action_id,)).await;
-        let keys: Vec<KeySeqWire> = combo.map(|c| vec![to_wire_seq(c)]).unwrap_or_default();
-        let applied = proxy
-            .call::<_, _, Vec<KeySeqWire>>(
-                "setShortcutKeys",
-                &(&action_id, &keys, FLAG_SET_PRESENT | FLAG_NO_AUTOLOADING),
-            )
-            .await
-            .unwrap_or_default();
-        let combos: Vec<i32> = applied.iter().filter_map(from_wire_seq).collect();
+        let _ = proxy
+            .call::<_, _, ()>("doRegister", &(&action_id_vec(spec),))
+            .await;
+        let combos = self.set_keys(&proxy, spec, combo).await;
         if let Ok(mut inner) = self.inner.lock() {
             if spec.id == "switcher" {
                 inner.switcher_bindings = combos.clone();
@@ -851,45 +873,23 @@ impl ShortcutsManager {
         }
     }
 
-    async fn check_external_conflict(
-        &self,
-        proxy: &zbus::Proxy<'_>,
-        self_action_id: &str,
-        combo: i32,
-    ) -> Option<(String, String)> {
+    async fn owner(&self, proxy: &zbus::Proxy<'_>, action_id: &str, combo: i32) -> KeyOwner {
         let seq = to_wire_seq(combo);
         let match_eq: MatchTypeWire = (0,);
-        if let Ok(infos) = proxy
-            .call::<_, _, Vec<ShortcutInfoWire>>("globalShortcutsByKey", &(&seq, &match_eq))
+        let entries = proxy
+            .call("globalShortcutsByKey", &(&seq, &match_eq))
             .await
+            .unwrap_or_default();
+        let owner = key_owner(entries, action_id);
+        // KDE reserves some keys without an entry. It also calls a key taken that this action has.
+        if owner == KeyOwner::Nobody
+            && let Ok(false) = proxy
+                .call::<_, _, bool>("globalShortcutAvailable", &(&seq, COMPONENT_ID))
+                .await
         {
-            for info in infos {
-                let (unique_act, friendly_act, comp_unique, comp_friendly, _, _, _, _) = info;
-                if comp_unique == COMPONENT_ID && unique_act == self_action_id {
-                    continue;
-                }
-                let owner = if comp_friendly.is_empty() {
-                    comp_unique
-                } else {
-                    comp_friendly
-                };
-                let act = if friendly_act.is_empty() {
-                    unique_act
-                } else {
-                    friendly_act
-                };
-                return Some((owner, act));
-            }
+            return KeyOwner::Other("KDE Plasma".to_string());
         }
-        // Fallback availability check for KDE/KWin reserved bindings not returned by globalShortcutsByKey
-        if let Ok(available) = proxy
-            .call::<_, _, bool>("globalShortcutAvailable", &(&seq, COMPONENT_ID))
-            .await
-            && !available
-        {
-            return Some(("KDE Plasma / KWin".to_string(), String::new()));
-        }
-        None
+        owner
     }
 
     async fn steal_shortcut_systemwide(&self, proxy: &zbus::Proxy<'_>, combo: i32) {

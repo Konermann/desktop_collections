@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
@@ -448,69 +448,67 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
     value.as_object().cloned().unwrap_or_default()
 }
 
-pub fn write_json_atomic(
-    directory: &Path,
-    name: &str,
-    object: &Map<String, Value>,
-) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(&Value::Object(object.clone()))
-        .map_err(|_| format!("Could not save {name}."))?;
-    if bytes.len() > FILE_LIMIT {
-        return Err(format!("Could not save {name}."));
-    }
-    fs::create_dir_all(directory).map_err(|_| format!("Could not save {name}."))?;
-    let target = directory.join(name);
-    let temp = directory.join(format!(".{name}.{}.tmp", Uuid::new_v4().simple()));
-    let write_res = (|| -> std::io::Result<()> {
+/// Write a file that only the user can read. Readers see the old or the new content, never a part.
+fn write_private(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let temp = target.with_file_name(format!(".{name}.{}.tmp", Uuid::new_v4().simple()));
+    let result = (|| {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o600)
             .open(&temp)?;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(&bytes)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
-        fs::rename(&temp, &target)?;
-        Ok(())
+        fs::rename(&temp, target)
     })();
-    if write_res.is_err() {
+    if result.is_err() {
         let _ = fs::remove_file(&temp);
-        return Err(format!("Could not save {name}."));
     }
-    Ok(())
+    result
 }
 
+pub fn write_json_atomic(path: &Path, object: &Map<String, Value>) -> Result<(), String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let failed = || format!("Could not save {name}.");
+    let bytes = serde_json::to_vec_pretty(&Value::Object(object.clone())).map_err(|_| failed())?;
+    if bytes.len() > FILE_LIMIT {
+        return Err(failed());
+    }
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|_| failed())?;
+    }
+    // Follow a link, so that settings kept in a dotfiles folder stay there.
+    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    write_private(&target, &bytes).map_err(|_| failed())
+}
+
+/// Saves files on a thread of its own, in the order of the requests.
 pub struct LocalFiles {
-    directory: PathBuf,
-    sender: Option<Sender<(String, Map<String, Value>)>>,
+    sender: Option<Sender<(PathBuf, Map<String, Value>)>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl LocalFiles {
-    pub fn new(directory: PathBuf, on_error: async_channel::Sender<String>) -> Self {
-        let (tx, rx) = mpsc::channel::<(String, Map<String, Value>)>();
-        let dir = directory.clone();
+    pub fn new(on_error: async_channel::Sender<String>) -> Self {
+        let (sender, requests) = mpsc::channel::<(PathBuf, Map<String, Value>)>();
         let worker = thread::spawn(move || {
-            while let Ok((name, object)) = rx.recv() {
-                if let Err(message) = write_json_atomic(&dir, &name, &object) {
+            while let Ok((path, object)) = requests.recv() {
+                if let Err(message) = write_json_atomic(&path, &object) {
                     let _ = on_error.try_send(message);
                 }
             }
         });
         Self {
-            directory,
-            sender: Some(tx),
+            sender: Some(sender),
             worker: Some(worker),
         }
     }
 
-    pub fn save(&self, name: &str, object: Map<String, Value>) {
+    pub fn save(&self, path: PathBuf, object: Map<String, Value>) {
         if let Some(sender) = &self.sender {
-            let _ = sender.send((name.to_string(), object));
+            let _ = sender.send((path, object));
         }
-    }
-
-    pub fn save_sync(&self, name: &str, object: &Map<String, Value>) -> Result<(), String> {
-        write_json_atomic(&self.directory, name, object)
     }
 }
 
@@ -697,13 +695,9 @@ impl Usage {
         let cutoff = date_minus_days(date, 30);
         self.last = now_epoch_ms();
         self.timestamps.insert(identifier.clone(), self.last);
-        if self.activations < i32::MAX {
-            self.activations += 1;
-        }
+        self.activations = self.activations.saturating_add(1);
         let entry = self.days.entry(date).or_insert(0);
-        if *entry < i32::MAX {
-            *entry += 1;
-        }
+        *entry = entry.saturating_add(1);
         self.days.retain(|&day, _| day >= cutoff && day <= date);
 
         let new_count = {
@@ -744,16 +738,44 @@ impl Usage {
     }
 }
 
+/// A base folder of the user, such as `xdg_home("XDG_CONFIG_HOME", ".config")`.
+pub fn xdg_home(variable: &str, fallback: &str) -> PathBuf {
+    let absolute = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    absolute(variable)
+        .or_else(|| absolute("HOME").map(|home| home.join(fallback)))
+        .unwrap_or_else(|| PathBuf::from(fallback))
+}
+
+/// Settings, which users may back up or share between computers.
 pub fn config_dir() -> PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
-        && !xdg.is_empty()
-    {
-        return PathBuf::from(xdg).join("desktop-collections");
+    xdg_home("XDG_CONFIG_HOME", ".config").join("desktop-collections")
+}
+
+/// Data that belongs to this computer: usage counts and the previous link handlers.
+pub fn state_dir() -> PathBuf {
+    xdg_home("XDG_STATE_HOME", ".local/state").join("desktop-collections")
+}
+
+/// Files that version 0.1 kept next to the settings.
+const MOVED_TO_STATE: [&str; 2] = ["usage.json", "links-state.json"];
+
+/// Move the files that belong in the state folder. Never replaces a file that is already there.
+pub fn move_state_files(config: &Path, state: &Path) {
+    for name in MOVED_TO_STATE {
+        let (old, new) = (config.join(name), state.join(name));
+        if !old.is_file() || new.exists() || fs::create_dir_all(state).is_err() {
+            continue;
+        }
+        // A rename fails between file systems, and it would break a relative link.
+        let copied = fs::read(&old)
+            .ok()
+            .and_then(|bytes| write_private(&new, &bytes).ok());
+        if copied.is_some() {
+            let _ = fs::remove_file(&old);
+        }
     }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(".config/desktop-collections");
-    }
-    PathBuf::from(".config/desktop-collections")
 }

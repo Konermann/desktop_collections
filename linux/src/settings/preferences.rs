@@ -1,7 +1,7 @@
 use super::{FieldTarget, Settings, widgets::*};
 use crate::platform::{Appearance, Diagnostics, OptionValue, Shortcut, UiCommand};
 use crate::style::{BOLD, icon};
-use gpui::{AnyElement, ClipboardItem, Context, Keystroke, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClipboardItem, Context, Div, Keystroke, Window, div, prelude::*, px};
 use std::fmt::Write;
 
 impl Settings {
@@ -41,14 +41,6 @@ impl Settings {
             ("1", "Merge into collection rows"),
             ("2", "Show Quick Access row"),
         ];
-        let active = self
-            .data
-            .shortcuts
-            .iter()
-            .find(|shortcut| shortcut.id == "switcher")
-            .map(|shortcut| shortcut.key.as_str())
-            .filter(|key| !key.is_empty())
-            .unwrap_or("the switcher shortcut");
         let preview_width = (width - 31.0).clamp(245.0, 620.0);
         let previews = if self.preview_fit {
             [
@@ -211,7 +203,7 @@ impl Settings {
             )
             .child(
                 section(p)
-                    .child(secondary(format!("Configure the {} switcher.", active), p))
+                    .child(secondary(format!("Configure the {} switcher.", self.switcher_key()), p))
                     .child(divider("Navigation & Selection", p))
                     .child(
                         option_toggle(
@@ -416,6 +408,7 @@ impl Settings {
                         )),
                     ),
             )
+            .child(self.updates(cx))
             .child(
                 section(p)
                     .child(heading("Maintenance"))
@@ -481,7 +474,7 @@ impl Settings {
                                     cx,
                                 )
                                 .tooltip(tooltip_view(
-                                    "Open the folder containing settings.json and usage.json.",
+                                    "Open the folder that contains settings.json.",
                                     p,
                                 )),
                             )
@@ -516,6 +509,44 @@ impl Settings {
                     ),
             )
             .into_any_element()
+    }
+
+    fn updates(&self, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let installed = self.setup_available && self.setup.installed;
+        let new = &self.setup.available;
+        let (id, label) = if new.is_empty() {
+            ("check-update", "Check Now".to_string())
+        } else {
+            ("install-update", format!("Install {new}"))
+        };
+        section(p)
+            .child(toggle(
+                "updates",
+                "Automatic Updates",
+                self.setup.updates,
+                installed,
+                UiCommand::Setup {
+                    feature: "updates".to_string(),
+                    on: !self.setup.updates,
+                },
+                self,
+                cx,
+            ))
+            .child(secondary(
+                "Looks for a new version on GitHub once a day and installs it. While this is off, only the button connects to the internet.",
+                p,
+            ))
+            .child(row().child(command(
+                id,
+                label,
+                installed,
+                UiCommand::Update {
+                    install: !new.is_empty(),
+                },
+                self,
+                cx,
+            )))
     }
 
     pub fn shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -950,6 +981,29 @@ impl Settings {
                                 } else {
                                     entry.conflict.clone()
                                 }),
+                        )
+                    })
+                    .when(!entry.conflict.is_empty(), |element| {
+                        element.child(
+                            command(
+                                format!("reassign-{id}"),
+                                "Reassign",
+                                true,
+                                UiCommand::ChangeShortcut {
+                                    id: id.clone(),
+                                    key: entry.key.clone(),
+                                    force: true,
+                                },
+                                self,
+                                cx,
+                            )
+                            .tooltip(tooltip_view(
+                                format!(
+                                    "Use {} here and remove it from the other action.",
+                                    entry.key
+                                ),
+                                p,
+                            )),
                         )
                     }),
             )
@@ -1468,14 +1522,14 @@ impl Settings {
                     .child(
                         command(
                             "diagnostic-local",
-                            "Open Local Settings",
+                            "Open Settings Folder",
                             true,
                             UiCommand::OpenConfig,
                             self,
                             cx,
                         )
                         .tooltip(tooltip_view(
-                            "Open the local Desktop Collections configuration directory.",
+                            "Open the folder that contains settings.json.",
                             p,
                         )),
                     ),

@@ -1,10 +1,10 @@
+use super::inotify::{self, Inotify};
 use super::model::DESKTOP_FILE_ID;
+use super::preferences::xdg_home;
 use futures_lite::StreamExt;
 use std::collections::HashMap;
 use std::env;
-use std::ffi::CString;
 use std::fs;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -187,6 +187,9 @@ impl DesktopCollectionsIface {
     }
 }
 
+/// Icon name, icon pixels, title, and text.
+type ToolTip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
+
 struct StatusNotifierItemIface {
     tx: async_channel::Sender<ServiceEvent>,
     pending_token: Arc<Mutex<String>>,
@@ -240,7 +243,7 @@ impl StatusNotifierItemIface {
     }
 
     #[zbus(property)]
-    fn tool_tip(&self) -> (String, Vec<(i32, i32, Vec<u8>)>, String, String) {
+    fn tool_tip(&self) -> ToolTip {
         (
             "preferences-desktop-virtual".to_string(),
             Vec::new(),
@@ -508,12 +511,10 @@ pub fn start_session_service(
                     .await;
                 let _ = conn.object_server().at("/MenuBar", menu_iface).await;
 
-                // Register with KDE StatusNotifierWatcher (best effort; re-registers on plasmashell restart)
-                register_sni(&conn).await;
-
+                // Everything below may wait for other programs, for example during login.
                 let _ = ready_tx.send(Ok(true));
 
-                // Monitor StatusNotifierWatcher owner changes + portal color-scheme changes until shutdown
+                // Watch the tray host and the color scheme until shutdown.
                 let sni_watch = watch_sni_watcher(conn.clone());
                 let portal_watch = watch_portal_color_scheme(conn.clone(), tx.clone());
                 let wait_shutdown = async {
@@ -557,18 +558,20 @@ async fn register_sni(conn: &zbus::Connection) {
     }
 }
 
+/// Show the tray icon, and show it again when Plasma restarts.
 async fn watch_sni_watcher(conn: zbus::Connection) {
     let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await else {
         return;
     };
-    let Ok(mut stream) = dbus.receive_name_owner_changed().await else {
+    let restarts = dbus
+        .receive_name_owner_changed_with_args(&[(0, "org.kde.StatusNotifierWatcher")])
+        .await;
+    register_sni(&conn).await;
+    let Ok(mut restarts) = restarts else {
         return;
     };
-    while let Some(signal) = stream.next().await {
-        if let Ok(args) = signal.args()
-            && args.name().as_str() == "org.kde.StatusNotifierWatcher"
-            && args.new_owner().is_some()
-        {
+    while let Some(signal) = restarts.next().await {
+        if signal.args().is_ok_and(|args| args.new_owner().is_some()) {
             register_sni(&conn).await;
         }
     }
@@ -634,23 +637,32 @@ pub struct KdeThemeInfo {
     pub dark: Option<bool>,
 }
 
-pub fn read_kdeglobals_theme() -> KdeThemeInfo {
-    let mut paths = Vec::new();
-    if let Ok(xdg) = env::var("XDG_CONFIG_HOME")
-        && !xdg.is_empty()
-    {
-        paths.push(PathBuf::from(xdg).join("kdeglobals"));
-    } else if let Ok(home) = env::var("HOME")
-        && !home.is_empty()
-    {
-        paths.push(PathBuf::from(home).join(".config/kdeglobals"));
+/// The folders where KDE looks for `kdeglobals`, most important first. Plasma stores the values of
+/// the current global theme in `kdedefaults`.
+fn kdeglobals_folders() -> Vec<PathBuf> {
+    let user = xdg_home("XDG_CONFIG_HOME", ".config");
+    let mut folders = vec![user.clone(), user.join("kdedefaults")];
+    let system = env::var("XDG_CONFIG_DIRS")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/etc/xdg".to_string());
+    for folder in system.split(':').map(PathBuf::from) {
+        if folder.is_absolute() && !folders.contains(&folder) {
+            folders.push(folder);
+        }
     }
-    paths.push(PathBuf::from("/etc/xdg/kdeglobals"));
+    folders
+}
 
+pub fn read_kdeglobals_theme() -> KdeThemeInfo {
+    kdeglobals_theme(&kdeglobals_folders())
+}
+
+pub fn kdeglobals_theme(folders: &[PathBuf]) -> KdeThemeInfo {
     let mut icon_theme = String::new();
     let mut dark = None;
-    for path in paths {
-        if let Ok(text) = fs::read_to_string(&path) {
+    for folder in folders {
+        if let Ok(text) = fs::read_to_string(folder.join("kdeglobals")) {
             let parsed = parse_kdeglobals(&text);
             if icon_theme.is_empty() && !parsed.icon_theme.is_empty() {
                 icon_theme = parsed.icon_theme;
@@ -710,60 +722,30 @@ fn watch_kdeglobals(tx: async_channel::Sender<ServiceEvent>) {
         let _ = tx.try_send(ServiceEvent::SystemDarkChanged(dark));
     }
 
-    let raw_fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
-    if raw_fd < 0 {
+    let Some(watcher) = Inotify::new() else {
         return;
-    }
-    let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-    let config_root = env::var("XDG_CONFIG_HOME")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".config"))
-        });
-    if let Some(dir) = config_root
-        && let Ok(c_dir) = CString::new(dir.as_os_str().as_encoded_bytes())
-    {
-        unsafe {
-            libc::inotify_add_watch(
-                fd.as_raw_fd(),
-                c_dir.as_ptr(),
-                libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_MODIFY,
-            );
+    };
+    while !tx.is_closed() {
+        // Plasma creates `kdedefaults` with the first global theme. Watching twice has no effect.
+        for folder in kdeglobals_folders() {
+            watcher.watch(&folder, inotify::WRITTEN);
         }
-    }
-
-    let mut buf = [0u8; 2048];
-    loop {
-        let mut pfd = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let rc = unsafe { libc::poll(&mut pfd, 1, 2000) };
-        if tx.is_closed() {
-            break;
+        let concerned = watcher
+            .wait(None)
+            .iter()
+            .any(|change| change.overflow || change.name == "kdeglobals" || change.is_folder);
+        if !concerned {
+            continue;
         }
-        if rc > 0 && (pfd.revents & libc::POLLIN) != 0 {
-            loop {
-                let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-                if n <= 0 {
-                    break;
-                }
-            }
-            let current = read_kdeglobals_theme();
-            if current.icon_theme != last.icon_theme {
-                let _ = tx.try_send(ServiceEvent::IconThemeChanged(current.icon_theme.clone()));
-            }
-            if current.dark != last.dark
-                && let Some(dark) = current.dark
-            {
-                let _ = tx.try_send(ServiceEvent::SystemDarkChanged(dark));
-            }
-            last = current;
+        let current = read_kdeglobals_theme();
+        if current.icon_theme != last.icon_theme {
+            let _ = tx.try_send(ServiceEvent::IconThemeChanged(current.icon_theme.clone()));
         }
+        if current.dark != last.dark
+            && let Some(dark) = current.dark
+        {
+            let _ = tx.try_send(ServiceEvent::SystemDarkChanged(dark));
+        }
+        last = current;
     }
 }
