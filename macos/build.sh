@@ -77,7 +77,8 @@ if [ -z "$codesign_identity" ]; then
 fi
 
 timestamp_option="--timestamp=none"
-if /usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$codesign_identity\"" >/dev/null 2>&1; then
+# A self-signed certificate does not have to be trusted for this, so -v is left out.
+if /usr/bin/security find-identity -p codesigning 2>/dev/null | grep -F "\"$codesign_identity\"" >/dev/null 2>&1; then
   if [ "${DESKTOP_COLLECTIONS_CODESIGN_TIMESTAMP:-0}" = "1" ]; then
     timestamp_option="--timestamp"
   fi
@@ -99,7 +100,7 @@ fi
 
 if [ "$codesign_identity" = "-" ]; then
   echo "Signed Desktop Collections $app_version ad-hoc. macOS asks for Accessibility again after every" >&2
-  echo "rebuild; macos/docs/development.md shows how to keep the permission." >&2
+  echo "rebuild. To keep the permission, run once: sh macos/scripts/create_signing_certificate.sh" >&2
 else
   echo "Signed Desktop Collections $app_version with \"$codesign_identity\"." >&2
 fi
