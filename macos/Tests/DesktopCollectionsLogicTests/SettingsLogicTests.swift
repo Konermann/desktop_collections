@@ -1,24 +1,32 @@
 import AppKit
 import Foundation
 
-func testSecureLocalStoragePermissionsAndBounds() throws {
+func testDebugLogIsPrivateAndLimited() throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("DesktopCollectionsStorageTests-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
 
-    let url = root.appendingPathComponent("diagnostics/debug.log")
-    try SecureLocalStorage.write(Data("initial".utf8), to: url)
-    try SecureLocalStorage.append(Data(repeating: 65, count: 96), to: url, maximumBytes: 64)
+    let folder = root.appendingPathComponent("logs")
+    let log = DesktopCollectionsDebugLog(folder: folder, maximumBytes: 200)
+    for index in 0..<20 {
+        log.append("entry \(index)")
+    }
+    let text = log.read()
+    try expect(text.contains("entry 19") && !text.contains("entry 0\n"), "the newest entries should survive the limit")
+    try expect(text.utf8.count <= 200, "the log should stay below its limit")
 
-    let directoryAttributes = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
-    let fileAttributes = try FileManager.default.attributesOfItem(atPath: url.path)
-    let directoryMode = (directoryAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
+    let folderAttributes = try FileManager.default.attributesOfItem(atPath: folder.path)
+    let fileAttributes = try FileManager.default.attributesOfItem(atPath: log.url.path)
+    let folderMode = (folderAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
     let fileMode = (fileAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
-    let fileSize = (fileAttributes[.size] as? NSNumber)?.intValue ?? 0
+    try expect(folderMode & 0o777 == 0o700, "private folders should use mode 0700")
+    try expect(fileMode & 0o777 == 0o600, "private files should use mode 0600")
 
-    try expect(directoryMode & 0o777 == 0o700, "private storage directories should use mode 0700")
-    try expect(fileMode & 0o777 == 0o600, "private storage files should use mode 0600")
-    try expect(fileSize == 64, "bounded append should not exceed its byte limit")
+    try FileManager.default.removeItem(at: log.url)
+    log.append("after deletion")
+    try expect(log.read().contains("after deletion"), "deleting the log should start a new one")
+    log.clear()
+    try expect(log.read().isEmpty, "clearing should empty the log")
 }
 
 func testDefaultDesktopAssignments() throws {
@@ -49,7 +57,7 @@ func testDesktopShortcutDescriptors() throws {
         name: "Work",
         assignments: ["1": 2, "2": 7, "3": 12]
     )
-    let batches = try SpaceSwitcher.modifierSeparatedDisplayBatches(
+    let batches = SpaceSwitcher.modifierSeparatedDisplayBatches(
         configuration: work,
         displays: displays
     )
@@ -57,6 +65,32 @@ func testDesktopShortcutDescriptors() throws {
         batches.map { batch in batch.map { $0.id } } == [["1", "2"], ["3"]],
         "Control and Control+Option desktops should be dispatched as separate batches"
     )
+
+    var large = work
+    large.assignments["3"] = 21
+    try expect(
+        SpaceSwitcher.modifierSeparatedDisplayBatches(configuration: large, displays: displays)
+            .map { batch in batch.map(\.id) } == [["1", "2"]],
+        "a desktop without a shortcut should not stop the other displays from switching"
+    )
+    try expect(
+        SpaceSwitcher.unreachableDesktops(configuration: large, displays: displays) == [21],
+        "the desktop without a shortcut should be reported"
+    )
+}
+
+func testActivityDaysFollowTheLocalCalendar() throws {
+    let justAfterMidnight = Calendar.current.startOfDay(for: Date()).addingTimeInterval(60)
+    var archive = UsageStatisticsArchive()
+    archive.record(fingerprint: String(repeating: "a", count: 64), displayName: "Editor", at: justAfterMidnight)
+    let today = try require(archive.snapshot(now: justAfterMidnight).recentDays.last, "expected a current day")
+
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let shownDay = calendar.dateComponents([.year, .month, .day], from: today.date)
+    let localDay = Calendar.current.dateComponents([.year, .month, .day], from: justAfterMidnight)
+    try expect(today.activationCount == 1, "today's use should be counted today")
+    try expect(shownDay.day == localDay.day && shownDay.month == localDay.month, "days should change at local midnight")
 }
 
 func requireShortcut(_ desktopNumber: Int) throws -> (keyCode: CGKeyCode, usesOption: Bool) {
@@ -202,7 +236,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherFitToSpaceIconSizeRange == .defaultFitToSpace, "settings reset should restore fit-to-space sizing")
     try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
     try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
-    try expect(settings.codeLinkRoutingEnabled == true, "settings reset should enable VS Code link routing")
+    try expect(settings.codeLinkRoutingEnabled == false, "settings reset should keep a declined VS Code link routing")
     try expect(settings.sanitizeIncomingAppLinks == true, "settings reset should restore app-link sanitization")
     try expect(
         settings.onboardingVersion == OnboardingPolicy.currentVersion,
@@ -211,7 +245,12 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
     try expect(settings.disabledShortcuts == nil, "settings reset should re-enable default shortcuts")
 
-    let factorySettings = SettingsReset.factorySettings(displays: [display("m1")])
+    let previousBrowser = LinkBrowserReference(id: "org.mozilla.firefox", name: "Firefox", bundlePath: nil)
+    settings.linkRoutingFallbackBrowser = previousBrowser
+    settings.switcherUsageTrackingEnabled = true
+    let factorySettings = SettingsReset.factorySettings(displays: [display("m1")], replacing: settings)
+    try expect(factorySettings.linkRoutingFallbackBrowser == previousBrowser, "factory reset should keep the way back to the previous browser")
+    try expect(factorySettings.switcherUsageTrackingEnabled == false, "factory reset should not count anything before asking again")
     try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
     try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")
     try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")

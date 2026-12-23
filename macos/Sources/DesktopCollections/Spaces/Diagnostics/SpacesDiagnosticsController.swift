@@ -273,8 +273,6 @@ final class SpacesDiagnosticsController: NSObject {
 
             Verified: \(afterSpaceIDs?.contains(spaceID) == true)
             """
-        case .placementLog:
-            return PlacementDiagnostics.contents()
         case .toggleShowDesktop:
             try app.spacesAPI.toggleShowDesktop()
             return "Toggled Show Desktop."

@@ -31,7 +31,8 @@ final class UsageStatisticsStore {
             archive.normalize()
             return archive
         } catch {
-            preserveInvalidArchive(error: error)
+            desktopCollectionsDebugLog("could not read usage statistics error=\(error.localizedDescription)", category: "Storage")
+            try? SecureLocalStorage.copyDamagedFile(at: url)
             return UsageStatisticsArchive()
         }
     }
@@ -46,24 +47,8 @@ final class UsageStatisticsStore {
         try SecureLocalStorage.write(data, to: url)
     }
 
-    private func preserveInvalidArchive(error: Error) {
-        let recoveryURL = url.deletingLastPathComponent()
-            .appendingPathComponent("usage-statistics.invalid.json")
-        do {
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            let boundedData = try handle.read(upToCount: Int(Self.maximumFileBytes)) ?? Data()
-            try SecureLocalStorage.write(boundedData, to: recoveryURL)
-            NSLog(
-                "Desktop Collections usage statistics were invalid and preserved at \(recoveryURL.path): " +
-                    error.localizedDescription
-            )
-        } catch let preservationError {
-            NSLog(
-                "Desktop Collections usage statistics were invalid (\(error.localizedDescription)) and could not be preserved: " +
-                    preservationError.localizedDescription
-            )
-        }
+    func removeDamagedCopy() throws {
+        try SecureLocalStorage.removeDamagedCopy(of: url)
     }
 
     private static func encoder() -> JSONEncoder {

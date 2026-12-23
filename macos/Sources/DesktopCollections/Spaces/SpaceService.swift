@@ -17,9 +17,12 @@ final class SpaceService {
         }
     }
 
-    func refreshDesktopSpaceCache(settings _: AppSettings) throws {
+    /// Returns whether the desktops changed. macOS reorders them in Mission Control and, unless
+    /// "Automatically rearrange Spaces" is off, on its own.
+    @discardableResult
+    func refreshDesktopSpaceMap() throws -> Bool {
         guard !displays.isEmpty else {
-            return
+            return false
         }
 
         let managedDisplays = try spacesAPI.managedDisplaySpaces()
@@ -54,17 +57,13 @@ final class SpaceService {
             spaceID: { $0.id },
             isUserSpace: { $0.kind == .user }
         )
-        (desktopSpaceIDByDisplayID, managedDisplayIDByDisplayID) = (
-            cache.desktopSpaceIDByDisplayID,
-            cache.managedDisplayIDByDisplayID
-        )
-    }
-
-    func observeCurrentSpaces() {
-        guard let managedDisplays = try? spacesAPI.managedDisplaySpaces() else {
-            return
+        guard desktopSpaceIDByDisplayID != cache.desktopSpaceIDByDisplayID ||
+                managedDisplayIDByDisplayID != cache.managedDisplayIDByDisplayID else {
+            return false
         }
-        observeManagedDisplays(managedDisplays)
+        desktopSpaceIDByDisplayID = cache.desktopSpaceIDByDisplayID
+        managedDisplayIDByDisplayID = cache.managedDisplayIDByDisplayID
+        return true
     }
 
     func observeManagedDisplays(_ managedDisplays: [ManagedDisplaySpaces]) {

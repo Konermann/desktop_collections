@@ -51,38 +51,21 @@ final class ApplicationLinkDeliveryService {
                     completion(false)
                     return
                 }
-                guard focused else {
-                    completion(false)
-                    return
-                }
                 guard !urls.isEmpty else {
-                    self.app.switcherCoordinator.activationController.markSwitcherItemUsed(
-                        item,
-                        applicationOverride: runningApplication
-                    )
-                    completion(true)
+                    completion(focused)
                     return
                 }
+                // Deliver in any case: an unfinished desktop switch must not swallow the link.
                 self.app.appleEventURLDeliveryService.deliverURLs(
                     urls,
                     to: runningApplication,
                     appName: target.reference.name,
                     launchURL: target.launchURL,
                     allowWorkspaceFallback: !target.isParallShortcut
-                ) { [weak self, runningApplication] result in
-                    guard let self else {
-                        completion(false)
-                        return
-                    }
-                    if result == .processTerminated {
+                ) { [weak self] result in
+                    if result == .processTerminated, let self {
                         self.launch(urls, target: target, item: item, completion: completion)
                         return
-                    }
-                    if result.succeeded {
-                        self.app.switcherCoordinator.activationController.markSwitcherItemUsed(
-                            item,
-                            applicationOverride: runningApplication
-                        )
                     }
                     completion(result.succeeded)
                 }

@@ -39,8 +39,7 @@ enum SpacesDiagnosticsCommandViewFactory {
                 .dataManagedDisplaySpaces
             ]),
             ("Inspect Windows", [
-                .windowsForSpace, .windowSpaces, .moveWindowToSpace,
-                .placementLog
+                .windowsForSpace, .windowSpaces, .moveWindowToSpace
             ]),
             ("Mission Control", [
                 .toggleMissionControl, .openMissionControl, .closeMissionControl,
@@ -162,7 +161,6 @@ enum SpacesCommandPresentation {
         case .windowsForSpace: return "List windows for the entered Space ID with app, title, process, and visibility metadata."
         case .windowSpaces: return "List the human-readable spaces containing the chosen window."
         case .moveWindowToSpace: return "Attempt to move the chosen window to the entered Space ID and verify the result."
-        case .placementLog: return "Print the Desktop Collections app switcher window placement diagnostic log."
         case .toggleShowDesktop: return "Ask Dock to toggle Show Desktop."
         case .toggleMissionControl: return "Ask Dock to toggle Mission Control."
         case .openMissionControl: return "Open Mission Control if it is closed."

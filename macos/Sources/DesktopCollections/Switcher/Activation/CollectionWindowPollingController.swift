@@ -28,6 +28,7 @@ extension CollectionWindowController {
         urls: [URL],
         matchScope: CollectionNewWindowMatchScope = .collectionOrVisible,
         allowWorkspaceFallback: Bool = true,
+        isObsolete: @escaping () -> Bool = { false },
         completion: @escaping (CollectionWindowCreationResult) -> Void
     ) {
         guard !application.isTerminated else {
@@ -113,6 +114,7 @@ extension CollectionWindowController {
             hasEscalated: false,
             startTime: startTime,
             deadline: deadline,
+            isObsolete: isObsolete,
             completion: completion
         )
     }
@@ -226,8 +228,13 @@ extension CollectionWindowController {
         hasEscalated: Bool,
         startTime: Date,
         deadline: Date,
+        isObsolete: @escaping () -> Bool,
         completion: @escaping (CollectionWindowCreationResult) -> Void
     ) {
+        guard !isObsolete() else {
+            app.invalidateSwitcherPlacementStatusCache()
+            return
+        }
         guard !application.isTerminated else {
             app.invalidateSwitcherPlacementStatusCache()
             completion(.processTerminated)
@@ -332,6 +339,7 @@ extension CollectionWindowController {
                 hasEscalated: nextEscalated,
                 startTime: startTime,
                 deadline: deadline,
+                isObsolete: isObsolete,
                 completion: completion
             )
         }
@@ -427,12 +435,8 @@ extension CollectionWindowController {
         succeeded: Bool,
         completion: @escaping (Bool) -> Void
     ) {
-        guard succeeded else {
-            completion(false)
-            return
-        }
         guard !plan.payloadURLs.isEmpty else {
-            completion(true)
+            completion(succeeded)
             return
         }
         urlDeliveryService.deliver(

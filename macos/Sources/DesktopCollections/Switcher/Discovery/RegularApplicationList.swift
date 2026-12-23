@@ -1,0 +1,63 @@
+import AppKit
+
+/// The running apps with a Dock icon. macOS needs more than 15 ms to check every process, so the
+/// switcher keeps the list, adds apps when they start or come to the front, and checks it in the background.
+final class RegularApplicationList {
+    private let queue = DispatchQueue(
+        label: "io.github.konermann.desktopcollections.regular-applications",
+        qos: .utility
+    )
+    private var applications: [NSRunningApplication]?
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let names = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didActivateApplicationNotification
+        ]
+        observers = names.map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] in
+                if let application = $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                    self?.add(application)
+                }
+            }
+        }
+    }
+
+    deinit {
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+    }
+
+    func current() -> [NSRunningApplication] {
+        let current = applications?.filter(Self.belongsInSwitcher) ?? Self.read()
+        applications = current
+        return current
+    }
+
+    /// Finds apps that got a Dock icon without starting or coming to the front.
+    func checkInBackground() {
+        queue.async { [weak self] in
+            let found = Self.read()
+            DispatchQueue.main.async {
+                found.forEach { self?.add($0) }
+            }
+        }
+    }
+
+    private func add(_ application: NSRunningApplication) {
+        guard let applications, !applications.contains(application), Self.belongsInSwitcher(application) else {
+            return
+        }
+        self.applications = applications + [application]
+    }
+
+    private static func read() -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter(belongsInSwitcher)
+    }
+
+    private static func belongsInSwitcher(_ application: NSRunningApplication) -> Bool {
+        application.activationPolicy == .regular &&
+            !application.isTerminated &&
+            application.processIdentifier != ProcessInfo.processInfo.processIdentifier
+    }
+}

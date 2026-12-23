@@ -104,8 +104,9 @@ final class CodeEditorResolver {
         if let current = currentSystemEditor(configuration: configuration) {
             return current
         }
-        if let stored = app.settings.codeLinkRoutingFallbackEditor {
-            return resolve(stored, source: .fallback, configuration: configuration)
+        if let stored = app.settings.codeLinkRoutingFallbackEditor,
+           let editor = resolve(stored, source: .fallback, configuration: configuration) {
+            return editor
         }
         return availableEditorExcludingDesktopCollections(configuration: configuration)
     }

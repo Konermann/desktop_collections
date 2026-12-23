@@ -229,12 +229,15 @@ final class CollectionsController: NSObject, NSTableViewDataSource, NSTableViewD
         }
     }
 
+    /// Does nothing while the settings are closed. Opening them refreshes the selected tab.
     func refreshAll() {
-        app.systemController.refreshStartAtLoginMenuItem()
-        guard app.settingsUI.collections.tableView != nil,
+        guard app.window?.isVisible == true,
+              app.settingsUI.collections.tableView != nil,
               app.settingsUI.collections.monitorStack != nil else {
             return
         }
+
+        app.systemController.refreshStartAtLoginMenuItem()
 
         app.shortcutSettingsController.refreshShortcutFields()
         app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()

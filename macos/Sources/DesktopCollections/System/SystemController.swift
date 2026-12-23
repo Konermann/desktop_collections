@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import ServiceManagement
 
-final class SystemController: NSObject {
+final class SystemController: NSObject, NSMenuDelegate {
     private unowned let app: AppCoordinator
 
     init(app: AppCoordinator) {
@@ -78,7 +78,7 @@ final class SystemController: NSObject {
                     isError: true
                 )
             } else {
-                NSLog("Desktop Collections could not update Login Items: \(error.localizedDescription)")
+                desktopCollectionsDebugLog("could not update Login Items error=\(error.localizedDescription)", category: "System")
             }
         }
 
@@ -103,6 +103,10 @@ final class SystemController: NSObject {
             }
         }
         setStartAtLoginEnabled(shouldEnable)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshStartAtLoginMenuItem()
     }
 
     func refreshStartAtLoginMenuItem() {
@@ -220,7 +224,7 @@ final class SystemController: NSObject {
     @objc func confirmFactoryReset(_ sender: Any?) {
         confirmReset(
             title: "Factory Reset Desktop Collections?",
-            message: "Remove all Desktop Collections collections, configured apps, names, browser assignments, and usage statistics. Login Item and macOS default-browser registrations are not changed.",
+            message: "Remove all collections, configured apps, names, browser assignments, usage statistics, and logs, then show the welcome window again. The Login Item and the default browser are not changed.",
             buttonTitle: "Factory Reset",
             factoryReset: true
         )
@@ -256,6 +260,7 @@ final class SystemController: NSObject {
             app.settingsService.factoryReset(displays: app.spaceService.nativeSpaceOrderedDisplays())
             app.switcherCoordinator.usageController.clearStatistics()
             app.switcherCoordinator.appUsageOrder.removeAll()
+            DesktopCollectionsDebugLog.shared.clear()
         } else {
             app.settingsService.resetPreferences()
         }
@@ -272,6 +277,9 @@ final class SystemController: NSObject {
         app.settingsWindowCoordinator.refreshSelectedSettingsTabControls()
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
         app.setStatus(factoryReset ? "Desktop Collections was restored to factory defaults." : "Settings restored to defaults.")
+        if factoryReset {
+            app.onboardingCoordinator.show()
+        }
     }
 
     func makeSettingsTab() -> NSView {
@@ -370,7 +378,7 @@ final class SystemController: NSObject {
             title: "Factory Reset",
             symbol: "trash",
             action: #selector(confirmFactoryReset(_:)),
-            toolTip: "Remove all Desktop Collections configuration and usage statistics."
+            toolTip: "Remove all settings, usage statistics, and logs."
         )
         factoryButton.contentTintColor = .systemRed
         row.addArrangedSubview(factoryButton)

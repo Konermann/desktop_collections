@@ -7,6 +7,10 @@ import ServiceManagement
 
 enum SpaceSwitcher {
     static let syntheticDesktopShortcutEventMarker: Int64 = 0x44434F4C4C
+    private static let postingQueue = DispatchQueue(
+        label: "io.github.konermann.desktopcollections.space-switcher",
+        qos: .userInteractive
+    )
     private static let controlKeyCode: CGKeyCode = 59
     private static let optionKeyCode: CGKeyCode = 58
     private struct DesktopShortcut: Hashable {
@@ -37,26 +41,24 @@ enum SpaceSwitcher {
         return (shortcut.keyCode, shortcut.usesOption)
     }
 
+    /// Displays whose shortcuts share the same modifiers, so they can be pressed together.
+    /// Leaves out displays on desktops that have no shortcut.
     static func modifierSeparatedDisplayBatches(
         configuration: DesktopConfiguration,
         displays: [DisplayInfo]
-    ) throws -> [[DisplayInfo]] {
-        var controlDisplays: [DisplayInfo] = []
-        var controlOptionDisplays: [DisplayInfo] = []
-
-        for display in displays {
-            let desktopNumber = configuration.assignments[display.id] ?? 1
-            guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
-                throw DesktopCollectionsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 20.")
+    ) -> [[DisplayInfo]] {
+        [false, true].map { usesOption in
+            displays.filter {
+                shortcut(forDesktopNumber: configuration.assignments[$0.id] ?? 1)?.usesOption == usesOption
             }
-            if shortcut.usesOption {
-                controlOptionDisplays.append(display)
-            } else {
-                controlDisplays.append(display)
-            }
-        }
+        }.filter { !$0.isEmpty }
+    }
 
-        return [controlDisplays, controlOptionDisplays].filter { !$0.isEmpty }
+    /// Desktops that macOS offers no shortcut for.
+    static func unreachableDesktops(configuration: DesktopConfiguration, displays: [DisplayInfo]) -> [Int] {
+        displays.map { configuration.assignments[$0.id] ?? 1 }
+            .filter { shortcut(forDesktopNumber: $0) == nil }
+            .sorted()
     }
 
     static func apply(
@@ -71,25 +73,21 @@ enum SpaceSwitcher {
             throw DesktopCollectionsError.message("Grant Accessibility access to Desktop Collections, then try Apply again.")
         }
 
+        let displayBatches = modifierSeparatedDisplayBatches(configuration: configuration, displays: displays)
+        guard !displayBatches.isEmpty else {
+            throw DesktopCollectionsError.message("macOS has shortcuts for desktops 1 to 20 only.")
+        }
         guard let source = CGEventSource(stateID: .combinedSessionState) else {
             throw DesktopCollectionsError.message("Could not create a keyboard event source.")
         }
 
-        let displayBatches = try modifierSeparatedDisplayBatches(
-            configuration: configuration,
-            displays: displays
-        )
-        for displayBatch in displayBatches {
-            var seenShortcuts = Set<DesktopShortcut>()
-            let shortcutsToPost = displayBatch.compactMap { display -> DesktopShortcut? in
-                let desktopNumber = configuration.assignments[display.id] ?? 1
-                guard let shortcut = shortcut(forDesktopNumber: desktopNumber),
-                      seenShortcuts.insert(shortcut).inserted else {
-                    return nil
-                }
-                return shortcut
-            }
-            postShortcutChord(shortcutsToPost, source: source)
+        let chords = displayBatches.map { displays in
+            Set(displays.compactMap { shortcut(forDesktopNumber: configuration.assignments[$0.id] ?? 1) })
+                .sorted { $0.keyCode < $1.keyCode }
+        }
+        // Holding the keys takes up to a tenth of a second, which the main thread must not wait for.
+        postingQueue.async {
+            chords.forEach { postShortcutChord($0, source: source) }
         }
     }
 

@@ -435,11 +435,10 @@ final class SwitcherRenderingController {
 
     func showSwitcherPanel(reusingLastMetrics: Bool = true) {
         let renderer = app.switcherCoordinator.renderer
-        guard let panel = renderer.panel else {
+        guard let panel = renderer.panel, let screen = switcherScreen() else {
             return
         }
 
-        let screen = switcherScreen()
         let screenFrame = screen.frame
         let metrics = (reusingLastMetrics ? renderer.lastRenderedMetrics : nil) ??
             switcherLayoutMetrics(for: screen)
@@ -449,6 +448,9 @@ final class SwitcherRenderingController {
         }
         renderer.overlayView?.layout()
         renderer.rowsCanvas?.layoutRowsAndTitles()
+        guard !panel.isVisible || !panel.isKeyWindow || !NSApp.isActive else {
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.contentView)
@@ -464,7 +466,7 @@ final class SwitcherRenderingController {
     ) -> SwitcherLayoutMetrics {
         DesktopCollectionsProfiler.measure("Switcher.layoutMetrics", thresholdMs: 2) {
             SwitcherLayoutEngine(
-                visibleFrame: visibleFrameOverride ?? (screen ?? switcherScreen()).visibleFrame,
+                visibleFrame: visibleFrameOverride ?? (screen ?? switcherScreen())?.visibleFrame ?? .zero,
                 displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
                 selectedRowID: selectedSwitcherRow()?.configuration.id,
                 orderedDisplayIDs: app.displays.map(\.id),
@@ -483,10 +485,11 @@ final class SwitcherRenderingController {
         }
     }
 
-    func switcherScreen() -> NSScreen {
+    /// Nil only without any display, for example while a closed laptop loses its monitor.
+    func switcherScreen() -> NSScreen? {
         let mouseLocation = NSEvent.mouseLocation
         return NSScreen.screens.first { $0.frame.contains(mouseLocation) } ??
             NSScreen.main ??
-            NSScreen.screens[0]
+            NSScreen.screens.first
     }
 }

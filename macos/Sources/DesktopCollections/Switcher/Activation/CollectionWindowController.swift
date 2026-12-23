@@ -14,6 +14,9 @@ struct CollectionWindowSwitcherPlan {
     var targetFullscreenSpaceIDByDisplayID: [String: SpaceID] = [:]
     var targetFullscreenWindowIDs: Set<WindowID> = []
     var canActivateFullscreenNatively: Bool = false
+    /// Becomes true once the user has picked something else. The plan then stops without taking the
+    /// focus and without calling its completion. Links are always delivered.
+    var isObsolete: () -> Bool = { false }
 }
 
 struct CollectionVisibleWindowFocusResult {
@@ -154,7 +157,7 @@ final class CollectionWindowController {
         let shouldEscalateNativeFullscreen = plan.canActivateFullscreenNatively && !pendingFullscreenSpaces.isEmpty
         if shouldEscalateNativeFullscreen {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in
-                guard let self else {
+                guard let self, !plan.isObsolete() else {
                     return
                 }
                 let stillPending = self.unreachedFullscreenSpaceIDs(for: plan)
@@ -169,6 +172,9 @@ final class CollectionWindowController {
             targetFullscreenSpaceIDByDisplayID: targetsFullscreen ? plan.targetFullscreenSpaceIDByDisplayID : [:],
             deadline: Date().addingTimeInterval(timeout)
         ) { [weak self] reachedTarget in
+            guard !plan.isObsolete() else {
+                return
+            }
             guard let self else {
                 completion(
                     CollectionWindowSwitcherOutcome(
@@ -208,7 +214,8 @@ final class CollectionWindowController {
         for application: NSRunningApplication,
         in configuration: DesktopConfiguration
     ) -> SwitcherCollectionWindowPresence {
-        app.switcherCoordinator.placementController.switcherWindowPresence(
+        app.switcherCoordinator.placementSnapshotController.dropOutdatedWindows()
+        return app.switcherCoordinator.placementController.switcherWindowPresence(
             for: application,
             in: configuration
         )
@@ -426,9 +433,22 @@ final class CollectionWindowController {
             configuration: plan.configuration,
             urls: plan.payloadURLs,
             matchScope: plan.payloadURLs.isEmpty ? .collectionOnly : .collectionOrVisible,
-            allowWorkspaceFallback: plan.allowWorkspaceFallback
-        ) { result in
-            completion(result.succeeded)
+            allowWorkspaceFallback: plan.allowWorkspaceFallback,
+            isObsolete: plan.isObsolete
+        ) { [weak self] result in
+            let hasNoWindow = result == .commandUnavailable || result == .windowDidNotAppear
+            guard let self, hasNoWindow, !plan.payloadURLs.isEmpty else {
+                completion(result.succeeded)
+                return
+            }
+            // Better the link in an existing window than no link at all.
+            self.completeAfterDelivering(
+                plan,
+                to: application,
+                targetWindowIDs: nil,
+                succeeded: false,
+                completion: completion
+            )
         }
     }
 

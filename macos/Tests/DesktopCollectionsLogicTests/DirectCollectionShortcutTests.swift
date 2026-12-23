@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 
 func testDirectCollectionShortcutNumbers() throws {
@@ -22,8 +23,6 @@ func testDirectCollectionShortcutNumbers() throws {
         DirectCollectionShortcutPolicy.action(
             keyCode: 18,
             collectionCount: 3,
-            hasRequiredModifiers: true,
-            isSyntheticDesktopSwitch: false,
             isKeyDown: true,
             isRepeat: false
         ) == .activate(0),
@@ -33,24 +32,38 @@ func testDirectCollectionShortcutNumbers() throws {
         DirectCollectionShortcutPolicy.action(
             keyCode: 18,
             collectionCount: 3,
-            hasRequiredModifiers: true,
-            isSyntheticDesktopSwitch: true,
-            isKeyDown: true,
-            isRepeat: false
-        ) == .passThrough,
-        "a tagged Desktop 11 event must pass through to Mission Control"
-    )
-    try expect(
-        DirectCollectionShortcutPolicy.action(
-            keyCode: 18,
-            collectionCount: 3,
-            hasRequiredModifiers: true,
-            isSyntheticDesktopSwitch: false,
             isKeyDown: false,
             isRepeat: false
         ) == .consume,
         "the matching physical key-up should not leak to Mission Control"
     )
+}
+
+func testCollectionShortcutsLetOtherKeysPass() throws {
+    let monitor = DirectCollectionHotKeyMonitor(collectionCount: { 3 }, dispatch: { _ in })
+    func event(_ keyCode: CGKeyCode, _ flags: CGEventFlags) throws -> CGEvent {
+        let event = try require(
+            CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
+            "expected a keyboard event"
+        )
+        event.flags = flags
+        return event
+    }
+
+    let desktopSwitch = try event(18, [.maskControl, .maskAlternate])
+    desktopSwitch.setIntegerValueField(
+        .eventSourceUserData,
+        value: SpaceSwitcher.syntheticDesktopShortcutEventMarker
+    )
+    try expect(
+        monitor.handle(type: .keyDown, event: desktopSwitch) != nil,
+        "Control+Option+1 sent by the app itself means Desktop 11 and must reach Mission Control"
+    )
+    // These would hang here if they asked the main thread, which must not happen for normal typing.
+    let plainDigit = try event(18, [])
+    let otherKey = try event(0, [.maskControl, .maskAlternate])
+    try expect(monitor.handle(type: .keyDown, event: plainDigit) != nil, "typing a digit should pass")
+    try expect(monitor.handle(type: .keyDown, event: otherKey) != nil, "Control+Option+A should pass")
 }
 
 func testSettingsShortcutConflictsUsePhysicalKeysAndReserveCollectionChords() throws {

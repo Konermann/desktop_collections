@@ -25,13 +25,13 @@ enum IncomingLinkError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unsupportedScheme: "Unsupported link scheme."
-        case .tooLong: "The link exceeds the 16 KiB safety limit."
+        case .tooLong: "The link is too long."
         case .controlCharacters: "The link contains control characters."
         case .malformedEncoding: "The link contains malformed percent encoding."
         case .invalidAction: "The Desktop Collections link action is invalid."
         case .invalidRouteID: "The Desktop Collections route ID is invalid."
         case .duplicateParameter(let name): "The link repeats the \(name) parameter."
-        case .unknownParameter(let name): "The link contains an unknown \(name) parameter."
+        case .unknownParameter: "The link contains an unknown parameter."
         case .unknownRoute: "The link targets an application that is not allowed."
         case .unknownCollection: "The link targets an unknown collection."
         case .invalidPayload: "The application payload is not a valid absolute URL."
@@ -45,6 +45,9 @@ enum IncomingLinkError: LocalizedError, Equatable {
 
 enum IncomingLinkPolicy {
     static let maximumURLByteCount = 16 * 1024
+    static let maximumWebURLByteCount = 2 * 1024 * 1024
+    /// Schemes that read local files or run script, whatever the target app declares.
+    private static let blockedPayloadSchemes: Set<String> = ["file", "javascript", "data", "blob"]
     static let desktopCollectionsScheme = "desktop-collections"
 
     static func parseDesktopCollectionsLink(_ url: URL) throws -> DesktopCollectionsLinkRequest {
@@ -94,7 +97,7 @@ enum IncomingLinkPolicy {
             guard let parsedURL = URL(string: value), parsedURL.scheme != nil else {
                 throw IncomingLinkError.invalidPayload
             }
-            try validateEnvelope(parsedURL)
+            try validatePayloadEnvelope(parsedURL)
             guard parsedURL.scheme?.lowercased() != desktopCollectionsScheme else {
                 throw IncomingLinkError.recursivePayload
             }
@@ -132,7 +135,7 @@ enum IncomingLinkPolicy {
         guard let payloadURL else {
             return
         }
-        try validateEnvelope(payloadURL)
+        try validatePayloadEnvelope(payloadURL)
         guard let scheme = payloadURL.scheme?.lowercased(), !scheme.isEmpty else {
             throw IncomingLinkError.invalidPayload
         }
@@ -142,22 +145,29 @@ enum IncomingLinkPolicy {
         guard sanitizationEnabled else {
             return
         }
-        guard declaredSchemes.map({ $0.lowercased() }).contains(scheme) else {
+        guard !blockedPayloadSchemes.contains(scheme),
+              declaredSchemes.contains(where: { $0.lowercased() == scheme }) else {
             throw IncomingLinkError.unsafePayload
+        }
+        if CodeEditorURLScheme.supportedSchemes.contains(scheme) {
+            try validateVSCodeURL(payloadURL, sanitizationEnabled: true)
         }
     }
 
+    /// Browsers check web links themselves. This app is the default browser, so a link refused here
+    /// is a dead click: only refuse what cannot be a web address.
     static func validateWebURL(_ url: URL) throws {
-        try validateEnvelope(url)
-        guard let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else {
+        guard isWebURL(url) else {
             throw IncomingLinkError.unsupportedScheme
         }
-        let suppliedCredential = url.password
-        guard let host = url.host,
-              !host.isEmpty,
-              url.user == nil,
-              suppliedCredential == nil else {
+        let string = url.absoluteString
+        guard string.utf8.count <= maximumWebURLByteCount else {
+            throw IncomingLinkError.tooLong
+        }
+        guard !string.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+            throw IncomingLinkError.controlCharacters
+        }
+        guard let host = url.host, !host.isEmpty else {
             throw IncomingLinkError.invalidPayload
         }
     }
@@ -201,6 +211,19 @@ enum IncomingLinkPolicy {
         }
     }
 
+    private static func isWebURL(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased()
+        return scheme == "http" || scheme == "https"
+    }
+
+    private static func validatePayloadEnvelope(_ url: URL) throws {
+        if isWebURL(url) {
+            try validateWebURL(url)
+        } else {
+            try validateEnvelope(url)
+        }
+    }
+
     private static func validateEnvelope(_ url: URL) throws {
         let string = url.absoluteString
         guard string.utf8.count <= maximumURLByteCount else {
@@ -209,13 +232,12 @@ enum IncomingLinkPolicy {
         guard !containsDisallowedControlOrFormatScalars(string) else {
             throw IncomingLinkError.controlCharacters
         }
-        guard hasValidPercentEscapes(string) else {
+        // An undecodable link could hide control characters from the check below.
+        guard hasValidPercentEscapes(string), let decoded = string.removingPercentEncoding else {
             throw IncomingLinkError.malformedEncoding
         }
-        if let decoded = string.removingPercentEncoding {
-            guard !containsDisallowedControlOrFormatScalars(decoded) else {
-                throw IncomingLinkError.controlCharacters
-            }
+        guard !containsDisallowedControlOrFormatScalars(decoded) else {
+            throw IncomingLinkError.controlCharacters
         }
     }
 

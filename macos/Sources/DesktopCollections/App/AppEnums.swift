@@ -118,7 +118,6 @@ enum SpacesCommand: String, CaseIterable {
     case windowsForSpace
     case windowSpaces
     case moveWindowToSpace
-    case placementLog
     case toggleShowDesktop
     case toggleMissionControl
     case openMissionControl
@@ -149,7 +148,6 @@ enum SpacesCommand: String, CaseIterable {
         case .windowsForSpace: return "Windows For Space"
         case .windowSpaces: return "Window Spaces"
         case .moveWindowToSpace: return "Move Window To Space"
-        case .placementLog: return "Placement Log"
         case .toggleShowDesktop: return "Toggle Show Desktop"
         case .toggleMissionControl: return "Toggle Mission Control"
         case .openMissionControl: return "Open Mission Control"

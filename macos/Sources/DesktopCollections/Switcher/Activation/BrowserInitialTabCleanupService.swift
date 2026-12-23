@@ -18,20 +18,7 @@ final class BrowserInitialTabCleanupService {
         var closeButton: AXUIElement?
     }
 
-    private typealias AXUIElementGetWindowFunction = @convention(c) (
-        AXUIElement,
-        UnsafeMutablePointer<CGWindowID>
-    ) -> AXError
-
-    private static let enhancedUserInterfaceAttribute = "AXEnhancedUserInterface" as CFString
-    private let getWindowID: AXUIElementGetWindowFunction?
-
-    init() {
-        let processHandle = UnsafeMutableRawPointer(bitPattern: -2)
-        getWindowID = dlsym(processHandle, "_AXUIElementGetWindow").map {
-            unsafeBitCast($0, to: AXUIElementGetWindowFunction.self)
-        }
-    }
+    private static let enhancedUserInterfaceAttribute = "AXEnhancedUserInterface"
 
     /// Prepares a brand-new browser window for blank-tab cleanup right before URL delivery:
     /// enables `AXEnhancedUserInterface` if needed (required for Firefox/Gecko to expose
@@ -149,7 +136,7 @@ final class BrowserInitialTabCleanupService {
                 )
                 let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
                 desktopCollectionsDebugLog(
-                    "initial blank tab cleanup pid=\(pid) windows=\(session.windowIDs.sorted()) tabs=\(tabs.count) firstSelected=\(isSelected) title=\"\(target.descriptor.title)\" method=\(method ?? "none") enhancedUI=\(session.enabledEnhancedUIForSession) elapsedMs=\(elapsedMs)",
+                    "initial blank tab cleanup pid=\(pid) windows=\(session.windowIDs.sorted()) tabs=\(tabs.count) firstSelected=\(isSelected) method=\(method ?? "none") enhancedUI=\(session.enabledEnhancedUIForSession) elapsedMs=\(elapsedMs)",
                     category: "CollectionWindows"
                 )
                 finish()
@@ -157,7 +144,7 @@ final class BrowserInitialTabCleanupService {
             case .keepAllTabs:
                 let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
                 desktopCollectionsDebugLog(
-                    "initial blank tab cleanup kept tabs pid=\(pid) tabs=\(observedTabs.count) firstTitle=\"\(observedTabs.first?.title ?? "")\" enhancedUI=\(session.enabledEnhancedUIForSession) elapsedMs=\(elapsedMs)",
+                    "initial blank tab cleanup kept tabs pid=\(pid) tabs=\(observedTabs.count) enhancedUI=\(session.enabledEnhancedUIForSession) elapsedMs=\(elapsedMs)",
                     category: "CollectionWindows"
                 )
                 finish()
@@ -170,7 +157,7 @@ final class BrowserInitialTabCleanupService {
         guard Date() < deadline else {
             let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
             desktopCollectionsDebugLog(
-                "initial blank tab cleanup timed out pid=\(pid) windows=\(session.windowIDs.sorted()) tabs=\(observedTabs.count) firstTitle=\"\(observedTabs.first?.title ?? "")\" firstSelected=\(observedTabs.first?.isSelected ?? false) enhancedUI=\(session.enabledEnhancedUIForSession) elapsedMs=\(elapsedMs)",
+                "initial blank tab cleanup timed out pid=\(pid) windows=\(session.windowIDs.sorted()) tabs=\(observedTabs.count) firstSelected=\(observedTabs.first?.isSelected ?? false) enhancedUI=\(session.enabledEnhancedUIForSession) elapsedMs=\(elapsedMs)",
                 category: "CollectionWindows"
             )
             finish()
@@ -200,29 +187,29 @@ final class BrowserInitialTabCleanupService {
     ) -> String? {
         if preferDirectCloseButton,
            let closeButton = tab.closeButton,
-           AXUIElementPerformAction(closeButton, kAXPressAction as CFString) == .success {
+           closeButton.perform(kAXPressAction) {
             return "closeButton"
         }
 
         if supportedActions(of: tab.element).contains("AXClose"),
-           AXUIElementPerformAction(tab.element, "AXClose" as CFString) == .success {
+           tab.element.perform("AXClose") {
             return "axCloseAction"
         }
 
         // If Tab 0 is already selected (e.g. Firefox opened the link in a background tab),
         // File -> Close Tab (Cmd+W) closes Tab 0 directly and focuses the link tab.
         if isSelected,
-           triggerCloseTabViaMenuBar(processID: application.processIdentifier) {
+           closeSelectedTabFromMenu(of: application, in: window) {
             return "selectedMenuCloseTab"
         }
 
         // Otherwise select Tab 0 (already verified >= 2 tabs and blank), then press its
         // revealed close button or File -> Close Tab.
-        guard AXUIElementPerformAction(tab.element, kAXPressAction as CFString) == .success else {
+        guard tab.element.perform(kAXPressAction) else {
             return nil
         }
         if let revealedCloseButton = findCloseButton(in: tab.element),
-           AXUIElementPerformAction(revealedCloseButton, kAXPressAction as CFString) == .success {
+           revealedCloseButton.perform(kAXPressAction) {
             return "selectThenCloseButton"
         }
 
@@ -232,7 +219,7 @@ final class BrowserInitialTabCleanupService {
               refreshedTabs[0].descriptor.title == tab.descriptor.title else {
             return nil
         }
-        if triggerCloseTabViaMenuBar(processID: application.processIdentifier) {
+        if closeSelectedTabFromMenu(of: application, in: window) {
             return "selectThenMenuCloseTab"
         }
         return nil
@@ -240,37 +227,22 @@ final class BrowserInitialTabCleanupService {
 
     private func enableEnhancedAccessibilityIfNeeded(processID: pid_t) -> Bool {
         let axApp = AXUIElementCreateApplication(processID)
-        if booleanAttribute(Self.enhancedUserInterfaceAttribute as String, from: axApp) == true {
+        if axApp.boolean(Self.enhancedUserInterfaceAttribute) == true {
             return false
         }
-        return AXUIElementSetAttributeValue(
-            axApp,
-            Self.enhancedUserInterfaceAttribute,
-            kCFBooleanTrue
-        ) == .success
+        return axApp.set(Self.enhancedUserInterfaceAttribute, to: kCFBooleanTrue)
     }
 
     private func restoreEnhancedAccessibility(processID: pid_t) {
-        let axApp = AXUIElementCreateApplication(processID)
-        _ = AXUIElementSetAttributeValue(
-            axApp,
-            Self.enhancedUserInterfaceAttribute,
-            kCFBooleanFalse
-        )
+        AXUIElementCreateApplication(processID).set(Self.enhancedUserInterfaceAttribute, to: kCFBooleanFalse)
     }
 
     private func matchingWindowElement(
         processID: pid_t,
         windowIDs: Set<WindowID>
     ) -> AXUIElement? {
-        let axApp = AXUIElementCreateApplication(processID)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else {
-            return nil
-        }
-        return windows.first { window in
-            windowID(for: window).map(windowIDs.contains) == true
+        AXUIElementCreateApplication(processID).elements(kAXWindowsAttribute)?.first { window in
+            window.windowID.map(windowIDs.contains) == true
         }
     }
 
@@ -283,7 +255,7 @@ final class BrowserInitialTabCleanupService {
             let current = queue.removeFirst()
             visitedCount += 1
 
-            let role = stringAttribute(kAXRoleAttribute, from: current.element)
+            let role = current.element.string(kAXRoleAttribute)
             if role == "AXWebArea" ||
                 role == kAXMenuBarRole ||
                 role == kAXTextFieldRole ||
@@ -294,7 +266,7 @@ final class BrowserInitialTabCleanupService {
             }
 
             if role == kAXTabGroupRole {
-                let selectedChildren = elementArrayAttribute(kAXSelectedChildrenAttribute, from: current.element) ?? []
+                let selectedChildren = current.element.elements(kAXSelectedChildrenAttribute) ?? []
                 let tabElements = extractTabElements(fromTabGroup: current.element)
                 if !tabElements.isEmpty {
                     return buildInspectedTabs(
@@ -304,13 +276,13 @@ final class BrowserInitialTabCleanupService {
                 }
             }
 
-            if stringAttribute(kAXSubroleAttribute, from: current.element) == "AXTabButton" {
+            if current.element.string(kAXSubroleAttribute) == "AXTabButton" {
                 fallbackTabButtons.append(current.element)
                 continue
             }
 
             guard current.depth < 6,
-                  let childElements = elementArrayAttribute(kAXChildrenAttribute, from: current.element) else {
+                  let childElements = current.element.elements(kAXChildrenAttribute) else {
                 continue
             }
             for child in childElements {
@@ -325,15 +297,15 @@ final class BrowserInitialTabCleanupService {
     }
 
     private func extractTabElements(fromTabGroup tabGroup: AXUIElement) -> [AXUIElement] {
-        if let tabs = elementArrayAttribute(kAXTabsAttribute, from: tabGroup), !tabs.isEmpty {
+        if let tabs = tabGroup.elements(kAXTabsAttribute), !tabs.isEmpty {
             return tabs
         }
-        guard let children = elementArrayAttribute(kAXChildrenAttribute, from: tabGroup) else {
+        guard let children = tabGroup.elements(kAXChildrenAttribute) else {
             return []
         }
         return children.filter { element in
-            let role = stringAttribute(kAXRoleAttribute, from: element)
-            let subrole = stringAttribute(kAXSubroleAttribute, from: element)
+            let role = element.string(kAXRoleAttribute)
+            let subrole = element.string(kAXSubroleAttribute)
             return subrole == "AXTabButton" || role == kAXRadioButtonRole
         }
     }
@@ -343,11 +315,11 @@ final class BrowserInitialTabCleanupService {
         selectedChildren: [AXUIElement]
     ) -> [InspectedTab] {
         elements.enumerated().map { index, element in
-            let title = stringAttribute(kAXTitleAttribute, from: element) ??
-                stringAttribute(kAXDescriptionAttribute, from: element) ??
+            let title = element.string(kAXTitleAttribute) ??
+                element.string(kAXDescriptionAttribute) ??
                 ""
-            let selectedAttr = booleanAttribute(kAXSelectedAttribute, from: element) == true
-            let valueSelected = intAttribute(kAXValueAttribute, from: element) == 1
+            let selectedAttr = element.boolean(kAXSelectedAttribute) == true
+            let valueSelected = element.integer(kAXValueAttribute) == 1
             let inSelectedChildren = selectedChildren.contains { CFEqual($0, element) }
             let closeButton = findCloseButton(in: element)
             return InspectedTab(
@@ -373,12 +345,12 @@ final class BrowserInitialTabCleanupService {
             visited += 1
 
             if current.depth > 0,
-               stringAttribute(kAXRoleAttribute, from: current.element) == kAXButtonRole {
+               current.element.string(kAXRoleAttribute) == kAXButtonRole {
                 buttons.append(current.element)
                 continue
             }
             guard current.depth < 3,
-                  let children = elementArrayAttribute(kAXChildrenAttribute, from: current.element) else {
+                  let children = current.element.elements(kAXChildrenAttribute) else {
                 continue
             }
             for child in children {
@@ -389,18 +361,21 @@ final class BrowserInitialTabCleanupService {
         let isOnlyButton = buttons.count == 1
         return buttons.first { button in
             BrowserInitialTabCleanupPolicy.isCloseTabButton(
-                title: stringAttribute(kAXTitleAttribute, from: button),
-                description: stringAttribute(kAXDescriptionAttribute, from: button),
-                subrole: stringAttribute(kAXSubroleAttribute, from: button),
+                title: button.string(kAXTitleAttribute),
+                description: button.string(kAXDescriptionAttribute),
+                subrole: button.string(kAXSubroleAttribute),
                 isOnlyButtonInTab: isOnlyButton
             )
         }
     }
 
-    private func triggerCloseTabViaMenuBar(processID: pid_t) -> Bool {
-        let axApp = AXUIElementCreateApplication(processID)
-        guard let menuBar = elementAttribute(kAXMenuBarAttribute, from: axApp),
-              let topItems = elementArrayAttribute(kAXChildrenAttribute, from: menuBar),
+    private func closeSelectedTabFromMenu(of application: NSRunningApplication, in window: AXUIElement) -> Bool {
+        let axApp = AXUIElementCreateApplication(application.processIdentifier)
+        // The menu acts on the focused window, which may be another one by now.
+        guard let focusedWindow = axApp.element(kAXFocusedWindowAttribute),
+              CFEqual(focusedWindow, window),
+              let menuBar = axApp.element(kAXMenuBarAttribute),
+              let topItems = menuBar.elements(kAXChildrenAttribute),
               topItems.count > 1 else {
             return false
         }
@@ -410,22 +385,22 @@ final class BrowserInitialTabCleanupService {
             : withoutApple
 
         for topItem in ordered {
-            guard let submenus = elementArrayAttribute(kAXChildrenAttribute, from: topItem) else {
+            guard let submenus = topItem.elements(kAXChildrenAttribute) else {
                 continue
             }
             for submenu in submenus {
-                guard let items = elementArrayAttribute(kAXChildrenAttribute, from: submenu) else {
+                guard let items = submenu.elements(kAXChildrenAttribute) else {
                     continue
                 }
                 if let match = items.first(where: { item in
                     BrowserInitialTabCleanupPolicy.isCloseTabMenuItem(
-                        title: stringAttribute(kAXTitleAttribute, from: item),
-                        commandChar: stringAttribute(kAXMenuItemCmdCharAttribute, from: item),
-                        commandModifiers: intAttribute(kAXMenuItemCmdModifiersAttribute, from: item),
-                        enabled: booleanAttribute(kAXEnabledAttribute, from: item)
+                        title: item.string(kAXTitleAttribute),
+                        commandChar: item.string(kAXMenuItemCmdCharAttribute),
+                        commandModifiers: item.integer(kAXMenuItemCmdModifiersAttribute),
+                        enabled: item.boolean(kAXEnabledAttribute)
                     )
                 }) {
-                    return AXUIElementPerformAction(match, kAXPressAction as CFString) == .success
+                    return match.perform(kAXPressAction)
                 }
             }
         }
@@ -439,61 +414,5 @@ final class BrowserInitialTabCleanupService {
             return []
         }
         return list
-    }
-
-    private func elementAttribute(_ attribute: String, from element: AXUIElement) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let value,
-              CFGetTypeID(value) == AXUIElementGetTypeID() else {
-            return nil
-        }
-        return (value as! AXUIElement)
-    }
-
-    private func elementArrayAttribute(_ attribute: String, from element: AXUIElement) -> [AXUIElement]? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let array = value as? [AXUIElement] else {
-            return nil
-        }
-        return array
-    }
-
-    private func stringAttribute(_ attribute: String, from element: AXUIElement) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        return value as? String
-    }
-
-    private func intAttribute(_ attribute: String, from element: AXUIElement) -> Int? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        return (value as? NSNumber)?.intValue
-    }
-
-    private func booleanAttribute(_ attribute: String, from element: AXUIElement) -> Bool? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        return (value as? NSNumber)?.boolValue
-    }
-
-    private func windowID(for window: AXUIElement) -> WindowID? {
-        var value: CFTypeRef?
-        if AXUIElementCopyAttributeValue(window, "AXWindowNumber" as CFString, &value) == .success,
-           let number = value as? NSNumber {
-            return number.uint32Value
-        }
-        guard let getWindowID else {
-            return nil
-        }
-        var windowID = CGWindowID(0)
-        return getWindowID(window, &windowID) == .success ? windowID : nil
     }
 }

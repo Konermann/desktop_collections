@@ -308,7 +308,21 @@ struct AppSettings: Codable {
     var monitorNames: [String: String]? = nil
     var desktopNames: [String: String]? = nil
     var automaticallyManageSpacesForCollections: Bool? = nil
+}
 
+/// `AppSettings` decodes through these. A choice that only a newer version knows is ignored,
+/// because one unknown word must not cost someone all their collections.
+extension KeyedDecodingContainer {
+    func decodeIfPresent(
+        _ type: SwitcherEverywhereAppsDisplayMode.Type,
+        forKey key: Key
+    ) throws -> SwitcherEverywhereAppsDisplayMode? {
+        try decodeIfPresent(String.self, forKey: key).flatMap(SwitcherEverywhereAppsDisplayMode.init)
+    }
+
+    func decodeIfPresent(_ type: [ShortcutKind].Type, forKey key: Key) throws -> [ShortcutKind]? {
+        try decodeIfPresent([String].self, forKey: key)?.compactMap(ShortcutKind.init)
+    }
 }
 
 enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {

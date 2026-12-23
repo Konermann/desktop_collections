@@ -1,6 +1,33 @@
 {
   "version": 1,
-  "description": "Shared link-routing and sanitization test vectors verified by platform unit tests.",
+  "description": "Link rules that every platform must pass. App link cases may name the schemes their target app declares (default: http and https).",
+  "webCases": [
+    {
+      "name": "valid_plain_link",
+      "url": "https://example.org/docs?q=1#top",
+      "expectValid": true
+    },
+    {
+      "name": "valid_encoded_newline",
+      "url": "https://example.org/issues/new?title=t&body=line1%0Aline2",
+      "expectValid": true
+    },
+    {
+      "name": "valid_zero_width_joiners",
+      "url": "https://example.org/wiki/%D9%85%DB%8C%E2%80%8C?q=%F0%9F%91%A9%E2%80%8D%F0%9F%92%BB",
+      "expectValid": true
+    },
+    {
+      "name": "valid_user_name",
+      "url": "https://team@localhost:8443/team/project",
+      "expectValid": true
+    },
+    {
+      "name": "reject_other_scheme",
+      "url": "ftp://example.org/file",
+      "expectValid": false
+    }
+  ],
   "editorCases": [
     {
       "name": "valid_vscode_file_url_rewrites_to_vscodium",
@@ -70,6 +97,54 @@
       "query": "?url=desktop-collections%3A%2F%2Fopen%2F11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
       "sanitize": true,
       "expectValid": false
+    },
+    {
+      "name": "valid_web_payload_with_encoded_newline",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=https%3A%2F%2Fexample.test%2F%3Fbody%3Da%250Ab",
+      "sanitize": true,
+      "expectValid": true
+    },
+    {
+      "name": "valid_editor_file_payload",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=vscode%3A%2F%2Ffile%2Fproject%2FMain.swift",
+      "sanitize": true,
+      "expectValid": true,
+      "declaredSchemes": [
+        "vscode"
+      ]
+    },
+    {
+      "name": "reject_editor_extension_payload",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=vscode%3A%2F%2Fpublisher.extension%2Frun",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "vscode"
+      ]
+    },
+    {
+      "name": "reject_file_payload_even_if_declared",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=file%3A%2F%2F%2Ftmp%2Ftest",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "file",
+        "https"
+      ]
+    },
+    {
+      "name": "reject_payload_that_cannot_be_decoded",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=my-app%3A%2F%2Fx%3Fq%3D%250A%25FF",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "my-app"
+      ]
     }
   ]
 }

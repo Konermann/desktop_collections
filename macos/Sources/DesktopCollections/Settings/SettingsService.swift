@@ -13,8 +13,8 @@ final class SettingsService {
         store.settingsURL
     }
 
-    var lastLoadErrorDescription: String? {
-        store.lastLoadErrorDescription
+    var loadProblem: String? {
+        store.loadProblem
     }
 
     @discardableResult
@@ -48,7 +48,8 @@ final class SettingsService {
     }
 
     func factoryReset(displays: [DisplayInfo]) {
-        current = SettingsReset.factorySettings(displays: displays)
+        current = SettingsReset.factorySettings(displays: displays, replacing: current)
+        store.discardDamagedFile()
     }
 
     func addMissingDisplayAssignments(displays: [DisplayInfo]) {

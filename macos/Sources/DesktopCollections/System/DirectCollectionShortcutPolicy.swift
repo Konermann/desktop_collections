@@ -33,25 +33,23 @@ enum DirectCollectionShortcutPolicy {
         return index
     }
 
-    static func reserves(_ shortcut: KeyboardShortcut) -> Bool {
-        shortcut.normalizedModifierRawValue == requiredModifierRawValue &&
-            collectionIndexByKeyCode[shortcut.keyCode] != nil
+    static func isDigit(_ keyCode: UInt16) -> Bool {
+        collectionIndexByKeyCode[keyCode] != nil
     }
 
+    static func reserves(_ shortcut: KeyboardShortcut) -> Bool {
+        shortcut.normalizedModifierRawValue == requiredModifierRawValue &&
+            isDigit(shortcut.keyCode)
+    }
+
+    /// What to do with Control+Option+digit.
     static func action(
         keyCode: UInt16,
         collectionCount: Int,
-        hasRequiredModifiers: Bool,
-        isSyntheticDesktopSwitch: Bool,
         isKeyDown: Bool,
         isRepeat: Bool
     ) -> Action {
-        guard hasRequiredModifiers,
-              !isSyntheticDesktopSwitch,
-              let collectionIndex = collectionIndex(
-                keyCode: keyCode,
-                collectionCount: collectionCount
-              ) else {
+        guard let collectionIndex = collectionIndex(keyCode: keyCode, collectionCount: collectionCount) else {
             return .passThrough
         }
         guard isKeyDown, !isRepeat else {

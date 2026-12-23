@@ -316,8 +316,9 @@ final class HammerspoonSpaces {
                 let clearCompatResult = spaceSetCompatID(symbols.connectionID, spaceID, 0)
                 if moveResult == .success {
                     if clearCompatResult != .success {
-                        PlacementDiagnostics.append(
-                            "MOVE compat clear failed window=\(windowID) target=\(spaceID) error=CGError(\(clearCompatResult.rawValue)); treating move as submitted"
+                        desktopCollectionsDebugLog(
+                            "compat clear failed window=\(windowID) target=\(spaceID) error=CGError(\(clearCompatResult.rawValue)); treating move as submitted",
+                            category: "Placement"
                         )
                     }
                     return
@@ -328,8 +329,9 @@ final class HammerspoonSpaces {
                 compatibilityError = HammerspoonSpacesError.privateAPIFailed("SLSSpaceSetCompatID(set)", setCompatResult)
             }
 
-            PlacementDiagnostics.append(
-                "MOVE compat failed window=\(windowID) target=\(spaceID) error=\(compatibilityError?.localizedDescription ?? "unknown"); trying SLSMoveWindowsToManagedSpace fallback"
+            desktopCollectionsDebugLog(
+                "compat move failed window=\(windowID) target=\(spaceID) error=\(compatibilityError?.localizedDescription ?? "unknown"); trying SLSMoveWindowsToManagedSpace",
+                category: "Placement"
             )
         }
 
@@ -372,82 +374,81 @@ final class HammerspoonSpaces {
         }
     }
 
-    func dataMissionControlAXUIElementData(closeAfterCapture: Bool = true) throws -> MissionControlAXNode {
-        try openMissionControl()
-        waitForMissionControl()
-        guard let group = missionControlGroup(waitUpTo: 2) else {
+    /// Opens Mission Control if needed, runs `work` and closes Mission Control again if asked to.
+    private func withMissionControl<T>(close: Bool, _ work: () throws -> T) throws -> T {
+        guard AXIsProcessTrusted() else {
+            // Mission Control would open, but its buttons could not be found, so it would stay open.
+            throw HammerspoonSpacesError.missionControlUnavailable("Grant Accessibility access to Desktop Collections first.")
+        }
+        let opensMissionControl = missionControlGroup(waitUpTo: 0.05) == nil
+        if opensMissionControl {
+            try toggleMissionControl()
+        }
+        Thread.sleep(forTimeInterval: missionControlWaitTime)
+        guard missionControlGroup(waitUpTo: 2) != nil else {
+            if opensMissionControl {
+                try? toggleMissionControl()
+            }
             throw HammerspoonSpacesError.missionControlUnavailable("Unable to get Mission Control data from the Dock.")
         }
-
-        let node = buildAXTree(from: group, depthLimit: 8)
-        if closeAfterCapture {
-            try closeMissionControl()
+        defer {
+            if close {
+                try? closeMissionControl()
+            }
         }
-        return node
+        return try work()
+    }
+
+    func dataMissionControlAXUIElementData(closeAfterCapture: Bool = true) throws -> MissionControlAXNode {
+        try withMissionControl(close: closeAfterCapture) {
+            guard let group = missionControlGroup(waitUpTo: 2) else {
+                throw HammerspoonSpacesError.missionControlUnavailable("Unable to get Mission Control data from the Dock.")
+            }
+            return buildAXTree(from: group, depthLimit: 8)
+        }
     }
 
     func missionControlSpaceNames(closeMissionControl closeMC: Bool = true) throws -> [String: [SpaceID: String]] {
-        try openMissionControl()
-        waitForMissionControl()
+        try withMissionControl(close: closeMC) {
+            var results: [String: [SpaceID: String]] = [:]
+            for screen in NSScreen.screens {
+                guard let uuid = screen.displayUUIDString,
+                      let displayID = screen.displayID else {
+                    continue
+                }
 
-        var results: [String: [SpaceID: String]] = [:]
-        for screen in NSScreen.screens {
-            guard let uuid = screen.displayUUIDString,
-                  let displayID = screen.displayID else {
-                continue
+                let spaces = try spacesForScreen(.uuid(uuid))
+                let children = try spaceButtons(displayID: displayID)
+                var mapping: [SpaceID: String] = [:]
+                for (index, spaceID) in spaces.enumerated() where children.indices.contains(index) {
+                    mapping[spaceID] = children[index].string(kAXDescriptionAttribute) ?? "Space \(spaceID)"
+                }
+                results[uuid] = mapping
             }
-
-            let spaces = try spacesForScreen(.uuid(uuid))
-            let list = try findSpacesSubgroup(targetIdentifier: "mc.spaces.list", displayID: displayID)
-            let children = axChildren(of: list)
-            var mapping: [SpaceID: String] = [:]
-            for (index, spaceID) in spaces.enumerated() where children.indices.contains(index) {
-                mapping[spaceID] = axString(children[index], "AXDescription") ?? "Space \(spaceID)"
-            }
-            results[uuid] = mapping
+            return results
         }
-
-        if closeMC {
-            try closeMissionControl()
-        }
-        return results
     }
 
     func addSpaceToScreen(_ screen: SpaceScreenSpecifier = .main, closeMissionControl closeMC: Bool = true) throws {
         let displayID = try directDisplayID(for: screen)
-        try openMissionControl()
-        waitForMissionControl()
-        let addButton = try findSpacesSubgroup(targetIdentifier: "mc.spaces.add", displayID: displayID)
-        let result = AXUIElementPerformAction(addButton, kAXPressAction as CFString)
-        if closeMC {
-            try closeMissionControl()
-        }
-        guard result == .success else {
-            throw HammerspoonSpacesError.accessibilityActionFailed("Add Space", result)
+        try withMissionControl(close: closeMC) {
+            let addButton = try findSpacesSubgroup(targetIdentifier: "mc.spaces.add", displayID: displayID)
+            try press(addButton, kAXPressAction, purpose: "Add Space")
         }
     }
 
     func gotoSpace(_ spaceID: SpaceID) throws {
         let screenUUID = try spaceDisplay(spaceID)
         let displayID = try directDisplayID(for: .uuid(screenUUID))
-        let spaces = try spacesForScreen(.uuid(screenUUID))
-        guard let index = spaces.firstIndex(of: spaceID) else {
-            throw HammerspoonSpacesError.spaceNotFound(spaceID)
-        }
-
-        try openMissionControl()
-        waitForMissionControl()
-        let list = try findSpacesSubgroup(targetIdentifier: "mc.spaces.list", displayID: displayID)
-        let children = axChildren(of: list)
-        guard children.indices.contains(index) else {
-            try closeMissionControl()
-            throw HammerspoonSpacesError.missionControlUnavailable("Mission Control did not expose a button for space \(spaceID).")
-        }
-
-        let result = AXUIElementPerformAction(children[index], kAXPressAction as CFString)
-        guard result == .success else {
-            try closeMissionControl()
-            throw HammerspoonSpacesError.accessibilityActionFailed("Go To Space", result)
+        let index = try spaceIndex(spaceID, screenUUID: screenUUID)
+        do {
+            // Choosing a Space closes Mission Control.
+            try withMissionControl(close: false) {
+                try press(spaceButton(at: index, displayID: displayID), kAXPressAction, purpose: "Go To Space")
+            }
+        } catch {
+            try? closeMissionControl()
+            throw error
         }
     }
 
@@ -467,27 +468,36 @@ final class HammerspoonSpaces {
             }
         }
 
-        guard let index = spaces.firstIndex(of: spaceID) else {
+        let index = try spaceIndex(spaceID, screenUUID: screenUUID)
+        try withMissionControl(close: closeMC) {
+            try press(spaceButton(at: index, displayID: displayID), "AXRemoveDesktop", purpose: "Remove Space")
+        }
+    }
+
+    private func spaceIndex(_ spaceID: SpaceID, screenUUID: String) throws -> Int {
+        guard let index = try spacesForScreen(.uuid(screenUUID)).firstIndex(of: spaceID) else {
             throw HammerspoonSpacesError.spaceNotFound(spaceID)
         }
+        return index
+    }
 
-        try openMissionControl()
-        waitForMissionControl()
-        let list = try findSpacesSubgroup(targetIdentifier: "mc.spaces.list", displayID: displayID)
-        let children = axChildren(of: list)
-        guard children.indices.contains(index) else {
-            if closeMC {
-                try closeMissionControl()
-            }
-            throw HammerspoonSpacesError.missionControlUnavailable("Mission Control did not expose a button for space \(spaceID).")
-        }
+    private func spaceButtons(displayID: CGDirectDisplayID) throws -> [AXUIElement] {
+        axChildren(of: try findSpacesSubgroup(targetIdentifier: "mc.spaces.list", displayID: displayID))
+    }
 
-        let result = AXUIElementPerformAction(children[index], "AXRemoveDesktop" as CFString)
-        if closeMC {
-            try closeMissionControl()
+    private func spaceButton(at index: Int, displayID: CGDirectDisplayID) throws -> AXUIElement {
+        let buttons = try spaceButtons(displayID: displayID)
+        guard buttons.indices.contains(index) else {
+            throw HammerspoonSpacesError.missionControlUnavailable("Mission Control did not expose a button for this Space.")
         }
-        guard result == .success else {
-            throw HammerspoonSpacesError.accessibilityActionFailed("Remove Space", result)
+        return buttons[index]
+    }
+
+    /// The Dock answers late while it animates but still acts, so only a clear refusal is an error.
+    private func press(_ button: AXUIElement, _ action: String, purpose: String) throws {
+        let result = AXUIElementPerformAction(button, action as CFString)
+        guard result == .success || result == .cannotComplete else {
+            throw HammerspoonSpacesError.accessibilityActionFailed(purpose, result)
         }
     }
 
@@ -578,7 +588,7 @@ final class HammerspoonSpaces {
         repeat {
             if let dockElement = dockApplicationElement() {
                 for child in axChildren(of: dockElement) {
-                    if axString(child, "AXIdentifier") == "mc" {
+                    if child.string(kAXIdentifierAttribute) == "mc" {
                         return child
                     }
                 }
@@ -594,68 +604,36 @@ final class HammerspoonSpaces {
         }
 
         guard let display = axChildren(of: missionControlGroup).first(where: {
-            axString($0, "AXIdentifier") == "mc.display" && axInt($0, "AXDisplayID") == Int(displayID)
+            $0.string(kAXIdentifierAttribute) == "mc.display" && $0.integer("AXDisplayID") == Int(displayID)
         }) else {
             throw HammerspoonSpacesError.missionControlUnavailable("No Mission Control display with ID \(displayID) found.")
         }
 
-        guard let spacesGroup = axChildren(of: display).first(where: { axString($0, "AXIdentifier") == "mc.spaces" }) else {
+        guard let spacesGroup = axChildren(of: display).first(where: { $0.string(kAXIdentifierAttribute) == "mc.spaces" }) else {
             throw HammerspoonSpacesError.missionControlUnavailable("Unable to locate mc.spaces group for display \(displayID).")
         }
 
-        guard let target = axChildren(of: spacesGroup).first(where: { axString($0, "AXIdentifier") == targetIdentifier }) else {
+        guard let target = axChildren(of: spacesGroup).first(where: { $0.string(kAXIdentifierAttribute) == targetIdentifier }) else {
             throw HammerspoonSpacesError.missionControlUnavailable("Unable to find \(targetIdentifier) for display \(displayID).")
         }
 
         return target
     }
 
-    private func waitForMissionControl() {
-        Thread.sleep(forTimeInterval: missionControlWaitTime)
-    }
-
     private func buildAXTree(from element: AXUIElement, depthLimit: Int) -> MissionControlAXNode {
         let children = depthLimit > 0 ? axChildren(of: element).map { buildAXTree(from: $0, depthLimit: depthLimit - 1) } : []
         return MissionControlAXNode(
-            role: axString(element, kAXRoleAttribute),
-            subrole: axString(element, kAXSubroleAttribute),
-            identifier: axString(element, "AXIdentifier"),
-            description: axString(element, kAXDescriptionAttribute),
-            displayID: axInt(element, "AXDisplayID"),
+            role: element.string(kAXRoleAttribute),
+            subrole: element.string(kAXSubroleAttribute),
+            identifier: element.string(kAXIdentifierAttribute),
+            description: element.string(kAXDescriptionAttribute),
+            displayID: element.integer("AXDisplayID"),
             children: children
         )
     }
 
     private func axChildren(of element: AXUIElement) -> [AXUIElement] {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
-              let children = value as? [AXUIElement] else {
-            return []
-        }
-        return children
-    }
-
-    private func axString(_ element: AXUIElement, _ attribute: String) -> String? {
-        axString(element, attribute as CFString)
-    }
-
-    private func axString(_ element: AXUIElement, _ attribute: CFString) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute, &value) == .success else {
-            return nil
-        }
-        return value as? String
-    }
-
-    private func axInt(_ element: AXUIElement, _ attribute: String) -> Int? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        if let number = value as? NSNumber {
-            return number.intValue
-        }
-        return value as? Int
+        element.elements(kAXChildrenAttribute) ?? []
     }
 
     private static func spaceID(from value: Any?) -> SpaceID? {

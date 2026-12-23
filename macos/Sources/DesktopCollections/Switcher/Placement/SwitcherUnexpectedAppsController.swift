@@ -9,6 +9,7 @@ final class SwitcherUnexpectedAppsController {
     }
 
     func apply(_ snapshot: SwitcherPlacementSnapshot, refreshSelection: Bool) {
+        let selectedItem = app.switcherCoordinator.inputSelectionController.selectedSwitcherItem()
         let baseItems = app.switcherCoordinator.rows
             .flatMap(\.items)
             .filter { $0.collectionRole == .assigned && $0.application != nil }
@@ -59,6 +60,12 @@ final class SwitcherUnexpectedAppsController {
         )
         if refreshSelection {
             app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
+            // Apps that appear only now must not push another app under the selection.
+            if let selectedItem, let index = app.switcherCoordinator.items.firstIndex(where: {
+                $0.dedupeKey == selectedItem.dedupeKey
+            }) {
+                app.switcherCoordinator.selectedIndex = index
+            }
         }
 
         let unexpectedCount = app.switcherCoordinator.rows

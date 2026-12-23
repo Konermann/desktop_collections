@@ -38,11 +38,6 @@ func testOversizedSettingsRecoveryIsLosslessAndWritesStayBounded() throws {
         recoveryData == oversizedData,
         "oversized settings recovery should preserve the complete original without loading it into memory"
     )
-    try expect(
-        !FileManager.default.fileExists(atPath: settingsURL.path),
-        "the invalid original should be moved aside before defaults are saved"
-    )
-
     try expect(store.save(settings), "valid fallback settings should remain writable")
     let validData = try Data(contentsOf: settingsURL)
     var oversizedSettings = settings
@@ -70,7 +65,7 @@ func testSettingsStoreScheduledSaveCoalescesAndClearsLoadError() throws {
     let store = SettingsStore(url: settingsURL)
     var loaded = store.load(displays: [display("m1")])
     try expect(
-        store.lastLoadErrorDescription != nil,
+        store.loadProblem != nil,
         "corrupt settings should record a load error description"
     )
     let untouchedData = try Data(contentsOf: settingsURL)
@@ -88,7 +83,7 @@ func testSettingsStoreScheduledSaveCoalescesAndClearsLoadError() throws {
     store.scheduleSave(second, delay: 0.25)
     try expect(store.flush(), "flushing coalesced scheduled saves should succeed")
     try expect(
-        store.lastLoadErrorDescription == nil,
+        store.loadProblem == nil,
         "a successful flushed save should clear the prior load error description"
     )
 
@@ -115,5 +110,65 @@ func testSettingsStoreScheduledSaveCoalescesAndClearsLoadError() throws {
     try expect(
         reloadedAfterAsync.configurations[0].name == "Third",
         "asynchronous debounced save should write the latest settings to disk"
+    )
+}
+
+func testDamagedSettingsWithoutBackupAreNeverReplaced() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsSettingsTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    // A folder that is not empty stands in the way of the backup.
+    let settingsURL = root.appendingPathComponent("settings.json")
+    let damagedData = Data("{ my collections".utf8)
+    try SecureLocalStorage.write(damagedData, to: settingsURL)
+    try SecureLocalStorage.prepareDirectory(root.appendingPathComponent("settings.invalid.json/locked"))
+    try FileManager.default.setAttributes(
+        [.posixPermissions: 0o500],
+        ofItemAtPath: root.appendingPathComponent("settings.invalid.json").path
+    )
+
+    let store = SettingsStore(url: settingsURL)
+    let defaults = store.load(displays: [display("m1")])
+    try expect(store.loadProblem?.contains("not saved") == true, "the user should learn that nothing is saved")
+    try expect(!store.save(defaults), "defaults must not replace the only copy of the user's settings")
+    let currentData = try Data(contentsOf: settingsURL)
+    try expect(currentData == damagedData, "the damaged file should be untouched")
+
+    try FileManager.default.removeItem(at: settingsURL)
+    try expect(store.save(defaults), "saving should work again once the damaged file is gone")
+    try FileManager.default.setAttributes(
+        [.posixPermissions: 0o700],
+        ofItemAtPath: root.appendingPathComponent("settings.invalid.json").path
+    )
+}
+
+func testUnknownChoicesFromNewerVersionsKeepTheCollections() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsSettingsTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let id = UUID().uuidString
+    let settingsURL = root.appendingPathComponent("settings.json")
+    try SecureLocalStorage.write(Data("""
+    {
+      "configurations": [
+        {"id": "\(id)", "name": "Work", "assignments": {"m1": 1}},
+        {"id": "\(id)", "name": "Copy", "assignments": {"m1": 2}}
+      ],
+      "switcherEverywhereAppsDisplayMode": "floatingFromTheFuture",
+      "disabledShortcuts": ["show", "teleport"]
+    }
+    """.utf8), to: settingsURL)
+
+    let store = SettingsStore(url: settingsURL)
+    let settings = store.load(displays: [display("m1")])
+    try expect(store.loadProblem == nil, "an unknown choice should not make the file unreadable")
+    try expect(settings.configurations.map(\.name) == ["Work", "Copy"], "all collections should survive")
+    try expect(settings.switcherEverywhereAppsDisplayMode == nil, "an unknown display mode should fall back to the default")
+    try expect(settings.disabledShortcuts == [.show], "known entries next to an unknown one should survive")
+    try expect(
+        Set(settings.configurations.map(\.id)).count == 2 && settings.configurations[0].id.uuidString == id,
+        "a repeated collection ID should be replaced, because lookups by ID would crash"
     )
 }

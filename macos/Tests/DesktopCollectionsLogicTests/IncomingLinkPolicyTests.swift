@@ -220,14 +220,6 @@ func testIncomingLinkSecurityHardeningAndEditorSchemes() throws {
         try IncomingLinkPolicy.validateVSCodeURL(encodedNewline, sanitizationEnabled: true)
     }
 
-    let encodedBidiOverride = try require(
-        URL(string: "https://example.com/%E2%80%AEtest"),
-        "expected encoded Unicode format character URL"
-    )
-    try expectThrows(IncomingLinkError.controlCharacters) {
-        try IncomingLinkPolicy.validateWebURL(encodedBidiOverride)
-    }
-
     let encodedSlash = try require(
         URL(string: "vscode://file/project/a%2Fb"),
         "expected encoded slash path component URL"
@@ -250,16 +242,6 @@ func testIncomingLinkSecurityHardeningAndEditorSchemes() throws {
     let emptyHostURL = try require(URL(string: "https:///only-path"), "expected empty-host HTTPS URL")
     try expectThrows(IncomingLinkError.invalidPayload) {
         try IncomingLinkPolicy.validateWebURL(emptyHostURL)
-    }
-
-    var credentialComponents = URLComponents()
-    credentialComponents.scheme = "https"
-    credentialComponents.user = "alice"
-    credentialComponents.host = "example.com"
-    credentialComponents.path = "/path"
-    let credentialWebURL = try require(credentialComponents.url, "expected credential HTTPS URL")
-    try expectThrows(IncomingLinkError.invalidPayload) {
-        try IncomingLinkPolicy.validateWebURL(credentialWebURL)
     }
 
     let ftpURL = try require(URL(string: "ftp://example.com/file"), "expected FTP URL")

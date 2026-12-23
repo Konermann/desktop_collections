@@ -19,7 +19,7 @@ final class UsageStatisticsController: NSObject {
             target: self,
             action: #selector(toggleUsageTracking(_:))
         )
-        trackingSwitch.toolTip = "Record bounded app activation totals locally. Raw app identifiers and event-level history are not stored."
+        trackingSwitch.toolTip = "Counts how often Desktop Collections opens each app for you. The counts stay on this Mac and are used to size the icons."
         self.trackingSwitch = trackingSwitch
         controls.addArrangedSubview(trackingSwitch)
 
@@ -138,7 +138,7 @@ final class UsageStatisticsController: NSObject {
     private func makeSummary(_ snapshot: UsageStatisticsSnapshot) -> NSView {
         let row = horizontalRow()
         row.spacing = 28
-        row.addArrangedSubview(summaryMetric("Activations", value: snapshot.totalActivationCount.formatted()))
+        row.addArrangedSubview(summaryMetric("Apps Opened", value: snapshot.totalActivationCount.formatted()))
         row.addArrangedSubview(summaryMetric("Tracked Apps", value: snapshot.trackedAppCount.formatted()))
         row.addArrangedSubview(summaryMetric(
             "Last Used",
@@ -202,7 +202,7 @@ final class UsageStatisticsController: NSObject {
         progress.maxValue = Double(max(maximum, 1))
         progress.doubleValue = Double(value)
         progress.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        progress.toolTip = "\(value) activation\(value == 1 ? "" : "s")"
+        progress.toolTip = "Opened \(value) time\(value == 1 ? "" : "s")"
         row.addArrangedSubview(progress)
 
         let countLabel = copyableLabel(value.formatted())

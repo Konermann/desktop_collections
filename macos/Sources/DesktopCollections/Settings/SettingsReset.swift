@@ -20,17 +20,21 @@ enum SettingsReset {
         settings.spacesMissionControlWaitTime = nil
         settings.linkRoutingPreferredBrowserFamily = nil
         settings.linkRoutingUseAnyAssignedBrowserFallback = true
-        settings.codeLinkRoutingEnabled = true
         settings.sanitizeIncomingAppLinks = true
         settings.automaticallyManageSpacesForCollections = true
     }
 
-    static func factorySettings(displays: [DisplayInfo]) -> AppSettings {
+    /// The welcome window asks for every permission again, so nothing is counted until then.
+    static func factorySettings(displays: [DisplayInfo], replacing previous: AppSettings? = nil) -> AppSettings {
         var settings = AppSettings(
             selectedConfigurationID: nil,
             configurations: SettingsStore.defaultConfigurations(displays: displays)
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
+        settings.switcherUsageTrackingEnabled = false
+        // macOS may still send links here. These are the way back to the previous browser and editor.
+        settings.linkRoutingFallbackBrowser = previous?.linkRoutingFallbackBrowser
+        settings.codeLinkRoutingFallbackEditor = previous?.codeLinkRoutingFallbackEditor
         SettingsStore.prepareLoadedSettings(&settings, displays: displays)
         return settings
     }

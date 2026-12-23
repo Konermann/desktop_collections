@@ -9,6 +9,9 @@ final class SwitcherActivationController {
     }
 
     func showOrAdvanceWindowSwitcher() {
+        guard !NSScreen.screens.isEmpty else {
+            return
+        }
         app.switcherCoordinator.prepareForRuntime()
         if app.switcherCoordinator.renderer.panel?.isVisible == true {
             app.switcherCoordinator.inputSelectionController.selectSwitcherItem(offset: 1)
@@ -166,7 +169,7 @@ final class SwitcherActivationController {
             _ = self.activateSwitcherItem(item, updateStatusOnFailure: true)
         }
         if didApplyCollection {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: activate)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: activate)
         } else {
             activate()
         }
@@ -177,6 +180,10 @@ final class SwitcherActivationController {
         item: SwitcherItem,
         collectionIndex _: Int
     ) {
+        var plan = plan
+        let transitionController = app.switcherCoordinator.transitionController
+        let request = transitionController.generation
+        plan.isObsolete = { transitionController.generation != request }
         app.collectionWindowController.applyConfiguration(for: plan)
         app.collectionWindowController.performSwitcherPlanWithOutcome(plan) { [weak self, item] outcome in
             guard let self else {
@@ -388,6 +395,7 @@ final class SwitcherActivationController {
         return activated
     }
 
+    /// Moves an app to the front of the recently used order.
     func markApplicationUsed(_ application: NSRunningApplication) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self, application] in
@@ -398,12 +406,10 @@ final class SwitcherActivationController {
         guard let key = usageKey(for: application) else {
             return
         }
-        let now = Date().timeIntervalSinceReferenceDate
-        app.switcherCoordinator.appUsageOrder[key] = now
-        let displayName = app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application)
-        app.switcherCoordinator.usageController.recordUsage(for: key, displayName: displayName)
+        app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
     }
 
+    /// Also counts the pick in the activity statistics, which `markApplicationUsed` must not do.
     func markSwitcherItemUsed(
         _ item: SwitcherItem,
         applicationOverride: NSRunningApplication? = nil
@@ -433,13 +439,16 @@ final class SwitcherActivationController {
         )
     }
 
-    func hideWindowSwitcher(restoreFocus: Bool = true) {
+    /// Displays that are changing or locked must not get desktop shortcuts, so they pass `restoreCollection: false`.
+    func hideWindowSwitcher(restoreFocus: Bool = true, restoreCollection: Bool = true) {
         app.switcherCoordinator.renderer.panel?.orderOut(nil)
         app.switcherCoordinator.renderer.clearRenderedState()
         app.switcherCoordinator.inputController.removeMonitors()
 
         if restoreFocus {
-            restoreBrowsedCollectionIfNeeded()
+            if restoreCollection {
+                restoreBrowsedCollectionIfNeeded()
+            }
             if let switcherPreviousApplication = app.switcherCoordinator.previousApplication,
                !switcherPreviousApplication.isTerminated {
                 switcherPreviousApplication.activate(options: [])

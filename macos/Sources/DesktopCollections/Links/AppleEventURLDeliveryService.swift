@@ -254,7 +254,14 @@ final class AppleEventURLDeliveryService {
         completion: @escaping (AppleEventURLDeliveryResult) -> Void
     ) {
         switch decision {
-        case .delivered:
+        case .delivered, .unanswered:
+            // A busy app opens the link later. Sending it again, or to another app, would open it twice.
+            if decision == .unanswered {
+                desktopCollectionsDebugLog(
+                    "URL delivered without a reply app=\(appName) pid=\(application.processIdentifier)",
+                    category: "Links"
+                )
+            }
             deliverURLIndex(
                 urlIndex + 1,
                 in: urls,
@@ -328,13 +335,6 @@ final class AppleEventURLDeliveryService {
                     }
                 }
             }
-        case .timedOutAmbiguous:
-            let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
-            desktopCollectionsDebugLog(
-                "AppleEvent URL reply timed out app=\(appName) pid=\(application.processIdentifier) elapsedMs=\(elapsedMs)",
-                category: "Links"
-            )
-            completion(.timedOut)
         case let .failed(status):
             desktopCollectionsDebugLog(
                 "AppleEvent URL delivery failed app=\(appName) pid=\(application.processIdentifier) status=\(status)",

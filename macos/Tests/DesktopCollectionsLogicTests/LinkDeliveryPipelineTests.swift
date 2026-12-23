@@ -257,7 +257,7 @@ func testAppleEventStatusClassificationAndRetryBackoff() throws {
             replyErrorNumber: nil,
             isTerminated: false,
             isFinishedLaunching: true
-        ) == .timedOutAmbiguous,
+        ) == .unanswered,
         "timeout after app finished launching must not blindly resend and duplicate tabs"
     )
     try expect(
@@ -354,7 +354,7 @@ func testNewWindowSelectionHandlesCollectionVisibleAndFullscreenGrace() throws {
         LinkDeliveryPipelinePolicy.shouldEscalateNewWindowCommand(
             primaryMethod: .accessibilityMenuBar,
             hasEscalated: false,
-            elapsed: 0.7
+            elapsed: 2.1
         ),
         "accessibility menu bar command should escalate once to private shortcut after grace delay"
     )

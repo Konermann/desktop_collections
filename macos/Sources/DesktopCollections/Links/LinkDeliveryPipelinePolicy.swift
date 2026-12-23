@@ -37,7 +37,7 @@ enum AppleEventDeliveryDecision: Equatable {
     case retryNotReady
     case processTerminated
     case fallbackWorkspaceOpen
-    case timedOutAmbiguous
+    case unanswered
     case failed(OSStatus)
 }
 
@@ -60,7 +60,8 @@ enum LinkDeliveryPipelinePolicy {
     static let launchReadinessTimeout: TimeInterval = 8.0
     static let windowFocusReadinessTimeout: TimeInterval = 0.55
     static let windowFocusPollInterval: TimeInterval = 0.025
-    static let newWindowEscalationDelay: TimeInterval = 0.65
+    /// Long enough for a slow browser to open the first window, or it would end up with two.
+    static let newWindowEscalationDelay: TimeInterval = 2
     static let anyNewWindowGraceDelay: TimeInterval = 0.35
 
     static func coldLaunchStrategy(
@@ -176,9 +177,8 @@ enum LinkDeliveryPipelinePolicy {
             // errAEEventNotPermitted (-1743): Automation TCC permission denied.
             return .fallbackWorkspaceOpen
         case -1712:
-            // errAETimeout (-1712): retry only if app had not finished launching;
-            // otherwise treat as ambiguous to avoid opening duplicate tabs.
-            return isFinishedLaunching ? .timedOutAmbiguous : .retryNotReady
+            // errAETimeout (-1712): a launched app has the link in its queue.
+            return isFinishedLaunching ? .unanswered : .retryNotReady
         default:
             return .failed(effectiveStatus)
         }

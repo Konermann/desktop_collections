@@ -123,6 +123,7 @@ final class UsageStatisticsLedger {
             lastRecordedUptimeByFingerprint.removeAll()
             isDirty = true
             _ = persistIfNeeded()
+            try? store.removeDamagedCopy()
         }
     }
 
@@ -178,7 +179,7 @@ final class UsageStatisticsLedger {
             isDirty = false
             return true
         } catch {
-            NSLog("Desktop Collections could not save usage statistics: \(error.localizedDescription)")
+            desktopCollectionsDebugLog("could not save usage statistics error=\(error.localizedDescription)", category: "Storage")
             return false
         }
     }

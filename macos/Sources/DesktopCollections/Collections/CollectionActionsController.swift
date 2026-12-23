@@ -193,6 +193,7 @@ final class CollectionActionsController: NSObject {
             app.isCyclingCollection = false
         }
 
+        app.switcherCoordinator.transitionController.cancel()
         apply(configuration: configuration)
     }
 
@@ -202,6 +203,14 @@ final class CollectionActionsController: NSObject {
                 configuration: configuration,
                 displays: app.displays
             )
+            let unreachable = SpaceSwitcher.unreachableDesktops(configuration: configuration, displays: app.displays)
+            guard unreachable.isEmpty else {
+                app.setStatus(
+                    "Applied \(configuration.name) except for desktop \(unreachable.map(String.init).joined(separator: ", ")). macOS has shortcuts for desktops 1 to 20 only.",
+                    isError: true
+                )
+                return
+            }
             app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")
         } catch {
             app.setStatus(error.localizedDescription, isError: true)

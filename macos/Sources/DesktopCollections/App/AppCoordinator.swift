@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 
 final class AppCoordinator: NSObject {
@@ -93,18 +94,15 @@ final class AppCoordinator: NSObject {
 
     func applicationDidFinishLaunching() {
         NSApp.setActivationPolicy(.accessory)
-        PlacementDiagnostics.secureExistingLog()
+        AXUIElement.limitWaitingForOtherApps()
         buildMenu()
         buildStatusItem()
         collectionsController.reloadDisplays(refreshSpaceCache: false)
         settingsService.load(displays: displays)
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
-        if let loadError = settingsService.lastLoadErrorDescription {
-            setStatus(
-                "Previous settings.json was invalid (\(loadError)) and was preserved as settings.invalid.json.",
-                isError: true
-            )
+        if let loadProblem = settingsService.loadProblem {
+            setStatus(loadProblem, isError: true)
         } else {
             saveSettings()
         }
@@ -140,7 +138,7 @@ final class AppCoordinator: NSObject {
         if !didModifyAssignments {
             settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
         }
-        if settingsService.lastLoadErrorDescription == nil {
+        if settingsService.loadProblem == nil {
             saveSettings()
         }
         switcherCoordinator.prepareForRuntime()
@@ -149,7 +147,6 @@ final class AppCoordinator: NSObject {
         incomingURLCoordinator.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
         sessionLifecycleController.start()
-        spaceService.observeCurrentSpaces()
         installApplicationActivationObserver()
         installScreenParametersObserver()
         if requestAccessibility {
@@ -223,8 +220,8 @@ final class AppCoordinator: NSObject {
         let quitItem = NSMenuItem(title: "Quit Desktop Collections", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         quitItem.target = NSApp
         menu.addItem(quitItem)
+        menu.delegate = systemController
         statusItem.menu = menu
-        systemController.refreshStartAtLoginMenuItem()
     }
 
     func menuItem(_ title: String, target: AnyObject? = nil, action: Selector) -> NSMenuItem {
@@ -251,6 +248,7 @@ final class AppCoordinator: NSObject {
     }
 
     @objc func activeApplicationChanged(_ notification: Notification) {
+        hotKeyCoordinator.installCollectionShortcuts()
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
@@ -323,7 +321,7 @@ final class AppCoordinator: NSObject {
 
     private func scheduleScreenParametersRefresh() {
         if switcherCoordinator.renderer.panel?.isVisible == true {
-            switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+            switcherCoordinator.activationController.hideWindowSwitcher(restoreCollection: false)
         }
         screenParametersRefreshWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
@@ -346,11 +344,17 @@ final class AppCoordinator: NSObject {
 
     func refreshDesktopSpaceCache() {
         invalidateSwitcherPlacementStatusCache()
+        updateDesktopSpaceMap()
+    }
 
+    /// Follows changes made in Mission Control. Keeps the known windows when nothing changed.
+    func updateDesktopSpaceMap() {
         do {
-            try spaceService.refreshDesktopSpaceCache(settings: settings)
+            if try spaceService.refreshDesktopSpaceMap() {
+                invalidateSwitcherPlacementStatusCache()
+            }
         } catch {
-            NSLog("Desktop Collections could not refresh desktop/space cache: \(error.localizedDescription)")
+            desktopCollectionsDebugLog("could not map desktops error=\(error.localizedDescription)", category: "Spaces")
         }
     }
 

@@ -10,7 +10,7 @@ do {
     try suite.run("spaces private reads require symbols", testSpacesPrivateReadsAreDisabledWhenSymbolsAreMissing)
     try suite.run("spaces movement is marked as known issue", testSpacesWindowMovementIsMarkedAsKnownIssue)
     try suite.run("spaces Mission Control and Launchpad availability", testSpacesMissionControlAndLaunchpadAvailability)
-    try suite.run("secure local storage permissions and bounds", testSecureLocalStoragePermissionsAndBounds)
+    try suite.run("debug log is private and limited", testDebugLogIsPrivateAndLimited)
     try suite.run("invalid settings are preserved", testInvalidSettingsArePreserved)
     try suite.run(
         "oversized settings recovery is lossless and writes stay bounded",
@@ -242,6 +242,13 @@ do {
     )
     try suite.run("switcher tile content stays inside the tile", testSwitcherTileContentStaysInsideTile)
     try suite.run("switcher tile shows a note that arrives later", testSwitcherTileShowsNoteThatArrivesLater)
+    try suite.run("damaged settings without backup are never replaced", testDamagedSettingsWithoutBackupAreNeverReplaced)
+    try suite.run("unknown choices keep the collections", testUnknownChoicesFromNewerVersionsKeepTheCollections)
+    try suite.run("collection shortcuts let other keys pass", testCollectionShortcutsLetOtherKeysPass)
+    try suite.run("activity days follow the local calendar", testActivityDaysFollowTheLocalCalendar)
+    try suite.run("shared link fixtures", testSharedLinkFixtures)
+    try suite.run("shared search fixtures", testSharedSearchFixtures)
+    try suite.run("rejected parameter names are not repeated", testRejectedParameterNamesAreNotRepeated)
     suite.finish()
 } catch {
     fputs("\(error)\n", stderr)
