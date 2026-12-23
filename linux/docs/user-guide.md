@@ -4,7 +4,9 @@
 
 ## Set up
 
-You need KDE Plasma 6 on Wayland. Releases are made for x86-64 processors. On others, [build the app yourself](architecture.md#build-and-test).
+You need KDE Plasma 6 on Wayland. The app is tested on Plasma 6.8. On older versions it should work too, but without a separate desktop for each display.
+
+Releases are made for x86-64 processors. On others, [build the app yourself](architecture.md#build-and-test).
 
 After the [installation](../../README.md#install) the settings open, and every virtual desktop you have is a collection already. Two steps are left:
 
