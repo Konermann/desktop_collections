@@ -8,6 +8,8 @@ on:
     paths:
       - "macos/**"
       - "shared/**"
+      - "install.sh"
+      - "scripts/test_installer.py"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - ".github/workflows/macos-ci.yml"
@@ -16,6 +18,8 @@ on:
     paths:
       - "macos/**"
       - "shared/**"
+      - "install.sh"
+      - "scripts/test_installer.py"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - ".github/workflows/macos-ci.yml"

@@ -44,12 +44,13 @@ python3 "$REPO_ROOT/scripts/check_versions.py" --platform macos
 echo "==> Checking shell script syntax"
 git ls-files -z '*.sh' | xargs -0 -n 1 sh -n
 
-echo "==> Building the app while the logic tests run"
+echo "==> Building the app while the logic and installer tests run"
 build_log=$(mktemp "${TMPDIR:-/tmp}/desktop-collections-build.XXXXXX")
 trap 'rm -f "$build_log"' EXIT HUP INT TERM
 "$MACOS_DIR/build.sh" > "$build_log" 2>&1 &
 build=$!
 sh "$MACOS_DIR/scripts/run_logic_tests.sh"
+python3 "$REPO_ROOT/scripts/test_installer.py"
 if ! wait "$build"; then
   cat "$build_log" >&2
   exit 1
