@@ -3,7 +3,7 @@ set -eu
 
 MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH='' cd -- "$MACOS_DIR/.." && pwd)
-BUILD_DIR="$MACOS_DIR/build"
+BUILD_DIR="${DESKTOP_COLLECTIONS_BUILD_DIR:-$MACOS_DIR/build}"
 APP_DIR="$BUILD_DIR/Desktop Collections.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_BIN_DIR="$CONTENTS_DIR/MacOS"
@@ -14,12 +14,13 @@ ENTITLEMENTS_FILE="$MACOS_DIR/Resources/DesktopCollections.entitlements"
 ICON_FILE="$MACOS_DIR/Resources/DesktopCollections.icns"
 STAGED_EXECUTABLE="$BUILD_DIR/.desktop-collections-executable.$$"
 STAGED_INFO_PLIST="$BUILD_DIR/.desktop-collections-info.$$"
+SOURCE_LIST="$BUILD_DIR/.desktop-collections-sources.$$"
 DEFAULT_CODESIGN_IDENTITY="Desktop Collections Local Code Signing"
 LOCAL_CODESIGN_IDENTITY_FILE="$MACOS_DIR/.desktop-collections-codesign-identity"
 LEGACY_CODESIGN_IDENTITY_FILE="$REPO_ROOT/.desktop-collections-codesign-identity"
 
 cleanup() {
-  rm -f "$STAGED_EXECUTABLE" "$STAGED_INFO_PLIST"
+  rm -f "$STAGED_EXECUTABLE" "$STAGED_INFO_PLIST" "$SOURCE_LIST"
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -29,14 +30,15 @@ if [ ! -f "$VERSION_FILE" ]; then
 fi
 app_version="${DESKTOP_COLLECTIONS_VERSION:-$(tr -d '[:space:]' < "$VERSION_FILE")}"
 
-rm -rf "$APP_DIR"
 mkdir -p "$BUILD_DIR" "$MODULE_CACHE_DIR"
 
-swift_sources=$(find "$MACOS_DIR/Sources/DesktopCollections" -name "*.swift" -print | sort)
+# Quoted, so the repository path may contain spaces.
+find "$MACOS_DIR/Sources/DesktopCollections" -name '*.swift' | sort | sed 's/.*/"&"/' > "$SOURCE_LIST"
 
-# shellcheck disable=SC2086
 swiftc \
   -O \
+  -whole-module-optimization \
+  -num-threads "$(/usr/sbin/sysctl -n hw.ncpu)" \
   -target arm64-apple-macos13.0 \
   -module-cache-path "$MODULE_CACHE_DIR" \
   -framework AppKit \
@@ -45,59 +47,61 @@ swiftc \
   -framework ServiceManagement \
   -framework SwiftUI \
   -o "$STAGED_EXECUTABLE" \
-  $swift_sources
+  "@$SOURCE_LIST"
 
 cp "$MACOS_DIR/Resources/DesktopCollections-Info.plist" "$STAGED_INFO_PLIST"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $app_version" "$STAGED_INFO_PLIST"
 if [ -n "${DESKTOP_COLLECTIONS_BUILD_NUMBER:-}" ]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $DESKTOP_COLLECTIONS_BUILD_NUMBER" "$STAGED_INFO_PLIST"
 fi
+rm -rf "$APP_DIR"
 mkdir -p "$MACOS_BIN_DIR" "$RESOURCES_DIR"
 mv -f "$STAGED_EXECUTABLE" "$MACOS_BIN_DIR/Desktop Collections"
 mv -f "$STAGED_INFO_PLIST" "$CONTENTS_DIR/Info.plist"
 cp "$ICON_FILE" "$RESOURCES_DIR/DesktopCollections.icns"
+cp "$REPO_ROOT/LICENSE" "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/"
 chmod +x "$MACOS_BIN_DIR/Desktop Collections"
 
+# Signing identity: the environment variable, then the ignored local file, then the default name.
+# Without a configured identity the build falls back to an ad-hoc signature.
 codesign_identity="${DESKTOP_COLLECTIONS_CODESIGN_IDENTITY:-}"
-if [ -z "$codesign_identity" ] && [ -f "$LOCAL_CODESIGN_IDENTITY_FILE" ]; then
-  codesign_identity=$(sed -n '1p' "$LOCAL_CODESIGN_IDENTITY_FILE")
-elif [ -z "$codesign_identity" ] && [ -f "$LEGACY_CODESIGN_IDENTITY_FILE" ]; then
-  codesign_identity=$(sed -n '1p' "$LEGACY_CODESIGN_IDENTITY_FILE")
-fi
+for identity_file in "$LOCAL_CODESIGN_IDENTITY_FILE" "$LEGACY_CODESIGN_IDENTITY_FILE"; do
+  if [ -z "$codesign_identity" ] && [ -f "$identity_file" ]; then
+    codesign_identity=$(sed -n '1p' "$identity_file")
+  fi
+done
+identity_is_configured=1
 if [ -z "$codesign_identity" ]; then
+  identity_is_configured=0
   codesign_identity="$DEFAULT_CODESIGN_IDENTITY"
 fi
+
+timestamp_option="--timestamp=none"
 if /usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -F "\"$codesign_identity\"" >/dev/null 2>&1; then
-  timestamp_option="--timestamp=none"
   if [ "${DESKTOP_COLLECTIONS_CODESIGN_TIMESTAMP:-0}" = "1" ]; then
     timestamp_option="--timestamp"
   fi
-  /usr/bin/codesign \
-    --force \
-    --sign "$codesign_identity" \
-    --options runtime \
-    --entitlements "$ENTITLEMENTS_FILE" \
-    "$timestamp_option" \
-    "$APP_DIR"
-
-  echo "Signed Desktop Collections $app_version with \"$codesign_identity\"." >&2
-
-elif [ "${DESKTOP_COLLECTIONS_ALLOW_ADHOC:-0}" = "1" ]; then
-  /usr/bin/codesign \
-    --force \
-    --sign - \
-    --options runtime \
-    --entitlements "$ENTITLEMENTS_FILE" \
-    --timestamp=none \
-    "$APP_DIR"
-
-  echo "warning: signed Desktop Collections $app_version ad-hoc because DESKTOP_COLLECTIONS_ALLOW_ADHOC=1." >&2
-
-else
+elif [ "$identity_is_configured" = "1" ] && [ "${DESKTOP_COLLECTIONS_ALLOW_ADHOC:-0}" != "1" ]; then
   echo "error: code-signing identity \"$codesign_identity\" is unavailable." >&2
-  echo "error: run ./macos/build.sh outside the sandbox so it can access the login Keychain." >&2
-  echo "error: set DESKTOP_COLLECTIONS_ALLOW_ADHOC=1 only when ad-hoc signing is intentional." >&2
+  echo "error: unlock the login keychain, or set DESKTOP_COLLECTIONS_ALLOW_ADHOC=1 to sign ad-hoc." >&2
   exit 1
+else
+  codesign_identity="-"
+fi
+
+/usr/bin/codesign \
+  --force \
+  --sign "$codesign_identity" \
+  --options runtime \
+  --entitlements "$ENTITLEMENTS_FILE" \
+  "$timestamp_option" \
+  "$APP_DIR"
+
+if [ "$codesign_identity" = "-" ]; then
+  echo "Signed Desktop Collections $app_version ad-hoc. macOS asks for Accessibility again after every" >&2
+  echo "rebuild; macos/docs/development.md shows how to keep the permission." >&2
+else
+  echo "Signed Desktop Collections $app_version with \"$codesign_identity\"." >&2
 fi
 
 echo "$APP_DIR"

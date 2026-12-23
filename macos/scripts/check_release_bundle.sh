@@ -2,7 +2,7 @@
 set -eu
 
 MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-APP_DIR=${1:-"$MACOS_DIR/build/Desktop Collections.app"}
+APP_DIR=${1:-"${DESKTOP_COLLECTIONS_BUILD_DIR:-$MACOS_DIR/build}/Desktop Collections.app"}
 EXECUTABLE="$APP_DIR/Contents/MacOS/Desktop Collections"
 INFO_PLIST="$APP_DIR/Contents/Info.plist"
 ICON_FILE="$APP_DIR/Contents/Resources/DesktopCollections.icns"
@@ -18,6 +18,12 @@ trap cleanup EXIT HUP INT TERM
 test -x "$EXECUTABLE"
 test -f "$INFO_PLIST"
 test -f "$ICON_FILE"
+for notice in LICENSE THIRD_PARTY_NOTICES.md; do
+  if [ ! -s "$APP_DIR/Contents/Resources/$notice" ]; then
+    echo "error: the bundle must contain $notice" >&2
+    exit 1
+  fi
+done
 
 architecture=$(/usr/bin/lipo -archs "$EXECUTABLE")
 if [ "$architecture" != "arm64" ]; then

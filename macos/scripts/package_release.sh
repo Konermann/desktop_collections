@@ -3,7 +3,7 @@ set -eu
 
 MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 REPO_ROOT=$(CDPATH='' cd -- "$MACOS_DIR/.." && pwd)
-APP_DIR=${1:-"$MACOS_DIR/build/Desktop Collections.app"}
+APP_DIR=${1:-"${DESKTOP_COLLECTIONS_BUILD_DIR:-$MACOS_DIR/build}/Desktop Collections.app"}
 OUT_DIR=${DC_DIST_DIR:-"$REPO_ROOT/dist"}
 VERSION_FILE="$MACOS_DIR/VERSION"
 
