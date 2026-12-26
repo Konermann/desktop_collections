@@ -218,6 +218,7 @@ do {
     try suite.run("switcher usage sizing stays bounded", testSwitcherUsageSizingStaysBounded)
     try suite.run("switcher usage batch sizing matches scalar policy", testSwitcherUsageBatchSizingMatchesScalarPolicy)
     try suite.run("switcher icon sizing range normalization", testSwitcherIconSizeRangeNormalization)
+    try suite.run("both handles of the slider work with the keyboard", testBothHandlesOfTheSliderWorkWithTheKeyboard)
     try suite.run("switcher usage tracking stays bounded", testSwitcherUsageTrackingStaysBounded)
     try suite.run("usage statistics use pseudonymous bounded keys", testUsageStatisticsUsePseudonymousBoundedKeys)
     try suite.run("usage statistics serialize concurrent updates", testUsageStatisticsLedgerSerializesConcurrentUpdates)

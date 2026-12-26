@@ -10,6 +10,7 @@ final class SwitcherIconSizeRangeSlider: NSControl {
     let purpose: SwitcherIconSizingPurpose
     var onValuesChanged: ((SwitcherIconSizeRange, Bool) -> Void)?
     private(set) var range: SwitcherIconSizeRange
+    /// The one that the arrow keys move. Tab goes to the other one.
     private var activeHandle: Handle = .minimum
 
     override var acceptsFirstResponder: Bool { true }
@@ -19,7 +20,6 @@ final class SwitcherIconSizeRangeSlider: NSControl {
         self.purpose = purpose
         self.range = range.normalized(for: purpose)
         super.init(frame: .zero)
-        toolTip = "Adjust the minimum and maximum app icon sizes."
         setAccessibilityLabel(accessibilityName)
         updateAccessibilityValue()
     }
@@ -37,7 +37,7 @@ final class SwitcherIconSizeRangeSlider: NSControl {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         let track = trackRect
-        NSColor.separatorColor.withAlphaComponent(isEnabled ? 0.75 : 0.35).setFill()
+        NSColor.quaternaryLabelColor.setFill()
         NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
 
         let selectedTrack = NSRect(
@@ -57,8 +57,22 @@ final class SwitcherIconSizeRangeSlider: NSControl {
         normalTick.lineWidth = 1
         normalTick.stroke()
 
-        drawHandle(at: position(for: range.minimum), isActive: activeHandle == .minimum)
-        drawHandle(at: position(for: range.maximum), isActive: activeHandle == .maximum)
+        let hasFocus = window?.firstResponder === self
+        drawHandle(at: position(for: range.minimum), isActive: hasFocus && activeHandle == .minimum)
+        drawHandle(at: position(for: range.maximum), isActive: hasFocus && activeHandle == .maximum)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        if let event = window?.currentEvent, event.type == .keyDown {
+            activeHandle = event.modifierFlags.contains(.shift) ? .maximum : .minimum
+        }
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -87,6 +101,10 @@ final class SwitcherIconSizeRangeSlider: NSControl {
         switch event.keyCode {
         case 123, 125: direction = -1
         case 124, 126: direction = 1
+        case 48 where activeHandle == (event.modifierFlags.contains(.shift) ? .maximum : .minimum):
+            activeHandle = activeHandle == .minimum ? .maximum : .minimum
+            needsDisplay = true
+            return
         default:
             super.keyDown(with: event)
             return
@@ -169,7 +187,7 @@ final class SwitcherIconSizeRangeSlider: NSControl {
             width: diameter,
             height: diameter
         )
-        NSColor.controlBackgroundColor.setFill()
+        NSColor.white.setFill()
         let path = NSBezierPath(ovalIn: rect)
         path.fill()
         (isEnabled ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor).setStroke()

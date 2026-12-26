@@ -29,6 +29,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - An automatic update waits until all links are open.
 - Web links open while the welcome window is still open.
 - The icon preview in the settings is exactly as large as the icons in the switcher.
+- Both ends of the sliders for icon sizes work with the keyboard. Tab goes from one to the other.
 - Safari and other apps that macOS keeps in another folder count as one app, also in the list of browsers.
 - Copies of an app with the same name can be told apart in the lists of browsers and editors.
 

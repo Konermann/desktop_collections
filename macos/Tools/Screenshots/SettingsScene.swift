@@ -48,10 +48,10 @@ final class SettingsScene {
             deliveryService: app.applicationLinkDeliveryService,
             registry: Self.linkTypes
         )
-        // Controls have their color only in the active window of the active app.
+        // Switches have their color only in the active window of the active app.
         let isTrue = imp_implementationWithBlock({ _ in true } as @convention(block) (NSObject) -> Bool)
-        if let hasActiveControls = class_getInstanceMethod(NSWindow.self, NSSelectorFromString("_hasActiveControls")) {
-            method_setImplementation(hasActiveControls, isTrue)
+        if let isActive = class_getInstanceMethod(NSWindow.self, NSSelectorFromString("hasKeyAppearance")) {
+            method_setImplementation(isActive, isTrue)
         }
         app.settingsWindowCoordinator.buildWindow()
         app.window.appearance = NSAppearance(named: .aqua)
@@ -66,9 +66,12 @@ final class SettingsScene {
         app.settingsWindowCoordinator.refreshSelectedPage()
         let page = Self.picture(of: app.window.contentView!)
         let listWidth = SettingsWindowMetrics.sidebarWidth + 16
-        let list = NSHostingView(rootView: PageList(selected: tab))
-        list.appearance = app.window.appearance
-        list.frame = NSRect(x: 0, y: 0, width: listWidth, height: Self.size.height)
+        let list = MainActor.assumeIsolated {
+            let content = PageList(selected: tab).frame(width: listWidth, height: Self.size.height)
+            let renderer = ImageRenderer(content: content.environment(\.colorScheme, .light))
+            renderer.scale = 2
+            return renderer.cgImage!
+        }
 
         let canvas = SceneCanvas(size: NSSize(width: Self.size.width + 100, height: Self.size.height + 100), scale: 2)
         let wallpaper = DesktopScene(display: .laptop, collection: .work, size: canvas.size).wallpaper(scale: 1)
@@ -81,7 +84,7 @@ final class SettingsScene {
                 draw(page, in: frame)
                 let listFrame = NSRect(x: frame.minX, y: frame.minY, width: listWidth, height: frame.height)
                 fill(listFrame, .white)
-                draw(Self.picture(of: list), in: listFrame)
+                draw(list, in: listFrame)
                 text(tab.title, at: NSPoint(x: listFrame.maxX + 24, y: frame.minY + 22), size: 15, weight: .semibold, color: .black)
             }
         }
