@@ -1,5 +1,5 @@
 name: Idea
-description: Propose a new feature, UX improvement, or optimization
+description: Suggest a new feature or an improvement
 title: "[Idea]: "
 labels:
   - idea
@@ -8,7 +8,7 @@ body:
     id: platforms
     attributes:
       label: Platform / Area
-      description: Select every target platform or desktop environment (labels are applied automatically).
+      description: Choose all that apply.
       options:
         - label: "macos: Mac app"
         - label: "linux: Linux app"
@@ -17,23 +17,22 @@ body:
   - type: textarea
     id: motivation
     attributes:
-      label: Problem or Motivation
-      description: What workflow friction or opportunity does this idea address?
+      label: What is the problem?
+      description: What do you want to do, and what gets in the way?
     validations:
       required: true
 
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed Behavior
-      description: Describe the desired UX, behavior, or architecture.
+      label: What should happen instead?
     validations:
       required: true
 
   - type: textarea
     id: cross_platform
     attributes:
-      label: Cross-Platform Notes / Alternatives
-      description: Optional notes on parity between macOS and Linux/KDE, shared specs, or trade-offs.
+      label: Anything else?
+      description: For example other solutions that you thought of, or differences between macOS and Linux.
     validations:
       required: false
