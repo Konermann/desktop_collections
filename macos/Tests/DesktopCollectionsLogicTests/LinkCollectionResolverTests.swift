@@ -33,3 +33,19 @@ func testLinksBelongToTheVisibleCollection() throws {
     try expect(collection(selected: nil, visible: ["left": 1]) == "Work", "nothing is selected yet")
     try expect(collection(selected: nil, visible: ["left": 9]) == nil, "nothing to go by")
 }
+
+func testAnotherCollectionOnTheScreenIsNoticed() throws {
+    let work = DesktopConfiguration(id: UUID(), name: "Work", assignments: ["left": 1, "right": 4])
+    let study = DesktopConfiguration(id: UUID(), name: "Study", assignments: ["left": 2, "right": 5])
+    let calls = DesktopConfiguration(id: UUID(), name: "Calls", assignments: ["left": 3, "right": 4])
+
+    func showsOther(_ visible: [String: Int]) -> Bool {
+        LinkCollectionResolver.showsOtherCollection(than: work, in: [work, study, calls], visibleDesktops: visible)
+    }
+    try expect(!showsOther(["left": 1, "right": 4]), "a desktop that belongs to two collections belongs to this one, too")
+    try expect(showsOther(["left": 1, "right": 5]), "the second display shows Study")
+    try expect(showsOther(["left": 2, "right": 5]), "both displays show Study")
+    try expect(!showsOther(["left": 9, "right": 4]), "desktop 9 belongs to no collection")
+    try expect(!showsOther(["new": 1]), "a display without a desktop in any collection")
+    try expect(!showsOther([:]), "macOS did not say what is visible")
+}

@@ -56,7 +56,9 @@ final class SwitcherActivationService {
             return false
         }
         if let bundleURL = application.bundleURL, application.isOnlyCopy {
-            NSWorkspace.shared.openApplication(at: bundleURL, configuration: NSWorkspace.OpenConfiguration())
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.allowsRunningApplicationSubstitution = false
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration)
             return true
         }
 

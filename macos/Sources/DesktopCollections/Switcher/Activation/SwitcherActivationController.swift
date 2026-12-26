@@ -175,11 +175,11 @@ final class SwitcherActivationController {
         let request = transitionController.generation
         plan.isObsolete = { transitionController.generation != request }
         app.collectionWindowController.applyConfiguration(for: plan)
-        app.collectionWindowController.performSwitcherPlanWithOutcome(plan) { [weak self, item] outcome in
+        app.collectionWindowController.performSwitcherPlan(plan) { [weak self, item] outcome in
             guard let self else {
                 return
             }
-            guard outcome.succeeded else {
+            guard outcome.result.succeeded else {
                 self.app.setStatus(
                     "Could not open \(plan.appName) for \(plan.configuration.name).",
                     isError: true

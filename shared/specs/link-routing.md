@@ -22,7 +22,11 @@ This is decided when the link arrives. Links that arrive together therefore stay
 
 ## No link gets lost
 
-A click that does nothing looks like a broken computer. So links wait while the app starts, while the screen is locked and while another link opens, and they open in the order in which they came. If the chosen app fails, the previous default app gets the link. If that fails too, or the link is refused, a message says why.
+A click that does nothing looks like a broken computer. So links wait while the app starts, while the screen is locked and while another link opens. Nothing that happens in the meantime throws them away, and they open in the order in which they came.
+
+- If the chosen app cannot open a link, the previous default app gets it. If that fails too, or the link is refused, a message says why. A second message does not replace the first.
+- An app with a window for each collection gets a link in the window of its collection. If another collection is on the screen by then, the desktops change first.
+- The app does not update itself while a link waits.
 
 ## What is refused
 

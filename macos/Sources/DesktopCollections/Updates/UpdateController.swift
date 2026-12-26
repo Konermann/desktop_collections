@@ -157,11 +157,13 @@ final class UpdateController: NSObject, NSMenuItemValidation {
         }
     }
 
-    /// Nobody waits for the switcher or changes settings.
+    /// Nobody waits for the switcher or a link, reads a message or changes settings.
     private var isQuietMoment: Bool {
         guard app.switcherCoordinator.renderer.panel?.isVisible != true,
               app.window?.isVisible != true,
-              !app.onboardingCoordinator.isVisible else {
+              !app.onboardingCoordinator.isVisible,
+              !app.incomingURLCoordinator.holdsLinks,
+              !app.linkAlertController.isWaitingForUser else {
             return false
         }
         let anyInput = CGEventType(rawValue: ~0)!

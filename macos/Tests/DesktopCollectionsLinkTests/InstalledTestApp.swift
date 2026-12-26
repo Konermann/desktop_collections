@@ -9,9 +9,45 @@ struct InstalledTestApp {
 
     /// - Parameter executable: The compiled `macos/Tests/TestApp`.
     init(name: String, schemes: [String], executable: URL, folder: URL) throws {
-        self.name = name
         // With a second copy from another test, the app would have to ask for a permission.
-        bundleIdentifier = "example.link-test-\(UUID().uuidString)"
+        try self.init(
+            name: name,
+            bundleIdentifier: "example.link-test-\(UUID().uuidString)",
+            info: ["CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]],
+            executable: executable,
+            folder: folder
+        )
+    }
+
+    /// The same app, installed a second time.
+    init(secondInstallationOf original: InstalledTestApp, name: String, schemes: [String], executable: URL, folder: URL) throws {
+        try self.init(
+            name: name,
+            bundleIdentifier: original.bundleIdentifier,
+            info: ["CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]],
+            executable: executable,
+            folder: folder
+        )
+    }
+
+    /// A copy as Parall makes it: a small app that starts the original and declares no link types.
+    init(parallCopyOf original: InstalledTestApp, name: String, executable: URL, folder: URL) throws {
+        try self.init(
+            name: name,
+            bundleIdentifier: "example.link-test-\(UUID().uuidString)",
+            info: [
+                "LSUIElement": true,
+                "ParallAppBundleId": original.bundleIdentifier,
+                "ParallExecutable": original.appURL.appendingPathComponent("Contents/MacOS/TestApp").path
+            ],
+            executable: executable,
+            folder: folder
+        )
+    }
+
+    private init(name: String, bundleIdentifier: String, info: [String: Any], executable: URL, folder: URL) throws {
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
         appURL = folder.appendingPathComponent("\(name).app", isDirectory: true)
         logURL = folder.appendingPathComponent("\(name).log")
 
@@ -19,13 +55,12 @@ struct InstalledTestApp {
         let programs = contents.appendingPathComponent("MacOS", isDirectory: true)
         try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: executable, to: programs.appendingPathComponent("TestApp"))
-        let info: [String: Any] = [
+        let info = info.merging([
             "CFBundleIdentifier": bundleIdentifier,
             "CFBundleName": name,
             "CFBundleExecutable": "TestApp",
-            "CFBundlePackageType": "APPL",
-            "CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]
-        ]
+            "CFBundlePackageType": "APPL"
+        ]) { $1 }
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: contents.appendingPathComponent("Info.plist"))
         try Self.run("/usr/bin/codesign", ["--sign", "-", "--force", appURL.path])

@@ -37,80 +37,41 @@ final class WebLinkDeliveryExecutor {
             app.refreshDesktopSpaceCache()
         }
 
-        let runningApplication = resolver.runningApplication(for: request.browser)
+        let runningApplication = app.routedApplicationResolver.runningApplication(for: request.browser.application)
         let usesCollectionWindows = app.collectionWindowController.usesWindowPerCollectionBehavior(
             id: request.browser.reference.id,
             launchURL: request.browser.launchURL
         )
-        let processState = captureProcessState(
-            runningApplication: runningApplication,
-            configuration: request.configuration,
-            usesCollectionWindows: usesCollectionWindows
-        )
-        let hasSibling = !request.browser.isParallShortcut &&
-            runningApplication == nil &&
-            resolver.hasSiblingProcessSharingBundleURL(for: request.browser)
-        let requiresExact = app.switcherCoordinator.appIdentityLookupController
-            .switcherIdentityQuery(forStoredID: request.browser.reference.id)
-            .requiresExactApplicationInstance
-
         let step = LinkDeliveryPipelinePolicy.plan(
-            processState: processState,
+            processState: captureProcessState(
+                runningApplication: runningApplication,
+                configuration: request.configuration,
+                usesCollectionWindows: usesCollectionWindows
+            ),
             usesCollectionWindows: usesCollectionWindows,
-            isParallShortcut: request.browser.isParallShortcut,
-            hasSiblingProcessSharingBundle: hasSibling,
-            requiresExactInstance: requiresExact
+            showsOtherCollection: app.linkCollectionResolver.showsOtherCollection(than: request.configuration)
         )
-
         desktopCollectionsDebugLog(
             "planned web link step browser=\(request.browser.reference.name) collection=\(request.configuration.name) usesCollectionWindows=\(usesCollectionWindows) step=\(step)",
             category: "Links"
         )
 
+        guard step != .switchToCollectionThenDeliver else {
+            switchToCollectionAndDeliver(request)
+            return
+        }
+        guard let runningApplication else {
+            launch(request)
+            return
+        }
         switch step {
-        case let .coldLaunch(strategy):
-            launch(request, strategy: strategy)
-        case .awaitLaunchThenDeliver:
-            guard let runningApplication else {
-                launchCold(request)
-                return
-            }
-            deliverToRunningProcess(
-                request,
-                application: runningApplication,
-                targetWindowIDs: nil,
-                activateApplication: true,
-                allowColdRelaunch: true
-            )
-        case let .deliverDirectToRunningProcess(activateApplication):
-            guard let runningApplication else {
-                launchCold(request)
-                return
-            }
-            deliverToRunningProcess(
-                request,
-                application: runningApplication,
-                targetWindowIDs: nil,
-                activateApplication: activateApplication,
-                allowColdRelaunch: true
-            )
-        case let .focusWindowThenDeliver(targetWindowIDs, activateApplication):
-            guard let runningApplication else {
-                launchCold(request)
-                return
-            }
-            deliverToRunningProcess(
-                request,
-                application: runningApplication,
-                targetWindowIDs: targetWindowIDs,
-                activateApplication: activateApplication,
-                allowColdRelaunch: true
-            )
+        case .launch, .switchToCollectionThenDeliver:
+            launch(request)
+        case .deliver:
+            deliver(request, to: runningApplication)
+        case let .focusWindowThenDeliver(targetWindowIDs):
+            deliver(request, to: runningApplication, targetWindowIDs: targetWindowIDs)
         case .createCollectionWindowThenDeliver:
-            guard let runningApplication else {
-                launchCold(request)
-                return
-            }
             createCollectionWindowAndDeliver(request, application: runningApplication)
         }
     }
@@ -152,6 +113,12 @@ final class WebLinkDeliveryExecutor {
         let collectionWindowIDs = targetSpaces.isEmpty
             ? Set<WindowID>()
             : SwitcherFreshWindowInventory.windowIDs(in: knownWindows, intersecting: targetSpaces)
+        let otherSpaces = app.settings.configurations.reduce(into: Set<SpaceID>()) { spaces, other in
+            spaces.formUnion(placementService.targetSpaceIDs(for: other, context: context))
+        }.subtracting(targetSpaces)
+        let otherCollectionWindowIDs = SwitcherFreshWindowInventory
+            .windowIDs(in: knownWindows, intersecting: otherSpaces)
+            .subtracting(collectionWindowIDs)
         let reportedSpaces = knownWindows.ids.map { windowID in
             knownWindows.spaceIDsByWindowID[windowID].map(Array.init)
         }
@@ -168,6 +135,7 @@ final class WebLinkDeliveryExecutor {
                 hasAnyNormalWindow: hasAnyNormalWindow,
                 visibleWindowIDs: visibleWindowIDs,
                 collectionWindowIDs: collectionWindowIDs,
+                otherCollectionWindowIDs: otherCollectionWindowIDs,
                 windowPresence: presence
             )
         )
@@ -180,188 +148,98 @@ final class WebLinkDeliveryExecutor {
         app.collectionWindowController.openNewWindow(
             appName: request.browser.reference.name,
             application: application,
-            launchURL: request.browser.launchURL,
             configuration: request.configuration,
             urls: [request.url],
-            matchScope: .collectionOrVisible,
-            allowWorkspaceFallback: !request.browser.isParallShortcut
+            matchScope: .collectionOrVisible
         ) { [weak self, application] result in
             guard let self else {
                 request.completion()
                 return
             }
             switch result {
-            case .createdAndDelivered, .reusedExistingAndDelivered:
-                self.app.switcherCoordinator.activationController.markApplicationUsed(application)
-                desktopCollectionsDebugLog(
-                    "completed collection-window link delivery browser=\(request.browser.reference.name) elapsedMs=\(request.elapsedMs)",
-                    category: "Links"
-                )
-                request.completion()
-            case .processTerminated:
-                self.launchCold(request)
             case .commandUnavailable, .windowDidNotAppear:
                 desktopCollectionsDebugLog(
                     "collection window creation fell back to direct URL delivery browser=\(request.browser.reference.name) reason=\(result)",
                     category: "Links"
                 )
-                self.deliverToRunningProcess(
-                    request,
-                    application: application,
-                    targetWindowIDs: nil,
-                    activateApplication: true,
-                    allowColdRelaunch: true
-                )
-            case let .deliveryFailed(deliveryResult):
-                self.handleDeliveryFailure(request, reason: deliveryResult.problem)
+                self.deliver(request, to: application)
+            case .createdAndDelivered, .reusedExistingAndDelivered, .processTerminated, .deliveryFailed:
+                self.finish(request, result: result.deliveryResult, application: application)
             }
         }
     }
 
-    private func deliverToRunningProcess(
+    private func deliver(
         _ request: DeliveryRequest,
-        application: NSRunningApplication,
-        targetWindowIDs: Set<WindowID>?,
-        activateApplication: Bool,
-        allowColdRelaunch: Bool
+        to application: NSRunningApplication,
+        targetWindowIDs: Set<WindowID>? = nil
     ) {
         app.collectionWindowController.urlDeliveryService.deliver(
             [request.url],
             to: application,
             appName: request.browser.reference.name,
-            launchURL: request.browser.launchURL,
-            targetWindowIDs: targetWindowIDs,
-            activateApplication: activateApplication,
-            allowWorkspaceFallback: !request.browser.isParallShortcut
+            targetWindowIDs: targetWindowIDs
         ) { [weak self, application] result in
             guard let self else {
                 request.completion()
                 return
             }
-            switch result {
-            case .delivered:
-                self.app.switcherCoordinator.activationController.markApplicationUsed(application)
-                desktopCollectionsDebugLog(
-                    "delivered web links to running browser name=\(request.browser.reference.name) pid=\(application.processIdentifier) elapsedMs=\(request.elapsedMs)",
-                    category: "Links"
-                )
+            self.finish(request, result: result, application: application)
+        }
+    }
+
+    /// The way of editor links, which always lead to their collection.
+    private func switchToCollectionAndDeliver(_ request: DeliveryRequest) {
+        app.applicationLinkDeliveryService.deliver(
+            [request.url],
+            to: request.browser.application,
+            in: request.configuration
+        ) { [weak self] result in
+            guard let self, !result.succeeded else {
                 request.completion()
-            case .processTerminated where allowColdRelaunch:
-                self.launchCold(request)
-            case .processTerminated, .timedOut, .failed:
-                self.handleDeliveryFailure(request, reason: result.problem)
-            }
-        }
-    }
-
-    private func launchCold(_ request: DeliveryRequest) {
-        let hasSibling = !request.browser.isParallShortcut &&
-            resolver.hasSiblingProcessSharingBundleURL(for: request.browser)
-        let requiresExact = app.switcherCoordinator.appIdentityLookupController
-            .switcherIdentityQuery(forStoredID: request.browser.reference.id)
-            .requiresExactApplicationInstance
-        let strategy = LinkDeliveryPipelinePolicy.coldLaunchStrategy(
-            isParallShortcut: request.browser.isParallShortcut,
-            hasSiblingProcessSharingBundle: hasSibling,
-            requiresExactInstance: requiresExact
-        )
-        launch(request, strategy: strategy)
-    }
-
-    private func launch(
-        _ request: DeliveryRequest,
-        strategy: ColdLaunchURLStrategy
-    ) {
-        let openConfiguration = NSWorkspace.OpenConfiguration()
-        openConfiguration.activates = true
-        openConfiguration.allowsRunningApplicationSubstitution = false
-
-        let handleCompletion: (NSRunningApplication?, Error?) -> Void = { [weak self] application, error in
-            DispatchQueue.main.async {
-                guard let self else {
-                    request.completion()
-                    return
-                }
-                if error == nil {
-                    if let application, !application.isTerminated {
-                        self.app.switcherCoordinator.activationController.markApplicationUsed(application)
-                    }
-                    desktopCollectionsDebugLog(
-                        "cold-launched browser name=\(request.browser.reference.name) strategy=\(strategy) elapsedMs=\(request.elapsedMs)",
-                        category: "Links"
-                    )
-                    if request.browser.isParallShortcut {
-                        self.awaitParallSpawnedProcess(
-                            for: request.browser,
-                            deadline: Date().addingTimeInterval(1.8),
-                            completion: request.completion
-                        )
-                    } else {
-                        request.completion()
-                    }
-                    return
-                }
-
-                // If LaunchServices reported an error (e.g. slow launch timeout) while the browser
-                // process IS now running, recover by delivering URLs directly to it.
-                if let liveApp = self.resolver.runningApplication(for: request.browser) ??
-                    application.flatMap({ $0.isTerminated ? nil : $0 }) {
-                    desktopCollectionsDebugLog(
-                        "launch returned error but browser is running; recovering via verified AppleEvent name=\(request.browser.reference.name) pid=\(liveApp.processIdentifier)",
-                        category: "Links"
-                    )
-                    self.deliverToRunningProcess(
-                        request,
-                        application: liveApp,
-                        targetWindowIDs: nil,
-                        activateApplication: true,
-                        allowColdRelaunch: false
-                    )
-                    return
-                }
-
-                self.handleDeliveryFailure(
-                    request,
-                    reason: error?.localizedDescription ?? "It could not be started."
-                )
-            }
-        }
-
-        switch strategy {
-        case let .workspaceOpenURLs(createsNewInstance):
-            openConfiguration.createsNewApplicationInstance = createsNewInstance
-            NSWorkspace.shared.open(
-                [request.url],
-                withApplicationAt: request.browser.launchURL,
-                configuration: openConfiguration,
-                completionHandler: handleCompletion
-            )
-        case let .openApplicationWithArguments(createsNewInstance):
-            openConfiguration.createsNewApplicationInstance = createsNewInstance
-            openConfiguration.arguments = [request.url.absoluteString]
-            NSWorkspace.shared.openApplication(
-                at: request.browser.launchURL,
-                configuration: openConfiguration,
-                completionHandler: handleCompletion
-            )
-        }
-    }
-
-    private func awaitParallSpawnedProcess(
-        for browser: LinkBrowserResolution,
-        deadline: Date,
-        completion: @escaping () -> Void
-    ) {
-        if resolver.runningApplication(for: browser) != nil || Date() >= deadline {
-            completion()
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
-            guard let self else {
-                completion()
                 return
             }
-            self.awaitParallSpawnedProcess(for: browser, deadline: deadline, completion: completion)
+            self.handleDeliveryFailure(request, reason: result.problem)
+        }
+    }
+
+    private func launch(_ request: DeliveryRequest) {
+        app.applicationLinkLauncher.launch(
+            request.browser.application,
+            opening: [request.url]
+        ) { [weak self] result, application in
+            guard let self else {
+                request.completion()
+                return
+            }
+            guard result.succeeded else {
+                self.handleDeliveryFailure(request, reason: result.problem)
+                return
+            }
+            if let application {
+                self.app.switcherCoordinator.activationController.markApplicationUsed(application)
+            }
+            request.completion()
+        }
+    }
+
+    private func finish(
+        _ request: DeliveryRequest,
+        result: LinkDeliveryResult,
+        application: NSRunningApplication
+    ) {
+        switch result {
+        case .delivered:
+            app.switcherCoordinator.activationController.markApplicationUsed(application)
+            desktopCollectionsDebugLog(
+                "delivered web link to running browser name=\(request.browser.reference.name) pid=\(application.processIdentifier) elapsedMs=\(request.elapsedMs)",
+                category: "Links"
+            )
+            request.completion()
+        case .processTerminated:
+            launch(request)
+        case .timedOut, .failed:
+            handleDeliveryFailure(request, reason: result.problem)
         }
     }
 

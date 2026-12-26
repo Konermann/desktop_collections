@@ -10,15 +10,34 @@ final class LinkCollectionResolver {
     }
 
     func visibleCollection() -> DesktopConfiguration? {
-        if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
-            app.refreshDesktopSpaceCache()
-        }
+        // macOS does not say when the user adds, removes or moves a desktop in Mission Control.
+        app.updateDesktopSpaceMap()
         return Self.collection(
             in: app.settings.configurations,
             selectedID: app.settings.selectedConfigurationID,
             visibleDesktops: app.spaceService.visibleDesktopNumbers(),
             focusedDisplayID: app.spaceService.focusedDisplayID()
         )
+    }
+
+    /// Whether a display shows a desktop that belongs to other collections only.
+    func showsOtherCollection(than configuration: DesktopConfiguration) -> Bool {
+        Self.showsOtherCollection(
+            than: configuration,
+            in: app.settings.configurations,
+            visibleDesktops: app.spaceService.visibleDesktopNumbers()
+        )
+    }
+
+    static func showsOtherCollection(
+        than configuration: DesktopConfiguration,
+        in configurations: [DesktopConfiguration],
+        visibleDesktops: [String: Int]
+    ) -> Bool {
+        visibleDesktops.contains { displayID, desktop in
+            configuration.assignments[displayID] != desktop &&
+                configurations.contains { $0.assignments[displayID] == desktop }
+        }
     }
 
     /// - Parameter visibleDesktops: The number of the desktop on each display.

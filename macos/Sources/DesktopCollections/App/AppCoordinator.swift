@@ -34,6 +34,7 @@ final class AppCoordinator: NSObject {
     lazy var appleEventURLDeliveryService = AppleEventURLDeliveryService()
     lazy var linkRoutingController = LinkRoutingController(app: self)
     lazy var routedApplicationResolver = RoutedApplicationResolver(app: self)
+    lazy var applicationLinkLauncher = ApplicationLinkLauncher(app: self, resolver: routedApplicationResolver)
     lazy var applicationLinkDeliveryService = ApplicationLinkDeliveryService(
         app: self,
         resolver: routedApplicationResolver

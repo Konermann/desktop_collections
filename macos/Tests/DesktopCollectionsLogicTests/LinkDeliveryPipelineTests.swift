@@ -1,189 +1,139 @@
 import Foundation
 
-func testLinkDeliveryPlanColdLaunchStrategies() throws {
-    let nativeNoSibling = LinkDeliveryPipelinePolicy.plan(
-        processState: .notRunning,
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
+private func linkPlan(
+    _ processState: LinkProcessState,
+    usesCollectionWindows: Bool = true,
+    showsOtherCollection: Bool = false
+) -> LinkDeliveryStep {
+    LinkDeliveryPipelinePolicy.plan(
+        processState: processState,
+        usesCollectionWindows: usesCollectionWindows,
+        showsOtherCollection: showsOtherCollection
     )
-    try expect(
-        nativeNoSibling == .coldLaunch(.workspaceOpenURLs(createsNewInstance: false)),
-        "native cold launch without sibling processes should use LaunchServices openURLs without duplicating instances"
-    )
+}
 
-    let nativeWithParallSibling = LinkDeliveryPipelinePolicy.plan(
-        processState: .notRunning,
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: true,
-        requiresExactInstance: false
+private func running(
+    hasAnyNormalWindow: Bool? = true,
+    visible: Set<WindowID>? = [],
+    inCollection: Set<WindowID> = [],
+    inOtherCollections: Set<WindowID> = [],
+    presence: SwitcherCollectionWindowPresence = .absent
+) -> LinkProcessState {
+    .running(
+        LinkWindowSnapshot(
+            hasAnyNormalWindow: hasAnyNormalWindow,
+            visibleWindowIDs: visible,
+            collectionWindowIDs: inCollection,
+            otherCollectionWindowIDs: inOtherCollections,
+            windowPresence: presence
+        )
     )
-    try expect(
-        nativeWithParallSibling == .coldLaunch(.workspaceOpenURLs(createsNewInstance: true)),
-        "native cold launch while a Parall sibling shares its bundle must request a new application instance"
-    )
+}
 
-    let parallLaunch = LinkDeliveryPipelinePolicy.plan(
-        processState: .notRunning,
-        usesCollectionWindows: false,
-        isParallShortcut: true,
-        hasSiblingProcessSharingBundle: true,
-        requiresExactInstance: true
+func testLinksStartTheRightCopyOfAnApp() throws {
+    func strategy(
+        isParallShortcut: Bool = false,
+        isBrowser: Bool = true,
+        hasRunningCopy: Bool = false,
+        requiresExactInstance: Bool = false
+    ) -> LinkLaunchStrategy {
+        LinkDeliveryPipelinePolicy.launchStrategy(
+            isParallShortcut: isParallShortcut,
+            isBrowser: isBrowser,
+            hasRunningCopy: hasRunningCopy,
+            requiresExactInstance: requiresExactInstance
+        )
+    }
+    try expect(strategy() == .openLinks(createsNewInstance: false), "macOS starts an app and hands it the links")
+    try expect(
+        strategy(hasRunningCopy: true) == .openLinks(createsNewInstance: true),
+        "macOS would hand the link to a Parall copy that already runs the same bundle"
     )
     try expect(
-        parallLaunch == .coldLaunch(.openApplicationWithArguments(createsNewInstance: false)),
-        "Parall shortcut cold launches should pass URLs via openApplication arguments"
+        strategy(requiresExactInstance: true) == .openLinks(createsNewInstance: true),
+        "an app that is stored by its path must not be replaced by another one"
+    )
+    try expect(strategy(isParallShortcut: true) == .arguments, "a browser copy reads the link from its arguments")
+    try expect(
+        strategy(isParallShortcut: true, isBrowser: false) == .startThenDeliver,
+        "an editor would take the link in its arguments for a file"
     )
 }
 
 func testLinkDeliveryPlanLaunchingAndZeroWindowRunningProcesses() throws {
-    let midLaunchCollectionBrowser = LinkDeliveryPipelinePolicy.plan(
-        processState: .launching,
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
+    try expect(linkPlan(.notRunning) == .launch, "a browser that does not run is started with the link")
+    try expect(
+        linkPlan(.launching) == .deliver,
+        "a browser that starts right now gets the link when it is ready, not a second window"
     )
     try expect(
-        midLaunchCollectionBrowser == .awaitLaunchThenDeliver,
-        "a mid-launch browser must wait for launch readiness instead of triggering Cmd+N"
-    )
-
-    let standardRunning = LinkDeliveryPipelinePolicy.plan(
-        processState: .running(
-            LinkWindowSnapshot(
-                hasAnyNormalWindow: true,
-                visibleWindowIDs: [],
-                collectionWindowIDs: [],
-                windowPresence: .absent
-            )
-        ),
-        usesCollectionWindows: false,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
+        linkPlan(running(), usesCollectionWindows: false) == .deliver,
+        "a browser with the same windows for all collections decides itself where a link opens"
     )
     try expect(
-        standardRunning == .deliverDirectToRunningProcess(activateApplication: true),
-        "a standard running browser should receive verified direct URL delivery"
-    )
-
-    let zeroWindowCollectionBrowser = LinkDeliveryPipelinePolicy.plan(
-        processState: .running(
-            LinkWindowSnapshot(
-                hasAnyNormalWindow: false,
-                visibleWindowIDs: [],
-                collectionWindowIDs: [],
-                windowPresence: .absent
-            )
-        ),
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
-    )
-    try expect(
-        zeroWindowCollectionBrowser == .deliverDirectToRunningProcess(activateApplication: true),
-        "a running collection browser with zero open windows anywhere should receive direct kAEGetURL so it opens a clean window at the URL"
+        linkPlan(running(hasAnyNormalWindow: false)) == .deliver,
+        "a running browser without a window opens one for the link"
     )
 }
 
 func testLinkDeliveryPlanCollectionWindowSelectionAndCreation() throws {
-    let visibleMatchingCollection = LinkDeliveryPipelinePolicy.plan(
-        processState: .running(
-            LinkWindowSnapshot(
-                hasAnyNormalWindow: true,
-                visibleWindowIDs: [10, 20],
-                collectionWindowIDs: [20, 30],
-                windowPresence: .present
-            )
-        ),
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
-    )
     try expect(
-        visibleMatchingCollection == .focusWindowThenDeliver(targetWindowIDs: [20], activateApplication: true),
+        linkPlan(running(visible: [10, 20], inCollection: [20, 30], presence: .present)) ==
+            .focusWindowThenDeliver(targetWindowIDs: [20]),
         "a visible window belonging to the selected collection should be focused before URL delivery"
     )
-
-    let visibleOnMismatchedDesktop = LinkDeliveryPipelinePolicy.plan(
-        processState: .running(
-            LinkWindowSnapshot(
-                hasAnyNormalWindow: true,
-                visibleWindowIDs: [55],
-                collectionWindowIDs: [10],
-                windowPresence: .present
-            )
-        ),
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
+    try expect(
+        linkPlan(running(visible: [55], inCollection: [10], presence: .present)) ==
+            .focusWindowThenDeliver(targetWindowIDs: [55]),
+        "a visible browser window on a desktop without a collection should be reused before jumping Spaces"
     )
     try expect(
-        visibleOnMismatchedDesktop == .focusWindowThenDeliver(targetWindowIDs: [55], activateApplication: true),
-        "a visible browser window on the active Space should be reused before jumping Spaces or creating a window"
-    )
-
-    let hiddenCollectionWindow = LinkDeliveryPipelinePolicy.plan(
-        processState: .running(
-            LinkWindowSnapshot(
-                hasAnyNormalWindow: true,
-                visibleWindowIDs: [],
-                collectionWindowIDs: [42],
-                windowPresence: .present
-            )
-        ),
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
-    )
-    try expect(
-        hiddenCollectionWindow == .focusWindowThenDeliver(targetWindowIDs: [42], activateApplication: true),
+        linkPlan(running(inCollection: [42], presence: .present)) == .focusWindowThenDeliver(targetWindowIDs: [42]),
         "a collection window on another Space should be focused and verified before URL delivery"
     )
-
-    let otherSpaceOnly = LinkDeliveryPipelinePolicy.plan(
-        processState: .running(
-            LinkWindowSnapshot(
-                hasAnyNormalWindow: true,
-                visibleWindowIDs: [],
-                collectionWindowIDs: [],
-                windowPresence: .absent
-            )
-        ),
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
-    )
     try expect(
-        otherSpaceOnly == .createCollectionWindowThenDeliver,
+        linkPlan(running()) == .createCollectionWindowThenDeliver,
         "a running collection browser with windows only on other Spaces should create a new collection window"
     )
+    try expect(
+        linkPlan(running(hasAnyNormalWindow: nil, presence: .unknown)) == .createCollectionWindowThenDeliver,
+        "unknown non-visible window presence should still create a new window instead of stealing another Space's window"
+    )
+}
 
-    let incompleteWindowDiscovery = LinkDeliveryPipelinePolicy.plan(
-        processState: .running(
-            LinkWindowSnapshot(
-                hasAnyNormalWindow: nil,
-                visibleWindowIDs: [],
-                collectionWindowIDs: [],
-                windowPresence: .unknown
-            )
-        ),
-        usesCollectionWindows: true,
-        isParallShortcut: false,
-        hasSiblingProcessSharingBundle: false,
-        requiresExactInstance: false
+func testLinksStayOutOfOtherCollections() throws {
+    // Another display shows another collection, or an earlier link has led there.
+    func plan(_ processState: LinkProcessState, usesCollectionWindows: Bool = true) -> LinkDeliveryStep {
+        linkPlan(processState, usesCollectionWindows: usesCollectionWindows, showsOtherCollection: true)
+    }
+    try expect(
+        plan(running(visible: [7], inOtherCollections: [7])) == .switchToCollectionThenDeliver,
+        "a window of another collection should not get the link, even if it is the only visible one"
     )
     try expect(
-        incompleteWindowDiscovery == .createCollectionWindowThenDeliver,
-        "unknown non-visible window presence should still create a new window instead of stealing another Space's window"
+        plan(running(visible: [7], inCollection: [42], inOtherCollections: [7], presence: .present)) ==
+            .switchToCollectionThenDeliver,
+        "a hidden window of the collection should come first"
+    )
+    try expect(
+        plan(running(visible: [7, 20], inCollection: [20], inOtherCollections: [7], presence: .present)) ==
+            .focusWindowThenDeliver(targetWindowIDs: [20]),
+        "with a visible window of the collection, no desktop has to change"
+    )
+    try expect(
+        plan(running(visible: [7, 55], inOtherCollections: [7])) == .focusWindowThenDeliver(targetWindowIDs: [55]),
+        "a window on a desktop without a collection can be used"
+    )
+    try expect(
+        plan(running(hasAnyNormalWindow: false)) == .switchToCollectionThenDeliver,
+        "the first window should open in the collection of the link"
+    )
+    try expect(plan(.notRunning) == .switchToCollectionThenDeliver, "a browser should start in the collection of the link")
+    try expect(plan(.launching) == .deliver, "nobody knows yet where a starting browser opens its window")
+    try expect(
+        plan(.notRunning, usesCollectionWindows: false) == .launch &&
+            plan(running(visible: [7], inOtherCollections: [7]), usesCollectionWindows: false) == .deliver,
+        "a browser with the same windows for all collections should not change a desktop"
     )
 }
 
@@ -278,27 +228,24 @@ func testAppleEventStatusClassificationAndRetryBackoff() throws {
 }
 
 func testLinksDoNotWaitForAPermissionDialog() throws {
-    func transport(
-        _ permission: AutomationPermission,
-        canUseWorkspace: Bool = true,
-        isOnlyCopy: Bool = true
-    ) -> LinkTransport {
-        LinkDeliveryPipelinePolicy.transport(
-            permission: permission,
-            canUseWorkspace: canUseWorkspace,
-            isOnlyCopy: isOnlyCopy
-        )
+    func transport(_ permission: AutomationPermission, canUseWorkspace: Bool = true) -> LinkTransport {
+        LinkDeliveryPipelinePolicy.transport(permission: permission, canUseWorkspace: canUseWorkspace)
     }
     try expect(transport(.granted) == .appleEvent, "with the permission, the link goes to the exact process")
     try expect(transport(.undecided) == .workspace, "without an answer, macOS should not have to ask")
     try expect(transport(.denied) == .workspace, "a refused permission should not cost a link")
     try expect(
-        transport(.undecided, isOnlyCopy: false) == .askForPermission,
+        transport(.granted, canUseWorkspace: false) == .appleEvent,
+        "the permission leads to the right one of two copies"
+    )
+    try expect(
+        transport(.undecided, canUseWorkspace: false) == .askForPermission,
         "with two copies of an app, only the permission leads to the right one"
     )
-    try expect(transport(.denied, isOnlyCopy: false) == .workspace, "the wrong copy is better than a lost link")
-    try expect(transport(.undecided, canUseWorkspace: false) == .askForPermission, "a Parall copy needs the permission")
-    try expect(transport(.denied, canUseWorkspace: false) == .unavailable, "a Parall copy cannot be reached without it")
+    try expect(
+        transport(.denied, canUseWorkspace: false) == .unavailable,
+        "a link should not open in the wrong copy, but in the previous browser"
+    )
 }
 
 func testNewWindowSelectionHandlesCollectionVisibleAndFullscreenGrace() throws {

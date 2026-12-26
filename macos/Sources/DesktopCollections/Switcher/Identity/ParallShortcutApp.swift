@@ -15,6 +15,18 @@ struct ParallShortcutApp {
         bundleURL.standardizedFileURL.path
     }
 
+    /// The app that this copy runs.
+    var targetBundle: Bundle? {
+        // ".../Firefox.app/Contents/MacOS/firefox"
+        let executableBundle = executablePath.flatMap { path in
+            Bundle(url: URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
+        }
+        if let executableBundle, executableBundle.bundleIdentifier == targetBundleID {
+            return executableBundle
+        }
+        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: targetBundleID).flatMap(Bundle.init(url:))
+    }
+
     var aliases: Set<String> {
         var result: Set<String> = [
             bundleID,
@@ -40,37 +52,19 @@ struct ParallShortcutApp {
 }
 
 enum ParallShortcutScanner {
-    static func shortcutApps(cache: inout [ParallShortcutApp]?) -> [ParallShortcutApp] {
-        if let cache {
-            return cache
-        }
-
-        let fileManager = FileManager.default
-        var applicationDirectories = Set<String>()
-        applicationDirectories.insert("/Applications")
-        for url in fileManager.urls(for: .applicationDirectory, in: .userDomainMask) {
-            applicationDirectories.insert(url.standardizedFileURL.path)
-        }
-
-        let shortcuts = applicationDirectories
-            .flatMap { directoryPath -> [ParallShortcutApp] in
-                let directoryURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
-                guard let appURLs = try? fileManager.contentsOfDirectory(
-                    at: directoryURL,
+    static func shortcutApps(in folders: [URL]) -> [ParallShortcutApp] {
+        folders
+            .flatMap { folder in
+                (try? FileManager.default.contentsOfDirectory(
+                    at: folder,
                     includingPropertiesForKeys: nil,
                     options: [.skipsHiddenFiles]
-                ) else {
-                    return []
-                }
-
-                return appURLs.compactMap(shortcutApp(at:))
+                )) ?? []
             }
+            .compactMap(shortcutApp(at:))
             .sorted {
                 $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
             }
-
-        cache = shortcuts
-        return shortcuts
     }
 
     private static func shortcutApp(at appURL: URL) -> ParallShortcutApp? {
@@ -110,13 +104,22 @@ enum ParallShortcutScanner {
 
 final class SwitcherAppIdentityCacheController {
     private unowned let app: AppCoordinator
+    /// Where Parall puts its copies. Tests have a folder of their own.
+    var applicationFolders = [URL(fileURLWithPath: "/Applications", isDirectory: true)] +
+        FileManager.default.urls(for: .applicationDirectory, in: .userDomainMask)
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
     func parallShortcutApps() -> [ParallShortcutApp] {
-        ParallShortcutScanner.shortcutApps(cache: &app.switcherCoordinator.appIdentityService.parallShortcutAppsCache)
+        let identityService = app.switcherCoordinator.appIdentityService
+        if let known = identityService.parallShortcutAppsCache {
+            return known
+        }
+        let shortcuts = ParallShortcutScanner.shortcutApps(in: applicationFolders)
+        identityService.parallShortcutAppsCache = shortcuts
+        return shortcuts
     }
 
     func clearSwitcherAppIdentityCaches() {

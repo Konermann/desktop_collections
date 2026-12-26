@@ -2,7 +2,7 @@
 # Opens real links and web pages with the app's own code in test apps and checks what arrives.
 #
 # Your browser, your settings and your link handlers are not touched. The test apps appear in the Dock
-# and take the focus for a few seconds.
+# and take the focus for about half a minute.
 set -eu
 
 MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

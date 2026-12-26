@@ -43,13 +43,16 @@ final class ApplicationLinkRoutingController {
                 request.payloadURL.map { [$0] } ?? [],
                 to: resolution,
                 in: configuration
-            ) { [weak self] succeeded in
-                if succeeded {
+            ) { [weak self] result in
+                if result.succeeded {
                     self?.app.setStatus(
                         "Opened \(resolution.reference.name) for \(configuration.name)."
                     )
                 } else {
-                    self?.app.linkAlertController.report(url, "\(resolution.reference.name) did not open it.")
+                    self?.app.linkAlertController.report(
+                        url,
+                        "\(resolution.reference.name) did not open it. \(result.problem)"
+                    )
                 }
                 completion()
             }

@@ -8,8 +8,8 @@ struct CollectionWindowSwitcherPlan {
     var launchURL: URL?
     var configuration: DesktopConfiguration
     var application: NSRunningApplication?
+    /// Links for a running app. One that does not run yet gets them from `ApplicationLinkLauncher`.
     var payloadURLs: [URL] = []
-    var allowWorkspaceFallback: Bool = true
     var targetFullscreenSpaceIDs: Set<SpaceID> = []
     var targetFullscreenSpaceIDByDisplayID: [String: SpaceID] = [:]
     var targetFullscreenWindowIDs: Set<WindowID> = []
@@ -25,7 +25,7 @@ struct CollectionVisibleWindowFocusResult {
 }
 
 struct CollectionWindowSwitcherOutcome {
-    var succeeded: Bool
+    var result: LinkDeliveryResult
     var reachedConfiguration: Bool
 }
 
@@ -136,15 +136,6 @@ final class CollectionWindowController {
 
     func performSwitcherPlan(
         _ plan: CollectionWindowSwitcherPlan,
-        completion: @escaping (Bool) -> Void
-    ) {
-        performSwitcherPlanWithOutcome(plan) { outcome in
-            completion(outcome.succeeded)
-        }
-    }
-
-    func performSwitcherPlanWithOutcome(
-        _ plan: CollectionWindowSwitcherPlan,
         completion: @escaping (CollectionWindowSwitcherOutcome) -> Void
     ) {
         let targetsFullscreen = plan.action == .reuseWindow &&
@@ -178,7 +169,7 @@ final class CollectionWindowController {
             guard let self else {
                 completion(
                     CollectionWindowSwitcherOutcome(
-                        succeeded: false,
+                        result: .failed("Desktop Collections is closing."),
                         reachedConfiguration: false
                     )
                 )
@@ -192,17 +183,17 @@ final class CollectionWindowController {
                 guard CollectionWindowPolicy.continuesAfterConfigurationTimeout(plan.action) else {
                     completion(
                         CollectionWindowSwitcherOutcome(
-                            succeeded: false,
+                            result: .failed("\(plan.configuration.name) did not appear."),
                             reachedConfiguration: false
                         )
                     )
                     return
                 }
             }
-            self.perform(plan) { succeeded in
+            self.perform(plan) { result in
                 completion(
                     CollectionWindowSwitcherOutcome(
-                        succeeded: succeeded,
+                        result: result,
                         reachedConfiguration: reachedTarget
                     )
                 )
@@ -272,14 +263,14 @@ final class CollectionWindowController {
 
     private func perform(
         _ plan: CollectionWindowSwitcherPlan,
-        completion: @escaping (Bool) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         switch plan.action {
         case .standardApplication:
-            completion(false)
+            completion(.failed("It has no window for each collection."))
         case .reuseWindow:
             guard let application = plan.application else {
-                completion(false)
+                completion(.processTerminated)
                 return
             }
             reuseOrCreateWindow(
@@ -305,7 +296,7 @@ final class CollectionWindowController {
     private func reuseOrCreateWindow(
         for application: NSRunningApplication,
         plan: CollectionWindowSwitcherPlan,
-        completion: @escaping (Bool) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         if !plan.targetFullscreenWindowIDs.isEmpty,
            !plan.targetFullscreenSpaceIDByDisplayID.isEmpty {
@@ -401,7 +392,7 @@ final class CollectionWindowController {
     private func createWindowUnlessPresent(
         for application: NSRunningApplication,
         plan: CollectionWindowSwitcherPlan,
-        completion: @escaping (Bool) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         let focusedWindowIDs = focusExistingWindowIDs(for: application, in: plan.configuration)
         if !focusedWindowIDs.isEmpty {
@@ -424,21 +415,19 @@ final class CollectionWindowController {
     private func requestNewWindow(
         for application: NSRunningApplication,
         plan: CollectionWindowSwitcherPlan,
-        completion: @escaping (Bool) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         openNewWindow(
             appName: plan.appName,
             application: application,
-            launchURL: plan.launchURL,
             configuration: plan.configuration,
             urls: plan.payloadURLs,
             matchScope: plan.payloadURLs.isEmpty ? .collectionOnly : .collectionOrVisible,
-            allowWorkspaceFallback: plan.allowWorkspaceFallback,
             isObsolete: plan.isObsolete
         ) { [weak self] result in
             let hasNoWindow = result == .commandUnavailable || result == .windowDidNotAppear
             guard let self, hasNoWindow, !plan.payloadURLs.isEmpty else {
-                completion(result.succeeded)
+                completion(result.deliveryResult)
                 return
             }
             // Better the link in an existing window than no link at all.
@@ -452,15 +441,16 @@ final class CollectionWindowController {
         }
     }
 
-    private func launch(_ plan: CollectionWindowSwitcherPlan) -> Bool {
+    private func launch(_ plan: CollectionWindowSwitcherPlan) -> LinkDeliveryResult {
+        let failure = LinkDeliveryResult.failed("It could not be started.")
         guard let launchURL = plan.launchURL else {
-            return false
+            return failure
         }
         let launchTarget = SwitcherLaunchTargetPolicy.resolution(for: launchURL) {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
         }
         guard launchTarget.strategy == .applicationBundle else {
-            return false
+            return failure
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -468,7 +458,10 @@ final class CollectionWindowController {
             .appIdentityLookupController.switcherIdentityQuery(forStoredID: plan.appID)
             .requiresExactApplicationInstance
         configuration.allowsRunningApplicationSubstitution = false
-        let completion: (NSRunningApplication?, Error?) -> Void = { [weak self] _, error in
+        NSWorkspace.shared.openApplication(
+            at: launchTarget.launchURL,
+            configuration: configuration
+        ) { [weak self] _, error in
             guard let error else {
                 return
             }
@@ -479,21 +472,6 @@ final class CollectionWindowController {
                 )
             }
         }
-        if plan.payloadURLs.isEmpty {
-            NSWorkspace.shared.openApplication(
-                at: launchTarget.launchURL,
-                configuration: configuration,
-                completionHandler: completion
-            )
-        } else {
-            NSWorkspace.shared.open(
-                plan.payloadURLs,
-                withApplicationAt: launchTarget.launchURL,
-                configuration: configuration,
-                completionHandler: completion
-            )
-        }
-        return true
+        return .delivered
     }
-
 }

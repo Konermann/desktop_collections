@@ -23,8 +23,12 @@ struct CodeEditorResolution {
 }
 
 final class CodeEditorResolver {
+    private static let sampleLink = URL(string: "vscode://file/Applications")!
+
     private unowned let app: AppCoordinator
     private let applicationResolver: RoutedApplicationResolver
+    /// The editor that macOS uses for links. Tests replace it, so that they never open a real one.
+    var defaultEditorURL: () -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: sampleLink) }
 
     init(app: AppCoordinator, applicationResolver: RoutedApplicationResolver) {
         self.app = app
@@ -88,8 +92,7 @@ final class CodeEditorResolver {
     }
 
     func currentSystemEditor(configuration: DesktopConfiguration) -> CodeEditorResolution? {
-        guard let sampleURL = URL(string: "vscode://file/Applications"),
-              let applicationURL = NSWorkspace.shared.urlForApplication(toOpen: sampleURL),
+        guard let applicationURL = defaultEditorURL(),
               !RoutedApplicationPathPolicy.isDesktopCollections(applicationURL) else {
             return nil
         }

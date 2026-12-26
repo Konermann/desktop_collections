@@ -46,17 +46,11 @@ final class LinkRoutingController: NSObject {
             return
         }
         desktopCollectionsDebugLog("opening a link without a collection browser=\(browser.reference.name)", category: "Links")
-        NSWorkspace.shared.open(
-            [url],
-            withApplicationAt: browser.launchURL,
-            configuration: NSWorkspace.OpenConfiguration()
-        ) { [weak self] _, error in
-            DispatchQueue.main.async {
-                if let error {
-                    self?.app.linkAlertController.report(url, error)
-                }
-                completion()
+        app.applicationLinkDeliveryService.deliver([url], to: browser.application, in: nil) { [weak self] result in
+            if !result.succeeded {
+                self?.app.linkAlertController.report(url, "\(browser.reference.name) did not open it. \(result.problem)")
             }
+            completion()
         }
     }
 

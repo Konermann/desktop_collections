@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import Foundation
 
-enum AppleEventURLDeliveryResult: Equatable {
+enum LinkDeliveryResult: Equatable {
     case delivered
     case processTerminated
     case timedOut
@@ -24,9 +24,18 @@ enum AppleEventURLDeliveryResult: Equatable {
 }
 
 extension NSRunningApplication {
-    /// Whether macOS can tell this process by its app alone. Otherwise only its process ID leads to it.
+    /// Whether macOS can tell this process by the path of its app. A copy made with Parall runs the app of
+    /// the original, so if both are open, only the process ID leads to the right one.
     var isOnlyCopy: Bool {
-        bundleIdentifier.map { Self.runningApplications(withBundleIdentifier: $0).count == 1 } ?? false
+        guard let bundleIdentifier, let bundlePath = bundleURL?.standardizedFileURL.path else {
+            return false
+        }
+        // Not runningApplications(withBundleIdentifier:), which now and then finds nothing while other
+        // apps start or quit.
+        return !NSWorkspace.shared.runningApplications.contains {
+            $0.processIdentifier != processIdentifier && $0.bundleIdentifier == bundleIdentifier &&
+                $0.bundleURL?.standardizedFileURL.path == bundlePath
+        }
     }
 }
 
@@ -142,35 +151,35 @@ final class AppleEventURLDeliveryService {
     }
 
     /// Hands links and files to an app that is running or about to run.
-    ///
-    /// - Parameter allowWorkspaceFallback: False if the bundle does not lead to this process, as with a
-    ///   Parall copy.
     func deliverURLs(
         _ urls: [URL],
         to application: NSRunningApplication,
         appName: String,
-        launchURL: URL?,
-        allowWorkspaceFallback: Bool,
-        completion: @escaping (AppleEventURLDeliveryResult) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         guard !urls.isEmpty else {
             completion(.delivered)
             return
         }
-        let delivery = Delivery(
-            urls: urls,
-            application: application,
-            appName: appName,
-            launchURL: allowWorkspaceFallback ? launchURL : nil,
-            completion: completion
-        )
-        awaitApplicationLaunchReady(application) { [self] isReady, isTerminated in
+        let delivery = Delivery(urls: urls, application: application, appName: appName, completion: completion)
+        // macOS keeps a link for an app that starts slowly, but only if it can tell which one is meant.
+        let mustBeReady = !application.isFinishedLaunching && !application.isOnlyCopy
+        awaitApplicationLaunchReady(
+            application,
+            timeout: mustBeReady
+                ? LinkDeliveryPipelinePolicy.longestLaunch
+                : LinkDeliveryPipelinePolicy.launchReadinessTimeout
+        ) { [self] isReady, isTerminated in
             guard !isTerminated else {
                 completion(.processTerminated)
                 return
             }
             if !isReady {
                 delivery.log("application did not finish launching before URL delivery")
+                guard !mustBeReady else {
+                    completion(.timedOut)
+                    return
+                }
             }
             chooseTransport(for: delivery)
         }
@@ -178,20 +187,17 @@ final class AppleEventURLDeliveryService {
 
     private func chooseTransport(for delivery: Delivery) {
         let processID = delivery.application.processIdentifier
-        let canUseWorkspace = delivery.launchURL != nil
-        let isOnlyCopy = delivery.application.isOnlyCopy
+        let canUseWorkspace = delivery.application.isOnlyCopy
         deliveryQueue.async { [self] in
             var transport = LinkDeliveryPipelinePolicy.transport(
                 permission: Self.automationPermission(for: processID, asksUser: false),
-                canUseWorkspace: canUseWorkspace,
-                isOnlyCopy: isOnlyCopy
+                canUseWorkspace: canUseWorkspace
             )
             if transport == .askForPermission {
                 // Returns when the user has answered.
                 transport = LinkDeliveryPipelinePolicy.transport(
                     permission: Self.automationPermission(for: processID, asksUser: true),
-                    canUseWorkspace: canUseWorkspace,
-                    isOnlyCopy: isOnlyCopy
+                    canUseWorkspace: canUseWorkspace
                 )
             }
             DispatchQueue.main.async { [self] in
@@ -205,7 +211,11 @@ final class AppleEventURLDeliveryService {
                 case .workspace:
                     openWithWorkspace(delivery, from: 0)
                 case .askForPermission, .unavailable:
-                    delivery.completion(.failed(Self.missingPermission(for: delivery.appName)))
+                    delivery.completion(
+                        delivery.application.isTerminated
+                            ? .processTerminated
+                            : .failed(Self.missingPermission(for: delivery.appName))
+                    )
                 }
             }
         }
@@ -267,13 +277,13 @@ final class AppleEventURLDeliveryService {
         }
     }
 
-    /// The way every other app opens links. It needs no permission, but macOS picks the process.
+    /// The way every other app opens links. It needs no permission, but macOS finds the process by its app.
     private func openWithWorkspace(
         _ delivery: Delivery,
         from index: Int,
-        otherwise failure: AppleEventURLDeliveryResult = .timedOut
+        otherwise failure: LinkDeliveryResult = .timedOut
     ) {
-        guard let launchURL = delivery.launchURL else {
+        guard delivery.application.isOnlyCopy, let bundleURL = delivery.application.bundleURL else {
             delivery.completion(failure)
             return
         }
@@ -282,7 +292,7 @@ final class AppleEventURLDeliveryService {
         configuration.allowsRunningApplicationSubstitution = false
         NSWorkspace.shared.open(
             Array(delivery.urls[index...]),
-            withApplicationAt: launchURL,
+            withApplicationAt: bundleURL,
             configuration: configuration
         ) { _, error in
             DispatchQueue.main.async {
@@ -298,10 +308,8 @@ final class AppleEventURLDeliveryService {
         var urls: [URL]
         var application: NSRunningApplication
         var appName: String
-        /// Missing if macOS cannot tell this process from another one.
-        var launchURL: URL?
         var startTime = Date()
-        var completion: (AppleEventURLDeliveryResult) -> Void
+        var completion: (LinkDeliveryResult) -> Void
 
         var elapsedMs: Int {
             Int(Date().timeIntervalSince(startTime) * 1000)

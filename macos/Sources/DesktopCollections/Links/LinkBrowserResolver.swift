@@ -15,6 +15,15 @@ struct LinkBrowserResolution {
     var policyCandidate: LinkBrowserCandidate {
         LinkBrowserCandidate(reference: reference, family: family, source: source)
     }
+
+    var application: RoutedApplicationResolution {
+        RoutedApplicationResolution(
+            reference: reference,
+            launchURL: launchURL,
+            isParallShortcut: isParallShortcut,
+            isBrowser: true
+        )
+    }
 }
 
 final class LinkBrowserResolver {
@@ -160,12 +169,8 @@ final class LinkBrowserResolver {
         }
 
         let bundle = Bundle(url: launchURL)
-        let shortcut = exactParallShortcut(for: reference, launchURL: launchURL)
-        let targetBundle = shortcut.flatMap {
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.targetBundleID).flatMap {
-                Bundle(url: $0)
-            }
-        }
+        let shortcut = app.routedApplicationResolver.exactParallShortcut(for: reference, launchURL: launchURL)
+        let targetBundle = shortcut?.targetBundle
         let identifiers = [shortcut?.targetBundleID, bundle?.bundleIdentifier, reference.id].compactMap { $0 }
         let isStandaloneWebApp = isStandaloneWebApp(bundle) || isStandaloneWebApp(targetBundle)
         guard BrowserApplicationClassifier.isBrowserCandidate(
@@ -188,76 +193,6 @@ final class LinkBrowserResolver {
             launchURL: launchURL.standardizedFileURL,
             isParallShortcut: shortcut != nil
         )
-    }
-
-    func runningApplication(for browser: LinkBrowserResolution) -> NSRunningApplication? {
-        app.switcherCoordinator.discoveryController.findRunningApplication { records in
-            runningApplication(for: browser, in: records)
-        }
-    }
-
-    private func runningApplication(
-        for browser: LinkBrowserResolution,
-        in records: [SwitcherRunningAppRecord]
-    ) -> NSRunningApplication? {
-        if let shortcut = exactParallShortcut(
-            for: browser.reference,
-            launchURL: browser.launchURL
-        ) {
-            let exactMatches = records.filter { record in
-                guard !record.application.isTerminated else {
-                    return false
-                }
-                return record.id == shortcut.bundleID ||
-                    record.iconPathOverride == shortcut.bundlePath ||
-                    record.aliases.contains(shortcut.bundleID) ||
-                    record.aliases.contains(shortcut.bundlePath)
-            }
-            return exactMatches.sorted { lhs, rhs in
-                if lhs.application.isActive != rhs.application.isActive {
-                    return lhs.application.isActive
-                }
-                if lhs.application.isFinishedLaunching != rhs.application.isFinishedLaunching {
-                    return lhs.application.isFinishedLaunching
-                }
-                return lhs.application.processIdentifier < rhs.application.processIdentifier
-            }.first?.application
-        }
-
-        // Prevent native browsers (e.g. Firefox.app) from accidentally matching a running
-        // Parall shortcut process (e.g. Firefox 2) whose aliases include the target bundle ID.
-        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
-        let parallBundleIDs = Set(shortcuts.map(\.bundleID))
-        let parallBundlePaths = Set(shortcuts.map(\.bundlePath))
-        let nativeRecords = records.filter { record in
-            !parallBundleIDs.contains(record.id) &&
-                record.iconPathOverride.map { !parallBundlePaths.contains($0) } ?? true
-        }
-        if let record = app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
-            forStoredID: browser.reference.id,
-            runningRecords: nativeRecords
-        ) {
-            return record.application
-        }
-        return nil
-    }
-
-    func hasSiblingProcessSharingBundleURL(for browser: LinkBrowserResolution) -> Bool {
-        guard !browser.isParallShortcut else {
-            return false
-        }
-        let targetPath = browser.launchURL.standardizedFileURL.path
-        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
-        let parallBundleIDs = Set(shortcuts.map(\.bundleID))
-        let parallBundlePaths = Set(shortcuts.map(\.bundlePath))
-        let records = app.switcherCoordinator.discoveryController
-            .switcherRunningAppRecords(includeBlocked: true)
-        return records.contains { record in
-            !record.application.isTerminated &&
-                (parallBundleIDs.contains(record.id) ||
-                    record.iconPathOverride.map { parallBundlePaths.contains($0) } == true) &&
-                record.application.bundleURL?.standardizedFileURL.path == targetPath
-        }
     }
 
     private func automaticCandidates(for configuration: DesktopConfiguration) -> [LinkBrowserResolution] {
@@ -304,20 +239,6 @@ final class LinkBrowserResolver {
             return nil
         }
         return resolvedURL
-    }
-
-    private func exactParallShortcut(
-        for reference: LinkBrowserReference,
-        launchURL: URL
-    ) -> ParallShortcutApp? {
-        let path = launchURL.standardizedFileURL.path
-        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
-        let pathMatches = shortcuts.filter { $0.bundlePath == path }
-        if pathMatches.count == 1 {
-            return pathMatches[0]
-        }
-        let identifierMatches = shortcuts.filter { $0.bundleID == reference.id }
-        return identifierMatches.count == 1 ? identifierMatches[0] : nil
     }
 
     private func supportsWebLinks(_ bundle: Bundle?) -> Bool {

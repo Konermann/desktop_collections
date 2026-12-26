@@ -13,7 +13,7 @@ final class IncomingURLCoordinator {
     private struct WaitingLink {
         let url: URL
         /// The collection that was visible when the link arrived. A link before it may lead to another desktop.
-        let collectionID: UUID?
+        var collectionID: UUID?
     }
 
     /// Longer than a slow browser needs to start.
@@ -28,6 +28,11 @@ final class IncomingURLCoordinator {
         self.app = app
     }
 
+    /// Whether a link waits or is on its way.
+    var holdsLinks: Bool {
+        !waitingLinks.isEmpty || watchdog != nil
+    }
+
     func prepareForWelcomeWindow() {
         state = .welcoming
         processNext()
@@ -40,6 +45,11 @@ final class IncomingURLCoordinator {
         app.linkRoutingController.prepareForRuntime()
         app.codeLinkRoutingController.prepareForRuntime()
         state = .ready
+        // Links that have started the app came before the settings were loaded.
+        let collectionID = app.linkCollectionResolver.visibleCollection()?.id
+        for index in waitingLinks.indices where waitingLinks[index].collectionID == nil {
+            waitingLinks[index].collectionID = collectionID
+        }
         processNext()
     }
 

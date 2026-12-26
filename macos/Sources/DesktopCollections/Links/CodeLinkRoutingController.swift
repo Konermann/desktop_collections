@@ -134,12 +134,12 @@ final class CodeLinkRoutingController {
             [deliveryURL],
             to: editor.application,
             in: configuration
-        ) { [weak self] succeeded in
+        ) { [weak self] result in
             guard let self else {
                 completion()
                 return
             }
-            if succeeded {
+            if result.succeeded {
                 self.app.setStatus("Opened the VS Code link with \(editor.reference.name).")
                 completion()
                 return
@@ -160,7 +160,7 @@ final class CodeLinkRoutingController {
                 )
                 return
             }
-            self.app.linkAlertController.report(url, "\(editor.reference.name) did not open it.")
+            self.app.linkAlertController.report(url, "\(editor.reference.name) did not open it. \(result.problem)")
             completion()
         }
     }

@@ -13,12 +13,15 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - The settings show the most important pages first and use plain words. The log is on the Diagnostics page.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
 - Links that open together stay together in one browser.
-- Links and *reopen* no longer need the permission to control other apps. The app asks for it only if two copies of an app are open.
+- Links and *reopen* no longer need the permission to control other apps. The app asks for it only if two copies of an app are open. If you refuse, links open in your previous browser.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing.
 
 ### Fixed
 
-- Links no longer get lost: a message says why one did not open, and lets you copy it. A link that hangs does not hold up the next one.
+- Links no longer get lost: a message says why one did not open, and lets you copy it. A link that hangs does not hold up the next one, and several messages appear one after the other.
+- A link opens in the window of its collection, even if you see another collection by then or on a second display.
+- Links reach the right copy of an app that you installed twice or copied with Parall, also if this copy has to start first.
+- An automatic update waits until all links are open.
 - Web links open while the welcome window is still open.
 - The icon preview in the settings is exactly as large as the icons in the switcher.
 

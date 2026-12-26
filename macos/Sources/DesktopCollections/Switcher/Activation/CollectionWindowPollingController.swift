@@ -7,14 +7,18 @@ enum CollectionWindowCreationResult: Equatable {
     case processTerminated
     case commandUnavailable
     case windowDidNotAppear
-    case deliveryFailed(AppleEventURLDeliveryResult)
+    case deliveryFailed(LinkDeliveryResult)
 
-    var succeeded: Bool {
+    var deliveryResult: LinkDeliveryResult {
         switch self {
         case .createdAndDelivered, .reusedExistingAndDelivered:
-            return true
-        case .processTerminated, .commandUnavailable, .windowDidNotAppear, .deliveryFailed:
-            return false
+            return .delivered
+        case .processTerminated:
+            return .processTerminated
+        case .commandUnavailable, .windowDidNotAppear:
+            return .failed("It did not open a new window.")
+        case let .deliveryFailed(result):
+            return result
         }
     }
 }
@@ -23,11 +27,9 @@ extension CollectionWindowController {
     func openNewWindow(
         appName: String,
         application: NSRunningApplication,
-        launchURL: URL?,
         configuration: DesktopConfiguration,
         urls: [URL],
         matchScope: CollectionNewWindowMatchScope = .collectionOrVisible,
-        allowWorkspaceFallback: Bool = true,
         isObsolete: @escaping () -> Bool = { false },
         completion: @escaping (CollectionWindowCreationResult) -> Void
     ) {
@@ -65,10 +67,7 @@ extension CollectionWindowController {
                 urls,
                 to: application,
                 appName: appName,
-                launchURL: launchURL,
-                targetWindowIDs: existingTargetWindowIDs,
-                activateApplication: true,
-                allowWorkspaceFallback: allowWorkspaceFallback
+                targetWindowIDs: existingTargetWindowIDs
             ) { result in
                 completion(
                     result.succeeded
@@ -104,12 +103,10 @@ extension CollectionWindowController {
         waitForNewWindow(
             for: application,
             appName: appName,
-            launchURL: launchURL,
             configuration: configuration,
             excluding: baselineWindowIDs,
             urls: urls,
             matchScope: matchScope,
-            allowWorkspaceFallback: allowWorkspaceFallback,
             primaryMethod: primaryMethod,
             hasEscalated: false,
             startTime: startTime,
@@ -218,12 +215,10 @@ extension CollectionWindowController {
     private func waitForNewWindow(
         for application: NSRunningApplication,
         appName: String,
-        launchURL: URL?,
         configuration: DesktopConfiguration,
         excluding existingWindowIDs: Set<WindowID>,
         urls: [URL],
         matchScope: CollectionNewWindowMatchScope,
-        allowWorkspaceFallback: Bool,
         primaryMethod: NewWindowCommandMethod,
         hasEscalated: Bool,
         startTime: Date,
@@ -273,10 +268,7 @@ extension CollectionWindowController {
                 urls,
                 to: application,
                 appName: appName,
-                launchURL: launchURL,
                 targetWindowIDs: newWindowIDs,
-                activateApplication: true,
-                allowWorkspaceFallback: allowWorkspaceFallback,
                 closeInitialBlankTabAfterDelivery: !urls.isEmpty
             ) { result in
                 let totalMs = Int(Date().timeIntervalSince(startTime) * 1000)
@@ -329,12 +321,10 @@ extension CollectionWindowController {
             self?.waitForNewWindow(
                 for: application,
                 appName: appName,
-                launchURL: launchURL,
                 configuration: configuration,
                 excluding: existingWindowIDs,
                 urls: urls,
                 matchScope: matchScope,
-                allowWorkspaceFallback: allowWorkspaceFallback,
                 primaryMethod: primaryMethod,
                 hasEscalated: nextEscalated,
                 startTime: startTime,
@@ -343,13 +333,6 @@ extension CollectionWindowController {
                 completion: completion
             )
         }
-    }
-
-    func focusExistingWindow(
-        for application: NSRunningApplication,
-        in configuration: DesktopConfiguration
-    ) -> Bool {
-        !focusExistingWindowIDs(for: application, in: configuration).isEmpty
     }
 
     func focusExistingWindowIDs(
@@ -433,22 +416,18 @@ extension CollectionWindowController {
         to application: NSRunningApplication,
         targetWindowIDs: Set<WindowID>?,
         succeeded: Bool,
-        completion: @escaping (Bool) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         guard !plan.payloadURLs.isEmpty else {
-            completion(succeeded)
+            completion(succeeded ? .delivered : .failed("It could not be shown."))
             return
         }
         urlDeliveryService.deliver(
             plan.payloadURLs,
             to: application,
             appName: plan.appName,
-            launchURL: plan.launchURL,
             targetWindowIDs: targetWindowIDs,
-            activateApplication: true,
-            allowWorkspaceFallback: plan.allowWorkspaceFallback
-        ) { result in
-            completion(result.succeeded)
-        }
+            completion: completion
+        )
     }
 }
