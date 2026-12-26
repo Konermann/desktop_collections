@@ -1,226 +1,111 @@
-import AppKit
 import CoreGraphics
-import Foundation
+import SwiftUI
 
-final class SpacesDiagnosticsController: NSObject {
+/// Runs the commands of the page "Diagnostics" and shows what macOS answers.
+final class SpacesDiagnosticsController: ObservableObject {
+    struct Display: Identifiable {
+        let id: CGDirectDisplayID
+        let name: String
+    }
+
     private unowned let app: AppCoordinator
-    private var commandButtons: [SpacesCommand: NSButton] = [:]
     private let capabilityState: SpacesDiagnosticsCapabilityState
+    private var watcher: NSObjectProtocol?
+    private var watcherEvents: [String] = []
+
+    // What the commands work with.
+    @Published var displayID: CGDirectDisplayID?
+    @Published var spaceID = ""
+    @Published var windowID = ""
+    @Published var forcesMove = false
+    @Published var closesMissionControl = true
+    @Published var waitTime = ""
+
+    @Published private(set) var displays: [Display] = []
+    @Published private(set) var windows: [SpacesWindowMetadata] = []
+    @Published private(set) var capabilities: [SpacesCommand: SpacesCommandCapability] = [:]
+    @Published private(set) var output = ""
 
     init(app: AppCoordinator) {
         self.app = app
         capabilityState = SpacesDiagnosticsCapabilityState(app: app)
     }
-    func makeSpacesTab() -> NSView {
-        commandButtons.removeAll()
-        let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Diagnostics"))
-        addSettingsGroup(
-            title: "Log",
-            description: "Read it before you share it. It can contain the names of apps and collections.",
-            to: stack,
-            content: app.systemController.addLogSettings
-        )
-        stack.addArrangedSubview(sectionTitle("Spaces"))
 
-        app.settingsUI.spacesScreenPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        app.settingsUI.spacesScreenPopup.widthAnchor.constraint(equalToConstant: 520).isActive = true
-        app.settingsUI.spacesScreenPopup.toolTip = "Screen used by screen-specific space commands."
-
-        app.settingsUI.spacesSpaceIDField = NSTextField(string: "")
-        app.settingsUI.spacesSpaceIDField.placeholderString = "Space ID"
-        app.settingsUI.spacesSpaceIDField.widthAnchor.constraint(equalToConstant: 520).isActive = true
-        app.settingsUI.spacesSpaceIDField.toolTip = "Space ID for space-specific commands like Go To Space, Remove Space, Space Type, or Windows For Space."
-
-        app.settingsUI.spacesWindowIDField = NSComboBox()
-        app.settingsUI.spacesWindowIDField.placeholderString = "Window ID or choose an app window"
-        app.settingsUI.spacesWindowIDField.widthAnchor.constraint(equalToConstant: 520).isActive = true
-        app.settingsUI.spacesWindowIDField.numberOfVisibleItems = 14
-        app.settingsUI.spacesWindowIDField.completes = true
-        app.settingsUI.spacesWindowIDField.toolTip = "Choose a human-readable app window or enter a raw Window ID."
-
-        let targetGrid = NSGridView(views: [
-            [formLabel("Display"), app.settingsUI.spacesScreenPopup],
-            [formLabel("Space"), app.settingsUI.spacesSpaceIDField],
-            [formLabel("Window"), app.settingsUI.spacesWindowIDField]
-        ])
-        targetGrid.rowSpacing = 8
-        targetGrid.columnSpacing = 8
-        stack.addArrangedSubview(targetGrid)
-
-        app.settingsUI.spacesForceMoveCheckbox = settingsSwitch()
-
-        app.settingsUI.spacesCloseMissionControlCheckbox = settingsSwitch()
-        app.settingsUI.spacesCloseMissionControlCheckbox.state = .on
-
-        app.settingsUI.spacesWaitTimeField = NSTextField(string: String(format: "%.2f", app.spacesAPI.missionControlWaitTime))
-        app.settingsUI.spacesWaitTimeField.widthAnchor.constraint(equalToConstant: 64).isActive = true
-        app.settingsUI.spacesWaitTimeField.toolTip = "Seconds to wait after opening Mission Control before Accessibility commands inspect it."
-
-        let optionsRow = horizontalRow()
-        optionsRow.addArrangedSubview(switchRow(
-            "Force",
-            switchControl: app.settingsUI.spacesForceMoveCheckbox,
-            toolTip: "Allow moving windows even when the source or target space is not a normal user space."
-        ))
-        optionsRow.addArrangedSubview(switchRow(
-            "Close MC",
-            switchControl: app.settingsUI.spacesCloseMissionControlCheckbox,
-            toolTip: "Close Mission Control after commands that need it."
-        ))
-        optionsRow.addArrangedSubview(formLabel("MC Wait"))
-        optionsRow.addArrangedSubview(app.settingsUI.spacesWaitTimeField)
-        stack.addArrangedSubview(optionsRow)
-
-        let legend = SpacesDiagnosticsCommandViewFactory.makeCapabilityLegend()
-        stack.addArrangedSubview(legend)
-
-        let outputHeaderRow = horizontalRow()
-        outputHeaderRow.addArrangedSubview(sectionTitle("Output"))
-
-        let outputHeaderSpacer = NSView()
-        outputHeaderSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        outputHeaderRow.addArrangedSubview(outputHeaderSpacer)
-
-        app.settingsUI.spacesCopyOutputButton = NSButton(title: "Copy Output", target: self, action: #selector(copySpacesOutput(_:)))
-        app.settingsUI.spacesCopyOutputButton.bezelStyle = .rounded
-        app.settingsUI.spacesCopyOutputButton.toolTip = "Copy the current Spaces API output to the clipboard."
-        outputHeaderRow.addArrangedSubview(app.settingsUI.spacesCopyOutputButton)
-        stack.addArrangedSubview(outputHeaderRow)
-
-        let scrollView = NSTextView.scrollableTextView()
-        scrollView.borderType = .bezelBorder
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = false
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.heightAnchor.constraint(equalToConstant: 260).isActive = true
-        stack.addArrangedSubview(scrollView)
-        scrollView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        app.settingsUI.spacesOutputView = scrollView.documentView as? NSTextView ?? NSTextView()
-        app.settingsUI.spacesOutputView.isEditable = false
-        app.settingsUI.spacesOutputView.isSelectable = true
-        app.settingsUI.spacesOutputView.isHorizontallyResizable = false
-        app.settingsUI.spacesOutputView.isVerticallyResizable = true
-        app.settingsUI.spacesOutputView.autoresizingMask = [.width]
-        app.settingsUI.spacesOutputView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        app.settingsUI.spacesOutputView.textContainerInset = NSSize(width: 8, height: 8)
-        app.settingsUI.spacesOutputView.textContainer?.containerSize = NSSize(
-            width: max(scrollView.contentSize.width, 1),
-            height: CGFloat.greatestFiniteMagnitude
-        )
-        app.settingsUI.spacesOutputView.textContainer?.widthTracksTextView = true
-
-        let commandControls = SpacesDiagnosticsCommandViewFactory.makeCommandSections(
-            target: self,
-            action: #selector(performSpacesCommand(_:))
-        )
-        commandButtons = commandControls.buttons
-        stack.addArrangedSubview(commandControls.view)
-        commandControls.view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        refreshSpacesScreenPopup()
-        refreshSpacesWindowChoices()
-        refreshCommandButtonStates()
-        setSpacesOutput("Ready. Choose a command below.\n\n\(capabilityState.summary())")
-        return makeTabContainer(stack)
-    }
-
-    @objc func performSpacesCommand(_ sender: Any?) {
-        guard let button = sender as? NSButton,
-              let rawValue = button.identifier?.rawValue,
-              let command = SpacesCommand(rawValue: rawValue) else {
-            return
+    func refresh() {
+        refreshDisplays()
+        refreshWindows()
+        refreshCapabilities()
+        if waitTime.isEmpty {
+            waitTime = String(format: "%.2f", app.spacesAPI.missionControlWaitTime)
         }
-
-        dispatch(command)
+        if output.isEmpty {
+            output = capabilityState.summary()
+        }
     }
 
-    func dispatch(_ command: SpacesCommand) {
+    private func refreshDisplays() {
+        displays = NSScreen.screens.enumerated().compactMap { index, screen in
+            SpaceService.screenCGDisplayID(screen).map { id in
+                Display(
+                    id: id,
+                    name: app.workspaceNaming.monitorLabel(forDisplayAt: index, includeSystemNameForCustom: true)
+                )
+            }
+        }
+        if !displays.contains(where: { $0.id == displayID }) {
+            displayID = displays.first?.id
+        }
+    }
+
+    private func refreshWindows() {
+        windows = app.spacesWindowMetadataResolver.allWindows()
+            .filter(\.isApplicationWindow)
+            .sorted { $0.selectionTitle.localizedStandardCompare($1.selectionTitle) == .orderedAscending }
+    }
+
+    private func refreshCapabilities() {
+        capabilities = Dictionary(uniqueKeysWithValues: SpacesCommand.allCases.map {
+            ($0, capabilityState.capability(for: $0))
+        })
+    }
+
+    // MARK: Commands
+
+    func run(_ command: SpacesCommand) {
         let started = CFAbsoluteTimeGetCurrent()
+        let result: String
         do {
             applyMissionControlWaitTime()
-            let output = try runSpacesCommand(command)
+            let output = try output(of: command)
             capabilityState.clearRuntimeFailure(for: command)
-            refreshCommandButtonStates()
-            setSpacesOutput(renderSpacesOutput(command: command, output: output))
-            app.setStatus("\(command.title) output updated.")
-            let duration = Int((CFAbsoluteTimeGetCurrent() - started) * 1_000)
-            desktopCollectionsDebugLog(
-                "command=\(command.rawValue) result=success duration_ms=\(duration)",
-                category: "SpacesAPI"
-            )
+            show(output, of: command)
+            app.setStatus("\(command.title): done.")
+            result = "success"
         } catch {
             let message = error.localizedDescription
             capabilityState.recordFailure(command: command, error: error)
-            refreshCommandButtonStates()
-            setSpacesOutput(renderSpacesOutput(command: command, output: "Error: \(message)"))
+            show("Error: \(message)", of: command)
             app.setStatus(message, isError: true)
-            let duration = Int((CFAbsoluteTimeGetCurrent() - started) * 1_000)
-            desktopCollectionsDebugLog(
-                "command=\(command.rawValue) result=failure duration_ms=\(duration) error=\(message)",
-                category: "SpacesAPI"
-            )
+            result = "failure error=\(message)"
         }
+        refreshCapabilities()
+        let duration = Int((CFAbsoluteTimeGetCurrent() - started) * 1_000)
+        desktopCollectionsDebugLog(
+            "command=\(command.rawValue) duration_ms=\(duration) result=\(result)",
+            category: "SpacesAPI"
+        )
     }
 
-    func refreshSpacesScreenPopup() {
-        guard app.settingsUI.spacesScreenPopup != nil else {
-            return
-        }
-
-        app.settingsUI.spacesScreenPopup.removeAllItems()
-        for (index, screen) in NSScreen.screens.enumerated() {
-            let name = screen.localizedName.isEmpty ? "Display \(index + 1)" : screen.localizedName
-            let displayID = SpaceService.screenCGDisplayID(screen)
-            let uuid = displayID.flatMap { SpaceService.displayUUIDString(for: $0) } ?? "unknown"
-            app.settingsUI.spacesScreenPopup.addItem(
-                withTitle: app.workspaceNaming.monitorLabel(
-                    forDisplayAt: index,
-                    includeSystemNameForCustom: true
-                )
-            )
-            app.settingsUI.spacesScreenPopup.lastItem?.representedObject = displayID.map { NSNumber(value: $0) }
-            app.settingsUI.spacesScreenPopup.lastItem?.toolTip = "\(name) (\(uuid))"
-        }
-        app.settingsUI.spacesScreenPopup.isEnabled = app.settingsUI.spacesScreenPopup.numberOfItems > 0
+    private func show(_ text: String, of command: SpacesCommand) {
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+        let capability = capabilityState.capability(for: command)
+        output = "\(command.title)  \(time)\nStatus: \(capability.reliability.title)\n\(capability.detail)\n\n\(text)"
     }
 
-    func refreshSpacesWindowChoices() {
-        guard app.settingsUI.spacesWindowIDField != nil else {
-            return
-        }
-        let currentValue = app.settingsUI.spacesWindowIDField.stringValue
-        let windows = app.spacesWindowMetadataResolver.allWindows()
-            .filter(\.isApplicationWindow)
-            .sorted {
-                let appComparison = $0.applicationName.localizedStandardCompare($1.applicationName)
-                if appComparison != .orderedSame {
-                    return appComparison == .orderedAscending
-                }
-                return ($0.title ?? "").localizedStandardCompare($1.title ?? "") == .orderedAscending
-            }
-        app.settingsUI.spacesWindowIDField.removeAllItems()
-        app.settingsUI.spacesWindowIDField.addItems(withObjectValues: windows.map(\.selectionTitle))
-        app.settingsUI.spacesWindowIDField.stringValue = currentValue
-    }
-
-    func refreshCommandButtonStates() {
-        for (command, button) in commandButtons {
-            SpacesDiagnosticsCommandViewFactory.configure(
-                button,
-                command: command,
-                capability: capabilityState.capability(for: command)
-            )
-        }
-    }
-
-    func runSpacesCommand(_ command: SpacesCommand) throws -> String {
+    private func output(of command: SpacesCommand) throws -> String {
         switch command {
         case .refresh:
-            refreshSpacesScreenPopup()
-            refreshSpacesWindowChoices()
-            refreshCommandButtonStates()
+            refresh()
             return try app.spacesOutputFormatter.formattedSpacesOverview(includeMissionControlNames: false) +
                 "\n\n" + capabilityState.summary()
         case .screensHaveSeparateSpaces:
@@ -228,13 +113,15 @@ final class SpacesDiagnosticsController: NSObject {
         case .dataManagedDisplaySpaces:
             return try app.spacesOutputFormatter.jsonString(app.spacesAPI.dataManagedDisplaySpaces())
         case .dataMissionControlAXUIElementData:
-            return try app.spacesOutputFormatter.describeAXNode(app.spacesAPI.dataMissionControlAXUIElementData(closeAfterCapture: shouldCloseMissionControlAfterCommand()))
+            return try app.spacesOutputFormatter.describeAXNode(
+                app.spacesAPI.dataMissionControlAXUIElementData(closeAfterCapture: closesMissionControl)
+            )
         case .focusedSpace:
             return "focusedSpace = \(try app.spacesAPI.focusedSpace())"
         case .spacesForScreen:
             return try app.spacesOutputFormatter.formattedSelectedScreenSpaces()
         case .activeSpaceOnScreen:
-            return "activeSpaceOnScreen = \(try app.spacesAPI.activeSpaceOnScreen(selectedSpaceScreenSpecifier()))"
+            return "activeSpaceOnScreen = \(try app.spacesAPI.activeSpaceOnScreen(selectedScreen()))"
         case .activeSpaces:
             return try app.spacesOutputFormatter.formattedActiveSpaces()
         case .allSpaces:
@@ -248,38 +135,7 @@ final class SpacesDiagnosticsController: NSObject {
         case .windowSpaces:
             return try app.spacesOutputFormatter.formattedWindowSpaces(requiredWindowID())
         case .moveWindowToSpace:
-            let windowID = try requiredWindowID()
-            let spaceID = try requiredSpaceID()
-            let force = app.settingsUI.spacesForceMoveCheckbox.state == .on
-            let beforeSpaceIDs = try? app.spacesAPI.windowSpaces(windowID)
-            try app.spacesAPI.moveWindowToSpace(
-                windowID: windowID,
-                spaceID: spaceID,
-                force: force
-            )
-            let afterSpaceIDs = app.switcherCoordinator.placementService.waitForWindow(
-                windowID,
-                toReach: spaceID,
-                spacesAPI: app.spacesAPI,
-                timeout: 0.75
-            )
-                ?? (try? app.spacesAPI.windowSpaces(windowID))
-            return """
-            Window
-            \(app.spacesOutputFormatter.formattedWindowSummary(windowID))
-
-            Target
-              Space ID \(spaceID)
-              Force: \(force)
-
-            Before
-              \(app.spacesOutputFormatter.formattedSpaceIDs(beforeSpaceIDs))
-
-            After
-              \(app.spacesOutputFormatter.formattedSpaceIDs(afterSpaceIDs))
-
-            Verified: \(afterSpaceIDs?.contains(spaceID) == true)
-            """
+            return try moveWindowToSpace()
         case .toggleShowDesktop:
             try app.spacesAPI.toggleShowDesktop()
             return "Toggled Show Desktop."
@@ -299,18 +155,21 @@ final class SpacesDiagnosticsController: NSObject {
             try app.spacesAPI.toggleLaunchPad()
             return "Toggled Launchpad."
         case .missionControlSpaceNames:
-            return try app.spacesOutputFormatter.formattedSpaceNames(app.spacesAPI.missionControlSpaceNames(closeMissionControl: shouldCloseMissionControlAfterCommand()))
+            return try app.spacesOutputFormatter.formattedSpaceNames(
+                app.spacesAPI.missionControlSpaceNames(closeMissionControl: closesMissionControl)
+            )
         case .addSpaceToScreen:
-            try app.spacesAPI.addSpaceToScreen(selectedSpaceScreenSpecifier(), closeMissionControl: shouldCloseMissionControlAfterCommand())
-            return "Added a space to the selected screen."
+            try app.spacesAPI.addSpaceToScreen(selectedScreen(), closeMissionControl: closesMissionControl)
+            return "Added a space to the selected display."
         case .gotoSpace:
             try app.spacesAPI.gotoSpace(requiredSpaceID())
             return "Switched to space \(try requiredSpaceID())."
         case .removeSpace:
-            try app.spacesAPI.removeSpace(requiredSpaceID(), closeMissionControl: shouldCloseMissionControlAfterCommand())
+            try app.spacesAPI.removeSpace(requiredSpaceID(), closeMissionControl: closesMissionControl)
             return "Removed space \(try requiredSpaceID())."
         case .saveMissionControlWaitTime:
-            saveMissionControlWaitTime()
+            app.settingsService.setSpacesMissionControlWaitTime(app.spacesAPI.missionControlWaitTime)
+            app.saveSettings()
             return "Saved Mission Control wait time: \(app.spacesAPI.missionControlWaitTime)s."
         case .startWatcher:
             startSpacesWatcher()
@@ -321,110 +180,102 @@ final class SpacesDiagnosticsController: NSObject {
         }
     }
 
-    func selectedSpaceScreenSpecifier() throws -> SpaceScreenSpecifier {
-        guard let item = app.settingsUI.spacesScreenPopup.selectedItem,
-              let number = item.representedObject as? NSNumber else {
-            throw HammerspoonSpacesError.invalidScreen("selected")
-        }
-        return .displayID(CGDirectDisplayID(number.uint32Value))
+    private func moveWindowToSpace() throws -> String {
+        let windowID = try requiredWindowID()
+        let spaceID = try requiredSpaceID()
+        let formatter = app.spacesOutputFormatter
+        let before = try? app.spacesAPI.windowSpaces(windowID)
+        try app.spacesAPI.moveWindowToSpace(windowID: windowID, spaceID: spaceID, force: forcesMove)
+        let after = app.switcherCoordinator.placementService.waitForWindow(
+            windowID,
+            toReach: spaceID,
+            spacesAPI: app.spacesAPI,
+            timeout: 0.75
+        ) ?? (try? app.spacesAPI.windowSpaces(windowID))
+        return """
+        Window
+        \(formatter.formattedWindowSummary(windowID))
+
+        Target
+          Space ID \(spaceID)
+          Force: \(forcesMove)
+
+        Before
+          \(formatter.formattedSpaceIDs(before))
+
+        After
+          \(formatter.formattedSpaceIDs(after))
+
+        Verified: \(after?.contains(spaceID) == true)
+        """
     }
 
-    func requiredSpaceID() throws -> SpaceID {
-        let trimmed = app.settingsUI.spacesSpaceIDField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = SpaceID(trimmed) else {
+    // MARK: Input
+
+    func selectedScreen() throws -> SpaceScreenSpecifier {
+        guard let displayID else {
+            throw HammerspoonSpacesError.invalidScreen("selected")
+        }
+        return .displayID(displayID)
+    }
+
+    private func requiredSpaceID() throws -> SpaceID {
+        guard let value = SpaceID(spaceID.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             throw DesktopCollectionsError.message("Enter a valid Space ID first.")
         }
         return value
     }
 
-    func requiredWindowID() throws -> WindowID {
-        let trimmed = app.settingsUI.spacesWindowIDField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let leadingDigits = trimmed.prefix(while: { $0.isNumber })
-        guard !leadingDigits.isEmpty,
-              let value = WindowID(leadingDigits) else {
+    private func requiredWindowID() throws -> WindowID {
+        guard let value = WindowID(windowID.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             throw DesktopCollectionsError.message("Enter a valid Window ID first.")
         }
         return value
     }
 
-    func shouldCloseMissionControlAfterCommand() -> Bool {
-        app.settingsUI.spacesCloseMissionControlCheckbox.state == .on
-    }
-
-    func applyMissionControlWaitTime() {
-        let trimmed = app.settingsUI.spacesWaitTimeField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let value = TimeInterval(trimmed), value >= 0 {
+    private func applyMissionControlWaitTime() {
+        if let value = TimeInterval(waitTime.trimmingCharacters(in: .whitespacesAndNewlines)), value >= 0 {
             app.spacesAPI.missionControlWaitTime = value
         }
     }
 
-    func saveMissionControlWaitTime() {
-        applyMissionControlWaitTime()
-        app.settingsService.setSpacesMissionControlWaitTime(app.spacesAPI.missionControlWaitTime)
-        app.saveSettings()
-    }
+    // MARK: Watcher
 
-    func startSpacesWatcher() {
-        guard app.settingsUI.spacesWatcherObserver == nil else {
+    private func startSpacesWatcher() {
+        guard watcher == nil else {
             return
         }
-
-        let center = NSWorkspace.shared.notificationCenter
-        app.settingsUI.spacesWatcherObserver = center.addObserver(
+        watcher = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.recordSpacesWatcherEvent()
+            self?.recordChange()
         }
-        recordSpacesWatcherEvent(prefix: "started")
     }
 
     func stopSpacesWatcher() {
-        if let spacesWatcherObserver = app.settingsUI.spacesWatcherObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(spacesWatcherObserver)
-            self.app.settingsUI.spacesWatcherObserver = nil
+        if let watcher {
+            NSWorkspace.shared.notificationCenter.removeObserver(watcher)
+            self.watcher = nil
         }
     }
 
-    func recordSpacesWatcherEvent(prefix: String = "changed") {
-        let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+    private func recordChange() {
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         let focusedSpace: String
         do {
             focusedSpace = String(try app.spacesAPI.focusedSpace())
         } catch {
             focusedSpace = "error: \(error.localizedDescription)"
         }
-
-        app.settingsUI.spacesWatcherEvents.insert("[\(timestamp)] \(prefix): focusedSpace=\(focusedSpace)", at: 0)
-        app.settingsUI.spacesWatcherEvents = Array(app.settingsUI.spacesWatcherEvents.prefix(20))
-        setSpacesOutput(app.settingsUI.spacesWatcherEvents.joined(separator: "\n"))
+        watcherEvents = Array((["[\(time)] focusedSpace=\(focusedSpace)"] + watcherEvents).prefix(20))
+        output = watcherEvents.joined(separator: "\n")
     }
 
-    func setSpacesOutput(_ output: String) {
-        guard app.settingsUI.spacesOutputView != nil else {
-            return
-        }
-        app.settingsUI.spacesOutputView.string = output
-        app.settingsUI.spacesOutputView.scrollRangeToVisible(NSRange(location: 0, length: 0))
-    }
-
-    @objc func copySpacesOutput(_ sender: Any?) {
-        let output = app.settingsUI.spacesOutputView?.string ?? ""
-        guard !output.isEmpty else {
-            app.setStatus("No Spaces API output to copy.", isError: true)
-            return
-        }
-
+    func copyOutput() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(output, forType: .string)
-        app.setStatus("Copied Spaces API output.")
+        app.setStatus("Copied the output.")
     }
-
-    func renderSpacesOutput(command: SpacesCommand, output: String) -> String {
-        let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-        let capability = capabilityState.capability(for: command)
-        return "\(command.title)  \(timestamp)\nStatus: \(capability.reliability.title)\n\(capability.detail)\n\n\(output)"
-    }
-
 }

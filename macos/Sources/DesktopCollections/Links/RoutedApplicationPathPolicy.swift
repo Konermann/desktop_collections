@@ -9,6 +9,11 @@ enum RoutedApplicationPathPolicy {
         ApplicationBundlePolicy.bundleIdentifier(at: applicationURL.standardizedFileURL) == ownBundleIdentifier
     }
 
+    /// The same for an app and for a link to it. The Safari in Applications is such a link.
+    static func key(for applicationURL: URL) -> String {
+        applicationURL.resolvingSymlinksInPath().path.lowercased()
+    }
+
     static func matches(referenceID: String, applicationURL: URL) -> Bool {
         let applicationURL = applicationURL.standardizedFileURL
         let stableID = stableID(from: referenceID)

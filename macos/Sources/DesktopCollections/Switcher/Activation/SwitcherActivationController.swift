@@ -29,9 +29,7 @@ final class SwitcherActivationController {
         app.switcherCoordinator.searchController.resetSwitcherSearch()
 
         let appliedCachedSnapshot = app.switcherCoordinator.prepareRows()
-        guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
-                !app.switcherCoordinator.everywhereItems.isEmpty ||
-                !app.switcherCoordinator.searchOnlyItems.isEmpty else {
+        guard app.switcherCoordinator.hasItems else {
             app.switcherCoordinator.previousApplication = nil
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
             return
@@ -243,7 +241,7 @@ final class SwitcherActivationController {
         if !isAlreadySelected {
             try? app.settingsService.selectConfiguration(id: configuration.id)
             app.saveSettings()
-            app.collectionsController.refreshAll()
+            app.settingsWindowCoordinator.refreshIfVisible()
         }
 
         app.collectionActionsController.apply(configuration: configuration)
@@ -464,7 +462,7 @@ final class SwitcherActivationController {
         }
         try? app.settingsService.selectConfiguration(id: originID)
         app.saveSettings()
-        app.collectionsController.refreshAll()
+        app.settingsWindowCoordinator.refreshIfVisible()
         app.collectionActionsController.apply(configuration: originConfiguration)
     }
 

@@ -1,5 +1,5 @@
 import AppKit
-import Foundation
+import SwiftUI
 
 final class SwitcherIconSizeRangeSlider: NSControl {
     enum Handle {
@@ -13,7 +13,7 @@ final class SwitcherIconSizeRangeSlider: NSControl {
     private var activeHandle: Handle = .minimum
 
     override var acceptsFirstResponder: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: 620, height: 30) }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 30) }
 
     init(purpose: SwitcherIconSizingPurpose, range: SwitcherIconSizeRange) {
         self.purpose = purpose
@@ -182,125 +182,20 @@ final class SwitcherIconSizeRangeSlider: NSControl {
     }
 }
 
-/// A switch with a range for each of the two ways to change the icon sizes, and a preview.
-final class SwitcherIconSizingSettingsView: NSStackView {
-    var onUsageRangeChanged: ((SwitcherIconSizeRange, Bool) -> Void)?
-    var onFitToSpaceRangeChanged: ((SwitcherIconSizeRange, Bool) -> Void)?
-    /// Tells the sizes on a display. The view asks again whenever they can have changed.
-    var sizes: ((NSScreen?) -> SwitcherIconSizePreview)? {
-        didSet { refreshPreview() }
+/// The slider for a page made with SwiftUI.
+struct SwitcherIconSizeRangeControl: NSViewRepresentable {
+    let purpose: SwitcherIconSizingPurpose
+    let range: SwitcherIconSizeRange
+    /// The second value is false while somebody still drags the slider.
+    let change: (SwitcherIconSizeRange, Bool) -> Void
+
+    func makeNSView(context: Context) -> SwitcherIconSizeRangeSlider {
+        SwitcherIconSizeRangeSlider(purpose: purpose, range: range)
     }
 
-    private let preview = SwitcherIconSizePreviewView()
-    private let fitToSpace: Section
-    private let usage: Section
-
-    init(
-        fitToSpaceSwitch: NSView,
-        fitToSpaceRange: SwitcherIconSizeRange,
-        usageSwitch: NSView,
-        usageRange: SwitcherIconSizeRange
-    ) {
-        fitToSpace = Section(switchRow: fitToSpaceSwitch, purpose: .fitToSpace, range: fitToSpaceRange)
-        usage = Section(switchRow: usageSwitch, purpose: .usage, range: usageRange)
-        super.init(frame: .zero)
-        orientation = .vertical
-        alignment = .leading
-        spacing = 12
-        // The preview grows with the icons, so it is below the controls that change it.
-        [fitToSpace, usage, preview].forEach(addArrangedSubview)
-
-        fitToSpace.slider.onValuesChanged = { [weak self] range, isFinal in
-            self?.onFitToSpaceRangeChanged?(range, isFinal)
-            self?.setFitToSpaceRange(range)
-        }
-        usage.slider.onValuesChanged = { [weak self] range, isFinal in
-            self?.onUsageRangeChanged?(range, isFinal)
-            self?.setUsageRange(range)
-        }
-    }
-
-    required init(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func setUsageRange(_ range: SwitcherIconSizeRange) {
-        usage.show(range)
-        refreshPreview()
-    }
-
-    func setFitToSpaceRange(_ range: SwitcherIconSizeRange) {
-        fitToSpace.show(range)
-        refreshPreview()
-    }
-
-    func setUsageControlsEnabled(_ isEnabled: Bool) {
-        usage.setRangeEnabled(isEnabled)
-        refreshPreview()
-    }
-
-    func setFitToSpaceControlsEnabled(_ isEnabled: Bool) {
-        fitToSpace.setRangeEnabled(isEnabled)
-        refreshPreview()
-    }
-
-    // The size also depends on the display and on the apps of the collection.
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
-        guard let window else {
-            return
-        }
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeScreenNotification] {
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(refreshPreview), name: name, object: window
-            )
-        }
-        refreshPreview()
-    }
-
-    @objc private func refreshPreview() {
-        if let sizes {
-            preview.show(sizes(window?.screen))
-        }
-    }
-
-    private final class Section: NSStackView {
-        let slider: SwitcherIconSizeRangeSlider
-        private let value = copyableLabel("")
-
-        init(switchRow: NSView, purpose: SwitcherIconSizingPurpose, range: SwitcherIconSizeRange) {
-            slider = SwitcherIconSizeRangeSlider(purpose: purpose, range: range)
-            super.init(frame: .zero)
-            orientation = .vertical
-            alignment = .leading
-            spacing = 2
-            value.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            value.textColor = .secondaryLabelColor
-            let header = horizontalRow()
-            [switchRow, NSView(), value].forEach(header.addArrangedSubview)
-            header.widthAnchor.constraint(equalToConstant: SwitcherIconSizePreviewView.width).isActive = true
-            slider.widthAnchor.constraint(equalToConstant: SwitcherIconSizePreviewView.width).isActive = true
-            slider.heightAnchor.constraint(equalToConstant: 30).isActive = true
-            addArrangedSubview(header)
-            addArrangedSubview(slider)
-            show(range)
-        }
-
-        required init(coder: NSCoder) {
-            fatalError("init(coder:) has not been implemented")
-        }
-
-        func show(_ range: SwitcherIconSizeRange) {
-            slider.setRange(range)
-            value.stringValue = slider.range.text
-        }
-
-        func setRangeEnabled(_ isEnabled: Bool) {
-            slider.isEnabled = isEnabled
-            slider.alphaValue = isEnabled ? 1 : 0.50
-            value.alphaValue = isEnabled ? 1 : 0.50
-            slider.needsDisplay = true
-        }
+    func updateNSView(_ slider: SwitcherIconSizeRangeSlider, context: Context) {
+        slider.onValuesChanged = change
+        slider.isEnabled = context.environment.isEnabled
+        slider.setRange(range)
     }
 }

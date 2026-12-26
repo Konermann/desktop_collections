@@ -3,6 +3,8 @@ import AppKit
 /// The running apps with a Dock icon. macOS needs more than 15 ms to check every process, so the
 /// switcher keeps the list, adds apps when they start or come to the front, and checks it in the background.
 final class RegularApplicationList {
+    /// Everything that runs. Tests and tools replace it, so that they never see the real apps.
+    var runningApplications: () -> [NSRunningApplication] = { NSWorkspace.shared.runningApplications }
     private let queue = DispatchQueue(
         label: "io.github.konermann.desktopcollections.regular-applications",
         qos: .utility
@@ -29,7 +31,7 @@ final class RegularApplicationList {
     }
 
     func current() -> [NSRunningApplication] {
-        let current = applications?.filter(Self.belongsInSwitcher) ?? Self.read()
+        let current = (applications ?? runningApplications()).filter(Self.belongsInSwitcher)
         applications = current
         return current
     }
@@ -38,15 +40,15 @@ final class RegularApplicationList {
     @discardableResult
     func refresh() -> Bool {
         let known = Set(current())
-        let found = Self.read()
+        let found = runningApplications().filter(Self.belongsInSwitcher)
         applications = found
         return !known.isSuperset(of: found)
     }
 
     /// Finds apps that got a Dock icon without starting or coming to the front.
     func checkInBackground() {
-        queue.async { [weak self] in
-            let found = Self.read()
+        queue.async { [weak self, runningApplications] in
+            let found = runningApplications().filter(Self.belongsInSwitcher)
             DispatchQueue.main.async {
                 found.forEach { self?.add($0) }
             }
@@ -58,10 +60,6 @@ final class RegularApplicationList {
             return
         }
         self.applications = applications + [application]
-    }
-
-    private static func read() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter(belongsInSwitcher)
     }
 
     private static func belongsInSwitcher(_ application: NSRunningApplication) -> Bool {

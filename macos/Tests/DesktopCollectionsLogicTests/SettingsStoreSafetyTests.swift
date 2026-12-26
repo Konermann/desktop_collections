@@ -222,9 +222,13 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
 
     let previousBrowser = LinkBrowserReference(id: "org.mozilla.firefox", name: "Firefox", bundlePath: nil)
     settings.linkRoutingFallbackBrowser = previousBrowser
+    for scheme in CodeEditorURLScheme.supportedSchemes {
+        settings.setPreviousEditor(RoutedApplicationReference(id: scheme, name: scheme, bundlePath: nil), for: scheme)
+    }
     settings.switcherUsageTrackingEnabled = true
     let factorySettings = SettingsReset.factorySettings(displays: [display("m1")], replacing: settings)
     try expect(factorySettings.linkRoutingFallbackBrowser == previousBrowser, "factory reset should keep the way back to the previous browser")
+    try expect(factorySettings.previousEditors == settings.previousEditors, "factory reset should keep the way back to the previous editors")
     try expect(factorySettings.switcherUsageTrackingEnabled == false, "factory reset should not count anything before asking again")
     try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
     try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")

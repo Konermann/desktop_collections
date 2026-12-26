@@ -6,7 +6,7 @@ final class DemoSwitcher {
     private let itemsByName: [String: SwitcherItem]
 
     init(visibleFrame: NSRect) throws {
-        try Self.writeUsageCounts()
+        try Self.writeUsageCounts(identifiedBy: \.name)
         app = AppCoordinator()
         var items: [String: SwitcherItem] = [:]
         for (index, demoApp) in DemoStory.apps.enumerated() {
@@ -86,32 +86,11 @@ final class DemoSwitcher {
     /// is added by the scene.
     func contentImage(scale: CGFloat) -> CGImage {
         let renderer = app.switcherCoordinator.renderer
-        let layers: [NSView] = [renderer.connectionView, renderer.rowsCanvas, renderer.titleOverlayView].compactMap { $0 }
-        guard layers.count == 3 else {
+        guard let appearance = NSAppearance(named: .darkAqua),
+              let image = renderer.contentImage(scale: scale, appearance: appearance) else {
             fatalError("The switcher panel was not built.")
         }
-        let size = panelSize
-        guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(size.width * scale),
-            pixelsHigh: Int(size.height * scale),
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else {
-            fatalError("Could not create a \(size) bitmap.")
-        }
-        bitmap.size = size
-        for layer in layers {
-            // Vibrant text only looks right when the window server blends it with the backdrop.
-            layer.appearance = NSAppearance(named: .darkAqua)
-            layer.cacheDisplay(in: layer.bounds, to: bitmap)
-        }
-        return bitmap.cgImage!
+        return image
     }
 
     /// Frame of a tile inside the panel, with the origin at the top left.
@@ -140,12 +119,7 @@ final class DemoSwitcher {
     private static func makeSettings() -> AppSettings {
         var settings = AppSettings(
             selectedConfigurationID: DemoStory.Collection.work.id,
-            configurations: DemoStory.Collection.allCases.map {
-                DesktopConfiguration(id: $0.id, name: $0.title, assignments: [
-                    DemoStory.Display.laptop.rawValue: $0.laptopDesktop,
-                    DemoStory.Display.monitor.rawValue: $0.monitorDesktop
-                ])
-            }
+            configurations: DemoStory.Collection.allCases.map(\.configuration)
         )
         settings.switcherEverywhereAppsDisplayMode = .separateTopRow
         settings.switcherWindowPerCollectionApps = DemoStory.apps
@@ -230,10 +204,10 @@ final class DemoSwitcher {
     }
 
     /// Usage statistics decide the icon sizes, so the demo needs a file with invented counts.
-    private static func writeUsageCounts() throws {
+    static func writeUsageCounts(identifiedBy identifier: (DemoStory.App) -> String) throws {
         var archive = UsageStatisticsArchive()
         for demoApp in DemoStory.apps {
-            guard let fingerprint = UsageAppKey.fingerprint(for: demoApp.name) else {
+            guard let fingerprint = UsageAppKey.fingerprint(for: identifier(demoApp)) else {
                 continue
             }
             for _ in 0..<demoApp.uses {

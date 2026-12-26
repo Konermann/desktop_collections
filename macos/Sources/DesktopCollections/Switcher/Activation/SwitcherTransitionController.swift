@@ -311,7 +311,7 @@ final class SwitcherTransitionController {
         do {
             try app.settingsService.selectConfiguration(id: configuration.id)
             app.saveSettings()
-            app.collectionsController.refreshAll()
+            app.settingsWindowCoordinator.refreshIfVisible()
         } catch {
             app.setStatus("Could not select \(configuration.name).", isError: true)
         }

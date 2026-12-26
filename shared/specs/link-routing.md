@@ -16,7 +16,9 @@ This is decided when the link arrives. Links that arrive together therefore stay
 | Editor: `vscode`, `vscodium`, `cursor` | 1. the editor chosen for this collection<br>2. an editor assigned to this collection<br>3. an editor in Quick Access<br>4. the previous default editor |
 | App: `desktop-collections://open/<app>` | the app with this identifier on the user's list |
 
-- An editor link may go to another editor of the same family. Then only the scheme changes, for example from `vscode:` to `cursor:`.
+- The previous default editor is the one for this scheme. If there was none, it is one of the other two schemes.
+- Links to a file, a setting or a folder on a server mean the same in every editor. If the target uses another scheme, only the scheme changes, for example from `vscode:` to `cursor:`.
+- All other editor links are made for one editor, for example the end of a sign-in. Editors with the scheme of the link come first then, in the same order and also if they are only installed. Without one, the scheme changes as well.
 - An app link can name a collection (`collection=<identifier>`) and an address that the app should open (`url=<encoded address>`).
 - Web pages on this computer come along with web links. An app that only opened such pages, for example an editor, keeps them.
 

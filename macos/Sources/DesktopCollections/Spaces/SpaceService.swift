@@ -13,7 +13,12 @@ final class SpaceService {
         displays = NSScreen.screens.enumerated().map { index, screen in
             let fallbackName = "Display \(index + 1)"
             let name = screen.localizedName.isEmpty ? fallbackName : screen.localizedName
-            return DisplayInfo(id: Self.displayID(for: screen, fallbackIndex: index), name: name, frame: screen.frame)
+            return DisplayInfo(
+                id: Self.displayID(for: screen, fallbackIndex: index),
+                name: name,
+                frame: screen.frame,
+                isBuiltIn: Self.screenCGDisplayID(screen).map { CGDisplayIsBuiltin($0) != 0 } ?? false
+            )
         }
     }
 

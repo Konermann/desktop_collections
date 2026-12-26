@@ -49,7 +49,51 @@ func expectThrows<Failure: Error & Equatable>(
 }
 
 /// Lives as long as the tests, like the real one, because its parts refer to it without keeping it alive.
-let testApp = AppCoordinator()
+let testApp: AppCoordinator = {
+    let app = AppCoordinator()
+    app.switcherCoordinator.discoveryController.regularApplications.runningApplications = { runningTestApps }
+    app.switcherCoordinator.appIdentityCacheController.applicationFolders = []
+    return app
+}()
+
+/// What runs in the tests, instead of the apps on this Mac.
+var runningTestApps: [NSRunningApplication] = []
+
+/// Stands in for a running app.
+final class TestApplication: NSRunningApplication, @unchecked Sendable {
+    private let path: String
+    private let testProcessIdentifier: pid_t
+
+    init(path: String, processIdentifier: pid_t) {
+        self.path = path
+        testProcessIdentifier = processIdentifier
+        super.init()
+    }
+
+    override var processIdentifier: pid_t { testProcessIdentifier }
+    override var bundleURL: URL? { URL(fileURLWithPath: path) }
+    override var bundleIdentifier: String? { nil }
+    override var executableURL: URL? { nil }
+    override var localizedName: String? { nil }
+    override var isTerminated: Bool { false }
+    override var activationPolicy: NSApplication.ActivationPolicy { .regular }
+}
+
+/// Writes the part of an app that says who it is and which links it opens.
+func makeApplicationBundle(_ name: String, identifier: String, schemes: [String], in folder: URL) throws -> URL {
+    let bundle = folder.appendingPathComponent("\(name).app", isDirectory: true)
+    let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
+    try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+    let info: [String: Any] = [
+        "CFBundleIdentifier": identifier,
+        "CFBundleName": name,
+        "CFBundlePackageType": "APPL",
+        "CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]
+    ]
+    try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        .write(to: contents.appendingPathComponent("Info.plist"))
+    return bundle
+}
 
 func display(_ id: String, name: String = "Display") -> DisplayInfo {
     DisplayInfo(id: id, name: name, frame: .zero)

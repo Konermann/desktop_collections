@@ -28,16 +28,20 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | `App` | Start, menu bar item, quitting | `AppCoordinator` |
 | `Collections` | Settings page, adding and switching collections | `CollectionActionsController` |
 | `Switcher` | Everything around Option+Tab, one folder per step in the picture above | `SwitcherCoordinator` |
-| `Switcher/Assignment` | Settings page that decides where apps appear | `SwitcherAssignmentRowsController` |
+| `Switcher/Settings` | Switcher page with its small switcher, which the real code draws | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
 | `Spaces` | Reading and switching the desktops of macOS | `SpaceService`, `SpaceSwitcher` |
 | `Links` | Checking links, finding the visible collection and handing links to an app | `IncomingURLCoordinator`, `IncomingLinkPolicy` |
-| `Settings` | Settings file, settings window, shortcuts page | `SettingsService` |
+| `Onboarding` | Welcome window | `OnboardingCoordinator` |
+| `Settings` | Settings file, settings window, General and Shortcuts page | `SettingsService`, `SettingsWindowCoordinator` |
+| `Settings/Apps` | Apps with their options, used by several pages | `AppSettingsController` |
 | `Statistics` | Counting opened apps | `UsageStatisticsController` |
-| `System` | Shortcuts, login item, General page, session changes | `HotKeyCoordinator`, `SystemController` |
+| `System` | Shortcuts, login item, resets, session changes | `HotKeyCoordinator`, `SystemController` |
 | `Updates` | Optional updates | `UpdateController` |
-| `Shared` | Models, file access, log, views | `Models.swift` |
+| `Shared` | Models, file access, log, parts of the settings pages | `Models.swift`, `UI/SettingsViews.swift` |
 
 `SettingsService` holds the only copy of the settings. Change them there and call `saveSettings()`.
+
+A settings page is a SwiftUI view with a model. The model turns the settings into a plain `State` when the page opens or something changes, and hands clicks to the controller that owns the setting. The view contains no rules.
 
 Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* only calculates, so tests can check it without a screen. A *Controller* or *Service* talks to macOS or changes something.
 

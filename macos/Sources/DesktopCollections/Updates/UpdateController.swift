@@ -1,28 +1,25 @@
 import AppKit
 
 /// Keeps the app up to date if the user turned that on. Without it, only "Check Now" uses the network.
-final class UpdateController: NSObject, NSMenuItemValidation {
+final class UpdateController: NSObject, NSMenuItemValidation, ObservableObject {
     static let restartArgument = "--updated-from"
 
     private unowned let app: AppCoordinator
     private let installer = UpdateInstaller(bundle: Bundle.main.bundleURL)
     private let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     private var timer: Timer?
-    private var isBusy = false
+    @Published private(set) var isBusy = false
+    @Published private(set) var isAutomatic = false
+    /// The own version, or what the last check found.
+    @Published private(set) var result = ""
     private var availableUpdate: AvailableUpdate?
     /// Downloaded and checked. Gets installed as soon as nobody uses the computer.
     private var readyUpdate: (version: AppVersion, app: URL)?
     private var menuItem: NSMenuItem?
-    private var automaticSwitch: NSSwitch?
-    private var checkButton: NSButton?
-    private var resultLabel: NSTextField?
 
     init(app: AppCoordinator) {
         self.app = app
-    }
-
-    private var isAutomatic: Bool {
-        app.settings.automaticUpdatesEnabled == true
+        result = "Version \(currentVersion)"
     }
 
     func start() {
@@ -35,7 +32,7 @@ final class UpdateController: NSObject, NSMenuItemValidation {
 
     /// Checks two minutes after the start, when a login has settled, and then once a day.
     func applySetting() {
-        automaticSwitch?.state = isAutomatic ? .on : .off
+        isAutomatic = app.settings.automaticUpdatesEnabled == true
         guard isAutomatic else {
             timer?.invalidate()
             timer = nil
@@ -56,56 +53,28 @@ final class UpdateController: NSObject, NSMenuItemValidation {
         self.timer = timer
     }
 
-    func addSettings(to stack: NSStackView) {
-        let automaticSwitch = settingsSwitch(target: self, action: #selector(toggleAutomaticUpdates(_:)))
-        self.automaticSwitch = automaticSwitch
-        stack.addArrangedSubview(switchRow(
-            "Install Updates Automatically",
-            switchControl: automaticSwitch,
-            toolTip: "Off by default. Looks for a new version once a day, checks its signature, and restarts while you are away."
-        ))
-
-        let button = DesktopCollectionsButton(title: "Check Now", target: self, action: #selector(checkNow(_:)))
-        button.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
-        button.imagePosition = .imageLeading
-        button.bezelStyle = .rounded
-        checkButton = button
-        let label = copyableLabel("Version \(currentVersion)")
-        label.textColor = .secondaryLabelColor
-        resultLabel = label
-        let row = horizontalRow()
-        row.addArrangedSubview(button)
-        row.addArrangedSubview(label)
-        stack.addArrangedSubview(row)
-        applySetting()
-    }
-
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         !isBusy
     }
 
-    @objc private func toggleAutomaticUpdates(_ sender: NSSwitch) {
-        app.settings.automaticUpdatesEnabled = sender.state == .on ? true : nil
+    func setAutomatic(_ isOn: Bool) {
+        app.settings.automaticUpdatesEnabled = isOn ? true : nil
         app.saveSettings()
         applySetting()
-        guard isAutomatic else {
-            app.setStatus("Automatic updates are off.")
-            return
-        }
-        if let obstacle = installer.obstacle {
+        if isAutomatic, let obstacle = installer.obstacle {
             app.setStatus("New versions will be announced in the menu, but not installed. \(obstacle)")
         } else {
-            app.setStatus("Automatic updates are on.")
+            app.logChange("Automatic updates: \(isAutomatic ? "on" : "off").")
         }
     }
 
-    @objc private func checkNow(_ sender: Any?) {
+    func checkNow() {
         run(showing: "Checking...") { [self] in
             guard let update = try await newestUpdate() else {
-                resultLabel?.stringValue = "Version \(currentVersion) is the newest."
+                result = "Version \(currentVersion) is the newest."
                 return
             }
-            resultLabel?.stringValue = "Version \(update.version) is available."
+            result = "Version \(update.version) is available."
             announce(update)
             // Not in here, because shortcuts and links would have to wait for the answer.
             perform(#selector(showAvailableUpdate(_:)), with: nil, afterDelay: 0)
@@ -228,9 +197,8 @@ final class UpdateController: NSObject, NSMenuItemValidation {
             return
         }
         isBusy = true
-        checkButton?.isEnabled = false
         if let message {
-            resultLabel?.stringValue = message
+            result = message
         }
         Task { @MainActor in
             do {
@@ -238,12 +206,11 @@ final class UpdateController: NSObject, NSMenuItemValidation {
             } catch {
                 desktopCollectionsDebugLog("update failed error=\(error.localizedDescription)", category: "Updates")
                 if message != nil {
-                    resultLabel?.stringValue = "Version \(currentVersion)"
+                    result = "Version \(currentVersion)"
                     app.setStatus("Update failed: \(error.localizedDescription)", isError: true)
                 }
             }
             isBusy = false
-            checkButton?.isEnabled = true
         }
     }
 }

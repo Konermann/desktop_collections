@@ -249,9 +249,10 @@ func testSettingsServiceCollectionMutations() throws {
         ]
     )
 
-    let added = service.addConfiguration(displays: displays, selectedConfiguration: service.current.configurations[0])
-    try expect(service.current.configurations.count == 2, "add should append a collection")
-    try expect(service.current.selectedConfigurationID == added.id, "added collection should become selected")
+    let first = service.current.configurations[0]
+    let added = service.addConfiguration(displays: displays, template: first)
+    try expect(service.current.configurations.map(\.id) == [first.id, added.id], "add should append a collection")
+    try expect(service.current.selectedConfigurationID == first.id, "adding a collection must not switch to it")
 
     service.setAutomaticSpaceManagementEnabled(true)
     try expect(service.current.automaticallyManageSpacesForCollections == true, "automatic Space management should persist through SettingsService")
@@ -263,6 +264,7 @@ func testSettingsServiceCollectionMutations() throws {
     let moved = try service.moveConfiguration(from: 1, to: 0)
     try expect(moved.name == "Work", "move should return the moved collection")
     try expect(service.current.configurations[0].name == "Work", "move should reorder collections")
+    try expect(service.current.selectedConfigurationID == first.id, "changing the order must not switch to another collection")
 
     try service.updateDesktopAssignment(configurationIndex: 0, displayID: "m1", desktopNumber: 9)
     try expect(service.current.configurations[0].assignments["m1"] == 9, "desktop assignment should update through the service")
@@ -412,28 +414,32 @@ func testSettingsQuickAccessAndCollectionAssignmentsCoexist() throws {
     )
 
     let app = known("code", "Code")
-    let didAddNormal = try service.addSwitcherApplication(
-        app,
-        toCollectionKey: firstID.uuidString,
-        globalCollectionKeys: ["__every__", "__search__"]
-    )
-    let didAddEverywhere = try service.addSwitcherApplication(
-        app,
-        toCollectionKey: "__every__",
-        globalCollectionKeys: ["__every__", "__search__"]
-    )
-    let didAddSearchOnly = try service.addSwitcherApplication(
-        app,
-        toCollectionKey: "__search__",
-        globalCollectionKeys: ["__every__", "__search__"]
-    )
-    try expect(didAddNormal, "app should be added to a normal collection")
-    try expect(didAddEverywhere, "app should also be added to quick access")
-    try expect(didAddSearchOnly, "app should also be added to Search Only")
+    let searchOnly = AppCoordinator.switcherSearchOnlyKey
+    let quickAccess = AppCoordinator.switcherQuickAccessKey
+    let places = { Set((service.current.switcherCollectionApps ?? [:]).filter { $0.value == [app] }.keys) }
+    service.setSwitcherApplication(app, inCollectionKey: firstID.uuidString, isOn: true)
+    service.setSwitcherApplication(app, inCollectionKey: quickAccess, isOn: true)
+    service.setSwitcherApplication(app, inCollectionKey: quickAccess, isOn: true)
+    try expect(places() == [firstID.uuidString, quickAccess], "an app can be in a collection and in Quick Access, but only once")
 
-    try expect(service.current.switcherCollectionApps?[firstID.uuidString] == [app], "quick access should preserve the normal collection assignment")
-    try expect(service.current.switcherCollectionApps?["__every__"] == [app], "quick access should store its own membership")
-    try expect(service.current.switcherCollectionApps?["__search__"] == [app], "Search Only should store its own membership")
+    service.setSwitcherApplication(app, inCollectionKey: searchOnly, isOn: true)
+    try expect(places() == [searchOnly], "an app that only shows up in the search has no other place")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: true)
+    try expect(places() == [secondID.uuidString], "another place should end \"Only in search\"")
+
+    service.setSwitcherApplication(app, inCollectionKey: UUID().uuidString, isOn: true)
+    try expect(places() == [secondID.uuidString], "a collection that is gone must not come back")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: false)
+    try expect(service.current.switcherCollectionApps == nil, "no empty list should stay in the file")
+
+    service.setSwitcherApplication(app, inCollectionKey: firstID.uuidString, isOn: true)
+    service.setSwitcherApplicationHidden(app, isHidden: true)
+    try expect(places() == [firstID.uuidString], "a hidden app keeps its places for later")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: false)
+    try expect(service.current.switcherBlocklist?.map(\.id) == ["code"], "taking an app out does not show it")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: true)
+    try expect(service.current.switcherBlocklist == nil, "a new place shows a hidden app again")
+    try expect(places() == [firstID.uuidString, secondID.uuidString], "its old places come back")
 }
 
 func testSettingsAllDesktopsPolicyCanBeToggled() throws {

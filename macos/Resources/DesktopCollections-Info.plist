@@ -41,7 +41,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>VS Code URL</string>
+			<string>Editor URL</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>vscode</string>
@@ -73,6 +73,19 @@
 			<array>
 				<string>public.html</string>
 				<string>public.xhtml</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.konermann.desktopcollections.collection</string>
+			<key>UTTypeDescription</key>
+			<string>Collection of Desktop Collections</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
 			</array>
 		</dict>
 	</array>

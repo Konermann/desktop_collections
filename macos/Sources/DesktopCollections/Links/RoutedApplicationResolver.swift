@@ -9,7 +9,7 @@ struct RoutedApplicationResolution {
     var isBrowser: Bool = false
 
     var key: String {
-        launchURL.standardizedFileURL.path.lowercased()
+        RoutedApplicationPathPolicy.key(for: launchURL)
     }
 }
 

@@ -20,7 +20,26 @@ A collection has one desktop on every display. With three collections and two di
 | Study | Desktop 2 | Desktop 5 |
 | Personal | Desktop 3 | Desktop 6 |
 
-On the **Collections** page you add, rename and reorder collections and choose their desktops. The app adds and removes desktops in Mission Control so that each collection has its own. You can turn this off under General.
+The app adds and removes desktops in Mission Control so that each collection has its own. You can turn this off under General.
+
+The **Collections** page shows a card for each collection. Click it to see its desktops, its apps, and the browser and editor for its links. **+** adds a collection, and the menu **⋯** of a card renames, moves or removes it. Click a display to choose another desktop on it.
+
+<p align="center"><img src="../../docs/images/settings-collections.jpg" width="640" alt="The Collections page with Work, Study and Personal. Below them the two displays and the apps of Work, with the options of VS Code."></p>
+
+**Add** puts apps into the collection. Click an app to decide where it appears:
+
+- **A collection:** the app is shown there. Apps without a collection appear in the first one while they run.
+- **Quick Access:** the app is always at hand, in every collection.
+- **Only in search:** the app shows up when you type its name, or where it has a window.
+
+Two options are about its windows:
+
+- **Own window in each collection:** for a browser or the Finder. If a collection has no window yet, the app opens one.
+- **On all desktops:** its windows never count as misplaced.
+
+*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps.
+
+Copies of an app, for example made with [Parall](https://parall.app), are separate apps, even if they have the same name. Rename them here to tell them apart.
 
 | Shortcut | What it does |
 | --- | --- |
@@ -30,7 +49,7 @@ On the **Collections** page you add, rename and reorder collections and choose t
 | Control+Option+Up | Open or close the settings |
 | Option+Tab | Open the switcher |
 
-You can change or turn off all shortcuts except the numbers on the **Shortcuts** page.
+You can change or remove all of them except the numbers on the **Shortcuts** page: click the keys and press the new ones.
 
 ## Switcher
 
@@ -53,23 +72,16 @@ The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the
 | Green | The window is here, but the app belongs to another collection. |
 | Blue | A Quick Access app that is running. |
 
-On the **App Switcher** page you decide where each app appears:
+The **Switcher** page changes how it looks and what it finds. The small switcher at the top has your own apps and shows what an option does when the pointer is on it.
 
-- **A collection:** the app is shown there. New apps start in the first collection.
-- **Quick Access:** the app is always shown at the top.
-- **Search Only:** the app appears only when you search for it.
-- **Window per Collection:** a browser or the Finder gets a separate window in each collection. If one is missing, the app opens it.
-- **All Desktops:** the app is on every desktop, so it never counts as misplaced.
-- **Hidden:** the app is never shown.
-
-Copies of an app made with Parall are treated as separate apps.
+<p align="center"><img src="../../docs/images/settings-switcher.jpg" width="640" alt="The Switcher page. A small switcher with the apps of Work at the top, below it three ways to show Quick Access."></p>
 
 ## Links
 
 The **Links** page has three independent parts:
 
-- **Web links** and web pages on your Mac open in the browser of the collection you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
-- **VS Code links** (`vscode://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
+- **Web links** and web pages on your Mac open in the browser of the collection that you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
+- **Editor links** (`vscode://`, `vscodium://` and `cursor://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
 - **Links to apps** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
 
   ```text
@@ -78,9 +90,9 @@ The **Links** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-One browser is enough for all collections: set it to **Window per Collection** (see above), and links open in the window of this collection.
+You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them: turn on **Own window in each collection**, and links open in the window of this collection.
 
-Links are checked before they are passed on, and they can never run commands. With *Check Links to Editors and Apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
+Links are checked before they are passed on, and they can never run commands. With *Check links to editors and apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
 ## Activity
 
@@ -88,7 +100,7 @@ Counts how often Desktop Collections opened each app, and uses the counts to siz
 
 ## Updates
 
-Off by default. With **General > Install Updates Automatically**, the app looks for a new version on GitHub once a day, checks that it was signed by the same author and installs it while you are away. **Check Now** looks once.
+Off by default. With **General > Install updates automatically**, the app looks for a new version on GitHub once a day, checks that it was signed by the same author and installs it while you are away. **Check Now** looks once.
 
 If you installed with Homebrew, the app only tells you about new versions. Update with `brew upgrade --cask desktop-collections`.
 
@@ -103,7 +115,7 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 
 ## Remove the app
 
-1. Turn off web and VS Code links, so that your browser and editor are the default again.
+1. Turn off web links and editor links on the **Links** page, so that your browser and editor are the default again.
 2. Quit the app and move it to the Trash, or run `brew uninstall --cask desktop-collections`.
 3. Remove its entry in System Settings > Privacy & Security > Accessibility. If you like, delete the folders above.
 
@@ -113,10 +125,10 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 | --- | --- |
 | Shortcuts do nothing | Check the Accessibility permission. If it is on, turn it off and on again. |
 | Some displays do not switch | Check the *Switch to Desktop* shortcuts from the setup. Every desktop needs one. |
-| The wrong desktop appears | Press Control+Option+Down. If it stays wrong, choose *Match Desktops* (three rectangles) on the Collections page. |
-| A display was added or removed | Choose *Refresh Displays* (round arrow) on the Collections page. |
-| A link opens in the wrong app | Look at the Links page. It says whether the app opens these links, and you choose the browser or editor for each collection there. |
-| Anything else | Diagnostics > Copy Log. It can contain app and collection names, so read it before you share it. |
+| The wrong desktop appears | Press Control+Option+Down. If it stays wrong, choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. |
+| A display was added or removed | Choose *Refresh Displays* in the same menu. |
+| A link opens in the wrong app | The Links page says whether the app opens these links. The Collections page has the browser and the editor of each collection. |
+| Anything else | Copy the log on the **Diagnostics** page. It can contain app and collection names, so read it before you share it. |
 
 ## Limits
 

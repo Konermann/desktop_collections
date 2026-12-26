@@ -17,6 +17,14 @@ private struct LinkFixture: Decodable {
         var expectedScheme: String?
     }
 
+    struct EditorTargetCase: Decodable {
+        var name: String
+        var url: String
+        var collectionEditor: Set<String>
+        var otherEditor: Set<String>
+        var expected: String
+    }
+
     struct AppLinkCase: Decodable {
         var name: String
         var routeId: String
@@ -28,6 +36,7 @@ private struct LinkFixture: Decodable {
 
     var webCases: [WebCase]
     var editorCases: [EditorCase]
+    var editorTargetCases: [EditorTargetCase]
     var appLinkCases: [AppLinkCase]
 }
 
@@ -60,6 +69,20 @@ private func succeeds(_ body: () throws -> Void) -> Bool {
     }
 }
 
+private func editorCandidate(
+    _ name: String,
+    schemes: Set<String>,
+    source: CodeEditorCandidateSource
+) -> CodeEditorRoutingCandidate {
+    CodeEditorRoutingCandidate(
+        reference: RoutedApplicationReference(id: name, name: name, bundlePath: nil),
+        schemes: schemes,
+        source: source,
+        hasCollectionWindow: false,
+        isRunning: false
+    )
+}
+
 func testSharedLinkFixtures() throws {
     let cases = try fixture("link-routing-cases.json", as: LinkFixture.self)
     for item in cases.webCases {
@@ -73,9 +96,19 @@ func testSharedLinkFixtures() throws {
         }
         try expect(isValid == item.expectValid, item.name)
         if let scheme = item.expectedScheme {
-            let rewritten = CodeEditorURLScheme.deliveryURL(for: url, targetScheme: scheme)
+            let rewritten = CodeEditorURLScheme.deliveryURL(for: url, editorSchemes: [scheme])
             try expect(rewritten?.scheme == scheme, item.name)
         }
+    }
+    for item in cases.editorTargetCases {
+        let url = try require(URL(string: item.url), "\(item.name) should be a URL")
+        let candidates = [
+            editorCandidate("Other", schemes: item.otherEditor, source: .fallback),
+            editorCandidate("Editor", schemes: item.collectionEditor, source: .assignedCollection)
+        ]
+        let editor = try require(CodeEditorRoutingPolicy.preferredCandidate(from: candidates, for: url), item.name)
+        let address = CodeEditorURLScheme.deliveryURL(for: url, editorSchemes: editor.schemes)?.absoluteString
+        try expect(address == item.expected, "\(item.name): got \(address ?? "nothing")")
     }
     for item in cases.appLinkCases {
         let url = try require(URL(string: "desktop-collections://open/\(item.routeId)\(item.query)"), item.name)

@@ -20,7 +20,7 @@ enum SwitcherUnexpectedPlacementFormatter {
             return SwitcherAppPlacementStatus(
                 isMisplaced: false,
                 note: baseStatus.note,
-                detail: "\(item.name) is available from Search Only. \(baseStatus.detail)"
+                detail: "\(item.name) is only in search. \(baseStatus.detail)"
             )
         }
         guard item.collectionRole == .unexpectedlyPresent else {

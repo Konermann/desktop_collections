@@ -165,7 +165,7 @@ func testCodeEditorURLSchemeRouting() throws {
         "expected incoming VS Code URL"
     )
     let cursorURL = try require(
-        CodeEditorURLScheme.deliveryURL(for: incoming, targetScheme: "cursor"),
+        CodeEditorURLScheme.deliveryURL(for: incoming, editorSchemes: ["cursor", "https"]),
         "expected Cursor delivery URL"
     )
     try expect(
@@ -176,6 +176,7 @@ func testCodeEditorURLSchemeRouting() throws {
 }
 
 func testCodeEditorRoutingCandidatePriority() throws {
+    let link = try require(URL(string: "vscode://file/project/Main.swift"), "expected a link")
     let fallback = codeEditorCandidate(
         id: "fallback",
         name: "Visual Studio Code",
@@ -198,7 +199,7 @@ func testCodeEditorRoutingCandidatePriority() throws {
         isRunning: false
     )
     try expect(
-        CodeEditorRoutingPolicy.preferredCandidate(from: [fallback, assigned, override]) == override,
+        CodeEditorRoutingPolicy.preferredCandidate(from: [fallback, assigned, override], for: link) == override,
         "an explicit collection override should win regardless of running state"
     )
 
@@ -210,7 +211,7 @@ func testCodeEditorRoutingCandidatePriority() throws {
         isRunning: true
     )
     try expect(
-        CodeEditorRoutingPolicy.preferredCandidate(from: [assigned, assignedRunning]) == assignedRunning,
+        CodeEditorRoutingPolicy.preferredCandidate(from: [assigned, assignedRunning], for: link) == assignedRunning,
         "a running editor should win within the same source tier"
     )
 }
@@ -229,7 +230,7 @@ func testIncomingLinkSecurityHardeningAndEditorSchemes() throws {
     try IncomingLinkPolicy.validateVSCodeURL(cursorURL, sanitizationEnabled: true)
 
     let rewritten = try require(
-        CodeEditorURLScheme.deliveryURL(for: vscodiumURL, targetScheme: "cursor"),
+        CodeEditorURLScheme.deliveryURL(for: vscodiumURL, editorSchemes: ["cursor"]),
         "expected cross-fork scheme rewrite"
     )
     try expect(
@@ -293,6 +294,7 @@ private func codeEditorCandidate(
 ) -> CodeEditorRoutingCandidate {
     CodeEditorRoutingCandidate(
         reference: RoutedApplicationReference(id: id, name: name, bundlePath: "/Applications/\(name).app"),
+        schemes: ["vscode"],
         source: source,
         hasCollectionWindow: hasCollectionWindow,
         isRunning: isRunning

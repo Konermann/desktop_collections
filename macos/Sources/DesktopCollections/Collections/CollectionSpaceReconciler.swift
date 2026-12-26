@@ -198,7 +198,7 @@ final class CollectionSpaceReconciler {
                 displays: app.spaceService.nativeSpaceOrderedDisplays()
             )
             app.saveSettings()
-            app.collectionsController.refreshAll()
+            app.settingsWindowCoordinator.refreshIfVisible()
         }
 
         app.refreshDesktopSpaceCache()

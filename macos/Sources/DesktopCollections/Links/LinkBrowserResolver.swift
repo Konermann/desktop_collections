@@ -9,7 +9,7 @@ struct LinkBrowserResolution {
     var isParallShortcut: Bool = false
 
     var key: String {
-        launchURL.standardizedFileURL.path.lowercased()
+        RoutedApplicationPathPolicy.key(for: launchURL)
     }
 
     var policyCandidate: LinkBrowserCandidate {
@@ -27,14 +27,12 @@ struct LinkBrowserResolution {
 }
 
 final class LinkBrowserResolver {
-    private static let sampleLink = URL(string: "https://desktopcollections.invalid")!
-
     private unowned let app: AppCoordinator
-    /// The browser that macOS uses for links. Tests replace it, so that they never open a real one.
-    var defaultBrowserURL: () -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: sampleLink) }
+    private let registry: LinkTypeRegistry
 
-    init(app: AppCoordinator) {
+    init(app: AppCoordinator, registry: LinkTypeRegistry) {
         self.app = app
+        self.registry = registry
     }
 
     func preferredBrowser(for configuration: DesktopConfiguration) -> LinkBrowserResolution? {
@@ -121,7 +119,7 @@ final class LinkBrowserResolver {
     }
 
     func currentSystemBrowser() -> LinkBrowserResolution? {
-        defaultBrowserURL().flatMap { resolve(reference(for: $0), source: .fallback) }
+        registry.defaultApplication("https").flatMap { resolve(reference(for: $0), source: .fallback) }
     }
 
     func reference(for applicationURL: URL) -> LinkBrowserReference {
@@ -208,7 +206,7 @@ final class LinkBrowserResolver {
     }
 
     private func installedBrowsers() -> [LinkBrowserResolution] {
-        var references = NSWorkspace.shared.urlsForApplications(toOpen: Self.sampleLink).map(reference(for:))
+        var references = registry.applications("https").map(reference(for:))
         references.append(contentsOf: app.switcherCoordinator.appIdentityCacheController.parallShortcutApps().map {
             LinkBrowserReference(id: $0.bundleID, name: $0.displayName, bundlePath: $0.bundlePath)
         })

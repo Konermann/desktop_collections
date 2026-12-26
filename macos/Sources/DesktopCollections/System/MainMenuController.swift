@@ -150,12 +150,12 @@ final class MainMenuController: NSObject {
         menu.addItem(item(
             "Copy Log",
             target: app.systemController,
-            action: #selector(SystemController.copyDebugLog(_:))
+            action: #selector(SystemController.copyLog)
         ))
         menu.addItem(item(
             "Show Log in Finder",
             target: app.systemController,
-            action: #selector(SystemController.revealDebugLog(_:))
+            action: #selector(SystemController.showLogInFinder)
         ))
         return menu
     }
@@ -166,7 +166,7 @@ final class MainMenuController: NSObject {
             return
         }
         app.showDesktopCollectionsWindow()
-        app.settingsUI.settingsWindowController.model.selectTab(tab)
+        app.settingsWindowModel.selectTab(tab)
     }
 
     private func topLevelItem(_ title: String, submenu: NSMenu) -> NSMenuItem {

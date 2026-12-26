@@ -23,6 +23,13 @@ enum DemoStory {
 
         var laptopDesktop: Int { rawValue + 1 }
         var monitorDesktop: Int { rawValue + 1 + Collection.allCases.count }
+
+        var configuration: DesktopConfiguration {
+            DesktopConfiguration(id: id, name: title, assignments: [
+                Display.laptop.rawValue: laptopDesktop,
+                Display.monitor.rawValue: monitorDesktop
+            ])
+        }
     }
 
     enum Display: String, CaseIterable {

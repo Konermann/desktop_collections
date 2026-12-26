@@ -7,14 +7,19 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Added
 
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
+- Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.
 
 ### Changed
 
-- The settings show the most important pages first and use plain words. The log is on the Diagnostics page.
+- New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
+- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it.
+- You choose the browser and the editor for links together with the apps of a collection.
+- Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
+- The welcome window shows the shortcuts and the one step that macOS leaves to you.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
 - Links that open together stay together in one browser.
 - Links and *reopen* no longer need the permission to control other apps. The app asks for it only if two copies of an app are open. If you refuse, links open in your previous browser.
-- A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing.
+- A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing, and opens in the editor that it was made for.
 
 ### Fixed
 
@@ -24,6 +29,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - An automatic update waits until all links are open.
 - Web links open while the welcome window is still open.
 - The icon preview in the settings is exactly as large as the icons in the switcher.
+- Safari and other apps that macOS keeps in another folder count as one app, also in the list of browsers.
+- Copies of an app with the same name can be told apart in the lists of browsers and editors.
 
 ## [0.2.0] - 2026-12-23
 

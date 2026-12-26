@@ -4,10 +4,11 @@
 
 - The current collection is in the middle. The others are above and below, smaller.
 - **Quick Access** is independent of collections. It is a separate row, part of every collection or hidden.
-- **Search Only** apps appear only in search results, or in the collection where they have a window.
-- **Hidden** apps appear nowhere, not even in search.
-- **Window per Collection** apps have their own window in each collection. If there is none, the app opens one.
-- **All Desktops** apps are on every desktop, so they never count as misplaced.
+- Apps that are **only in search** appear in search results, or in the collection where they have a window. They are in no other place: choosing one of the two ends the other.
+- **Hidden** apps appear nowhere, not even in search. Choosing a place for a hidden app shows it again.
+- Apps with their **own window in each collection** open one if a collection has none.
+- Apps **on all desktops** never count as misplaced.
+- Settings of older versions can have an app only in search and in a collection. It then appears in both until the user changes one of them.
 
 ## Colors
 

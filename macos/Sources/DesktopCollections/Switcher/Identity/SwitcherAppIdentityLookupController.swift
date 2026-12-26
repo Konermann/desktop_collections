@@ -283,11 +283,15 @@ final class SwitcherAppIdentityLookupController {
             return cached
         }
         let stableID = stableIDFromSwitcherRuntimeIdentifier(storedID) ?? storedID
-        let query = SwitcherIdentityQuery.storedApp(
+        var query = SwitcherIdentityQuery.storedApp(
             storedID: storedID,
             stableID: stableID,
             equivalentIdentifiers: equivalentIdentifiers ?? switcherEquivalentIdentifiers(forStoredID: storedID)
         )
+        if query.requiresExactApplicationInstance {
+            // /Applications/Safari.app is a link, and a running Safari reports where it leads.
+            query.directIdentifiers.insert(URL(fileURLWithPath: stableID).resolvingSymlinksInPath().path)
+        }
         if equivalentIdentifiers == nil {
             app.switcherCoordinator.appIdentityService.identityQueryByStoredID[storedID] = query
         }

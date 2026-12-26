@@ -88,7 +88,7 @@ final class ApplicationLinkDeliveryService {
         if app.settings.selectedConfigurationID != configuration.id {
             try? app.settingsService.selectConfiguration(id: configuration.id)
             app.saveSettings()
-            app.collectionsController.refreshAll()
+            app.settingsWindowCoordinator.refreshIfVisible()
         }
         app.collectionActionsController.apply(configuration: configuration)
         guard !app.displays.isEmpty else {

@@ -1,6 +1,6 @@
 import Foundation
 
-enum SpacesCommandReliability: String {
+enum SpacesCommandReliability: CaseIterable {
     case available
     case experimental
     case knownIssue

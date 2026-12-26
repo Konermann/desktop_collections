@@ -1,5 +1,5 @@
 #!/bin/sh
-# Redraws every README image from the current switcher code.
+# Redraws every image of the README and the user guide from the current code.
 #
 #   sh macos/scripts/generate_screenshots.sh            write docs/images
 #   sh macos/scripts/generate_screenshots.sh <folder>   write somewhere else, for example in CI

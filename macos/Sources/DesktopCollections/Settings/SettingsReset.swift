@@ -36,6 +36,7 @@ enum SettingsReset {
         // macOS may still send links here. These are the way back to the previous browser and editor.
         settings.linkRoutingFallbackBrowser = previous?.linkRoutingFallbackBrowser
         settings.codeLinkRoutingFallbackEditor = previous?.codeLinkRoutingFallbackEditor
+        settings.codeLinkRoutingPreviousEditors = previous?.codeLinkRoutingPreviousEditors
         SettingsStore.prepareLoadedSettings(&settings, displays: displays)
         return settings
     }

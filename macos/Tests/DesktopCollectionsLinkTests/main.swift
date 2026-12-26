@@ -18,6 +18,7 @@ let web = ["http", "https"]
 let workBrowser = try InstalledTestApp(name: "Work Browser", schemes: web, executable: executable, folder: folder)
 let studyBrowser = try InstalledTestApp(name: "Study Browser", schemes: web, executable: executable, folder: folder)
 let editor = try InstalledTestApp(name: "Test Editor", schemes: ["vscode"], executable: executable, folder: folder)
+let otherEditor = try InstalledTestApp(name: "Other Editor", schemes: ["cursor"], executable: executable, folder: folder)
 let secondBrowser = try InstalledTestApp(
     secondInstallationOf: workBrowser, name: "Second Browser", schemes: web, executable: executable, folder: folder
 )
@@ -32,7 +33,7 @@ let browserCopy = try InstalledTestApp(
 let editorCopy = try InstalledTestApp(
     parallCopyOf: originals[1], name: "Editor Copy", executable: executable, folder: folder
 )
-let testApps = [workBrowser, studyBrowser, editor, secondBrowser, browserCopy, editorCopy] + originals
+let testApps = [workBrowser, studyBrowser, editor, otherEditor, secondBrowser, browserCopy, editorCopy] + originals
 
 /// Two collections with their own browser. Work has the desktop that is visible now.
 func setUp() throws {
@@ -54,8 +55,24 @@ func setUp() throws {
     // Otherwise the app would try to become the editor for VS Code links.
     app.settings.codeLinkRoutingEnabled = false
     app.switcherCoordinator.appIdentityCacheController.applicationFolders = [folder]
-    app.linkRoutingController.resolver.defaultBrowserURL = { studyBrowser.appURL }
-    app.codeLinkRoutingController.resolver.defaultEditorURL = { editor.appURL }
+    app.linkRoutingController = LinkRoutingController(app: app, registry: registry(for: studyBrowser))
+    app.codeLinkRoutingController = CodeLinkRoutingController(
+        app: app,
+        applicationResolver: app.routedApplicationResolver,
+        deliveryService: app.applicationLinkDeliveryService,
+        registry: registry(for: editor)
+    )
+}
+
+/// A Mac on which one test app opens all links.
+func registry(for testApp: InstalledTestApp) -> LinkTypeRegistry {
+    LinkTypeRegistry(
+        ownApplication: Bundle.main.bundleURL,
+        defaultApplication: { _ in testApp.appURL },
+        applications: { _ in [testApp.appURL] },
+        register: { _ in },
+        setDefaultApplication: { _, _, _ in fatalError("Tests never change the app for a link.") }
+    )
 }
 
 func reference(to app: InstalledTestApp) -> RoutedApplicationReference {
@@ -158,6 +175,23 @@ let steps: [(String, () throws -> Void)] = [
     }),
     ("an editor link starts the editor of the collection", {
         try open([link("vscode://file/project/File.swift:10:2")], in: editor)
+    }),
+    ("an editor link changes its scheme for another editor", {
+        try with({ $0.configurations[0].preferredCodeEditor = reference(to: otherEditor) }) {
+            try open(
+                [link("vscode://file/project/File.swift:10:2")],
+                expecting: ["cursor://file/project/File.swift:10:2"],
+                in: otherEditor
+            )
+        }
+    }),
+    ("the end of a sign-in reaches the editor that has started it", {
+        try with({ $0.configurations[0].preferredCodeEditor = reference(to: otherEditor) }) {
+            let signIn = link("vscode://publisher.extension/signed-in?code=3")
+            try open([signIn], expecting: [], in: editor)
+            try answer("Open")
+            try expectArrival(of: [signIn.absoluteString], in: editor)
+        }
     }),
     ("a link to an editor extension asks first", {
         let signIn = link("vscode://publisher.extension/signed-in?code=1")

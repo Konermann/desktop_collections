@@ -216,7 +216,7 @@ final class CollectionWindowController {
         if app.settings.selectedConfigurationID != plan.configuration.id {
             try? app.settingsService.selectConfiguration(id: plan.configuration.id)
             app.saveSettings()
-            app.collectionsController.refreshAll()
+            app.settingsWindowCoordinator.refreshIfVisible()
         }
         if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
             app.refreshDesktopSpaceCache()

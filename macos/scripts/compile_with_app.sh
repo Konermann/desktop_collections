@@ -25,6 +25,7 @@ trap 'rm -f "$source_list"' EXIT HUP INT TERM
 } | sort | sed 's/.*/"&"/' > "$source_list"
 
 swiftc \
+  -target arm64-apple-macos13.0 \
   "$@" \
   -module-cache-path "$MODULE_CACHE_DIR" \
   -framework AppKit \

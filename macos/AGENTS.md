@@ -23,6 +23,6 @@ Swift, AppKit and SwiftUI for Apple silicon and macOS 13 or newer. There is no X
 | `./macos/build.sh` | Build `macos/build/Desktop Collections.app` |
 | `sh install.sh --from-source` | Build and install into Applications |
 | `sh macos/scripts/benchmark_switcher.sh` | Measure the switcher |
-| `sh macos/scripts/generate_screenshots.sh` | Draw the pictures in the README |
+| `sh macos/scripts/generate_screenshots.sh` | Draw the pictures in the README and the user guide |
 
 Builds need a [signing certificate](../CONTRIBUTING.md#macos). Without one, `DESKTOP_COLLECTIONS_ALLOW_ADHOC=1` builds an app that loses its permissions with every build. `DESKTOP_COLLECTIONS_BUILD_DIR` moves the build folder.

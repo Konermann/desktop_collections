@@ -119,23 +119,8 @@ final class HotKeyCoordinator {
         app.settingsService.shortcut(for: .windowSwitcher)
     }
 
+    /// Whether somebody chooses a new shortcut in the settings right now.
     var isEditingShortcut: Bool {
-        guard let firstResponder = app.window?.firstResponder else {
-            return false
-        }
-
-        let shortcutFields: [ShortcutField?] = [
-            app.settingsUI.previousShortcutField,
-            app.settingsUI.nextShortcutField,
-            app.settingsUI.showShortcutField,
-            app.settingsUI.restoreShortcutField,
-            app.settingsUI.windowSwitcherShortcutField
-        ]
-        return shortcutFields.contains { field in
-            guard let field else {
-                return false
-            }
-            return firstResponder === field || firstResponder === field.currentEditor()
-        }
+        (app.window?.firstResponder as? ShortcutRecorderView)?.isRecording == true
     }
 }

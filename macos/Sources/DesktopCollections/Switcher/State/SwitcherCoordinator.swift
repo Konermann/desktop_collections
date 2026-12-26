@@ -30,7 +30,6 @@ final class SwitcherCoordinator {
     var searchQuery = ""
     var shouldDeferMissingPlacementStatus = false
     var appUsageOrder: [String: TimeInterval] = [:]
-    var highlightedAssignmentAppIDs: Set<String> = []
     var lastDuplicateLogSignature: String?
     var lastDuplicateLogTime: TimeInterval = 0
 
@@ -48,11 +47,7 @@ final class SwitcherCoordinator {
     lazy var discoveryDiagnosticsController = SwitcherDiscoveryDiagnosticsController(app: app)
     lazy var optionsController = SwitcherOptionsController(app: app)
     lazy var usageController = SwitcherUsageController(app: app)
-    lazy var blocklistController = SwitcherBlocklistController(app: app)
-    lazy var assignmentRowsController = SwitcherAssignmentRowsController(app: app)
     lazy var settingsAppSnapshotController = SwitcherSettingsAppSnapshotController(app: app)
-    lazy var assignmentControlsController = SwitcherAssignmentControlsController(app: app)
-    lazy var assignmentActionsController = SwitcherAssignmentActionsController(app: app)
 
     init(app: AppCoordinator) {
         self.app = app
@@ -92,5 +87,52 @@ final class SwitcherCoordinator {
         rows = model.rows
         everywhereItems = model.everywhereItems
         searchOnlyItems = model.searchOnlyItems
+    }
+
+    var hasItems: Bool {
+        rows.contains { !$0.items.isEmpty } || !everywhereItems.isEmpty || !searchOnlyItems.isEmpty
+    }
+
+    /// Everything that decides what the switcher shows, apart from the settings.
+    struct Content {
+        var rows: [SwitcherCollectionRow]
+        var everywhereItems: [SwitcherItem]
+        var searchOnlyItems: [SwitcherItem]
+        var items: [SwitcherItem]
+        var selectedCollectionIndex: Int
+        var selectedIndex: Int
+        var returnCollectionIndexBeforeEverywhere: Int?
+        var selectedIndexByCollectionID: [UUID: Int]
+        var searchQuery: String
+        var shouldDeferMissingPlacementStatus: Bool
+    }
+
+    var content: Content {
+        get {
+            Content(
+                rows: rows,
+                everywhereItems: everywhereItems,
+                searchOnlyItems: searchOnlyItems,
+                items: items,
+                selectedCollectionIndex: selectedCollectionIndex,
+                selectedIndex: selectedIndex,
+                returnCollectionIndexBeforeEverywhere: returnCollectionIndexBeforeEverywhere,
+                selectedIndexByCollectionID: selectedIndexByCollectionID,
+                searchQuery: searchQuery,
+                shouldDeferMissingPlacementStatus: shouldDeferMissingPlacementStatus
+            )
+        }
+        set {
+            rows = newValue.rows
+            everywhereItems = newValue.everywhereItems
+            searchOnlyItems = newValue.searchOnlyItems
+            items = newValue.items
+            selectedCollectionIndex = newValue.selectedCollectionIndex
+            selectedIndex = newValue.selectedIndex
+            returnCollectionIndexBeforeEverywhere = newValue.returnCollectionIndexBeforeEverywhere
+            selectedIndexByCollectionID = newValue.selectedIndexByCollectionID
+            searchQuery = newValue.searchQuery
+            shouldDeferMissingPlacementStatus = newValue.shouldDeferMissingPlacementStatus
+        }
     }
 }

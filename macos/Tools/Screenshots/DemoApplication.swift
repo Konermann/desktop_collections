@@ -19,4 +19,5 @@ final class DemoApplication: NSRunningApplication, @unchecked Sendable {
     override var executableURL: URL? { nil }
     override var localizedName: String? { demoName }
     override var isTerminated: Bool { false }
+    override var activationPolicy: NSApplication.ActivationPolicy { .regular }
 }

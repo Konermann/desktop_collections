@@ -1,7 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-// Draws the README images. Run it through macos/scripts/generate_screenshots.sh.
+// Draws the images of the README and the user guide. Run it through macos/scripts/generate_screenshots.sh.
 
 let arguments = CommandLine.arguments
 guard arguments.count == 3 else {
@@ -53,6 +53,10 @@ do {
     }
     list += "-o demo.webp\n"
     try list.write(to: frames.appendingPathComponent("frames.txt"), atomically: true, encoding: .utf8)
+
+    let settings = try SettingsScene()
+    try write(settings.image(of: .collections, openApp: "VS Code"), to: images.appendingPathComponent("settings-collections.jpg"), as: .jpeg)
+    try write(settings.image(of: .appSwitcher), to: images.appendingPathComponent("settings-switcher.jpg"), as: .jpeg)
     try? FileManager.default.removeItem(at: workspace)
 } catch {
     try? FileManager.default.removeItem(at: workspace)

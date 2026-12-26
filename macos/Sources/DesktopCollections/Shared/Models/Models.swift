@@ -125,6 +125,21 @@ struct KeyboardShortcut: Codable, Equatable {
         return parts.joined(separator: "+")
     }
 
+    /// As printed on the keyboard of a Mac. A shortcut with only one modifier also shows its name.
+    var keyCaps: [String] {
+        let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
+        let names: [(NSEvent.ModifierFlags, String, String)] = [
+            (.control, "⌃", "Control"),
+            (.option, "⌥", "Option"),
+            (.shift, "⇧", "Shift"),
+            (.command, "⌘", "Command")
+        ]
+        let used = names.filter { modifiers.contains($0.0) }
+        let caps = used.map { used.count == 1 ? "\($0.1) \($0.2)" : $0.1 }
+        let arrows = ["Left": "←", "Right": "→", "Up": "↑", "Down": "↓"]
+        return caps + [arrows[keyName] ?? keyName]
+    }
+
     var carbonModifierFlags: UInt32 {
         var flags: UInt32 = 0
         let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
@@ -309,7 +324,10 @@ struct AppSettings: Codable {
     var linkRoutingPreferredBrowserFamily: String? = nil
     var linkRoutingUseAnyAssignedBrowserFallback: Bool? = nil
     var codeLinkRoutingEnabled: Bool? = nil
+    /// The app that opened `vscode` links before this app took over.
     var codeLinkRoutingFallbackEditor: RoutedApplicationReference? = nil
+    /// The same for the other editor links, by scheme.
+    var codeLinkRoutingPreviousEditors: [String: RoutedApplicationReference]? = nil
     var appLinkTargets: [AppLinkTarget]? = nil
     var sanitizeIncomingAppLinks: Bool? = nil
     var monitorNames: [String: String]? = nil
@@ -340,23 +358,17 @@ enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .hidden:
-            return "Hide"
-        case .mergedIntoCollections:
-            return "Show in Every Collection"
-        case .separateTopRow:
-            return "Show as Own Row"
+        case .hidden: "Hidden"
+        case .mergedIntoCollections: "In every collection"
+        case .separateTopRow: "Own row"
         }
     }
 
-    var statusText: String {
+    var help: String {
         switch self {
-        case .hidden:
-            return "Quick Access is hidden."
-        case .mergedIntoCollections:
-            return "Quick Access apps are part of every collection."
-        case .separateTopRow:
-            return "Quick Access has its own row at the top."
+        case .hidden: "You find the apps of Quick Access only by searching."
+        case .mergedIntoCollections: "The apps of Quick Access are part of every collection."
+        case .separateTopRow: "Quick Access has its own row at the top."
         }
     }
 }
@@ -416,6 +428,7 @@ struct DisplayInfo {
     var id: String
     var name: String
     var frame: NSRect
+    var isBuiltIn = false
 }
 
 enum DesktopCollectionsError: LocalizedError {
