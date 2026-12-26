@@ -52,15 +52,6 @@ struct LinkBrowserCandidate: Equatable {
 }
 
 enum LinkRoutingPolicy {
-    enum OpenStrategy: Equatable {
-        case runningProcess
-        case launchApplication
-    }
-
-    static func openStrategy(hasRunningApplication: Bool) -> OpenStrategy {
-        hasRunningApplication ? .runningProcess : .launchApplication
-    }
-
     static func nextDefaultHandlerScheme(
         in schemes: [String],
         targetBundleIdentifier: String,

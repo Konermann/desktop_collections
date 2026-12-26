@@ -30,7 +30,7 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | `Switcher` | Everything around Option+Tab, one folder per step in the picture above | `SwitcherCoordinator` |
 | `Switcher/Assignment` | Settings page that decides where apps appear | `SwitcherAssignmentRowsController` |
 | `Spaces` | Reading and switching the desktops of macOS | `SpaceService`, `SpaceSwitcher` |
-| `Links` | Checking links and handing them to an app | `IncomingURLCoordinator`, `IncomingLinkPolicy` |
+| `Links` | Checking links, finding the visible collection and handing links to an app | `IncomingURLCoordinator`, `IncomingLinkPolicy` |
 | `Settings` | Settings file, settings window, shortcuts page | `SettingsService` |
 | `Statistics` | Counting opened apps | `UsageStatisticsController` |
 | `System` | Shortcuts, login item, General page, session changes | `HotKeyCoordinator`, `SystemController` |

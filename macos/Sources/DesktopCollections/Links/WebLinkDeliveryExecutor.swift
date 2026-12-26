@@ -3,11 +3,11 @@ import Foundation
 
 final class WebLinkDeliveryExecutor {
     private struct DeliveryRequest {
-        var urls: [URL]
+        var url: URL
         var browser: LinkBrowserResolution
         var configuration: DesktopConfiguration
-        var allowFallback: Bool
-        var startTime: Date
+        var allowFallback = true
+        var startTime = Date()
         var completion: () -> Void
 
         var elapsedMs: Int {
@@ -24,22 +24,12 @@ final class WebLinkDeliveryExecutor {
     }
 
     func open(
-        _ urls: [URL],
+        _ url: URL,
         with browser: LinkBrowserResolution,
         configuration: DesktopConfiguration,
-        allowFallback: Bool,
-        startTime: Date,
         completion: @escaping () -> Void
     ) {
-        let request = DeliveryRequest(
-            urls: urls,
-            browser: browser,
-            configuration: configuration,
-            allowFallback: allowFallback,
-            startTime: startTime,
-            completion: completion
-        )
-        execute(request)
+        execute(DeliveryRequest(url: url, browser: browser, configuration: configuration, completion: completion))
     }
 
     private func execute(_ request: DeliveryRequest) {
@@ -192,7 +182,7 @@ final class WebLinkDeliveryExecutor {
             application: application,
             launchURL: request.browser.launchURL,
             configuration: request.configuration,
-            urls: request.urls,
+            urls: [request.url],
             matchScope: .collectionOrVisible,
             allowWorkspaceFallback: !request.browser.isParallShortcut
         ) { [weak self, application] result in
@@ -223,7 +213,7 @@ final class WebLinkDeliveryExecutor {
                     allowColdRelaunch: true
                 )
             case let .deliveryFailed(deliveryResult):
-                self.handleDeliveryFailure(request, reason: "\(deliveryResult)")
+                self.handleDeliveryFailure(request, reason: deliveryResult.problem)
             }
         }
     }
@@ -236,7 +226,7 @@ final class WebLinkDeliveryExecutor {
         allowColdRelaunch: Bool
     ) {
         app.collectionWindowController.urlDeliveryService.deliver(
-            request.urls,
+            [request.url],
             to: application,
             appName: request.browser.reference.name,
             launchURL: request.browser.launchURL,
@@ -259,7 +249,7 @@ final class WebLinkDeliveryExecutor {
             case .processTerminated where allowColdRelaunch:
                 self.launchCold(request)
             case .processTerminated, .timedOut, .failed:
-                self.handleDeliveryFailure(request, reason: "\(result)")
+                self.handleDeliveryFailure(request, reason: result.problem)
             }
         }
     }
@@ -332,7 +322,7 @@ final class WebLinkDeliveryExecutor {
 
                 self.handleDeliveryFailure(
                     request,
-                    reason: error?.localizedDescription ?? "Unknown launch error"
+                    reason: error?.localizedDescription ?? "It could not be started."
                 )
             }
         }
@@ -341,14 +331,14 @@ final class WebLinkDeliveryExecutor {
         case let .workspaceOpenURLs(createsNewInstance):
             openConfiguration.createsNewApplicationInstance = createsNewInstance
             NSWorkspace.shared.open(
-                request.urls,
+                [request.url],
                 withApplicationAt: request.browser.launchURL,
                 configuration: openConfiguration,
                 completionHandler: handleCompletion
             )
         case let .openApplicationWithArguments(createsNewInstance):
             openConfiguration.createsNewApplicationInstance = createsNewInstance
-            openConfiguration.arguments = request.urls.map(\.absoluteString)
+            openConfiguration.arguments = [request.url.absoluteString]
             NSWorkspace.shared.openApplication(
                 at: request.browser.launchURL,
                 configuration: openConfiguration,
@@ -392,10 +382,7 @@ final class WebLinkDeliveryExecutor {
             execute(fallbackRequest)
             return
         }
-        app.setStatus(
-            "Could not open the link with \(request.browser.reference.name): \(reason)",
-            isError: true
-        )
+        app.linkAlertController.report(request.url, "\(request.browser.reference.name) did not open it. \(reason)")
         request.completion()
     }
 }

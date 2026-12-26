@@ -1,23 +1,34 @@
 # Links
 
-Desktop Collections can receive links and open them in the app that fits the current collection. The user turns on each kind separately. Turning it off gives the links back to the previous app, unless the user has chosen another one in the meantime.
+Desktop Collections can receive links and open them in the app that fits the collection the user looks at. The user turns on each kind separately. Turning it off gives the links back to the previous app, unless the user has chosen another one in the meantime.
+
+## Which collection counts
+
+The one whose desktop is visible on the display with the keyboard focus, also if the user went there without this app. If several collections share this desktop, the one chosen last wins, then the one that fits the most displays. If no collection has it, the one chosen last counts.
+
+This is decided when the link arrives. Links that arrive together therefore stay together, even if the first one leads to another desktop.
 
 ## Which app gets a link
 
 | Link | Target, in this order |
 | --- | --- |
-| Web: `http`, `https` | 1. the browser chosen for this collection<br>2. a browser of the preferred family in this collection<br>3. another browser in this collection, if allowed<br>4. the previous default browser |
+| Web: `http`, `https` and web pages on this computer (`file`) | 1. the browser chosen for this collection<br>2. a browser of the preferred family in this collection<br>3. another browser in this collection, if allowed<br>4. the previous default browser |
 | Editor: `vscode`, `vscodium`, `cursor` | 1. the editor chosen for this collection<br>2. an editor assigned to this collection<br>3. an editor in Quick Access<br>4. the previous default editor |
 | App: `desktop-collections://open/<app>` | the app with this identifier on the user's list |
 
 - An editor link may go to another editor of the same family. Then only the scheme changes, for example from `vscode:` to `cursor:`.
 - An app link can name a collection (`collection=<identifier>`) and an address that the app should open (`url=<encoded address>`).
+- Web pages on this computer come along with web links. An app that only opened such pages, for example an editor, keeps them.
+
+## No link gets lost
+
+A click that does nothing looks like a broken computer. So links wait while the app starts, while the screen is locked and while another link opens, and they open in the order in which they came. If the chosen app fails, the previous default app gets the link. If that fails too, or the link is refused, a message says why.
 
 ## What is refused
 
 A link is data. It is never run as a command and never becomes a program, an option or an environment variable.
 
-**Web links** are refused only if they contain control characters, have no host or are too long to pass on. Browsers check the rest themselves, and a refused link would look like a broken click.
+**Web links** are refused only if they contain control characters, have no host, are too long to pass on or name a page on another computer (`file://server/page.html`). Browsers check the rest themselves.
 
 **Editor and app links** are refused if
 
@@ -26,9 +37,9 @@ A link is data. It is never run as a command and never becomes a program, an opt
 - the address in `url=` is another `desktop-collections:` link,
 - the address in `url=` uses `file`, `javascript`, `data` or `blob`, whatever the app claims to support.
 
-**With sanitizing on** (the default), these are refused as well:
+**With sanitizing on** (the default), two more rules apply:
 
-- an address in `url=` whose scheme the target app has not declared,
-- editor links other than files without `..`, one setting, or a folder on a server through `ssh-remote+<server>`. This applies to all editors based on VS Code and their variants, such as `vscode-insiders`, and keeps links away from extensions, which can do anything.
+- An address in `url=` is refused if the target app has not declared its scheme.
+- Only harmless editor links open right away: a file without `..`, one setting, or a folder on a server through `ssh-remote+<server>`. All others can reach an extension, which can do anything. If the user clicked such a link, the app asks first, because sign-ins arrive this way. In `url=` it is refused. This applies to all editors based on VS Code and their variants, such as `vscode-insiders`.
 
 The [test cases](../fixtures/link-routing-cases.json) cover each rule.

@@ -32,21 +32,35 @@ final class CodeLinkRoutingController {
         isEnabled ? enableRouting() : disableRouting()
     }
 
-    func handle(_ url: URL, completion: @escaping () -> Void) {
+    func handle(_ url: URL, in configuration: DesktopConfiguration?, completion: @escaping () -> Void) {
         do {
             try IncomingLinkPolicy.validateVSCodeURL(
                 url,
                 sanitizationEnabled: app.settings.sanitizeIncomingAppLinks ?? true
             )
+        } catch IncomingLinkError.unsafeVSCodeLink {
+            // Sign-ins, installs and clones arrive this way, so refusing them would break them.
+            app.linkAlertController.ask(
+                url,
+                title: "Open this link in your editor?",
+                detail: "It asks the editor or one of its extensions to do something. Open it only if you expected it."
+            ) { [weak self] in
+                self?.route(url, in: configuration) {}
+            }
+            completion()
+            return
         } catch {
-            reject(error)
+            app.linkAlertController.report(url, error)
             completion()
             return
         }
+        route(url, in: configuration, completion: completion)
+    }
 
-        guard let configuration = selectedConfiguration,
+    private func route(_ url: URL, in configuration: DesktopConfiguration?, completion: @escaping () -> Void) {
+        guard let configuration = configuration ?? app.settings.configurations.first,
               let editor = resolver.preferredEditor(for: configuration) else {
-            app.setStatus("No VS Code application is available for the selected collection.", isError: true)
+            app.linkAlertController.report(url, "No editor for this link is installed.")
             completion()
             return
         }
@@ -74,7 +88,7 @@ final class CodeLinkRoutingController {
         let isActive = defaultHandler.isCurrentApplicationHandler(for: "vscode")
         let statusText: String
         if isActive {
-            statusText = "Active. VS Code links follow the editor preference of the selected collection."
+            statusText = "Active. VS Code links open in the editor of the collection you see."
         } else if let configuration = selectedConfiguration,
                   let fallback = resolver.baselineEditor(configuration: configuration) {
             statusText = "Inactive. VS Code links currently open with \(fallback.reference.name)."
@@ -112,7 +126,7 @@ final class CodeLinkRoutingController {
             for: url,
             targetScheme: editor.urlScheme
         ) else {
-            app.setStatus("Could not prepare the VS Code link for \(editor.reference.name).", isError: true)
+            app.linkAlertController.report(url, "\(editor.reference.name) does not support it.")
             completion()
             return
         }
@@ -146,10 +160,7 @@ final class CodeLinkRoutingController {
                 )
                 return
             }
-            self.app.setStatus(
-                "Could not open the VS Code link with \(editor.reference.name).",
-                isError: true
-            )
+            self.app.linkAlertController.report(url, "\(editor.reference.name) did not open it.")
             completion()
         }
     }
@@ -204,11 +215,5 @@ final class CodeLinkRoutingController {
                 isError: error != nil
             )
         }
-    }
-
-    private func reject(_ error: Error) {
-        let reason = (error as? LocalizedError)?.errorDescription ?? "The link is invalid."
-        desktopCollectionsDebugLog("rejected VS Code link reason=\(reason)", category: "Links")
-        app.setStatus("Rejected VS Code link: \(reason)", isError: true)
     }
 }

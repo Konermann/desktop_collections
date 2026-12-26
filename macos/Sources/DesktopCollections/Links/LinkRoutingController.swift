@@ -2,71 +2,62 @@ import AppKit
 import Foundation
 
 final class LinkRoutingController: NSObject {
-    private struct PendingWebLinkRequest {
-        var urls: [URL]
-        var completion: () -> Void
-    }
-
     private unowned let app: AppCoordinator
     lazy var resolver = LinkBrowserResolver(app: app)
     private lazy var deliveryExecutor = WebLinkDeliveryExecutor(app: app, resolver: resolver)
     private let defaultHandler = DefaultURLHandlerBinding(schemes: ["http", "https"])
-    private var pendingRequests: [PendingWebLinkRequest] = []
-    private var isPrepared = false
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
     func prepareForRuntime() {
-        isPrepared = true
         defaultHandler.prepare()
         app.linkRoutingSettingsController.refreshControls()
-        guard !pendingRequests.isEmpty else {
-            return
-        }
-        let queued = pendingRequests
-        pendingRequests.removeAll()
-        drainPendingRequests(queued, index: 0)
     }
 
-    func handle(_ urls: [URL], completion: (() -> Void)? = nil) {
-        var didComplete = false
-        let finish: () -> Void = {
-            guard !didComplete else {
+    func handle(_ url: URL, in configuration: DesktopConfiguration?, completion: @escaping () -> Void) {
+        if app.settings.sanitizeIncomingAppLinks ?? true {
+            do {
+                try IncomingLinkPolicy.validateBrowserURL(url)
+            } catch {
+                app.linkAlertController.report(url, error)
+                completion()
                 return
             }
-            didComplete = true
-            completion?()
         }
+        guard let configuration,
+              let browser = resolver.preferredBrowser(for: configuration) else {
+            openWithPreviousBrowser(url, completion: completion)
+            return
+        }
+        desktopCollectionsDebugLog(
+            "routing \(url.isFileURL ? "local page" : "web link") collection=\(configuration.name) browser=\(browser.reference.name) parall=\(browser.isParallShortcut)",
+            category: "Links"
+        )
+        deliveryExecutor.open(url, with: browser, configuration: configuration, completion: completion)
+    }
 
-        let sanitize = app.settings.sanitizeIncomingAppLinks ?? true
-        let webURLs = urls.filter { url in
-            guard let scheme = url.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https" else {
-                return false
-            }
-            if sanitize {
-                do {
-                    try IncomingLinkPolicy.validateWebURL(url)
-                } catch {
-                    let reason = (error as? LocalizedError)?.errorDescription ?? "Invalid web link."
-                    desktopCollectionsDebugLog("rejected web link reason=\(reason)", category: "Links")
-                    app.setStatus("Rejected web link: \(reason)", isError: true)
-                    return false
+    /// For links that belong to no collection.
+    func openWithPreviousBrowser(_ url: URL, completion: @escaping () -> Void) {
+        guard let browser = resolver.baselineBrowser() else {
+            app.linkAlertController.report(url, "No browser is installed.")
+            completion()
+            return
+        }
+        desktopCollectionsDebugLog("opening a link without a collection browser=\(browser.reference.name)", category: "Links")
+        NSWorkspace.shared.open(
+            [url],
+            withApplicationAt: browser.launchURL,
+            configuration: NSWorkspace.OpenConfiguration()
+        ) { [weak self] _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    self?.app.linkAlertController.report(url, error)
                 }
+                completion()
             }
-            return true
         }
-        guard !webURLs.isEmpty else {
-            finish()
-            return
-        }
-        guard isPrepared else {
-            pendingRequests.append(PendingWebLinkRequest(urls: webURLs, completion: finish))
-            return
-        }
-        route(webURLs, completion: finish)
     }
 
     func controlState() -> LinkRoutingControlState {
@@ -80,7 +71,7 @@ final class LinkRoutingController: NSObject {
         let httpsIsDesktopCollections = defaultHandler.isCurrentApplicationHandler(for: "https")
         let statusText: String
         if httpIsDesktopCollections && httpsIsDesktopCollections {
-            statusText = "Active. New web links follow the browser preference of the selected collection."
+            statusText = "Active. Web links and local web pages open in the browser of the collection you see."
         } else if httpIsDesktopCollections || httpsIsDesktopCollections {
             statusText = "Partially active. Toggle routing off and on to repair the HTTP/HTTPS association."
         } else {
@@ -103,52 +94,12 @@ final class LinkRoutingController: NSObject {
         }
     }
 
-    private var selectedConfiguration: DesktopConfiguration? {
-        guard let selectedID = app.settings.selectedConfigurationID else {
-            return nil
-        }
-        return app.settings.configurations.first { $0.id == selectedID }
-    }
-
-    private func drainPendingRequests(_ requests: [PendingWebLinkRequest], index: Int) {
-        guard index < requests.count else {
-            return
-        }
-        let request = requests[index]
-        route(request.urls) { [weak self] in
-            request.completion()
-            self?.drainPendingRequests(requests, index: index + 1)
-        }
-    }
-
-    private func route(_ urls: [URL], completion: @escaping () -> Void) {
-        guard let configuration = selectedConfiguration,
-              let browser = resolver.preferredBrowser(for: configuration) else {
-            app.setStatus("No browser is available for the selected collection.", isError: true)
-            completion()
-            return
-        }
-
-        desktopCollectionsDebugLog(
-            "routing web links count=\(urls.count) collection=\(configuration.name) browser=\(browser.reference.name) parall=\(browser.isParallShortcut)",
-            category: "Links"
-        )
-        deliveryExecutor.open(
-            urls,
-            with: browser,
-            configuration: configuration,
-            allowFallback: true,
-            startTime: Date(),
-            completion: completion
-        )
-    }
-
     private func enableLinkRouting() {
         guard defaultHandler.canChange else {
             return
         }
         if let currentBrowser = resolver.currentSystemBrowser(),
-           !resolver.isDesktopCollections(currentBrowser.launchURL) {
+           !RoutedApplicationPathPolicy.isDesktopCollections(currentBrowser.launchURL) {
             app.settingsService.setLinkRoutingFallbackBrowser(currentBrowser.reference)
             app.saveSettings()
         }

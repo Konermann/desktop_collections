@@ -1,7 +1,13 @@
 import Foundation
 
 enum RoutedApplicationPathPolicy {
+    private static let ownBundleIdentifier = "io.github.konermann.desktopcollections"
     private static let runtimeIdentifierPrefix = "__desktopcollections_runtime_pid__:"
+
+    /// Links must never come back to this app, not even through another copy of it.
+    static func isDesktopCollections(_ applicationURL: URL) -> Bool {
+        ApplicationBundlePolicy.bundleIdentifier(at: applicationURL.standardizedFileURL) == ownBundleIdentifier
+    }
 
     static func matches(referenceID: String, applicationURL: URL) -> Bool {
         let applicationURL = applicationURL.standardizedFileURL

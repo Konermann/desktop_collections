@@ -4,6 +4,23 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
+- Links from your iPhone through Handoff open in the right browser as well.
+
+### Changed
+
+- A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
+- Links that open together stay together in one browser.
+- Links and *reopen* no longer need the permission to control other apps. The app asks for it only if two copies of an app are open.
+- A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing.
+
+### Fixed
+
+- Links no longer get lost: a message says why one did not open, and lets you copy it. A link that hangs does not hold up the next one.
+- Web links open while the welcome window is still open.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

@@ -36,9 +36,25 @@ enum AppleEventDeliveryDecision: Equatable {
     case delivered
     case retryNotReady
     case processTerminated
-    case fallbackWorkspaceOpen
+    case notPermitted
     case unanswered
     case failed(OSStatus)
+}
+
+enum AutomationPermission: Equatable {
+    case granted
+    case denied
+    /// macOS would show a dialog now.
+    case undecided
+}
+
+enum LinkTransport: Equatable {
+    /// Reaches one exact process and reports whether the link arrived.
+    case appleEvent
+    /// Needs no permission, but macOS picks the process.
+    case workspace
+    case askForPermission
+    case unavailable
 }
 
 enum CollectionNewWindowMatchScope: Equatable {
@@ -150,6 +166,23 @@ enum LinkDeliveryPipelinePolicy {
         }
     }
 
+    /// A link must not wait for a permission dialog. So macOS only asks if the link would otherwise end up
+    /// in the wrong copy of an app.
+    static func transport(
+        permission: AutomationPermission,
+        canUseWorkspace: Bool,
+        isOnlyCopy: Bool
+    ) -> LinkTransport {
+        switch permission {
+        case .granted:
+            return .appleEvent
+        case .denied:
+            return canUseWorkspace ? .workspace : .unavailable
+        case .undecided:
+            return canUseWorkspace && isOnlyCopy ? .workspace : .askForPermission
+        }
+    }
+
     static func classifyAppleEventStatus(
         transportStatus: OSStatus,
         replyErrorNumber: OSStatus?,
@@ -173,9 +206,10 @@ enum LinkDeliveryPipelinePolicy {
             // errAEEventNotHandled (-1708) or connectionInvalid (-609):
             // target process has not registered its URL handler yet or is still starting.
             return .retryNotReady
-        case -1743:
-            // errAEEventNotPermitted (-1743): Automation TCC permission denied.
-            return .fallbackWorkspaceOpen
+        case -1743, -1744:
+            // errAEEventNotPermitted (-1743), errAEEventWouldRequireUserConsent (-1744):
+            // the user has withdrawn the permission in the meantime.
+            return .notPermitted
         case -1712:
             // errAETimeout (-1712): a launched app has the link in its queue.
             return isFinishedLaunching ? .unanswered : .retryNotReady

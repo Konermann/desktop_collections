@@ -11,6 +11,23 @@ enum AppleEventURLDeliveryResult: Equatable {
     var succeeded: Bool {
         self == .delivered
     }
+
+    /// For the user.
+    var problem: String {
+        switch self {
+        case .delivered: ""
+        case .processTerminated: "It quit in the meantime."
+        case .timedOut: "It did not respond."
+        case let .failed(reason): reason
+        }
+    }
+}
+
+extension NSRunningApplication {
+    /// Whether macOS can tell this process by its app alone. Otherwise only its process ID leads to it.
+    var isOnlyCopy: Bool {
+        bundleIdentifier.map { Self.runningApplications(withBundleIdentifier: $0).count == 1 } ?? false
+    }
 }
 
 final class AppleEventURLDeliveryService {
@@ -124,223 +141,200 @@ final class AppleEventURLDeliveryService {
         schedulePoll()
     }
 
+    /// Hands links and files to an app that is running or about to run.
+    ///
+    /// - Parameter allowWorkspaceFallback: False if the bundle does not lead to this process, as with a
+    ///   Parall copy.
     func deliverURLs(
         _ urls: [URL],
         to application: NSRunningApplication,
         appName: String,
         launchURL: URL?,
         allowWorkspaceFallback: Bool,
-        timeout: TimeInterval = LinkDeliveryPipelinePolicy.appleEventDeliveryBudget,
         completion: @escaping (AppleEventURLDeliveryResult) -> Void
     ) {
         guard !urls.isEmpty else {
             completion(.delivered)
             return
         }
-        if application.isTerminated {
-            completion(.processTerminated)
-            return
-        }
-
-        let startTime = Date()
-        awaitApplicationLaunchReady(application) { [weak self, application] isReady, isTerminated in
-            guard let self else {
-                completion(.failed("Delivery service deallocated."))
-                return
-            }
-            if isTerminated || application.isTerminated {
+        let delivery = Delivery(
+            urls: urls,
+            application: application,
+            appName: appName,
+            launchURL: allowWorkspaceFallback ? launchURL : nil,
+            completion: completion
+        )
+        awaitApplicationLaunchReady(application) { [self] isReady, isTerminated in
+            guard !isTerminated else {
                 completion(.processTerminated)
                 return
             }
             if !isReady {
-                desktopCollectionsDebugLog(
-                    "application did not finish launching before URL delivery app=\(appName) pid=\(application.processIdentifier)",
-                    category: "Links"
-                )
+                delivery.log("application did not finish launching before URL delivery")
             }
-            let deadline = Date().addingTimeInterval(timeout)
-            self.deliverURLIndex(
-                0,
-                in: urls,
-                to: application,
-                appName: appName,
-                launchURL: launchURL,
-                allowWorkspaceFallback: allowWorkspaceFallback,
-                attempt: 0,
-                startTime: startTime,
-                deadline: deadline,
-                completion: completion
-            )
+            chooseTransport(for: delivery)
         }
     }
 
-    private func deliverURLIndex(
-        _ index: Int,
-        in urls: [URL],
-        to application: NSRunningApplication,
-        appName: String,
-        launchURL: URL?,
-        allowWorkspaceFallback: Bool,
-        attempt: Int,
-        startTime: Date,
-        deadline: Date,
-        completion: @escaping (AppleEventURLDeliveryResult) -> Void
-    ) {
-        guard index < urls.count else {
-            let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
-            desktopCollectionsDebugLog(
-                "verified AppleEvent URL delivery app=\(appName) pid=\(application.processIdentifier) count=\(urls.count) attempts=\(attempt + 1) elapsedMs=\(elapsedMs)",
-                category: "Links"
+    private func chooseTransport(for delivery: Delivery) {
+        let processID = delivery.application.processIdentifier
+        let canUseWorkspace = delivery.launchURL != nil
+        let isOnlyCopy = delivery.application.isOnlyCopy
+        deliveryQueue.async { [self] in
+            var transport = LinkDeliveryPipelinePolicy.transport(
+                permission: Self.automationPermission(for: processID, asksUser: false),
+                canUseWorkspace: canUseWorkspace,
+                isOnlyCopy: isOnlyCopy
             )
-            completion(.delivered)
-            return
-        }
-
-        if application.isTerminated {
-            completion(.processTerminated)
-            return
-        }
-
-        let url = urls[index]
-        let pid = application.processIdentifier
-        let remaining = max(0.3, deadline.timeIntervalSinceNow)
-        let perAttemptTimeout = min(LinkDeliveryPipelinePolicy.appleEventPerAttemptTimeout, remaining)
-
-        deliveryQueue.async { [weak self, application] in
-            let outcome = Self.sendGetURLEvent(
-                url: url,
-                processID: pid,
-                timeout: perAttemptTimeout
-            )
-            DispatchQueue.main.async {
-                guard let self else {
-                    completion(.failed("Delivery service deallocated."))
-                    return
+            if transport == .askForPermission {
+                // Returns when the user has answered.
+                transport = LinkDeliveryPipelinePolicy.transport(
+                    permission: Self.automationPermission(for: processID, asksUser: true),
+                    canUseWorkspace: canUseWorkspace,
+                    isOnlyCopy: isOnlyCopy
+                )
+            }
+            DispatchQueue.main.async { [self] in
+                switch transport {
+                case .appleEvent:
+                    send(
+                        delivery,
+                        from: 0,
+                        deadline: Date().addingTimeInterval(LinkDeliveryPipelinePolicy.appleEventDeliveryBudget)
+                    )
+                case .workspace:
+                    openWithWorkspace(delivery, from: 0)
+                case .askForPermission, .unavailable:
+                    delivery.completion(.failed(Self.missingPermission(for: delivery.appName)))
                 }
+            }
+        }
+    }
+
+    private func send(_ delivery: Delivery, from index: Int, attempt: Int = 0, deadline: Date) {
+        guard index < delivery.urls.count else {
+            delivery.log("verified AppleEvent URL delivery count=\(index) elapsedMs=\(delivery.elapsedMs)")
+            delivery.completion(.delivered)
+            return
+        }
+        let application = delivery.application
+        let url = delivery.urls[index]
+        let processID = application.processIdentifier
+        let timeout = min(
+            LinkDeliveryPipelinePolicy.appleEventPerAttemptTimeout,
+            max(0.3, deadline.timeIntervalSinceNow)
+        )
+        deliveryQueue.async { [self] in
+            let outcome = Self.sendOpenEvent(url: url, processID: processID, timeout: timeout)
+            DispatchQueue.main.async { [self] in
                 let decision = LinkDeliveryPipelinePolicy.classifyAppleEventStatus(
                     transportStatus: outcome.transportStatus,
                     replyErrorNumber: outcome.replyErrorNumber,
                     isTerminated: application.isTerminated,
                     isFinishedLaunching: application.isFinishedLaunching
                 )
-                self.handleDecision(
-                    decision,
-                    urlIndex: index,
-                    urls: urls,
-                    application: application,
-                    appName: appName,
-                    launchURL: launchURL,
-                    allowWorkspaceFallback: allowWorkspaceFallback,
-                    attempt: attempt,
-                    startTime: startTime,
-                    deadline: deadline,
-                    completion: completion
-                )
+                switch decision {
+                case .delivered:
+                    send(delivery, from: index + 1, deadline: deadline)
+                case .unanswered:
+                    // A busy app opens the link later. Sending it again, or to another app, would open it twice.
+                    delivery.log("URL delivered without a reply")
+                    send(delivery, from: index + 1, deadline: deadline)
+                case .processTerminated:
+                    delivery.log("target process terminated during URL delivery")
+                    delivery.completion(.processTerminated)
+                case .retryNotReady:
+                    let delay = LinkDeliveryPipelinePolicy.appleEventRetryDelay(attempt: attempt)
+                    guard Date().addingTimeInterval(delay) < deadline else {
+                        delivery.log("app did not get ready attempts=\(attempt + 1)")
+                        openWithWorkspace(delivery, from: index, otherwise: .timedOut)
+                        return
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
+                        send(delivery, from: index, attempt: attempt + 1, deadline: deadline)
+                    }
+                case .notPermitted:
+                    openWithWorkspace(
+                        delivery,
+                        from: index,
+                        otherwise: .failed(Self.missingPermission(for: delivery.appName))
+                    )
+                case let .failed(status):
+                    delivery.log("AppleEvent URL delivery failed status=\(status)")
+                    openWithWorkspace(delivery, from: index, otherwise: .failed("macOS reported error \(status)."))
+                }
             }
         }
     }
 
-    private func handleDecision(
-        _ decision: AppleEventDeliveryDecision,
-        urlIndex: Int,
-        urls: [URL],
-        application: NSRunningApplication,
-        appName: String,
-        launchURL: URL?,
-        allowWorkspaceFallback: Bool,
-        attempt: Int,
-        startTime: Date,
-        deadline: Date,
-        completion: @escaping (AppleEventURLDeliveryResult) -> Void
+    /// The way every other app opens links. It needs no permission, but macOS picks the process.
+    private func openWithWorkspace(
+        _ delivery: Delivery,
+        from index: Int,
+        otherwise failure: AppleEventURLDeliveryResult = .timedOut
     ) {
-        switch decision {
-        case .delivered, .unanswered:
-            // A busy app opens the link later. Sending it again, or to another app, would open it twice.
-            if decision == .unanswered {
-                desktopCollectionsDebugLog(
-                    "URL delivered without a reply app=\(appName) pid=\(application.processIdentifier)",
-                    category: "Links"
+        guard let launchURL = delivery.launchURL else {
+            delivery.completion(failure)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.allowsRunningApplicationSubstitution = false
+        NSWorkspace.shared.open(
+            Array(delivery.urls[index...]),
+            withApplicationAt: launchURL,
+            configuration: configuration
+        ) { _, error in
+            DispatchQueue.main.async {
+                delivery.log(
+                    "opened links through LaunchServices succeeded=\(error == nil) elapsedMs=\(delivery.elapsedMs)"
                 )
+                delivery.completion(error.map { .failed($0.localizedDescription) } ?? .delivered)
             }
-            deliverURLIndex(
-                urlIndex + 1,
-                in: urls,
-                to: application,
-                appName: appName,
-                launchURL: launchURL,
-                allowWorkspaceFallback: allowWorkspaceFallback,
-                attempt: attempt,
-                startTime: startTime,
-                deadline: deadline,
-                completion: completion
-            )
-        case .processTerminated:
+        }
+    }
+
+    private struct Delivery {
+        var urls: [URL]
+        var application: NSRunningApplication
+        var appName: String
+        /// Missing if macOS cannot tell this process from another one.
+        var launchURL: URL?
+        var startTime = Date()
+        var completion: (AppleEventURLDeliveryResult) -> Void
+
+        var elapsedMs: Int {
+            Int(Date().timeIntervalSince(startTime) * 1000)
+        }
+
+        func log(_ message: String) {
             desktopCollectionsDebugLog(
-                "target process terminated during URL delivery app=\(appName) pid=\(application.processIdentifier)",
+                "\(message) app=\(appName) pid=\(application.processIdentifier)",
                 category: "Links"
             )
-            completion(.processTerminated)
-        case .retryNotReady:
-            let delay = LinkDeliveryPipelinePolicy.appleEventRetryDelay(attempt: attempt)
-            guard Date().addingTimeInterval(delay) < deadline else {
-                desktopCollectionsDebugLog(
-                    "URL delivery budget exhausted while waiting for app readiness app=\(appName) pid=\(application.processIdentifier) attempts=\(attempt + 1)",
-                    category: "Links"
-                )
-                completion(.timedOut)
-                return
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, application] in
-                self?.deliverURLIndex(
-                    urlIndex,
-                    in: urls,
-                    to: application,
-                    appName: appName,
-                    launchURL: launchURL,
-                    allowWorkspaceFallback: allowWorkspaceFallback,
-                    attempt: attempt + 1,
-                    startTime: startTime,
-                    deadline: deadline,
-                    completion: completion
-                )
-            }
-        case .fallbackWorkspaceOpen:
-            guard allowWorkspaceFallback, let launchURL else {
-                desktopCollectionsDebugLog(
-                    "AppleEvent Automation permission denied and workspace fallback unavailable app=\(appName)",
-                    category: "Links"
-                )
-                completion(.failed("Automation permission denied for \(appName)."))
-                return
-            }
-            let remainingURLs = Array(urls[urlIndex...])
-            desktopCollectionsDebugLog(
-                "AppleEvent Automation permission denied; falling back to LaunchServices open app=\(appName) count=\(remainingURLs.count)",
-                category: "Links"
-            )
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = true
-            config.createsNewApplicationInstance = false
-            config.allowsRunningApplicationSubstitution = false
-            NSWorkspace.shared.open(
-                remainingURLs,
-                withApplicationAt: launchURL,
-                configuration: config
-            ) { _, error in
-                DispatchQueue.main.async {
-                    if let error {
-                        completion(.failed(error.localizedDescription))
-                    } else {
-                        completion(.delivered)
-                    }
-                }
-            }
-        case let .failed(status):
-            desktopCollectionsDebugLog(
-                "AppleEvent URL delivery failed app=\(appName) pid=\(application.processIdentifier) status=\(status)",
-                category: "Links"
-            )
-            completion(.failed("AppleEvent error \(status)."))
+        }
+    }
+
+    private static func missingPermission(for appName: String) -> String {
+        "Allow Desktop Collections to control \(appName) in System Settings > Privacy & Security > Automation."
+    }
+
+    /// Waits for the user if macOS has to ask, so never call it on the main thread.
+    private static func automationPermission(for processID: pid_t, asksUser: Bool) -> AutomationPermission {
+        let target = NSAppleEventDescriptor(processIdentifier: processID)
+        guard let address = target.aeDesc else {
+            return .undecided
+        }
+        let status = AEDeterminePermissionToAutomateTarget(
+            address,
+            AEEventClass(typeWildCard),
+            AEEventID(typeWildCard),
+            asksUser
+        )
+        switch status {
+        case noErr: return .granted
+        case OSStatus(errAEEventNotPermitted): return .denied
+        default: return .undecided
         }
     }
 
@@ -349,23 +343,27 @@ final class AppleEventURLDeliveryService {
         var replyErrorNumber: OSStatus?
     }
 
-    private static func sendGetURLEvent(
+    /// Opens a file as a document, as Finder does, so that an app without access to the disk may read it.
+    private static func sendOpenEvent(
         url: URL,
         processID: pid_t,
         timeout: TimeInterval
     ) -> RawAppleEventOutcome {
-        let targetDescriptor = NSAppleEventDescriptor(processIdentifier: processID)
         let event = NSAppleEventDescriptor(
-            eventClass: AEEventClass(kInternetEventClass),
-            eventID: AEEventID(kAEGetURL),
-            targetDescriptor: targetDescriptor,
+            eventClass: url.isFileURL ? AEEventClass(kCoreEventClass) : AEEventClass(kInternetEventClass),
+            eventID: url.isFileURL ? AEEventID(kAEOpenDocuments) : AEEventID(kAEGetURL),
+            targetDescriptor: NSAppleEventDescriptor(processIdentifier: processID),
             returnID: AEReturnID(kAutoGenerateReturnID),
             transactionID: AETransactionID(kAnyTransactionID)
         )
-        event.setParam(
-            NSAppleEventDescriptor(string: url.absoluteString),
-            forKeyword: AEKeyword(keyDirectObject)
-        )
+        let content: NSAppleEventDescriptor
+        if url.isFileURL {
+            content = .list()
+            content.insert(NSAppleEventDescriptor(fileURL: url), at: 1)
+        } else {
+            content = NSAppleEventDescriptor(string: url.absoluteString)
+        }
+        event.setParam(content, forKeyword: AEKeyword(keyDirectObject))
 
         do {
             let reply = try event.sendEvent(
@@ -377,14 +375,9 @@ final class AppleEventURLDeliveryService {
                 transportStatus: 0,
                 replyErrorNumber: replyError
             )
-        } catch let error as NSError {
-            return RawAppleEventOutcome(
-                transportStatus: OSStatus(error.code),
-                replyErrorNumber: nil
-            )
         } catch {
             return RawAppleEventOutcome(
-                transportStatus: OSStatus(errAEEventFailed),
+                transportStatus: OSStatus((error as NSError).code),
                 replyErrorNumber: nil
             )
         }

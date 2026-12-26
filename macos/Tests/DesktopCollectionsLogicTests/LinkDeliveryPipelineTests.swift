@@ -233,15 +233,17 @@ func testAppleEventStatusClassificationAndRetryBackoff() throws {
         ) == .processTerminated,
         "procNotFound must classify as processTerminated"
     )
-    try expect(
-        LinkDeliveryPipelinePolicy.classifyAppleEventStatus(
-            transportStatus: -1743,
-            replyErrorNumber: nil,
-            isTerminated: false,
-            isFinishedLaunching: true
-        ) == .fallbackWorkspaceOpen,
-        "errAEEventNotPermitted should trigger LaunchServices fallback"
-    )
+    for status in [OSStatus(-1743), -1744] {
+        try expect(
+            LinkDeliveryPipelinePolicy.classifyAppleEventStatus(
+                transportStatus: status,
+                replyErrorNumber: nil,
+                isTerminated: false,
+                isFinishedLaunching: true
+            ) == .notPermitted,
+            "a missing Automation permission should lead to another way of opening the link"
+        )
+    }
     try expect(
         LinkDeliveryPipelinePolicy.classifyAppleEventStatus(
             transportStatus: -1712,
@@ -273,6 +275,30 @@ func testAppleEventStatusClassificationAndRetryBackoff() throws {
     let delays = (0...5).map(LinkDeliveryPipelinePolicy.appleEventRetryDelay)
     try expect(delays[0] < delays[1] && delays[1] < delays[2] && delays[4] == 0.30 && delays[5] == 0.30,
                "retry backoff should increase smoothly and cap at 300ms")
+}
+
+func testLinksDoNotWaitForAPermissionDialog() throws {
+    func transport(
+        _ permission: AutomationPermission,
+        canUseWorkspace: Bool = true,
+        isOnlyCopy: Bool = true
+    ) -> LinkTransport {
+        LinkDeliveryPipelinePolicy.transport(
+            permission: permission,
+            canUseWorkspace: canUseWorkspace,
+            isOnlyCopy: isOnlyCopy
+        )
+    }
+    try expect(transport(.granted) == .appleEvent, "with the permission, the link goes to the exact process")
+    try expect(transport(.undecided) == .workspace, "without an answer, macOS should not have to ask")
+    try expect(transport(.denied) == .workspace, "a refused permission should not cost a link")
+    try expect(
+        transport(.undecided, isOnlyCopy: false) == .askForPermission,
+        "with two copies of an app, only the permission leads to the right one"
+    )
+    try expect(transport(.denied, isOnlyCopy: false) == .workspace, "the wrong copy is better than a lost link")
+    try expect(transport(.undecided, canUseWorkspace: false) == .askForPermission, "a Parall copy needs the permission")
+    try expect(transport(.denied, canUseWorkspace: false) == .unavailable, "a Parall copy cannot be reached without it")
 }
 
 func testNewWindowSelectionHandlesCollectionVisibleAndFullscreenGrace() throws {

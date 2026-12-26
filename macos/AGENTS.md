@@ -18,7 +18,8 @@ Swift, AppKit and SwiftUI for Apple silicon and macOS 13 or newer. There is no X
 | Command | What it does |
 | --- | --- |
 | `sh macos/scripts/run_logic_tests.sh` | Run the unit tests |
-| `sh macos/scripts/check_quality.sh` | Run everything CI runs: rules, tests, signed build, bundle check |
+| `sh macos/scripts/check_links.sh` | Open real links in test apps, which take the focus for a few seconds |
+| `sh macos/scripts/check_quality.sh` | Run the other checks of CI: rules, unit tests, signed build, bundle check |
 | `./macos/build.sh` | Build `macos/build/Desktop Collections.app` |
 | `sh install.sh --from-source` | Build and install into Applications |
 | `sh macos/scripts/benchmark_switcher.sh` | Measure the switcher |

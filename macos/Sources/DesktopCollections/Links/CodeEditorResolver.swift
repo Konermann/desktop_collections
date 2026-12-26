@@ -90,7 +90,7 @@ final class CodeEditorResolver {
     func currentSystemEditor(configuration: DesktopConfiguration) -> CodeEditorResolution? {
         guard let sampleURL = URL(string: "vscode://file/Applications"),
               let applicationURL = NSWorkspace.shared.urlForApplication(toOpen: sampleURL),
-              !applicationResolver.isDesktopCollections(applicationURL) else {
+              !RoutedApplicationPathPolicy.isDesktopCollections(applicationURL) else {
             return nil
         }
         return resolve(
@@ -115,7 +115,7 @@ final class CodeEditorResolver {
         configuration: DesktopConfiguration
     ) -> CodeEditorResolution? {
         return registeredEditorApplicationURLs()
-            .filter { !applicationResolver.isDesktopCollections($0) }
+            .filter { !RoutedApplicationPathPolicy.isDesktopCollections($0) }
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
             .compactMap {
                 resolve(

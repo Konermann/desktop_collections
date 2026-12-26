@@ -49,12 +49,18 @@ final class SwitcherActivationService {
         })
     }
 
+    /// Asks an app without a window to show one, as a click on its Dock icon does.
     func reopenApplication(_ application: NSRunningApplication) -> Bool {
         guard !application.isTerminated,
               application.isFinishedLaunching else {
             return false
         }
+        if let bundleURL = application.bundleURL, application.isOnlyCopy {
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: NSWorkspace.OpenConfiguration())
+            return true
+        }
 
+        // macOS would pick any of the copies. An event reaches the right one but needs a permission.
         let targetDescriptor = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
         let event = NSAppleEventDescriptor(
             eventClass: AEEventClass(kCoreEventClass),
@@ -70,36 +76,6 @@ final class SwitcherActivationService {
         } catch {
             return false
         }
-    }
-
-    func openURLs(_ urls: [URL], in application: NSRunningApplication) -> Bool {
-        guard !urls.isEmpty,
-              !application.isTerminated,
-              application.isFinishedLaunching else {
-            return false
-        }
-
-        let targetDescriptor = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
-        for url in urls {
-            let event = NSAppleEventDescriptor(
-                eventClass: AEEventClass(kInternetEventClass),
-                eventID: AEEventID(kAEGetURL),
-                targetDescriptor: targetDescriptor,
-                returnID: AEReturnID(kAutoGenerateReturnID),
-                transactionID: AETransactionID(kAnyTransactionID)
-            )
-            event.setParam(
-                NSAppleEventDescriptor(string: url.absoluteString),
-                forKeyword: AEKeyword(keyDirectObject)
-            )
-
-            do {
-                _ = try event.sendEvent(options: [.noReply], timeout: 1)
-            } catch {
-                return false
-            }
-        }
-        return true
     }
 
     private func visibleWindowInfo() -> [[String: Any]]? {

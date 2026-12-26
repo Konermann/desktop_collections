@@ -31,6 +31,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appCoordinator.incomingURLCoordinator.handle(urls)
     }
 
+    /// Handoff from an iPhone or iPad, which macOS offers to the default browser.
+    func application(
+        _ application: NSApplication,
+        continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+    ) -> Bool {
+        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb, let url = userActivity.webpageURL else {
+            return false
+        }
+        appCoordinator.incomingURLCoordinator.handle([url])
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         appCoordinator.applicationWillTerminate()
     }

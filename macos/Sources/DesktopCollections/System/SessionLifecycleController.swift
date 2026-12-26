@@ -126,6 +126,22 @@ final class SessionLifecycleController {
         isAsleep = false
     }
 
+    /// If a notification gets lost, links would wait forever. So each link asks macOS again.
+    func confirmSessionIsLocked() -> Bool {
+        guard isSessionLocked, !Self.isScreenLockedNow() else {
+            return isSessionLocked
+        }
+        isScreenLocked = false
+        isAsleep = false
+        handleSessionUnlocked(reason: "a missed unlock")
+        return false
+    }
+
+    private static func isScreenLockedNow() -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
     private func handleSessionLocked(reason: String) {
         app.switcherCoordinator.transitionController.cancel()
         if app.switcherCoordinator.renderer.panel?.isVisible == true {

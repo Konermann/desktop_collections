@@ -66,6 +66,29 @@ final class SpaceService {
         return true
     }
 
+    /// The number of the desktop on each display. A full-screen app counts as the desktop it came from.
+    func visibleDesktopNumbers() -> [String: Int] {
+        guard let activeSpaces = try? spacesAPI.activeSpaces() else {
+            return [:]
+        }
+        return desktopSpaceIDByDisplayID.reduce(into: [:]) { numbers, desktops in
+            guard let managedDisplayID = managedDisplayIDByDisplayID[desktops.key],
+                  let activeSpaceID = activeSpaces[managedDisplayID] else {
+                return
+            }
+            let desktopID = fullscreenSpaceStore.originUserSpace(forFullscreenSpaceID: activeSpaceID) ?? activeSpaceID
+            numbers[desktops.key] = desktops.value.first { $0.value == desktopID }?.key
+        }
+    }
+
+    /// The display with the keyboard focus, which is where the user clicked last.
+    func focusedDisplayID() -> String? {
+        guard spacesAPI.screensHaveSeparateSpaces() else {
+            return displays.first?.id
+        }
+        return NSScreen.main.map { Self.displayID(for: $0, fallbackIndex: 0) }
+    }
+
     func observeManagedDisplays(_ managedDisplays: [ManagedDisplaySpaces]) {
         let descriptors = managedDisplays.map { display in
             ManagedDisplaySpaceDescriptor(

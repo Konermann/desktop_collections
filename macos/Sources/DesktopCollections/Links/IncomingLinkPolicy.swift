@@ -43,12 +43,28 @@ enum IncomingLinkError: LocalizedError, Equatable {
     }
 }
 
+enum IncomingLinkKind {
+    /// Web addresses and pages on the disk, which macOS sends to the default browser as well.
+    case web
+    case editor
+    case application
+}
+
 enum IncomingLinkPolicy {
     static let maximumURLByteCount = 16 * 1024
     static let maximumWebURLByteCount = 2 * 1024 * 1024
     /// Schemes that read local files or run scripts. Never allowed, whatever the app declares.
     private static let blockedPayloadSchemes: Set<String> = ["file", "javascript", "data", "blob"]
     static let desktopCollectionsScheme = "desktop-collections"
+
+    static func kind(of url: URL) -> IncomingLinkKind? {
+        switch url.scheme?.lowercased() {
+        case "http", "https", "file": .web
+        case let scheme? where CodeEditorURLScheme.supportedSchemes.contains(scheme): .editor
+        case desktopCollectionsScheme: .application
+        default: nil
+        }
+    }
 
     static func parseDesktopCollectionsLink(_ url: URL) throws -> DesktopCollectionsLinkRequest {
         try validateEnvelope(url)
@@ -153,6 +169,18 @@ enum IncomingLinkPolicy {
         }
         if CodeEditorURLScheme.isEditorScheme(scheme) {
             try validateEditorTarget(payloadURL)
+        }
+    }
+
+    /// Checks what macOS sends to the default browser. Only the system opens files this way, so they are
+    /// fine here but never as the payload of an app link.
+    static func validateBrowserURL(_ url: URL) throws {
+        guard url.isFileURL else {
+            try validateWebURL(url)
+            return
+        }
+        guard url.path.hasPrefix("/"), ["", "localhost"].contains(url.host?.lowercased() ?? "") else {
+            throw IncomingLinkError.invalidPayload
         }
     }
 

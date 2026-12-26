@@ -1,5 +1,16 @@
 import Foundation
 
+func testIncomingLinkKinds() throws {
+    func kind(_ link: String) -> IncomingLinkKind? {
+        URL(string: link).flatMap(IncomingLinkPolicy.kind)
+    }
+    try expect(kind("https://example.org") == .web && kind("HTTP://example.org") == .web, "web addresses")
+    try expect(kind("file:///srv/reports/page.html") == .web, "macOS sends web pages on the disk to the browser")
+    try expect(kind("vscode://file/a") == .editor && kind("cursor://file/a") == .editor, "editor links")
+    try expect(kind("desktop-collections://open/1") == .application, "app links")
+    try expect(kind("mailto:robin") == nil && kind("page.html") == nil, "anything else")
+}
+
 func testDesktopCollectionsAppLinksParseSafely() throws {
     let routeID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
     let collectionID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!

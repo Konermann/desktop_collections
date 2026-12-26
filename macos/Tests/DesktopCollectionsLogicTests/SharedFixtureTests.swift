@@ -64,7 +64,7 @@ func testSharedLinkFixtures() throws {
     let cases = try fixture("link-routing-cases.json", as: LinkFixture.self)
     for item in cases.webCases {
         let url = try require(URL(string: item.url), "\(item.name) should be a URL")
-        try expect(succeeds { try IncomingLinkPolicy.validateWebURL(url) } == item.expectValid, item.name)
+        try expect(succeeds { try IncomingLinkPolicy.validateBrowserURL(url) } == item.expectValid, item.name)
     }
     for item in cases.editorCases {
         let url = try require(URL(string: item.url), "\(item.name) should be a URL")

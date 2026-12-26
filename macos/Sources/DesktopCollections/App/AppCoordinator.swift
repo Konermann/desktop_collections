@@ -49,6 +49,8 @@ final class AppCoordinator: NSObject {
         deliveryService: applicationLinkDeliveryService
     )
     lazy var incomingURLCoordinator = IncomingURLCoordinator(app: self)
+    lazy var linkCollectionResolver = LinkCollectionResolver(app: self)
+    lazy var linkAlertController = LinkAlertController()
     lazy var collectionWindowController = CollectionWindowController(app: self)
     lazy var linkRoutingSettingsController = LinkRoutingSettingsController(app: self)
     lazy var codeLinkSettingsController = CodeLinkSettingsController(app: self)
@@ -109,6 +111,7 @@ final class AppCoordinator: NSObject {
         }
         if OnboardingPolicy.requiresOnboarding(settings: settings) {
             onboardingCoordinator.show()
+            incomingURLCoordinator.prepareForWelcomeWindow()
         } else {
             startConsentedRuntime(requestAccessibility: false)
         }

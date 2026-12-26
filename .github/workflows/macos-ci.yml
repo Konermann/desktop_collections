@@ -59,12 +59,15 @@ jobs:
           retention-days: 14
 
   tools:
-    name: README images and benchmark
+    name: Links, README images and benchmark
     runs-on: macos-15
     timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open links in test apps
+        run: sh macos/scripts/check_links.sh
 
       - name: Draw the README images
         run: sh macos/scripts/generate_screenshots.sh "$RUNNER_TEMP/images"

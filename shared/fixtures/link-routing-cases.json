@@ -23,6 +23,21 @@
       "expectValid": true
     },
     {
+      "name": "valid_page_on_the_disk",
+      "url": "file:///srv/reports/week%201/%C3%BCbersicht%20%231.html",
+      "expectValid": true
+    },
+    {
+      "name": "valid_page_on_localhost",
+      "url": "file://localhost/srv/reports/index.html",
+      "expectValid": true
+    },
+    {
+      "name": "reject_page_on_another_computer",
+      "url": "file://server/reports/index.html",
+      "expectValid": false
+    },
+    {
       "name": "reject_other_scheme",
       "url": "ftp://example.org/file",
       "expectValid": false

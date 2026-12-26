@@ -18,7 +18,11 @@ struct LinkBrowserResolution {
 }
 
 final class LinkBrowserResolver {
+    private static let sampleLink = URL(string: "https://desktopcollections.invalid")!
+
     private unowned let app: AppCoordinator
+    /// The browser that macOS uses for links. Tests replace it, so that they never open a real one.
+    var defaultBrowserURL: () -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: sampleLink) }
 
     init(app: AppCoordinator) {
         self.app = app
@@ -94,7 +98,7 @@ final class LinkBrowserResolver {
     }
 
     func baselineBrowser() -> LinkBrowserResolution? {
-        if let current = currentSystemBrowser(), !isDesktopCollections(current.launchURL) {
+        if let current = currentSystemBrowser(), !RoutedApplicationPathPolicy.isDesktopCollections(current.launchURL) {
             return current
         }
         if let stored = app.settings.linkRoutingFallbackBrowser,
@@ -108,11 +112,7 @@ final class LinkBrowserResolver {
     }
 
     func currentSystemBrowser() -> LinkBrowserResolution? {
-        guard let sampleURL = URL(string: "https://desktopcollections.invalid"),
-              let applicationURL = NSWorkspace.shared.urlForApplication(toOpen: sampleURL) else {
-            return nil
-        }
-        return resolve(reference(for: applicationURL), source: .fallback)
+        defaultBrowserURL().flatMap { resolve(reference(for: $0), source: .fallback) }
     }
 
     func reference(for applicationURL: URL) -> LinkBrowserReference {
@@ -155,7 +155,7 @@ final class LinkBrowserResolver {
         source: LinkBrowserCandidateSource
     ) -> LinkBrowserResolution? {
         let launchURL = launchURL(for: reference)
-        guard let launchURL, !isDesktopCollections(launchURL) else {
+        guard let launchURL, !RoutedApplicationPathPolicy.isDesktopCollections(launchURL) else {
             return nil
         }
 
@@ -260,18 +260,6 @@ final class LinkBrowserResolver {
         }
     }
 
-    func isDesktopCollections(_ applicationURL: URL) -> Bool {
-        isCurrentDesktopCollections(applicationURL)
-    }
-
-    func isCurrentDesktopCollections(_ applicationURL: URL) -> Bool {
-        let candidateURL = applicationURL.standardizedFileURL
-        if candidateURL.path == Bundle.main.bundleURL.standardizedFileURL.path {
-            return true
-        }
-        return Bundle(url: candidateURL)?.bundleIdentifier == Bundle.main.bundleIdentifier
-    }
-
     private func automaticCandidates(for configuration: DesktopConfiguration) -> [LinkBrowserResolution] {
         let collectionApps = app.settings.switcherCollectionApps ?? [:]
         var candidates = (collectionApps[configuration.id.uuidString] ?? []).compactMap {
@@ -285,10 +273,7 @@ final class LinkBrowserResolver {
     }
 
     private func installedBrowsers() -> [LinkBrowserResolution] {
-        let systemURLs = URL(string: "https://desktopcollections.invalid").map {
-            NSWorkspace.shared.urlsForApplications(toOpen: $0)
-        } ?? []
-        var references = systemURLs.map(reference(for:))
+        var references = NSWorkspace.shared.urlsForApplications(toOpen: Self.sampleLink).map(reference(for:))
         references.append(contentsOf: app.switcherCoordinator.appIdentityCacheController.parallShortcutApps().map {
             LinkBrowserReference(id: $0.bundleID, name: $0.displayName, bundlePath: $0.bundlePath)
         })

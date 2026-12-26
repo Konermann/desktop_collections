@@ -33,7 +33,7 @@ final class RoutedApplicationResolver {
 
     func resolve(_ reference: RoutedApplicationReference) -> RoutedApplicationResolution? {
         guard let launchURL = launchURL(for: reference),
-              !isDesktopCollections(launchURL) else {
+              !RoutedApplicationPathPolicy.isDesktopCollections(launchURL) else {
             return nil
         }
         var reference = reference
@@ -143,12 +143,6 @@ final class RoutedApplicationResolver {
         }
 
         return Set(bundles.flatMap(Self.declaredURLSchemes))
-    }
-
-    func isDesktopCollections(_ applicationURL: URL) -> Bool {
-        let applicationURL = applicationURL.standardizedFileURL
-        return applicationURL.path == Bundle.main.bundleURL.standardizedFileURL.path ||
-            Bundle(url: applicationURL)?.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
     private func launchURL(for reference: RoutedApplicationReference) -> URL? {

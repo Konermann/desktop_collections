@@ -68,7 +68,7 @@ Copies of an app made with Parall are treated as separate apps.
 
 The **Link Routing** page has three independent parts:
 
-- **Web links** open in the browser of the current collection. Desktop Collections becomes the default browser for this and hands every link on. If you turn it off, your previous browser is the default again.
+- **Web links** and web pages on your Mac open in the browser of the collection you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
 - **VS Code links** (`vscode://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
 - **Application links** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
 
@@ -78,7 +78,9 @@ The **Link Routing** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-Links are checked before they are passed on, and they can never run commands. *Sanitize Incoming App Links* also refuses addresses that the target app has not declared. [All rules](../../shared/specs/link-routing.md)
+One browser is enough for all collections: set it to **Window per Collection** (see above), and links open in the window of this collection.
+
+Links are checked before they are passed on, and they can never run commands. With *Sanitize Incoming App Links*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
 ## Activity
 
@@ -113,6 +115,7 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 | Some displays do not switch | Check the *Switch to Desktop* shortcuts from the setup. Every desktop needs one. |
 | The wrong desktop appears | Press Control+Option+Down. If it stays wrong, choose *Match Desktops* (three rectangles) on the Collections page. |
 | A display was added or removed | Choose *Refresh Displays* (round arrow) on the Collections page. |
+| A link opens in the wrong app | Look at the Link Routing page. It says whether routing is active, and you choose the app for each collection there. |
 | Anything else | General > Copy Debug Log. It can contain app and collection names, so read it before you share it. |
 
 ## Limits
