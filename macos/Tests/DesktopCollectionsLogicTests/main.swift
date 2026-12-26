@@ -1,8 +1,10 @@
 import Foundation
 
 // Whatever a test touches, it must never be the real settings of the person running it.
-AppPaths.overrideDirectory = FileManager.default.temporaryDirectory
+let testFolder = FileManager.default.temporaryDirectory
     .appendingPathComponent("desktop-collections-tests-\(UUID().uuidString)", isDirectory: true)
+AppPaths.overrideDirectory = testFolder
+atexit { try? FileManager.default.removeItem(at: testFolder) }
 
 do {
     var suite = TestSuite()
