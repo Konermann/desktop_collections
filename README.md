@@ -9,9 +9,9 @@
 Every project gets its own apps and desktops.<br>
 One shortcut brings them back, on all your displays.
 
-[Install](#install) · [What it does](#what-it-does) · [Compare](#how-it-compares) · [Benchmarks](#benchmarks) · [Find your way](#find-your-way)
+[Install](#install) · [What it does](#what-it-does) · [Keys](#same-keys-on-mac-and-linux) · [Compare](#how-it-compares) · [Benchmarks](#benchmarks) · [Find your way](#find-your-way)
 
-<img src="docs/images/demo.webp" width="880" alt="Animation: the switcher opens over the Work desktop, shows the Study and Personal collections, finds Firefox after typing f, i, r and slides to the Study desktop.">
+<img src="docs/images/demo.webp" width="880" alt="Animation: the switcher opens over the Work desktop, jumps to Quick Access with the Command key, shows the Study and Personal collections, finds Firefox after typing f, i, r and slides to the Study desktop.">
 
 </div>
 
@@ -43,9 +43,17 @@ Robin picks Study on the monitor. Both displays change together, and nothing has
 
 ### See the apps that matter now
 
-The current collection is large, the others wait above and below. Apps used all the time sit in **Quick Access** at the top. Icons can grow with use.
+The current collection is large, the others wait above and below. Apps used all the time sit in **Quick Access** at the top, one press of <kbd>Command</kbd> away. Icons can grow with use.
 
 <img src="docs/images/switcher.jpg" alt="The switcher over a desktop with a browser and a chat: Quick Access at the top, Work in the middle, Personal and Study around it.">
+
+### Links stay in their project
+
+One Firefox can keep a window for every collection. A link then opens in the collection where you clicked it, no matter if it was in a mail, a chat, the terminal or a folder, and if it leads to a website or a page on your computer.
+
+<img src="docs/images/links.jpg" alt="Left: a link in a mail on the Work desktop opens in the Firefox window next to it. Right: a link in a PDF on the Study desktop opens in the Firefox window of Study.">
+
+You can also give each collection its own browser. VS Code links work the same way.
 
 ### Know where every window is
 
@@ -60,22 +68,23 @@ A letter or two narrows it down. Results from other collections say where they t
 
 <p align="center"><img src="docs/images/search.jpg" width="520" alt="Typing fi shows Finder here, Firefox in Study and Safari in Personal."></p>
 
-### Open links in the right browser
+## Same keys on Mac and Linux
 
-A link clicked in Work opens in the work browser, one clicked in Personal opens in the private one. VS Code links work the same way. You choose which kinds of links it handles.
+It is the same switcher on both systems. The keys have other names, but the same place on the keyboard, so you learn them once.
 
-## Keys
+<img src="docs/images/keys.jpg" alt="Two keyboards. Option and Tab on a Mac, Meta and Tab on Linux open the switcher. Command on a Mac, Alt on Linux goes to Quick Access. Both pairs are in the same place.">
 
 | Key | What happens |
 | --- | --- |
 | <kbd>Option</kbd> <kbd>Tab</kbd> · Linux: <kbd>Meta</kbd> <kbd>Tab</kbd> | Open the switcher. It stays open until you choose. |
+| <kbd>Command</kbd> · Linux: <kbd>Alt</kbd> | Go to Quick Access. <kbd>Option</kbd> or <kbd>Ctrl</kbd> goes back. |
 | <kbd>Tab</kbd> <kbd>←</kbd> <kbd>→</kbd> or <kbd>1</kbd> to <kbd>9</kbd> | Select an app |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Look into another collection |
 | Any letter | Search |
 | <kbd>Return</kbd> or a click | Go there |
 | <kbd>Esc</kbd> | Stay where you are |
 
-More shortcuts jump straight to a collection. You can change all of them in the settings.
+More shortcuts jump straight to a collection. You can change them in the settings.
 
 ## Features
 
@@ -87,12 +96,14 @@ More shortcuts jump straight to a collection. You can change all of them in the 
 | Search across all collections | ✅ | ✅ |
 | Colors for windows on another desktop | ✅ | ✅ |
 | A separate window per collection, for browsers and file managers | ✅ | ✅ |
-| Web, VS Code and app links that follow the collection | ✅ | ✅ |
+| Links, local web pages and VS Code links that follow the collection | ✅ | ✅ |
 | Icon sizes that follow use or the free space | ✅ | ✅ |
 | Automatic updates, off by default | ✅ | ✅ |
 | Move a window to its own desktop from the switcher | macOS does not allow it | ✅ |
 
 ## How it compares
+
+With other app switchers:
 
 | | Desktop Collections | Command+Tab | [AltTab](https://alt-tab.app) | [Contexts](https://contexts.co) | [Witch](https://manytricks.com/witch) |
 | --- | :---: | :---: | :---: | :---: | :---: |
@@ -106,9 +117,25 @@ More shortcuts jump straight to a collection. You can change all of them in the 
 | Runs on | macOS, KDE Plasma | macOS | macOS | macOS | macOS |
 | Price | free, MIT | part of macOS | free, GPL · Pro $9.99 | $9.99 | $14 |
 
+With window managers that have workspaces:
+
+| | Desktop Collections | [AeroSpace](https://github.com/nikitabobko/AeroSpace) | [yabai](https://github.com/asmvik/yabai) | [FlashSpace](https://github.com/wojciech-kulik/FlashSpace) |
+| --- | :---: | :---: | :---: | :---: |
+| Groups apps by project | ✅ | ✅ | ✅ | ✅ |
+| Switches the desktops of all displays | ✅ | no | no | optional |
+| Links follow the project | ✅ | no | no | no |
+| A switcher that shows and finds all apps | ✅ | no | no | workspaces only |
+| A window of the same app in each project | ✅ | ✅ | ✅ | no |
+| Arranges windows side by side | no | ✅ | ✅ | no |
+| Uses the desktops of the system | ✅ | no | ✅ | no |
+| Works without changes to system protection | ✅ | ✅ | not all features | ✅ |
+| Set up in | a window | a text file | a text file | a window |
+| Runs on | macOS, KDE Plasma | macOS | macOS | macOS |
+| Price | free, MIT | free, MIT | free, MIT | free, GPL |
+
 <sub>From the product pages in December 2026. "No" means that the page does not mention it. The Task Switcher of KDE Plasma can filter windows by desktop, activity and display.</sub>
 
-If you mostly want live window previews, AltTab is a great choice.
+If you want live window previews, choose AltTab. If you want your windows arranged for you, choose AeroSpace or yabai.
 
 ## Benchmarks
 

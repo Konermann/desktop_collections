@@ -7,7 +7,6 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Added
 
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
-- Links from your iPhone through Handoff open in the right browser as well.
 
 ### Changed
 

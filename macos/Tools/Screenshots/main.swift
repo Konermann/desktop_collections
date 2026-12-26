@@ -38,6 +38,8 @@ do {
     try write(screenshots.panel(collection: .work, search: "fi"), to: images.appendingPathComponent("search.jpg"), as: .jpeg)
     try write(screenshots.panel(collection: .study, app: "Firefox"), to: images.appendingPathComponent("collections.jpg"), as: .jpeg)
     try write(screenshots.displays(), to: images.appendingPathComponent("displays.jpg"), as: .jpeg)
+    try write(screenshots.links(), to: images.appendingPathComponent("links.jpg"), as: .jpeg)
+    try write(KeyboardScene.image(scale: 2), to: images.appendingPathComponent("keys.jpg"), as: .jpeg)
     try write(screenshots.tile(app: "VS Code", in: .work), to: images.appendingPathComponent("tile-red.png"), as: .png)
     try write(screenshots.tile(app: "WhatsApp", in: .work), to: images.appendingPathComponent("tile-green.png"), as: .png)
     try write(screenshots.tile(app: "Notes", in: nil), to: images.appendingPathComponent("tile-blue.png"), as: .png)

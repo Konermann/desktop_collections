@@ -92,7 +92,7 @@ toolbox create --distro fedora --release 45 desktop-collections-dev
 | `python3 linux/scripts/benchmark.py` | Measures how long the switcher takes |
 | `./linux/rebuild.sh` | Installs the app for your user and restarts it |
 
-Only the last command changes your desktop. The four before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, and Spectacle for the pictures, so run them outside of the container after a build.
+Only the last command changes your desktop. The four before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, PyGObject for the links and Spectacle for the pictures, so run them outside of the container after a build.
 
 To look at a certain situation, change the invented desktop in `scripts/preview_story.py` and take the pictures.
 

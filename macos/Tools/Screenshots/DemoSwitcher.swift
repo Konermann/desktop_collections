@@ -57,11 +57,15 @@ final class DemoSwitcher {
 
     // MARK: - Input
 
-    func select(_ collection: DemoStory.Collection, app name: String? = nil, search: String = "") {
+    /// Without a collection, this goes from the current one to Quick Access.
+    func select(_ collection: DemoStory.Collection?, app name: String? = nil, search: String = "") {
         let switcher = app.switcherCoordinator
-        switcher.selectedCollectionIndex = switcher.rows.firstIndex {
-            $0.configuration.id == collection.id
-        } ?? 0
+        if let index = rowIndex(of: collection) {
+            if collection == nil {
+                switcher.returnCollectionIndexBeforeEverywhere = switcher.selectedCollectionIndex
+            }
+            switcher.selectedCollectionIndex = index
+        }
         switcher.searchQuery = search
         switcher.selectedIndex = 0
         switcher.inputSelectionController.refreshSelectedSwitcherItems()
@@ -113,10 +117,7 @@ final class DemoSwitcher {
     /// Frame of a tile inside the panel, with the origin at the top left.
     func tileFrame(app name: String, in collection: DemoStory.Collection?) -> NSRect? {
         let switcher = app.switcherCoordinator
-        let rowIndex = switcher.rows.firstIndex { row in
-            collection.map { row.configuration.id == $0.id } ?? row.isEverywhereRow
-        }
-        guard let rowIndex, let canvas = switcher.renderer.rowsCanvas else {
+        guard let rowIndex = rowIndex(of: collection), let canvas = switcher.renderer.rowsCanvas else {
             return nil
         }
         let items = rowIndex == switcher.selectedCollectionIndex ? switcher.items : switcher.rows[rowIndex].items
@@ -125,6 +126,13 @@ final class DemoSwitcher {
             return nil
         }
         return tile.convert(tile.bounds, to: canvas)
+    }
+
+    /// Quick Access is the row without a collection.
+    private func rowIndex(of collection: DemoStory.Collection?) -> Int? {
+        app.switcherCoordinator.rows.firstIndex { row in
+            collection.map { row.configuration.id == $0.id } ?? row.isEverywhereRow
+        }
     }
 
     // MARK: - Demo data

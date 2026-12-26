@@ -77,6 +77,23 @@ final class Screenshots {
         return canvas.image
     }
 
+    /// The same Firefox in two collections, each with the link that was clicked there.
+    func links() -> CGImage {
+        let canvas = SceneCanvas(size: NSSize(width: 1500, height: 580), scale: 2)
+        canvas.draw {
+            fill(canvas.bounds, from: NSColor(hex: 0x141a2b), to: NSColor(hex: 0x222a44))
+            for (index, scene) in [LinkScene.work, .study].enumerated() {
+                let frame = NSRect(origin: NSPoint(x: 40 + CGFloat(index) * 730, y: 40), size: LinkScene.size)
+                drawShadow(under: frame, radius: 18, blur: 30, offset: 10, alpha: 0.5)
+                withClip(frame, radius: 18) { draw(scene.image(scale: 2), in: frame) }
+                stroke(frame, NSColor.white.withAlphaComponent(0.2), radius: 18)
+                let name = scene.collection.title
+                text("Clicked in \(name), opens in \(name)", at: NSPoint(x: frame.midX, y: frame.maxY + 34), size: 27, weight: .semibold, color: .white, alignment: .center)
+            }
+        }
+        return canvas.image
+    }
+
     // MARK: - Animation
 
     struct Frame {
@@ -87,7 +104,7 @@ final class Screenshots {
     /// Robin opens the switcher, looks around, types and lands on the Study desktop.
     func demoFrames() -> [Frame] {
         var frames: [Frame] = []
-        func show(_ collection: DemoStory.Collection, app: String? = nil, search: String = "", keys: [String], _ milliseconds: Int) {
+        func show(_ collection: DemoStory.Collection?, app: String? = nil, search: String = "", keys: [String], _ milliseconds: Int) {
             switcher.select(collection, app: app, search: search)
             frames.append(Frame(image: screenImage(collection: .work, scale: 1, keys: keys), milliseconds: milliseconds))
         }
@@ -95,6 +112,8 @@ final class Screenshots {
         show(.work, app: "Google Chrome", keys: ["⌥ option", "⇥ tab"], 1_900)
         show(.work, app: "VS Code", keys: ["⇥ tab"], 800)
         show(.work, app: "WhatsApp", keys: ["7"], 900)
+        show(nil, keys: ["⌘ command"], 1_500)
+        show(.work, keys: ["⌥ option"], 700)
         show(.study, keys: ["↓"], 1_300)
         show(.personal, keys: ["↓"], 1_100)
         show(.work, keys: ["↓"], 600)
