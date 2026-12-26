@@ -176,10 +176,13 @@ final class BenchmarkSetup {
             guard let application = item.application else {
                 continue
             }
-            let spaceByWindow = Dictionary(uniqueKeysWithValues: (0..<3).map { window in
-                (WindowID(1_000 + index * 10 + window), Set([SpaceID((index * 5 + window * 7) % 18 + 1)]))
-            })
-            let allSpaces = Set(spaceByWindow.values.flatMap { $0 })
+            var spaceByWindow: [WindowID: Set<SpaceID>] = [:]
+            var allSpaces: Set<SpaceID> = []
+            for window in 0..<3 {
+                let space = SpaceID((index * 5 + window * 7) % 18 + 1)
+                spaceByWindow[WindowID(1_000 + index * 10 + window)] = [space]
+                allSpaces.insert(space)
+            }
             knownWindows[application.processIdentifier] = SwitcherKnownWindows(
                 ids: Set(spaceByWindow.keys),
                 spaceIDs: allSpaces,
@@ -188,6 +191,10 @@ final class BenchmarkSetup {
             )
             spaces[item.dedupeKey] = allSpaces
         }
+        var targets: [UUID: Set<SpaceID>] = [:]
+        for configuration in app.settings.configurations {
+            targets[configuration.id] = Set(configuration.assignments.values.map { SpaceID($0) })
+        }
         return SwitcherPlacementSnapshot(
             id: UUID(),
             capturedAt: Date(),
@@ -195,11 +202,7 @@ final class BenchmarkSetup {
             spaceIDsByItemKey: spaces,
             openWindowSpaceIDsByItemKey: spaces,
             openWindowItemKeys: Set(spaces.keys),
-            targetSpaceIDsByConfigurationID: Dictionary(
-                uniqueKeysWithValues: app.settings.configurations.map { configuration in
-                    (configuration.id, Set(configuration.assignments.values.map { SpaceID($0) }))
-                }
-            )
+            targetSpaceIDsByConfigurationID: targets
         )
     }
 }
