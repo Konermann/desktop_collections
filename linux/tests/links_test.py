@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Click links on a private KDE desktop and check which app gets them. Takes about half a minute.
+"""Click links on a private KDE desktop and check which app gets them. Takes about a minute.
 
     python3 linux/tests/links_test.py [--program PATH]
 
@@ -20,6 +20,12 @@ from virtual_desktop import PROGRAM, STARTED, Desktop, run_inside, wait_for
 
 SETUP = Path.home() / ".local/bin/desktop-collections-setup"
 BROWSER = "MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n"
+NEW_WINDOW = """Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=demo-app window-browser new-window
+"""
 SERVICES = """<node>
 <interface name="org.freedesktop.ScreenSaver">
   <method name="GetActive"><arg type="b" direction="out"/></method>
@@ -76,10 +82,13 @@ class Plasma:
         return self.notifications[number - 1]
 
 
+def environment():
+    return os.environ | {"XDG_DATA_DIRS": str(Path.home() / "system")}
+
+
 def click(*links):
     """Open links like another app does. Returns once KDE has passed them on."""
-    environment = os.environ | {"XDG_DATA_DIRS": str(Path.home() / "system")}
-    for process in [subprocess.Popen(["xdg-open", str(link)], env=environment) for link in links]:
+    for process in [subprocess.Popen(["xdg-open", str(link)], env=environment()) for link in links]:
         assert process.wait(20) == 0, "xdg-open failed"
 
 
@@ -89,10 +98,13 @@ def started():
 
 def expect(app, *links):
     """Wait until an app got these links, and nothing else happened."""
-    expected = sorted(f"{app} {link}" for link in links)
+    expect_starts(*(f"{app} {link}" for link in links))
+
+
+def expect_starts(*expected):
     wait_for(lambda: len(started()) >= len(expected), f"{expected}, not only {started()}")
     time.sleep(0.4)
-    assert sorted(started()) == expected, f"{app} should get {links}, but the start was {started()}"
+    assert sorted(started()) == sorted(expected), f"expected {expected}, but got {started()}"
     STARTED.unlink()
 
 
@@ -107,32 +119,38 @@ def main():
     run_inside(parser.parse_args().program)
 
     plasma = Plasma()
-    desktop = Desktop(["Work", "Study"])
+    names = ["Work", "Study", "Travel", "Home"]
+    desktop = Desktop(names)
     desktop.add_application("work-browser", "Work Browser", "firefox", BROWSER)
     desktop.add_application("study-browser", "Study Browser", "chromium", BROWSER)
+    desktop.add_application("broken-browser", "Broken Browser", "konqueror", BROWSER)
+    desktop.add_application("window-browser", "Window Browser", "firefox", BROWSER + NEW_WINDOW)
     desktop.add_application("old-browser", "Old Browser", "falkon", BROWSER)
     desktop.add_application("editor", "Editor", "kate", "MimeType=x-scheme-handler/vscode;\n")
     defaults = "".join(f"{name}=old-browser.desktop;\n" for name in BROWSER[9:].split(";")[:3])
     mime = Path.home() / ".config/kde-mimeapps.list"
     mime.write_text(f"[Default Applications]\n{defaults}")
     before = mime.read_text()
-    for app, place in (("work-browser", "Work"), ("study-browser", "Study"), ("editor", "Work")):
+    places = {"work-browser": "Work", "study-browser": "Study", "editor": "Work"}
+    for app, place in (places | {"window-browser": "Work"}).items():
         desktop.wayland.add_window(app, app, 600, 400)
         desktop.place({app: (place, 100, 100)})
     desktop.show_desktop("Work")
     desktop.save_settings(
         collections=[
-            {"id": "work", "name": "Work", "desktop": desktop.desktops["Work"]},
-            {"id": "study", "name": "Study", "desktop": desktop.desktops["Study"]},
+            {"id": name.lower(), "name": name, "desktop": desktop.desktops[name]} for name in names
         ],
         active="work",
+        shortcutsEnabled=True,
         apps={
             "work-browser.desktop": {"collections": ["work"]},
             "study-browser.desktop": {"collections": ["study"]},
+            "broken-browser.desktop": {"collections": ["travel"]},
+            "window-browser.desktop": {"collections": ["home"], "perCollection": True},
             "editor.desktop": {"collections": ["work"]},
         },
     )
-    desktop.start_app(shortcuts=False)
+    desktop.start_app()
 
     def step(text):
         print(text, flush=True)
@@ -166,10 +184,30 @@ def main():
     plasma.lock(False)
     expect("study-browser", "https://example.org/locked")
 
-    step("Open a file in the editor")
+    step("Use the previous browser if the chosen one fails")
+    desktop.show_desktop("Travel")
+    click("https://example.org/broken")
+    expect_starts("broken-browser https://example.org/broken", "old-browser https://example.org/broken")
+
+    step("Keep a link that waits for its window, whatever else happens")
+    desktop.show_desktop("Home")
+    click("https://example.org/window")
+    expect("window-browser", "new-window")
+    desktop.use_shortcut("next")
+    plasma.lock(True)
+    expect_nothing()
+    assert desktop.current_desktop() == "Home"
+    plasma.lock(False)
+    expect("window-browser", "new-window")
+    desktop.wayland.add_window("window-browser", "new window", 600, 400)
+    expect("window-browser", "https://example.org/window")
+    wait_for(lambda: desktop.current_desktop() == "Work", "the next collection")
+
+    step("Open files in the editor")
     desktop.show_desktop("Work")
-    click("vscode://file/project/main.rs:3")
-    expect("editor", "vscode://file/project/main.rs:3")
+    for file in ("main.rs:3", "my%20notes.md"):
+        click(f"vscode://file/project/{file}")
+        expect("editor", f"vscode://file/project/{file}")
     assert not plasma.notifications, f"Unexpected notification {plasma.notifications}"
 
     step("Ask before a link reaches an extension of the editor")
@@ -185,10 +223,39 @@ def main():
     plasma.send("Notifications", "NotificationClosed", "(uu)", 2, 2)
     expect_nothing()
 
-    step("Start with a link")
+    step("Open a waiting link before the app ends")
+    plasma.lock(True)
+    click("https://example.org/last")
+    expect_nothing()
     desktop.stop_app()
+    expect("work-browser", "https://example.org/last")
+    plasma.lock(False)
+
+    step("Start with a link")
     click("https://example.org/start")
     expect("work-browser", "https://example.org/start")
+
+    step("Click links while the app ends")
+    for number in range(5):
+        end = subprocess.Popen(["desktop-collections", "--quit"])
+        click(f"https://example.org/end/{number}")
+        assert end.wait(10) == 0
+        expect("work-browser", f"https://example.org/end/{number}")
+
+    step("Open a link in a session without Wayland")
+    desktop.tell_app("--quit")
+    command = ["env", "-u", "WAYLAND_DISPLAY", "desktop-collections", "--route"]
+    subprocess.run([*command, "https://example.org/alone"], env=environment(), check=True)
+    expect("work-browser", "https://example.org/alone")
+
+    step("Open a link even if KWin does not show the windows")
+    for file in desktop.applications.glob("*DesktopCollections*.desktop"):
+        lines = file.read_text().splitlines(keepends=True)
+        file.write_text("".join(line for line in lines if "Wayland-Interfaces" not in line))
+    # KWin looks for changes every 1.5 seconds.
+    time.sleep(2)
+    click("https://example.org/blind")
+    expect("work-browser", "https://example.org/blind")
     desktop.tell_app("--quit")
 
     step("Give the links back")

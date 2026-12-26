@@ -1,7 +1,10 @@
 use super::model::{
     Application, DESKTOP_FILE_ID, Inventory, Preferences, Workspace, find_collection, local_window,
 };
+use super::preferences::read_json;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use url::Url;
 use uuid::Uuid;
 
@@ -112,8 +115,9 @@ fn validate_url(value: &str) -> Option<Url> {
     let valid = if is_web(&url) {
         valid_web_url(value, &url)
     } else {
+        // KDE decodes `%20` before it passes a link on.
         value.len() <= MAX_LINK
-            && !value.contains(char::is_whitespace)
+            && !value.contains(|c: char| c.is_whitespace() && c != ' ')
             && !has_control(value)
             // An address that is no text once decoded could hide control characters. The parts of
             // an application link are decoded and checked one by one instead.
@@ -196,13 +200,10 @@ fn is_editor_scheme(scheme: &str) -> bool {
         .any(|variant| variant.is_empty() || variant.starts_with('-'))
 }
 
-/// Whether an application link may hand this address to an application with these URL schemes.
-fn safe_payload(raw: &str, url: &Url, declared_schemes: &[String]) -> bool {
+/// Whether an application link may hand this address to an application.
+fn safe_payload(raw: &str, url: &Url, app: &Application) -> bool {
     let scheme = url.scheme();
-    declared_schemes
-        .iter()
-        .any(|declared| declared.eq_ignore_ascii_case(scheme))
-        && (!is_editor_scheme(scheme) || safe_editor_url(raw, url))
+    declares(app, scheme) && (!is_editor_scheme(scheme) || safe_editor_url(raw, url))
 }
 
 fn browser_family(app: &Application) -> &'static str {
@@ -332,7 +333,7 @@ fn explicit_route(
     }
     if let Some((raw, target)) = &payload
         && (BLOCKED_PAYLOAD_SCHEMES.contains(&target.scheme())
-            || (preferences.sanitize && !safe_payload(raw, target, &app.schemes)))
+            || (preferences.sanitize && !safe_payload(raw, target, app)))
     {
         return Link {
             error: "This application cannot open the address in the link.".to_string(),
@@ -342,17 +343,44 @@ fn explicit_route(
     link
 }
 
+fn declares(app: &Application, scheme: &str) -> bool {
+    app.schemes
+        .iter()
+        .any(|declared| declared.eq_ignore_ascii_case(scheme))
+}
+
 pub fn editor_scheme(app: &Application) -> Option<&'static str> {
-    EDITOR_SCHEMES.into_iter().find(|&scheme| {
-        app.schemes
-            .iter()
-            .any(|declared| declared.eq_ignore_ascii_case(scheme))
-    })
+    EDITOR_SCHEMES
+        .into_iter()
+        .find(|&scheme| declares(app, scheme))
+}
+
+/// The address of a link as this app knows it. Editors share their links except for the scheme.
+pub fn address_for(app: &Application, address: &Url) -> String {
+    let mut address = address.clone();
+    let scheme = address.scheme();
+    if EDITOR_SCHEMES.contains(&scheme)
+        && !declares(app, scheme)
+        && let Some(own) = editor_scheme(app)
+    {
+        let _ = address.set_scheme(own);
+    }
+    address.into()
+}
+
+/// The apps that opened links before this one, by scheme.
+pub fn previous_apps(state_dir: &Path) -> HashMap<String, String> {
+    let state = read_json(&state_dir.join("links-state.json"));
+    let apps = state.object.get("fallbacks").and_then(Value::as_object);
+    apps.into_iter()
+        .flatten()
+        .filter_map(|(scheme, app)| Some((scheme.clone(), app.as_str()?.to_string())))
+        .collect()
 }
 
 pub fn is_browser(app: &Application) -> bool {
-    app.schemes.iter().any(|s| s.eq_ignore_ascii_case("http"))
-        && app.schemes.iter().any(|s| s.eq_ignore_ascii_case("https"))
+    declares(app, "http")
+        && declares(app, "https")
         && !app.id.starts_with("chrome-")
         && !app.id.starts_with("msedge-")
 }
@@ -487,22 +515,12 @@ pub fn route_link(
         })
         .unwrap_or("")
         .to_string();
-    let mut delivery = url.clone();
-    if editor
-        && !chosen
-            .schemes
-            .iter()
-            .any(|s| s.eq_ignore_ascii_case(url.scheme()))
-        && let Some(target_scheme) = editor_scheme(chosen)
-    {
-        let _ = delivery.set_scheme(target_scheme);
-    }
 
     Link {
         app: chosen.id.clone(),
         fallback_app,
         collection: clicked_in.to_string(),
-        payload: delivery.to_string(),
+        payload: address_for(chosen, &url),
         error: String::new(),
         needs_consent: editor && preferences.sanitize && !safe_editor_url(input, &url),
     }

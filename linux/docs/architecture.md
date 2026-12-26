@@ -34,8 +34,9 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/backend/kwin.rs` | Windows, virtual desktops and displays |
 | `src/backend/shortcuts.rs` | Global shortcuts |
 | `src/backend/dbus_service.rs` | Single instance, tray icon, notifications, light or dark |
-| `src/backend/desktop_entries.rs` | Finding and starting apps |
+| `src/backend/desktop_entries.rs` | Finding apps and what starts them |
 | `src/backend/links.rs` | Checking links and choosing an app for them |
+| `src/backend/delivery.rs` | Starting apps, and the next one if the first cannot open a link |
 | `src/backend/preferences.rs` | Files with settings and activity |
 | `setup.py` | Install, update, remove, start at login, become the default app for links |
 | `vendor/` | Changed copies of two GPUI crates. Their READMEs list the changes. |
@@ -51,9 +52,19 @@ KWin gives each window an identifier, and installed apps are described by `.desk
 3. Exactly one `.desktop` file has it as its name or as `StartupWMClass`, if capital letters do not count.
 4. Otherwise the window counts as an app of its own, because a wrong guess would open the wrong app.
 
+## What happens to a link
+
+KDE starts this app with `--route` and the link. If the app runs already, it gets the link over D-Bus, and the new process ends.
+
+The controller keeps the link until an app was started with it. If the screen gets locked before that, the link goes back to the queue. If a desktop or a window does not do what it should, the app gets the link anyway. Before the controller ends, it opens all links that still wait. A click in this moment finds the bus name still taken but nobody who takes the link, so the new process waits and becomes the app.
+
+If a browser cannot start, or if it ends with an error within three seconds, `delivery.rs` gives the link to the previous browser. The same way opens links if KWin does not answer, or if there is no Wayland at all.
+
 ## Interfaces of KDE
 
-The app uses the same interfaces as the KDE panel. KDE does not promise to keep them, but KWin still offers older versions of each. The files in `protocols/` describe the versions that the app knows, and the code only uses what the running KWin has. The older versions in Plasma 6.0 and later are supported as well, but without a separate desktop for each display. They are covered by unit tests only: the app has been used on Plasma 6.8.
+The app uses the same interfaces as the KDE panel. KDE does not promise to keep them, but KWin still offers older versions of each. The files in `protocols/` describe the versions that the app knows, and the code only uses what the running KWin has. The older versions in Plasma 6.0 and later are supported as well, but without a separate desktop for each display. The tests use the app on Plasma 6.8 and 6.3.
+
+Before Plasma 6.8, KWin shows its windows only to programs that ask for it in their `.desktop` file, with `X-KDE-Wayland-Interfaces`. `setup.py` writes this line into every `.desktop` file of the app. A program that is not installed never gets ready there.
 
 | Interface | Used for |
 | --- | --- |

@@ -34,6 +34,11 @@ use wayland_protocols_plasma::output_order::v1::client::kde_output_order_v1;
 use wayland_protocols_plasma::primary_output::v1::client::kde_primary_output_v1;
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
+/// KWin decides once per connection whether this app may see the windows. Right after an installation, it
+/// may not have read the desktop file yet that asks for them.
+const CONNECTION_ATTEMPTS: u32 = 3;
+const CONNECTION_DELAY: Duration = Duration::from_secs(2);
+
 /// First version of `kde_output_device_v2` in which KWin lists all screens in one place.
 const OUTPUT_DEVICE_REGISTRY_SINCE: u32 = 21;
 
@@ -53,6 +58,8 @@ pub struct KWinSnapshot {
     pub windows: HashMap<String, WindowInfo>,
     pub screens: Vec<ScreenInfo>,
     pub primary_screen: String,
+    /// The screen of the window with the keyboard focus, even if the switcher leaves this window out.
+    pub active_screen: String,
     pub settings_pids: Vec<u32>,
     pub desktop_protocol_version: u32,
 }
@@ -96,16 +103,23 @@ pub fn visible_desktops_by_screen(
 enum KWinCommand {
     FocusWindow(String),
     FocusSettingsWindow(u32),
-    MoveWindow { id: String, desktop: String },
+    MoveWindow {
+        id: String,
+        desktop: String,
+    },
     PinWindow(String),
     ApplyDesktops(HashMap<String, String>),
-    CreateDesktop { name: String, position: u32 },
+    CreateDesktop {
+        name: String,
+        position: u32,
+    },
     RemoveDesktop(String),
     SetClickShields(Vec<String>),
     ClearClickShields,
     RefreshConfig,
     ActivityChanged(String),
-    LockChanged { locked: bool, known: bool },
+    /// `None` means that nobody could tell.
+    LockChanged(Option<bool>),
     Shutdown,
 }
 
@@ -222,20 +236,10 @@ pub fn spawn_kwin(reports: KWinReports) -> Result<KWinHandle, String> {
 
 async fn run_kwin_dbus_monitors(handle: KWinHandle) {
     let Ok(conn) = zbus::Connection::session().await else {
-        // Stay locked (fail-closed) if session bus cannot be reached
-        handle.send(KWinCommand::LockChanged {
-            locked: true,
-            known: true,
-        });
         return;
     };
 
-    let report_lock = |locked| {
-        handle.send(KWinCommand::LockChanged {
-            locked,
-            known: true,
-        });
-    };
+    let report_lock = |locked| handle.send(KWinCommand::LockChanged(locked));
     let lock_task = async {
         let Ok(proxy) = zbus::Proxy::new(
             &conn,
@@ -245,29 +249,24 @@ async fn run_kwin_dbus_monitors(handle: KWinHandle) {
         )
         .await
         else {
-            report_lock(true);
             return;
         };
 
         // Subscribe first, so that no change is missed while the first answer is pending.
         let changes = proxy.receive_signal("ActiveChanged").await;
-        // Without an answer, stay locked and ask again: a slow login must not block the switcher.
+        // Ask until somebody answers: a slow login must not block the switcher.
         loop {
-            match screen_locked(&proxy).await {
-                Some(locked) => {
-                    report_lock(locked);
-                    break;
-                }
-                None => {
-                    report_lock(true);
-                    smol::Timer::after(Duration::from_secs(2)).await;
-                }
+            let locked = screen_locked(&proxy).await;
+            report_lock(locked);
+            if locked.is_some() {
+                break;
             }
+            smol::Timer::after(Duration::from_secs(2)).await;
         }
         if let Ok(mut changes) = changes {
             while let Some(message) = changes.next().await {
                 if let Ok(locked) = message.body().deserialize::<bool>() {
-                    report_lock(locked);
+                    report_lock(Some(locked));
                 }
             }
         }
@@ -426,8 +425,8 @@ struct WaylandState {
     reported_desktops: HashMap<String, String>,
     legacy_desktop: String,
     activity: String,
-    locked: bool,
-    lock_known: bool,
+    /// `None` until somebody can tell. Then the app is not ready and counts as locked.
+    locked: Option<bool>,
     independent_kwinrc: bool,
     connected: bool,
     focus_counter: u64,
@@ -470,8 +469,7 @@ impl WaylandState {
             reported_desktops: HashMap::new(),
             legacy_desktop: String::new(),
             activity: String::new(),
-            locked: true,
-            lock_known: false,
+            locked: None,
             independent_kwinrc: read_kwinrc_per_output_desktops(),
             connected: true,
             focus_counter: 0,
@@ -625,6 +623,13 @@ impl WaylandState {
             }
         }
 
+        let active_screen = self
+            .windows
+            .values()
+            .find(|win| win.ready() && win.info.active)
+            .map(|win| win.info.output.clone())
+            .unwrap_or_default();
+
         let mut desktops: Vec<Desktop> = self
             .desktops
             .values()
@@ -644,7 +649,7 @@ impl WaylandState {
         let all_desktops_initial =
             !self.desktops.is_empty() && self.desktops.values().all(|d| d.initial);
         let ready = self.connected
-            && self.lock_known
+            && self.locked.is_some()
             && self.window_manager.is_some()
             && self.desktop_manager.is_some()
             && all_desktops_initial;
@@ -664,11 +669,12 @@ impl WaylandState {
         KWinSnapshot {
             connected: self.connected,
             ready,
-            locked: self.locked,
+            locked: self.locked.unwrap_or(true),
             workspace,
             windows,
             screens,
             primary_screen,
+            active_screen,
             settings_pids,
             desktop_protocol_version: desktop_ver,
         }
@@ -882,10 +888,9 @@ impl WaylandState {
                     self.dirty = true;
                 }
             }
-            KWinCommand::LockChanged { locked, known } => {
-                if self.locked != locked || self.lock_known != known {
+            KWinCommand::LockChanged(locked) => {
+                if self.locked != locked {
                     self.locked = locked;
-                    self.lock_known = known;
                     self.dirty = true;
                 }
             }
@@ -898,24 +903,37 @@ impl WaylandState {
     }
 }
 
+/// Learn what KWin offers, and the first windows, desktops and screens.
+fn greet_kwin(
+    mut conn: Connection,
+    reports: &KWinReports,
+) -> Option<(Connection, EventQueue<WaylandState>, WaylandState)> {
+    let mut attempt = 1;
+    loop {
+        let mut queue = conn.new_event_queue();
+        let _registry = conn.display().get_registry(&queue.handle(), ());
+        let mut state = WaylandState::new(queue.handle(), reports.clone());
+        queue.roundtrip(&mut state).ok()?;
+        queue.roundtrip(&mut state).ok()?;
+        if state.window_manager.is_some() || attempt == CONNECTION_ATTEMPTS {
+            return Some((conn, queue, state));
+        }
+        attempt += 1;
+        thread::sleep(CONNECTION_DELAY);
+        conn = Connection::connect_to_env().ok()?;
+    }
+}
+
 fn run_wayland_loop(
     conn: Connection,
     wake_read: OwnedFd,
     cmd_rx: mpsc::Receiver<KWinCommand>,
     reports: KWinReports,
 ) {
-    let mut queue: EventQueue<WaylandState> = conn.new_event_queue();
-    let qh = queue.handle();
-    let display = conn.display();
-    let _registry = display.get_registry(&qh, ());
-
-    let mut state = WaylandState::new(qh, reports.clone());
-    if queue.roundtrip(&mut state).is_err() {
+    let Some((conn, mut queue, mut state)) = greet_kwin(conn, &reports) else {
         reports.disconnected();
         return;
-    }
-    // Second roundtrip to receive initial windows, desktops, and xdg_output info
-    let _ = queue.roundtrip(&mut state);
+    };
     state.flush_snapshot_if_dirty();
 
     // Notice changes of PerOutputVirtualDesktops in kwinrc.

@@ -185,6 +185,17 @@ class InstallTest(SetupTest):
         self.assertNotIn("PATH", output)
         self.assertTrue(self.status()["installed"])
 
+    def test_every_launcher_asks_kwin_for_the_windows(self):
+        self.run_setup("install", self.build)
+        self.run_setup("autostart", "on")
+        self.run_setup("links-enable", "web")
+        launchers = list(self.home.rglob("*.desktop"))
+        self.assertEqual(len(launchers), 3)
+        # Before Plasma 6.8, KWin looks at any one of them.
+        for path in launchers:
+            lines = path.read_text().splitlines()
+            self.assertIn("X-KDE-Wayland-Interfaces=org_kde_plasma_window_management", lines)
+
     def test_first_start_shows_settings(self):
         self.run_setup("install", self.build, "--restart")
         self.assertEqual(self.log(), [*STARTED, "--settings"])
@@ -413,6 +424,14 @@ class LinksTest(SetupTest):
         self.assertTrue(self.status()["web"])
         self.run_setup("links-disable", "web")
         self.assertEqual(self.mime.read_text(), original)
+
+    def test_opens_web_links_even_if_there_was_no_browser(self):
+        self.write(self.tools / "xdg-mime", "#!/bin/sh\n", 0o755)
+        self.run_setup("links-enable", "web")
+        self.assertTrue(self.status()["web"])
+        self.assertNotIn("text/html", self.mime.read_text())
+        self.run_setup("links-disable", "web")
+        self.assertFalse(self.mime.exists())
 
     def test_adds_web_pages_to_links_from_an_older_version(self):
         self.run_setup("links-enable", "web")

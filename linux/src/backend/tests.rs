@@ -1,5 +1,6 @@
 use super::controller::typed_text;
 use super::dbus_service::without_markup;
+use super::delivery::{Target, targets};
 use super::links::{Link, route_link};
 use super::model::{
     ActivationKind, AppRule, Appearance, Application, Applications, Collection, Desktop, Inventory,
@@ -18,6 +19,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
+use std::slice::from_ref;
 use std::sync::Arc;
 
 const EDITOR_ID: &str = "org.example.Editor.desktop";
@@ -555,6 +557,10 @@ fn validates_links_and_rewrites_editor_scheme() {
     let file = open("vscode://file/project/test.cpp:5:3");
     assert!(opens_without_question(&file));
     assert!(file.payload.starts_with("vscodium://"));
+    // KDE decodes `%20` before it passes a link on.
+    let spaced = open("vscode://file/project/my notes.md:5");
+    assert!(opens_without_question(&spaced));
+    assert_eq!(spaced.payload, "vscodium://file/project/my%20notes.md:5");
 
     // Sign-ins of extensions arrive this way, so the user decides instead of a dead click.
     for url in [
@@ -629,6 +635,43 @@ fn a_link_opens_in_the_collection_where_it_was_clicked() {
         let link = route_link(url, "beta", &prefs, &work, &state, &HashMap::new());
         assert_eq!([link.app.as_str(), &link.collection], [WEB_ID, "beta"]);
         assert_eq!(link.payload, url);
+    }
+}
+
+#[test]
+fn a_link_has_the_previous_app_as_its_second_target() {
+    let previous = "previous-editor.desktop";
+    let mut prefs = sample_preferences();
+    prefs.collections[0].editor = EDITOR_ID.to_string();
+    let work = sample_workspace();
+    let mut apps = sample_apps();
+    apps.push(Application {
+        id: previous.to_string(),
+        name: "Previous Editor".to_string(),
+        schemes: vec!["vscode".to_string()],
+        can_launch: true,
+        ..Application::default()
+    });
+    let windows = HashMap::from([("w".to_string(), sample_window("w", previous, "two"))]);
+    let state = inventory(&applications(apps), &windows, &prefs, &work);
+    let order = |fallbacks: &HashMap<String, String>| {
+        let link = route("vscode://file/a.rs", &prefs, &work, &state, fallbacks);
+        let describe = |target: Target| (target.app, target.address, target.running);
+        let targets = targets(&link, &state).into_iter();
+        targets.map(describe).collect::<Vec<_>>()
+    };
+
+    // Each one gets the address with the scheme that it knows.
+    let chosen = (
+        EDITOR_ID.to_string(),
+        "vscodium://file/a.rs".to_string(),
+        false,
+    );
+    let second = (previous.to_string(), "vscode://file/a.rs".to_string(), true);
+    let fallbacks = |app: &str| HashMap::from([("vscode".to_string(), app.to_string())]);
+    assert_eq!(order(&fallbacks(previous)), [chosen.clone(), second]);
+    for useless in [EDITOR_ID, NOTES_ID, "removed.desktop", ""] {
+        assert_eq!(order(&fallbacks(useless)), from_ref(&chosen), "{useless}");
     }
 }
 

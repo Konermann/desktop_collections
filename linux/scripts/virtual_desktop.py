@@ -74,8 +74,7 @@ def run_inside(program=PROGRAM, output=None):
         "XDG_SESSION_TYPE": "wayland",
         "KDE_FULL_SESSION": "true",
         "KDE_SESSION_VERSION": "6",
-        # The helpers below press keys and take pictures.
-        "KWIN_WAYLAND_NO_PERMISSION_CHECKS": "1",
+        # Spectacle takes the pictures.
         "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1",
     }
     for name, value in environment.items():
@@ -327,9 +326,17 @@ class Desktop:
         setup = INSIDE / "repository/linux/setup.py"
         command = [sys.executable, "-I", str(setup), "install", str(INSIDE / "desktop-collections")]
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
-        # The demo applications only note that they were started.
+        # Before Plasma 6.8, KWin lets a program press keys only if its desktop file asks for it. The
+        # name replaces the desktop file that Debian has for Python.
+        python = Path(sys.executable).resolve()
+        write(
+            self.applications / f"{python.name}.desktop",
+            f"[Desktop Entry]\nType=Application\nName=Keyboard\nExec={python}\n"
+            "NoDisplay=true\nX-KDE-Wayland-Interfaces=org_kde_kwin_fake_input\n",
+        )
+        # The demo applications only note that they were started, and one of them fails.
         program = self.home / ".local/bin/demo-app"
-        write(program, f'#!/bin/sh\necho "$@" >> {STARTED}\n')
+        write(program, f'#!/bin/sh\necho "$@" >> {STARTED}\n[ "$1" != broken-browser ]\n')
         program.chmod(0o755)
         # Everything from the system except its applications.
         self.system = self.home / "system"
@@ -468,6 +475,11 @@ class Desktop:
                 continue
             if found := re.search(pattern, line):
                 return found
+
+    def use_shortcut(self, action):
+        """Do what the shortcut of an action does, even if it has no keys."""
+        component = "/component/" + APP_ID.replace(".", "_"), "org.kde.kglobalaccel.Component"
+        call("org.kde.kglobalaccel", *component, "invokeShortcut", "s", action)
 
     def tell_app(self, *arguments):
         subprocess.run(["desktop-collections", *arguments], check=True, timeout=10)

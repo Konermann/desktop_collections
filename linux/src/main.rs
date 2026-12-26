@@ -5,8 +5,9 @@ mod platform;
 mod settings;
 mod style;
 
-use crate::backend::controller;
-use crate::backend::dbus_service::{self, Acquisition};
+use crate::backend::controller::{self, ControllerHandle};
+use crate::backend::dbus_service::{self, Acquisition, ServiceGuard};
+use crate::backend::delivery;
 use crate::overlay::Overlay;
 use crate::platform::{APP_ID, Arguments, Connection, Event, OverlayUpdate, UiCommand};
 use crate::settings::Settings;
@@ -20,7 +21,12 @@ use gpui::{
 use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::thread;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
+
+/// How long a new process waits for the end of an app that is closing.
+const TAKEOVER_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Shell {
     bridge: Connection,
@@ -121,10 +127,8 @@ fn main() -> ExitCode {
         println!("desktop-collections {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    let outcome = run();
-    match outcome {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Desktop Collections: {error}");
             ExitCode::FAILURE
@@ -132,7 +136,61 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<bool, Box<dyn std::error::Error>> {
+/// Take the place of the app on the session bus and start its backend. Returns nothing if a running app
+/// does what the arguments ask for.
+fn start(
+    args: &Arguments,
+    startup_token: &str,
+    commands: async_channel::Receiver<UiCommand>,
+    events: async_channel::Sender<Event>,
+) -> Result<Option<(ServiceGuard, ControllerHandle)>, Box<dyn std::error::Error>> {
+    let shortcuts = (args.enable_shortcuts || args.disable_shortcuts)
+        .then_some(args.enable_shortcuts && !args.disable_shortcuts);
+    let limit = Instant::now() + TAKEOVER_TIMEOUT;
+    let (service_guard, service_events) = loop {
+        let (sender, receiver) = async_channel::bounded(32);
+        if let Acquisition::Primary(guard) = dbus_service::start_session_service(sender)? {
+            break (guard, receiver);
+        }
+        match dbus_service::forward_to_existing_instance(
+            args.switcher,
+            args.settings,
+            startup_token,
+            shortcuts,
+            args.route.as_deref(),
+            false,
+        ) {
+            Ok(()) => return Ok(None),
+            // That app is closing. Its place is free in a moment.
+            Err(_) if Instant::now() < limit => thread::sleep(Duration::from_millis(100)),
+            Err(error) => return Err(error.into()),
+        }
+    };
+
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return Err("Desktop Collections requires KDE Plasma Wayland".into());
+    }
+
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or(if args.metrics {
+            "gpui_renderer_wgpu=info"
+        } else {
+            "warn"
+        }),
+    )
+    .init();
+
+    let controller = controller::spawn_controller(
+        args.clone(),
+        startup_token.to_string(),
+        commands,
+        events,
+        service_events,
+    )?;
+    Ok(Some((service_guard, controller)))
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = Arguments::parse()?;
     let startup_token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
 
@@ -150,7 +208,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                 true,
             )?;
         }
-        return Ok(true);
+        return Ok(());
     }
 
     // Fast path for standalone --disable-shortcuts without starting GPUI.
@@ -160,49 +218,29 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         } else {
             controller::run_standalone_disable_shortcuts()?;
         }
-        return Ok(true);
+        return Ok(());
     }
-
-    // Atomically acquire single-instance session bus name (or forward to running instance).
-    let (dbus_tx, dbus_rx) = async_channel::bounded(32);
-    let service_guard = match dbus_service::start_session_service(dbus_tx)? {
-        Acquisition::Primary(guard) => guard,
-        Acquisition::AlreadyRunning => {
-            let shortcuts_opt = (args.enable_shortcuts || args.disable_shortcuts)
-                .then_some(args.enable_shortcuts && !args.disable_shortcuts);
-            dbus_service::forward_to_existing_instance(
-                args.switcher,
-                args.settings,
-                &startup_token,
-                shortcuts_opt,
-                args.route.as_deref(),
-                false,
-            )?;
-            return Ok(true);
-        }
-    };
-
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        drop(service_guard);
-        return Err("Desktop Collections requires KDE Plasma Wayland".into());
-    }
-
-    env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or(if args.metrics {
-            "gpui_renderer_wgpu=info"
-        } else {
-            "warn"
-        }),
-    )
-    .init();
 
     // Without a limit, because a lost message would leave a closed switcher on the screen.
     let (ui_cmd_tx, ui_cmd_rx) = async_channel::unbounded::<UiCommand>();
     let (events_tx, events_rx) = async_channel::unbounded::<Event>();
     let bridge = Connection::new(ui_cmd_tx);
 
-    let ctrl =
-        controller::spawn_controller(args.clone(), startup_token, ui_cmd_rx, events_tx, dbus_rx)?;
+    let (service_guard, ctrl) = match start(&args, &startup_token, ui_cmd_rx, events_tx) {
+        Ok(Some(parts)) => parts,
+        Ok(None) => return Ok(()),
+        Err(error) => {
+            // A click on a link must not end in nothing, even if this app cannot run.
+            let Some(link) = &args.route else {
+                return Err(error);
+            };
+            eprintln!("Desktop Collections: {error}");
+            return delivery::open_alone(link, &startup_token).map_err(|problem| {
+                dbus_service::show_last_message(&problem);
+                problem.into()
+            });
+        }
+    };
 
     let restart = Rc::new(Cell::new(false));
     let restart_request = Restart {
@@ -250,7 +288,7 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     if restart.get() {
         args.relaunch()?;
     }
-    Ok(true)
+    Ok(())
 }
 
 async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {

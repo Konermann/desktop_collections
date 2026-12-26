@@ -19,8 +19,10 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 - The app works on older versions of Plasma 6, for example on 6.3 in Debian 13. There it used to start without ever opening the switcher.
 - The switcher also opens the first time without a graphics card, for example in a virtual machine.
-- Links that arrive while the screen is locked open after you unlock it.
-- Links no longer get lost if many arrive at once or while the app starts.
+- Links no longer get lost: not while the screen is locked or the app starts, updates or ends, not if many arrive at once, and not if you do something else before the browser is ready.
+- If a browser or editor fails right after its start, the link opens in the app that you used before.
+- Links to files with a space in their name open in the editor.
+- With several displays, a link belongs to the one with the keyboard focus, even if the window there is not in the task bar.
 - The icon preview in the settings is exactly as large as the icons in the switcher.
 - The settings scroll to the control that you reach with the Tab key.
 

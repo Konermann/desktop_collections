@@ -1,8 +1,9 @@
 //! The state of the app and everything it does. Runs on its own thread, next to the UI.
 use super::dbus_service::{self, ServiceEvent};
+use super::delivery::{self, Report, Target};
 use super::desktop_entries::{self, DesktopCatalog};
 use super::kwin::{self, KWinHandle, KWinReports, KWinSnapshot, ScreenInfo};
-use super::links::{MAX_WEB_LINK, editor_scheme, is_browser, route_link};
+use super::links::{self, MAX_WEB_LINK, editor_scheme, is_browser, previous_apps, route_link};
 use super::model::{
     self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
     Item, Preferences as ModelPreferences, QUICK_ROW, QuickMode, Selection, SwitcherModel,
@@ -28,7 +29,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -44,6 +45,9 @@ const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
 /// The first picture takes about a second without a graphics card, for example in a virtual machine.
 const FIRST_OVERLAY_TIMEOUT: Duration = Duration::from_millis(4000);
 const WANT_SWITCHER_TIMEOUT: Duration = Duration::from_millis(2000);
+/// How long links wait for KWin and the list of apps.
+const LINK_TIMEOUT: Duration = Duration::from_secs(5);
+const SHORTCUTS_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const PREFS_SAVE_DEBOUNCE: Duration = Duration::from_millis(200);
 const USAGE_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 const CATCH_UP_DELAY: Duration = Duration::from_millis(250);
@@ -144,8 +148,9 @@ pub fn spawn_controller(
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Phase {
+    #[default]
     Token = 0,
     Preparing = 1,
     Desktops = 2,
@@ -156,6 +161,7 @@ enum Phase {
     Pin = 7,
 }
 
+#[derive(Default)]
 struct Operation {
     serial: u64,
     phase: Phase,
@@ -166,8 +172,6 @@ struct Operation {
     target_desktop: String,
     label: String,
     launch_action: String,
-    url: String,
-    fallback_app: String,
     token: String,
     desktops: HashMap<String, String>,
     before_launch: HashSet<String>,
@@ -176,7 +180,10 @@ struct Operation {
     job_finished: bool,
     follow_focus: bool,
     browsing: bool,
-    link: bool,
+    /// Where the link goes. Empty without a link.
+    route: links::Link,
+    /// The link itself until an app was started with it. Until then, it must not get lost.
+    link: Option<WaitingLink>,
     deliver_url_after_focus: bool,
     url_handed_off: bool,
     adjusted: bool,
@@ -222,10 +229,7 @@ enum CtrlMsg {
     Shortcut(ShortcutEvent),
     AppsDirty,
     CatalogScanned(DesktopCatalog),
-    Launched {
-        serial: u64,
-        result: Result<u32, String>,
-    },
+    Launched(Report),
     SetupFinished(SetupOutcome),
     FileError(String),
     Tick,
@@ -239,7 +243,7 @@ struct Sources {
     link_answers: async_channel::Receiver<ServiceEvent>,
     shield_clicks: async_channel::Receiver<()>,
     snapshots: async_channel::Receiver<Box<KWinSnapshot>>,
-    launches: async_channel::Receiver<(u64, Result<u32, String>)>,
+    launches: async_channel::Receiver<Report>,
     catalogs: async_channel::Receiver<DesktopCatalog>,
     setup_outcomes: async_channel::Receiver<SetupOutcome>,
     apps_changed: async_channel::Receiver<()>,
@@ -270,16 +274,14 @@ impl Sources {
                 None => std::future::pending().await,
             }
         };
-        // `or` prefers its first argument when both are ready.
+        // `or` prefers its first argument when both are ready. A link belongs to the desktop that was
+        // visible when it came, so the desktops come before the links.
         ui.or(from(&self.shortcuts, CtrlMsg::Shortcut))
-            .or(from(&self.services, CtrlMsg::Service))
-            .or(from(&self.link_answers, CtrlMsg::Service))
             .or(from(&self.shield_clicks, |()| CtrlMsg::ShieldClicked))
             .or(from(&self.snapshots, CtrlMsg::Snapshot))
-            .or(from(&self.launches, |(serial, result)| CtrlMsg::Launched {
-                serial,
-                result,
-            }))
+            .or(from(&self.services, CtrlMsg::Service))
+            .or(from(&self.link_answers, CtrlMsg::Service))
+            .or(from(&self.launches, CtrlMsg::Launched))
             .or(from(&self.catalogs, CtrlMsg::CatalogScanned))
             .or(from(&self.setup_outcomes, CtrlMsg::SetupFinished))
             .or(from(&self.apps_changed, |()| CtrlMsg::AppsDirty))
@@ -318,7 +320,7 @@ struct Controller {
 
     ui_tx: async_channel::Sender<Event>,
     catalog_tx: async_channel::Sender<DesktopCatalog>,
-    launch_tx: async_channel::Sender<(u64, Result<u32, String>)>,
+    launch_tx: async_channel::Sender<Report>,
     setup_tx: async_channel::Sender<SetupOutcome>,
 
     args: Arguments,
@@ -341,6 +343,8 @@ struct Controller {
     awaiting_close: bool,
     after_close: Vec<AfterClose>,
     want_switcher: bool,
+    /// Follows as soon as the current link has reached its app.
+    want_collection: Option<String>,
     warmup_pending: bool,
     ready_observed: bool,
     /// Whether the switcher had the keyboard since the start.
@@ -380,6 +384,8 @@ struct Controller {
     focus_watchdog_deadline: Option<(Instant, i64)>,
     close_barrier_deadline: Option<(Instant, i64)>,
     want_switcher_deadline: Option<Instant>,
+    /// Set when the first link arrives before the app is ready.
+    link_deadline: Option<Instant>,
     /// Set when the windows changed since `running` and `model` were built.
     catch_up_deadline: Option<Instant>,
 }
@@ -394,7 +400,7 @@ impl Controller {
         startup_token: String,
         ui_tx: async_channel::Sender<Event>,
         catalog_tx: async_channel::Sender<DesktopCatalog>,
-        launch_tx: async_channel::Sender<(u64, Result<u32, String>)>,
+        launch_tx: async_channel::Sender<Report>,
         setup_tx: async_channel::Sender<SetupOutcome>,
         link_answers_tx: async_channel::Sender<ServiceEvent>,
     ) -> Self {
@@ -459,6 +465,7 @@ impl Controller {
             awaiting_close: false,
             after_close: Vec::new(),
             want_switcher: false,
+            want_collection: None,
             warmup_pending,
             ready_observed: false,
             had_focus: false,
@@ -493,6 +500,7 @@ impl Controller {
             focus_watchdog_deadline: None,
             close_barrier_deadline: None,
             want_switcher_deadline: None,
+            link_deadline: None,
             catch_up_deadline: None,
         }
     }
@@ -548,17 +556,18 @@ impl Controller {
                     self.apps_ready = true;
                     self.rebuild();
                 }
-                CtrlMsg::Launched { serial, result } => self.handle_launch_result(serial, result),
+                CtrlMsg::Launched(report) => self.handle_launch_report(report),
                 CtrlMsg::SetupFinished(outcome) => self.handle_setup_outcome(outcome),
                 CtrlMsg::FileError(error) => self.set_notice(error),
                 CtrlMsg::Tick => {}
             }
         }
 
-        self.shutdown().await;
+        self.shutdown(sources).await;
     }
 
-    async fn shutdown(&mut self) {
+    async fn shutdown(&mut self, sources: Sources) {
+        self.open_last_links(&sources);
         if self.visible {
             self.visible = false;
             self.kwin.clear_click_shields();
@@ -570,7 +579,10 @@ impl Controller {
         if self.usage_save_deadline.take().is_some() {
             self.save_usage();
         }
-        self.shortcuts.shutdown_inactive_async().await;
+        let limit = async {
+            smol::Timer::after(SHORTCUTS_SHUTDOWN_TIMEOUT).await;
+        };
+        self.shortcuts.shutdown_inactive_async().or(limit).await;
         self.kwin.shutdown();
     }
 
@@ -615,6 +627,9 @@ impl Controller {
         consider(self.focus_watchdog_deadline.map(|(t, _)| t));
         consider(self.close_barrier_deadline.map(|(t, _)| t));
         consider(self.want_switcher_deadline);
+        if !self.waiting_links.is_empty() {
+            consider(self.link_deadline);
+        }
         consider(self.catch_up_deadline);
         earliest
     }
@@ -663,6 +678,9 @@ impl Controller {
                 self.set_notice("Waiting for KWin Wayland and an active output.");
                 self.show_settings_with_token("");
             }
+        }
+        if self.link_deadline.is_some_and(|d| d <= now) {
+            self.open_links_without_kwin();
         }
         if self.operation_deadline.is_some_and(|d| d <= now) {
             self.operation_deadline = None;
@@ -974,8 +992,7 @@ impl Controller {
             if self.visible {
                 self.cancel(false);
             }
-            self.operation = None;
-            self.operation_deadline = None;
+            self.interrupt_operation();
         }
 
         if self.prefs.collections.is_empty() && !self.work.desktops.is_empty() {
@@ -1026,6 +1043,9 @@ impl Controller {
             self.focus_settings_window();
         }
 
+        if self.ready() {
+            self.link_deadline = None;
+        }
         if self.ready() && !self.ready_observed {
             self.ready_observed = true;
             if self.metrics {
@@ -1111,12 +1131,7 @@ impl Controller {
             self.want_switcher_deadline = Some(Instant::now() + WANT_SWITCHER_TIMEOUT);
             return;
         }
-        if self
-            .operation
-            .as_ref()
-            .is_some_and(|op| op.link && !op.url_handed_off)
-        {
-            // The link has to reach its application first.
+        if self.holds_link() {
             self.want_switcher = true;
             return;
         }
@@ -1348,7 +1363,7 @@ impl Controller {
             return;
         };
         if activate {
-            self.start_activation(item, String::new(), false, String::new(), String::new());
+            self.start_activation(item, None);
             return;
         }
         self.choose_row(row);
@@ -1481,40 +1496,53 @@ impl Controller {
 
     fn activate_selection(&mut self) {
         if let Some(item) = self.selected.selected.clone() {
-            self.start_activation(item, String::new(), false, String::new(), String::new());
+            self.start_activation(item, None);
         } else {
             self.cancel(true);
         }
     }
 
-    fn start_activation(
-        &mut self,
-        item: Item,
-        payload: String,
-        link: bool,
-        caller_token: String,
-        fallback_app: String,
-    ) {
+    /// Whether the current operation has a link that no app got yet. Everything else waits for it.
+    fn holds_link(&self) -> bool {
+        self.operation
+            .as_ref()
+            .is_some_and(|operation| operation.link.is_some())
+    }
+
+    /// Forget the current operation. If it holds a link, this link waits again.
+    fn interrupt_operation(&mut self) {
+        self.operation_deadline = None;
+        if let Some(link) = self.operation.take().and_then(|operation| operation.link) {
+            self.waiting_links.push_front(link);
+        }
+    }
+
+    fn start_activation(&mut self, item: Item, link: Option<(WaitingLink, links::Link)>) {
         if !self.ready() || self.kwin_snapshot.locked {
             return;
         }
-        let Some(collection) = find_collection(&self.prefs, &item.collection).cloned() else {
-            let problem = "Choose an available collection.";
-            if link {
-                self.report_link_problem(problem);
+        let (link, route) = link.unzip();
+        let route = route.unwrap_or_default();
+        let report = |me: &mut Self, problem: &str| {
+            if link.is_some() {
+                me.report_link_problem(problem);
             } else {
-                self.set_notice(problem);
+                me.set_notice(problem);
             }
+        };
+        let Some(collection) = find_collection(&self.prefs, &item.collection).cloned() else {
+            report(self, "Choose an available collection.");
             return;
         };
-        let mut activation =
-            resolve_activation(&item, &self.prefs, &self.work, &self.running, link);
+        let mut activation = resolve_activation(
+            &item,
+            &self.prefs,
+            &self.work,
+            &self.running,
+            link.is_some(),
+        );
         if activation.kind == ActivationKind::Unavailable {
-            if link {
-                self.report_link_problem(&activation.error);
-            } else {
-                self.set_notice(activation.error);
-            }
+            report(self, &activation.error);
             return;
         }
 
@@ -1554,7 +1582,7 @@ impl Controller {
 
         let mut launch_action = String::new();
         let mut deliver_url_after_focus =
-            activation.kind == ActivationKind::Focus && !payload.is_empty();
+            activation.kind == ActivationKind::Focus && !route.payload.is_empty();
         if activation.kind == ActivationKind::NewWindow {
             let preferred = self
                 .prefs
@@ -1563,7 +1591,7 @@ impl Controller {
                 .map(|r| r.new_window_action.as_str())
                 .unwrap_or("");
             launch_action = self.catalog.new_window_action(&item.app, preferred);
-            if !payload.is_empty() {
+            if !route.payload.is_empty() {
                 if launch_action.is_empty() {
                     activation.kind = ActivationKind::Launch;
                 } else if !self
@@ -1573,7 +1601,10 @@ impl Controller {
                     deliver_url_after_focus = true;
                 }
             } else if launch_action.is_empty() && !self.prefs.reopen {
-                self.set_notice("Choose a New Window action or enable reopen in Settings.");
+                report(
+                    self,
+                    "Choose a New Window action or enable reopen in Settings.",
+                );
                 return;
             }
         }
@@ -1592,26 +1623,17 @@ impl Controller {
             item,
             kind: activation.kind,
             target_window: activation.window,
-            target_desktop: String::new(),
             label,
             launch_action,
-            url: payload,
-            fallback_app,
-            token: caller_token,
+            token: link.as_ref().map(|l| l.token.clone()).unwrap_or_default(),
             desktops,
-            before_launch: HashSet::new(),
-            launch_origin: String::new(),
-            launch_pid: 0,
-            job_finished: false,
             follow_focus: true,
-            browsing: false,
+            route,
             link,
             deliver_url_after_focus,
-            url_handed_off: false,
             adjusted,
-            focus_retried: false,
             started: monotonic_micros(),
-            focus_started: 0,
+            ..Operation::default()
         });
 
         if activation.kind != ActivationKind::Focus && self.visible && self.focused {
@@ -1635,36 +1657,22 @@ impl Controller {
         let Some(collection) = find_collection(&self.prefs, id).cloned() else {
             return;
         };
+        if self.holds_link() {
+            self.want_collection = Some(collection.id);
+            return;
+        }
         self.operation_serial += 1;
-        let serial = self.operation_serial;
         let desktops = desktop_targets(&collection, &self.work);
         self.operation = Some(Operation {
-            serial,
+            serial: self.operation_serial,
             phase: Phase::Desktops,
-            item: Item::default(),
-            kind: ActivationKind::Unavailable,
-            collection: id.to_string(),
-            target_window: String::new(),
-            target_desktop: String::new(),
+            collection: collection.id,
             label: collection.name,
-            launch_action: String::new(),
-            url: String::new(),
-            fallback_app: String::new(),
-            token: String::new(),
             desktops,
-            before_launch: HashSet::new(),
-            launch_origin: String::new(),
-            launch_pid: 0,
-            job_finished: false,
             follow_focus: true,
             browsing,
-            link: false,
-            deliver_url_after_focus: false,
-            url_handed_off: false,
-            adjusted: false,
-            focus_retried: false,
             started: monotonic_micros(),
-            focus_started: 0,
+            ..Operation::default()
         });
         self.send_desktops();
     }
@@ -1783,7 +1791,7 @@ impl Controller {
                         eprintln!("dc focus_ack_us {}", monotonic_micros() - focus_started);
                     }
                     if deliver_after_focus {
-                        self.launch_url_delivery();
+                        self.deliver_link();
                         return;
                     }
                     let msg = if url_handed_off {
@@ -1798,7 +1806,7 @@ impl Controller {
                     self.finish(&msg, true);
                 } else if !self.running.windows.contains_key(&target_window) {
                     if deliver_after_focus {
-                        self.launch_url_delivery();
+                        self.deliver_link();
                     } else if url_handed_off {
                         self.finish(&format!("Handed the link to {label}."), true);
                     } else {
@@ -2009,16 +2017,14 @@ impl Controller {
     }
 
     fn launch_operation(&mut self) {
-        let (serial, item, url, link, token, deliver_after_focus) = {
+        let (item, has_address, link, deliver_after_focus) = {
             let Some(op) = &self.operation else {
                 return;
             };
             (
-                op.serial,
                 op.item.clone(),
-                op.url.clone(),
-                op.link,
-                op.token.clone(),
+                !op.route.payload.is_empty(),
+                op.link.is_some(),
                 op.deliver_url_after_focus,
             )
         };
@@ -2028,7 +2034,7 @@ impl Controller {
             .map(|op| op.launch_action.clone())
             .unwrap_or_default();
 
-        if url.is_empty() {
+        if !has_address {
             let checked = resolve_activation(&item, &self.prefs, &self.work, &self.running, link);
             if checked.kind == ActivationKind::Focus {
                 if let Some(op) = &mut self.operation {
@@ -2086,111 +2092,76 @@ impl Controller {
             op.phase = Phase::Launch;
         }
         self.operation_deadline = Some(Instant::now() + LAUNCH_TIMEOUT);
+        self.start_app(launch_action, !deliver_after_focus);
+    }
 
-        let launch_url = if deliver_after_focus {
-            String::new()
+    /// Start the app of the current operation, with its link if it has one.
+    fn start_app(&mut self, action: String, with_link: bool) {
+        let Some(op) = &mut self.operation else {
+            return;
+        };
+        let mut targets = if with_link && !op.route.payload.is_empty() {
+            delivery::targets(&op.route, &self.running)
         } else {
-            url
+            vec![Target::new(&op.item.app, String::new(), &self.running)]
         };
-        self.spawn_launch(serial, item.app, launch_action, launch_url, token);
+        targets[0].action = action;
+        if with_link {
+            op.link = None;
+        }
+        delivery::start(
+            op.serial,
+            targets,
+            op.token.clone(),
+            self.catalog.clone(),
+            self.launch_tx.clone(),
+        );
     }
 
-    fn spawn_launch(&self, serial: u64, app: String, action: String, url: String, token: String) {
-        let catalog = self.catalog.clone();
-        let results = self.launch_tx.clone();
-        thread::Builder::new()
-            .name("dc-launch".to_string())
-            .spawn(move || {
-                let started = catalog.launch(&app, &action, &url, &token);
-                let pid = started.as_ref().map(Child::id).map_err(String::clone);
-                let _ = results.send_blocking((serial, pid));
-                if let Ok(mut child) = started {
-                    desktop_entries::move_to_own_scope(&app, child.id());
-                    // Without this, the ended process would stay in the process list.
-                    let _ = child.wait();
-                }
-            })
-            .ok();
-    }
-
-    fn launch_url_delivery(&mut self) {
-        let (serial, app_id, url, token) = {
-            let Some(op) = &mut self.operation else {
-                return;
-            };
-            op.deliver_url_after_focus = false;
-            op.kind = ActivationKind::Focus;
-            op.launch_action.clear();
-            op.url_handed_off = false;
-            op.job_finished = false;
-            op.phase = Phase::Launch;
-            (
-                op.serial,
-                op.item.app.clone(),
-                op.url.clone(),
-                op.token.clone(),
-            )
+    /// Give the link to the app without waiting for a new window.
+    fn deliver_link(&mut self) {
+        let Some(op) = &mut self.operation else {
+            return;
         };
+        op.deliver_url_after_focus = false;
+        op.kind = ActivationKind::Focus;
+        op.launch_action.clear();
+        op.url_handed_off = false;
+        op.job_finished = false;
+        op.phase = Phase::Launch;
         self.operation_deadline = Some(Instant::now() + LAUNCH_TIMEOUT);
-        self.spawn_launch(serial, app_id, String::new(), url, token);
+        self.start_app(String::new(), true);
     }
 
-    fn handle_launch_result(&mut self, serial: u64, result: Result<u32, String>) {
-        if !self
+    fn app_name(&self, id: &str) -> String {
+        let rule = self.prefs.apps.get(id).map(|rule| &rule.name);
+        rule.filter(|name| !name.is_empty())
+            .or_else(|| self.running.apps.get(id).map(|app| &app.name))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn handle_launch_report(&mut self, report: Report) {
+        let current = self
             .operation
             .as_ref()
-            .is_some_and(|op| op.serial == serial && op.phase == Phase::Launch)
-        {
-            return;
-        }
-        match result {
-            Err(err) => {
-                let fallback = self.operation.as_ref().and_then(|op| {
-                    if op.link
-                        && !op.url.is_empty()
-                        && !op.fallback_app.is_empty()
-                        && op.fallback_app != op.item.app
-                    {
-                        self.running
-                            .apps
-                            .get(&op.fallback_app)
-                            .filter(|app| app.can_launch)
-                            .cloned()
-                    } else {
-                        None
-                    }
-                });
-                if let Some(fallback) = fallback {
-                    if let Some(op) = &mut self.operation {
-                        let rule = self.prefs.apps.get(&fallback.id);
-                        op.item.app.clone_from(&fallback.id);
-                        op.item.name = rule
-                            .map(|r| r.name.as_str())
-                            .filter(|n| !n.is_empty())
-                            .map(str::to_string)
-                            .unwrap_or_else(|| fallback.name.clone());
-                        op.label = op.item.name.clone();
-                        op.fallback_app.clear();
-                        if let Ok(mut parsed) = url::Url::parse(&op.url)
-                            && !fallback
-                                .schemes
-                                .iter()
-                                .any(|s| s.eq_ignore_ascii_case(parsed.scheme()))
-                            && let Some(target_scheme) = editor_scheme(&fallback)
-                        {
-                            let _ = parsed.set_scheme(target_scheme);
-                            op.url = parsed.to_string();
-                        }
-                    }
-                    self.launch_url_delivery();
-                    return;
-                }
-                self.finish(&format!("Launch failed. {err}"), false);
+            .is_some_and(|op| op.serial == report.serial && op.phase == Phase::Launch);
+        match report.result {
+            Err(problem) if current => self.finish(&format!("Launch failed. {problem}"), false),
+            Err(problem) if report.link => {
+                self.report_link_problem(&format!("Launch failed. {problem}"));
             }
-            Ok(pid) => {
+            Ok((app, pid)) if current => {
+                let name = self.app_name(&app);
                 let (finish_label, track_link_window) = {
                     let op = self.operation.as_mut().expect("operation checked");
-                    if !op.url.is_empty() && !op.deliver_url_after_focus {
+                    if op.item.app != app {
+                        // The first app failed.
+                        op.item.app = app;
+                        op.label = name;
+                        op.kind = ActivationKind::Focus;
+                    }
+                    if !op.route.payload.is_empty() && !op.deliver_url_after_focus {
                         if op.kind == ActivationKind::Focus {
                             (Some(op.label.clone()), false)
                         } else {
@@ -2214,6 +2185,7 @@ impl Controller {
                     self.continue_operation();
                 }
             }
+            _ => {}
         }
     }
 
@@ -2237,7 +2209,7 @@ impl Controller {
             }
             Phase::Focus => {
                 if deliver_after_focus {
-                    self.launch_url_delivery();
+                    self.deliver_link();
                     return;
                 }
                 if url_handed_off {
@@ -2262,7 +2234,7 @@ impl Controller {
                 if url_handed_off {
                     self.finish(&format!("Handed the link to {label}."), true);
                 } else if deliver_after_focus {
-                    self.launch_url_delivery();
+                    self.deliver_link();
                 } else {
                     self.finish(
                         &format!(
@@ -2276,7 +2248,7 @@ impl Controller {
                 if phase == Phase::MoveNew && url_handed_off {
                     self.finish(&format!("Handed the link to {label}."), true);
                 } else if phase == Phase::MoveNew && deliver_after_focus {
-                    self.launch_url_delivery();
+                    self.deliver_link();
                 } else {
                     self.finish(
                         "KWin did not confirm the requested window placement.",
@@ -2288,6 +2260,12 @@ impl Controller {
     }
 
     fn finish(&mut self, status: &str, succeeded: bool) {
+        let has_address = |op: &Operation| !op.route.payload.is_empty();
+        if !succeeded && self.holds_link() && self.operation.as_ref().is_some_and(has_address) {
+            // A desktop or a window failed, but an app can still open the link.
+            self.deliver_link();
+            return;
+        }
         let Some(op) = self.operation.take() else {
             return;
         };
@@ -2306,6 +2284,9 @@ impl Controller {
         }
         if !succeeded && !self.visible {
             dbus_service::send_desktop_notification(status);
+        }
+        if let Some(id) = self.want_collection.take() {
+            self.start_collection(&id, false);
         }
         if self.want_switcher {
             self.want_switcher = false;
@@ -2352,30 +2333,10 @@ impl Controller {
         self.operation = Some(Operation {
             serial: self.operation_serial,
             phase: Phase::Move,
-            item: Item::default(),
-            kind: ActivationKind::Unavailable,
-            collection: String::new(),
             target_window: item.window,
             target_desktop: desktop,
-            label: String::new(),
-            launch_action: String::new(),
-            url: String::new(),
-            fallback_app: String::new(),
-            token: String::new(),
-            desktops: HashMap::new(),
-            before_launch: HashSet::new(),
-            launch_origin: String::new(),
-            launch_pid: 0,
-            job_finished: false,
-            follow_focus: false,
-            browsing: false,
-            link: false,
-            deliver_url_after_focus: false,
-            url_handed_off: false,
-            adjusted: false,
-            focus_retried: false,
             started: monotonic_micros(),
-            focus_started: 0,
+            ..Operation::default()
         });
         self.operation_deadline = Some(Instant::now() + SWITCH_TIMEOUT);
         self.continue_operation();
@@ -2405,30 +2366,9 @@ impl Controller {
         self.operation = Some(Operation {
             serial: self.operation_serial,
             phase: Phase::Pin,
-            item: Item::default(),
-            kind: ActivationKind::Unavailable,
-            collection: String::new(),
             target_window: item.window,
-            target_desktop: String::new(),
-            label: String::new(),
-            launch_action: String::new(),
-            url: String::new(),
-            fallback_app: String::new(),
-            token: String::new(),
-            desktops: HashMap::new(),
-            before_launch: HashSet::new(),
-            launch_origin: String::new(),
-            launch_pid: 0,
-            job_finished: false,
-            follow_focus: false,
-            browsing: false,
-            link: false,
-            deliver_url_after_focus: false,
-            url_handed_off: false,
-            adjusted: false,
-            focus_retried: false,
             started: monotonic_micros(),
-            focus_started: 0,
+            ..Operation::default()
         });
         self.operation_deadline = Some(Instant::now() + SWITCH_TIMEOUT);
         self.continue_operation();
@@ -3638,6 +3578,10 @@ impl Controller {
             self.report_link_problem("Too many links are waiting. Open this one again later.");
         } else {
             let collection = self.ready().then(|| self.visible_collection());
+            if collection.is_none() {
+                self.link_deadline
+                    .get_or_insert_with(|| Instant::now() + LINK_TIMEOUT);
+            }
             self.waiting_links.push_back(WaitingLink {
                 url,
                 token: token.chars().take(512).collect(),
@@ -3650,12 +3594,10 @@ impl Controller {
 
     /// The collection on the screen with the keyboard focus.
     fn visible_collection(&self) -> String {
-        let screen = self
-            .kwin_snapshot
-            .active_window()
-            .map(|window| window.output.as_str())
-            .filter(|screen| self.work.visible_desktops.contains_key(*screen))
-            .unwrap_or(&self.kwin_snapshot.primary_screen);
+        let mut screen = &self.kwin_snapshot.active_screen;
+        if !self.work.visible_desktops.contains_key(screen) {
+            screen = &self.kwin_snapshot.primary_screen;
+        }
         visible_collection(&self.prefs, &self.work, screen)
     }
 
@@ -3667,63 +3609,116 @@ impl Controller {
         }
     }
 
+    /// Choose the app for a link that waits.
+    fn route(&self, waiting: &WaitingLink) -> links::Link {
+        let collection = waiting
+            .collection
+            .clone()
+            .filter(|id| find_collection(&self.prefs, id).is_some())
+            .unwrap_or_else(|| self.visible_collection());
+        route_link(
+            &waiting.url,
+            &collection,
+            &self.prefs,
+            &self.work,
+            &self.running,
+            &previous_apps(&self.state_dir),
+        )
+    }
+
+    /// The next link that can open and where it goes. Asks or tells the user about the others.
+    fn next_link(&mut self) -> Option<(WaitingLink, links::Link)> {
+        while let Some(mut waiting) = self.waiting_links.pop_front() {
+            let route = self.route(&waiting);
+            if !route.error.is_empty() {
+                self.report_link_problem(&route.error);
+            } else if route.needs_consent && !waiting.confirmed {
+                dbus_service::ask_about_link(waiting.url, self.link_answers_tx.clone());
+            } else {
+                waiting.confirmed = true;
+                waiting.collection = Some(route.collection.clone());
+                return Some((waiting, route));
+            }
+        }
+        None
+    }
+
     fn process_links(&mut self) {
         while self.ready()
             && !self.kwin_snapshot.locked
             && !self.visible
             && self.operation.is_none()
+            && let Some((waiting, route)) = self.next_link()
         {
-            let Some(waiting) = self.waiting_links.pop_front() else {
-                break;
-            };
-            let collection = waiting
-                .collection
-                .filter(|id| find_collection(&self.prefs, id).is_some())
-                .unwrap_or_else(|| self.visible_collection());
-            let state = read_json(&self.state_dir.join("links-state.json"));
-            let mut fallbacks = HashMap::new();
-            if let Some(prev) = state.object.get("fallbacks").and_then(Value::as_object) {
-                for (k, v) in prev {
-                    if let Some(s) = v.as_str() {
-                        fallbacks.insert(k.clone(), s.to_string());
-                    }
-                }
-            }
-            let link = route_link(
-                &waiting.url,
-                &collection,
-                &self.prefs,
-                &self.work,
-                &self.running,
-                &fallbacks,
-            );
-            if !link.error.is_empty() {
-                self.report_link_problem(&link.error);
-                continue;
-            }
-            if link.needs_consent && !waiting.confirmed {
-                dbus_service::ask_about_link(waiting.url, self.link_answers_tx.clone());
-                continue;
-            }
-            let Some(app) = self.running.apps.get(&link.app) else {
-                self.report_link_problem("No application could handle this link.");
-                continue;
-            };
-            let rule = self.prefs.apps.get(&link.app).cloned().unwrap_or_default();
+            let rule = self.prefs.apps.get(&route.app);
             let item = Item {
-                app: app.id.clone(),
-                name: if rule.name.is_empty() {
-                    app.name.clone()
-                } else {
-                    rule.name
-                },
-                collection: link.collection,
-                per_collection: rule.per_collection,
+                app: route.app.clone(),
+                name: self.app_name(&route.app),
+                collection: route.collection.clone(),
+                per_collection: rule.is_some_and(|rule| rule.per_collection),
                 ..Item::default()
             };
-            self.start_activation(item, link.payload, true, waiting.token, link.fallback_app);
-            if self.operation.is_some() {
-                break;
+            self.start_activation(item, Some((waiting, route)));
+        }
+    }
+
+    /// Open the links that wait without a look at desktops and windows, because nobody knows them.
+    fn open_links_without_kwin(&mut self) {
+        while let Some((waiting, route)) = self.next_link() {
+            self.operation_serial += 1;
+            delivery::start(
+                self.operation_serial,
+                delivery::targets(&route, &self.running),
+                waiting.token,
+                self.catalog.clone(),
+                self.launch_tx.clone(),
+            );
+        }
+    }
+
+    /// Open all links that this app has accepted, because nobody would do it after its end.
+    fn open_last_links(&mut self, sources: &Sources) {
+        // From now on, the sender of a link learns that it has to look for another app.
+        sources.services.close();
+        self.interrupt_operation();
+        for source in [&sources.services, &sources.link_answers] {
+            while let Ok(event) = source.try_recv() {
+                if let ServiceEvent::RouteLink {
+                    url,
+                    token,
+                    confirmed,
+                } = event
+                {
+                    self.waiting_links.push_back(WaitingLink {
+                        url,
+                        token,
+                        collection: None,
+                        confirmed,
+                    });
+                }
+            }
+        }
+        if !self.waiting_links.is_empty() && !self.apps_ready {
+            self.catalog = Arc::new(DesktopCatalog::scan());
+            self.running = inventory(
+                &self.catalog.apps,
+                &self.kwin_snapshot.windows,
+                &self.prefs,
+                &self.work,
+            );
+        }
+        for waiting in std::mem::take(&mut self.waiting_links) {
+            let route = self.route(&waiting);
+            let result = if !route.error.is_empty() {
+                Err(route.error)
+            } else if route.needs_consent && !waiting.confirmed {
+                Err("The app closed before it could ask about a link. Click it again.".to_string())
+            } else {
+                let targets = delivery::targets(&route, &self.running);
+                delivery::start_before_exit(&targets, &waiting.token, &self.catalog)
+            };
+            if let Err(problem) = result {
+                dbus_service::show_last_message(&problem);
             }
         }
     }

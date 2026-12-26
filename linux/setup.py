@@ -175,10 +175,12 @@ def quote_exec(path):
 
 
 def launcher(name, arguments, extra):
+    # Before Plasma 6.8, only programs that ask for it here learn from KWin which windows are open.
     text = (
         "[Desktop Entry]\nType=Application\n"
         f"Name={name}\nExec={quote_exec(BINARY)} {arguments}\n"
-        f"Icon={APP_ID}\n{MARKER}\n{extra}"
+        f"Icon={APP_ID}\n{MARKER}\n"
+        f"X-KDE-Wayland-Interfaces=org_kde_plasma_window_management\n{extra}"
     )
     return text.encode(errors="surrogateescape"), 0o644
 
@@ -554,7 +556,7 @@ def links_enable(groups):
     values = mime_values(text)
     for link in new:
         handler = current_handler(link)
-        if link in PAGES and handler != state["fallbacks"].get("https"):
+        if link in PAGES and (not handler or handler != state["fallbacks"].get("https")):
             del keys[link]
             continue
         state["previous"][link] = values.get(keys[link])

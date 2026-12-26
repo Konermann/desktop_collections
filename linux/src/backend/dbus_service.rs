@@ -1,13 +1,14 @@
 use super::inotify::{self, Inotify};
 use super::model::DESKTOP_FILE_ID;
 use super::preferences::xdg_home;
-use futures_lite::StreamExt;
+use futures_lite::{FutureExt, StreamExt};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant, interface};
 
 pub const BUS_NAME: &str = DESKTOP_FILE_ID;
@@ -165,14 +166,25 @@ fn spawn_notification(task: impl Future<Output = zbus::Result<()>> + Send + 'sta
         .ok();
 }
 
+async fn show_message(body: &str) -> zbus::Result<()> {
+    let connection = zbus::Connection::session().await?;
+    let notifications = notifications(&connection).await?;
+    notify(&notifications, "Desktop Collections", body, None).await?;
+    Ok(())
+}
+
 pub fn send_desktop_notification(body: &str) {
     let body = body.to_string();
-    spawn_notification(async move {
-        let connection = zbus::Connection::session().await?;
-        let notifications = notifications(&connection).await?;
-        notify(&notifications, "Desktop Collections", &body, None).await?;
+    spawn_notification(async move { show_message(&body).await });
+}
+
+/// Show a message before this process ends.
+pub fn show_last_message(body: &str) {
+    let limit = async {
+        smol::Timer::after(Duration::from_secs(2)).await;
         Ok(())
-    });
+    };
+    let _ = smol::block_on(show_message(body).or(limit));
 }
 
 /// Ask whether an editor may get this link. It comes back confirmed if the user agrees.
@@ -246,18 +258,19 @@ impl DesktopCollectionsIface {
         let _ = self.tx.try_send(ServiceEvent::EnableShortcuts(enabled));
     }
 
-    async fn route_link(&self, url: String) {
-        self.route_link_with_token(url, String::new()).await;
+    async fn route_link(&self, url: String) -> zbus::fdo::Result<()> {
+        self.route_link_with_token(url, String::new()).await
     }
 
-    async fn route_link_with_token(&self, url: String, token: String) {
+    async fn route_link_with_token(&self, url: String, token: String) -> zbus::fdo::Result<()> {
         // Wait if many links arrive at once instead of losing some.
         let link = ServiceEvent::RouteLink {
             url,
             token: token.chars().take(512).collect(),
             confirmed: false,
         };
-        let _ = self.tx.send(link).await;
+        let closing = |_| zbus::fdo::Error::Failed("Desktop Collections is closing.".to_string());
+        self.tx.send(link).await.map_err(closing)
     }
 
     async fn quit(&self) {
@@ -525,11 +538,6 @@ pub fn start_session_service(
     let (shutdown_tx, shutdown_rx) = async_channel::bounded::<()>(1);
 
     let theme_tx = tx.clone();
-    thread::Builder::new()
-        .name("dc-kdeglobals".to_string())
-        .spawn(move || watch_kdeglobals(theme_tx))
-        .ok();
-
     let worker = thread::Builder::new()
         .name("dc-dbus-service".to_string())
         .spawn(move || {
@@ -612,10 +620,16 @@ pub fn start_session_service(
         .recv()
         .map_err(|_| "D-Bus service thread exited unexpectedly.".to_string())??
     {
-        true => Ok(Acquisition::Primary(ServiceGuard {
-            shutdown_tx,
-            worker: Some(worker),
-        })),
+        true => {
+            thread::Builder::new()
+                .name("dc-kdeglobals".to_string())
+                .spawn(move || watch_kdeglobals(theme_tx))
+                .ok();
+            Ok(Acquisition::Primary(ServiceGuard {
+                shutdown_tx,
+                worker: Some(worker),
+            }))
+        }
         false => {
             let _ = worker.join();
             Ok(Acquisition::AlreadyRunning)
