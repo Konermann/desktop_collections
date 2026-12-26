@@ -1,10 +1,8 @@
 import AppKit
+import ApplicationServices
 import Foundation
 
 final class AppCoordinator: NSObject {
-    static let collectionPasteboardType = NSPasteboard.PasteboardType("io.github.konermann.desktopcollections.collection-row")
-    static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
-    static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
     static let switcherQuickAccessKey = "__desktopcollections_every_collection__"
     static let switcherSearchOnlyKey = "__desktopcollections_search_only__"
     static let switcherGlobalCollectionKeys: Set<String> = [
@@ -18,6 +16,7 @@ final class AppCoordinator: NSObject {
     lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
+    lazy var updateController = UpdateController(app: self)
     lazy var sessionLifecycleController = SessionLifecycleController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
     lazy var spacesDiagnosticsController = SpacesDiagnosticsController(app: self)
@@ -28,10 +27,13 @@ final class AppCoordinator: NSObject {
     lazy var collectionActionsController = CollectionActionsController(app: self)
     lazy var collectionSpaceReconciler = CollectionSpaceReconciler(app: self)
     lazy var collectionsController = CollectionsController(app: self)
-    lazy var collectionsTabController = CollectionsTabController(app: self)
+    lazy var collectionsPageModel = CollectionsPageModel(app: self)
+    lazy var switcherPageModel = SwitcherPageModel(app: self)
+    lazy var appSettingsController = AppSettingsController(app: self)
     lazy var appleEventURLDeliveryService = AppleEventURLDeliveryService()
     lazy var linkRoutingController = LinkRoutingController(app: self)
     lazy var routedApplicationResolver = RoutedApplicationResolver(app: self)
+    lazy var applicationLinkLauncher = ApplicationLinkLauncher(app: self, resolver: routedApplicationResolver)
     lazy var applicationLinkDeliveryService = ApplicationLinkDeliveryService(
         app: self,
         resolver: routedApplicationResolver
@@ -47,10 +49,11 @@ final class AppCoordinator: NSObject {
         deliveryService: applicationLinkDeliveryService
     )
     lazy var incomingURLCoordinator = IncomingURLCoordinator(app: self)
+    lazy var linkCollectionResolver = LinkCollectionResolver(app: self)
+    lazy var linkAlertController = LinkAlertController()
     lazy var collectionWindowController = CollectionWindowController(app: self)
-    lazy var linkRoutingSettingsController = LinkRoutingSettingsController(app: self)
-    lazy var codeLinkSettingsController = CodeLinkSettingsController(app: self)
-    lazy var applicationLinkSettingsController = ApplicationLinkSettingsController(app: self)
+    lazy var collectionLinkApps = CollectionLinkApps(app: self)
+    lazy var linksPageModel = LinksPageModel(app: self)
     lazy var usageStatisticsController = UsageStatisticsController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
     lazy var onboardingCoordinator = OnboardingCoordinator(app: self)
@@ -86,44 +89,45 @@ final class AppCoordinator: NSObject {
     var screenParametersRefreshWorkItem: DispatchWorkItem?
     var isCyclingCollection = false
     private var hasUnsavedSettingsChanges = false
-    let settingsUI = AppUIState()
+    let settingsWindowModel = SettingsWindowModel()
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching() {
         NSApp.setActivationPolicy(.accessory)
-        PlacementDiagnostics.secureExistingLog()
+        AXUIElement.limitWaitingForOtherApps()
         buildMenu()
         buildStatusItem()
         collectionsController.reloadDisplays(refreshSpaceCache: false)
         settingsService.load(displays: displays)
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
-        if let loadError = settingsService.lastLoadErrorDescription {
-            setStatus(
-                "Previous settings.json was invalid (\(loadError)) and was preserved as settings.invalid.json.",
-                isError: true
-            )
+        if let loadProblem = settingsService.loadProblem {
+            setStatus(loadProblem, isError: true)
         } else {
             saveSettings()
         }
         if OnboardingPolicy.requiresOnboarding(settings: settings) {
             onboardingCoordinator.show()
+            incomingURLCoordinator.prepareForWelcomeWindow()
         } else {
             startConsentedRuntime(requestAccessibility: false)
         }
-        desktopCollectionsDebugLog("application did finish launching", category: "Lifecycle")
+        systemController.logStart()
     }
 
     func completeOnboarding(with choices: OnboardingChoices) {
         settings.onboardingVersion = OnboardingPolicy.currentVersion
         settings.codeLinkRoutingEnabled = choices.routeCodeLinks
         settings.switcherUsageTrackingEnabled = choices.storeUsageStatistics
+        settings.automaticUpdatesEnabled = choices.installUpdates ? true : nil
         saveSettings()
+        updateController.applySetting()
         onboardingCoordinator.dismiss()
         systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
         startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
+        codeLinkRoutingController.applySetting()
     }
 
     func startConsentedRuntime(requestAccessibility: Bool) {
@@ -140,7 +144,7 @@ final class AppCoordinator: NSObject {
         if !didModifyAssignments {
             settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
         }
-        if settingsService.lastLoadErrorDescription == nil {
+        if settingsService.loadProblem == nil {
             saveSettings()
         }
         switcherCoordinator.prepareForRuntime()
@@ -149,9 +153,9 @@ final class AppCoordinator: NSObject {
         incomingURLCoordinator.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
         sessionLifecycleController.start()
-        spaceService.observeCurrentSpaces()
         installApplicationActivationObserver()
         installScreenParametersObserver()
+        updateController.start()
         if requestAccessibility {
             SpaceSwitcher.requestAccessibilityPrompt()
         }
@@ -161,7 +165,7 @@ final class AppCoordinator: NSObject {
             }
             if self.realignGeneratedDesktopAssignments() {
                 self.saveSettings()
-                self.collectionsController.refreshAll()
+                self.settingsWindowCoordinator.refreshIfVisible()
             }
             self.refreshDesktopSpaceCache()
         }
@@ -183,10 +187,6 @@ final class AppCoordinator: NSObject {
         }
         screenParametersRefreshWorkItem?.cancel()
         screenParametersRefreshWorkItem = nil
-        if let settingsWindowMouseMonitor = settingsUI.settingsWindowMouseMonitor {
-            NSEvent.removeMonitor(settingsWindowMouseMonitor)
-            settingsUI.settingsWindowMouseMonitor = nil
-        }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
@@ -216,15 +216,14 @@ final class AppCoordinator: NSObject {
         ))
         menu.addItem(NSMenuItem.separator())
 
-        settingsUI.startAtLoginMenuItem = menuItem("Start at Login", target: systemController, action: #selector(SystemController.toggleStartAtLogin(_:)))
-        menu.addItem(settingsUI.startAtLoginMenuItem)
+        menu.addItem(systemController.startAtLoginMenuItem)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(menuItem("Restart Desktop Collections", target: systemController, action: #selector(SystemController.restartDesktopCollections(_:))))
         let quitItem = NSMenuItem(title: "Quit Desktop Collections", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         quitItem.target = NSApp
         menu.addItem(quitItem)
+        menu.delegate = systemController
         statusItem.menu = menu
-        systemController.refreshStartAtLoginMenuItem()
     }
 
     func menuItem(_ title: String, target: AnyObject? = nil, action: Selector) -> NSMenuItem {
@@ -251,6 +250,7 @@ final class AppCoordinator: NSObject {
     }
 
     @objc func activeApplicationChanged(_ notification: Notification) {
+        hotKeyCoordinator.installCollectionShortcuts()
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
@@ -292,19 +292,21 @@ final class AppCoordinator: NSObject {
         let effectiveMessage = hasUnsavedSettingsChanges && !isError ?
             "\(message) Settings changes are active only for this session because they could not be saved." :
             message
-        settingsUI.settingsWindowController.model.setStatus(
-            effectiveMessage,
-            isError: effectiveIsError
-        )
-        if settingsUI.statusLabel != nil {
-            settingsUI.statusLabel.stringValue = effectiveMessage
-            settingsUI.statusLabel.textColor = effectiveIsError ? .systemRed : .secondaryLabelColor
-        }
-
+        settingsWindowModel.setStatus(effectiveMessage, isError: effectiveIsError)
         desktopCollectionsDebugLog(
             "\(effectiveIsError ? "error" : "status"): \(effectiveMessage)",
             category: "Status"
         )
+    }
+
+    /// For a change that the page shows by itself. Takes away the last message instead of showing a new one.
+    func logChange(_ message: String) {
+        guard !hasUnsavedSettingsChanges else {
+            setStatus(message)
+            return
+        }
+        settingsWindowModel.setStatus("", isError: false)
+        desktopCollectionsDebugLog("change: \(message)", category: "Status")
     }
 
     func installScreenParametersObserver() {
@@ -323,7 +325,7 @@ final class AppCoordinator: NSObject {
 
     private func scheduleScreenParametersRefresh() {
         if switcherCoordinator.renderer.panel?.isVisible == true {
-            switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+            switcherCoordinator.activationController.hideWindowSwitcher(restoreCollection: false)
         }
         screenParametersRefreshWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
@@ -337,7 +339,7 @@ final class AppCoordinator: NSObject {
             }
             self.saveSettings()
             self.refreshDesktopSpaceCache()
-            self.collectionsController.refreshAll()
+            self.settingsWindowCoordinator.refreshIfVisible()
             desktopCollectionsDebugLog("refreshed native display mapping after screen change", category: "Spaces")
         }
         screenParametersRefreshWorkItem = workItem
@@ -346,11 +348,17 @@ final class AppCoordinator: NSObject {
 
     func refreshDesktopSpaceCache() {
         invalidateSwitcherPlacementStatusCache()
+        updateDesktopSpaceMap()
+    }
 
+    /// Follows changes made in Mission Control. Keeps the known windows when nothing changed.
+    func updateDesktopSpaceMap() {
         do {
-            try spaceService.refreshDesktopSpaceCache(settings: settings)
+            if try spaceService.refreshDesktopSpaceMap() {
+                invalidateSwitcherPlacementStatusCache()
+            }
         } catch {
-            NSLog("Desktop Collections could not refresh desktop/space cache: \(error.localizedDescription)")
+            desktopCollectionsDebugLog("could not map desktops error=\(error.localizedDescription)", category: "Spaces")
         }
     }
 
@@ -408,6 +416,7 @@ final class AppCoordinator: NSObject {
     }
 
     func hideDesktopCollectionsWindow() {
+        collectionsController.commitEditing()
         window?.orderOut(nil)
         hideFromDockIfNoPrimaryWindowIsVisible()
     }
@@ -417,21 +426,18 @@ final class AppCoordinator: NSObject {
         showInDockForPrimaryWindow()
         if window == nil {
             settingsWindowCoordinator.buildWindow()
-            collectionsController.refreshAll()
         }
-
         if !window.isVisible {
             window.center()
+            collectionsPageModel.showVisibleCollection()
+            settingsWindowCoordinator.refreshSelectedPage()
         }
-        settingsWindowCoordinator.refreshSelectedSettingsTabControls()
-        settingsWindowCoordinator.layoutController.calculateInitialSettingsWindowSizeIfNeeded()
         DesktopCollectionsProfiler.measure("SettingsWindow.open", thresholdMs: 10) {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
-        settingsWindowCoordinator.scheduleSettingsTabLayout(reason: "window shown")
         desktopCollectionsDebugLog(
-            "show Desktop Collections window selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.title ?? "<none>")",
+            "show Desktop Collections window selectedTab=\(settingsWindowCoordinator.selectedTab.title)",
             category: "Window"
         )
     }
@@ -471,5 +477,4 @@ final class AppCoordinator: NSObject {
         }
         return true
     }
-
 }

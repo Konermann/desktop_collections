@@ -1,29 +1,28 @@
-# macOS Platform Instructions (macos/AGENTS.md)
+# macOS app
 
-These instructions apply to all work under `macos/` in addition to the root `AGENTS.md`.
+Swift, AppKit and SwiftUI for Apple silicon and macOS 13 or newer. There is no Xcode project and no package manager: the scripts compile all sources with `swiftc`.
 
-## Stack and Layout
-- Native Swift / AppKit / SwiftUI targeting Apple Silicon (`arm64-apple-macos13.0`).
-- `macos/Sources/DesktopCollections/` — Application source organized by feature (`App/`, `Collections/`, `Links/`, `Onboarding/`, `Settings/`, `Shared/`, `Spaces/`, `Statistics/`, `Switcher/`, `System/`).
-- `macos/Tests/DesktopCollectionsLogicTests/` — Fast pure-logic test suite compiled directly via `macos/scripts/run_logic_tests.sh`.
-- `macos/Resources/` — `DesktopCollections-Info.plist`, `DesktopCollections.entitlements`, `DesktopCollections.icns`.
-- `macos/scripts/` — Quality gate, logic test runner, release bundle verifier, and icon generator.
-- `macos/docs/` — Installation, user documentation, code quality rules, release signing/notarization guide, and architecture docs.
+[`docs/architecture.md`](docs/architecture.md) explains how the parts work together and where to find them.
 
-## Architecture & Code Quality Rules
-- **No `AppDelegate` extensions.** Keep behavior on owning coordinators/controllers (`AppCoordinator`, `SwitcherCoordinator`, `SettingsWindowCoordinator`, etc.).
-- **500-line Swift file limit.** Keep Swift files at or below 500 lines (only documented exception: `macos/Sources/DesktopCollections/Spaces/HammerspoonSpaces.swift`). Extract cohesive models, planners, or formatters rather than splitting arbitrarily.
-- **Stable bundle identifier:** Never change `CFBundleIdentifier` (`io.github.konermann.desktopcollections`) — macOS Accessibility trust and URL handler registrations depend on it.
-- **No App Sandbox:** Required because Accessibility integration and private Spaces diagnostics are incompatible with the Mac App Store sandbox. Keep `com.apple.security.automation.apple-events` and hardened runtime enabled.
-- **Pure logic test list:** When adding pure logic Swift files that do not require live AppKit windows or Spaces state, add them to `macos/scripts/run_logic_tests.sh` and cover them in `macos/Tests/DesktopCollectionsLogicTests/`.
+## Rules
 
-## Versioning & Releases
-- Single source of truth: `macos/VERSION`.
-- Keep `macos/Resources/DesktopCollections-Info.plist` (`CFBundleShortVersionString`) and `macos/CHANGELOG.md` synchronized via `python3 scripts/bump_version.py macos <version>`.
-- Release tag format: `macos-vX.Y.Z` (or `macos-vX.Y.Z-(alpha|beta|rc).N`).
+- `AppDelegate` only forwards system events. Behavior belongs to the controller that owns it, never into an extension of `AppDelegate`.
+- A Swift file has at most 500 lines. Move a self-contained part into its own type instead of splitting a file in the middle. The only exception is `Spaces/HammerspoonSpaces.swift`, which keeps all private macOS interfaces in one place.
+- Keep the bundle identifier `io.github.konermann.desktopcollections`, the hardened runtime and the Apple Events entitlement. Permissions and link handlers depend on them.
+- The app cannot use the App Sandbox, because Accessibility and Spaces do not work in it.
+- Tests and tools never touch the real settings (`AppPaths.overrideDirectory` sends all files elsewhere), switch real desktops or change link handlers.
+- A new file is compiled automatically. A new test also needs a line in `Tests/DesktopCollectionsLogicTests/main.swift`.
 
-## Build & Verification Commands
-- Logic tests: `sh macos/scripts/run_logic_tests.sh`
-- Build app bundle (`macos/build/Desktop Collections.app`): `./macos/build.sh` (requires local signing identity `Desktop Collections Local Code Signing`, or explicit `DESKTOP_COLLECTIONS_ALLOW_ADHOC=1` for disposable/CI builds)
-- Full quality gate: `sh macos/scripts/check_quality.sh`
-- Regenerate app icon: `sh macos/scripts/generate_app_icon.sh`
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `sh macos/scripts/run_logic_tests.sh` | Run the unit tests |
+| `sh macos/scripts/check_links.sh` | Open real links in test apps, which take the focus for about half a minute |
+| `sh macos/scripts/check_quality.sh` | Run the other checks of CI: rules, unit tests, signed build, bundle check |
+| `./macos/build.sh` | Build `macos/build/Desktop Collections.app` |
+| `sh install.sh --from-source` | Build and install into Applications |
+| `sh macos/scripts/benchmark_switcher.sh` | Measure the switcher |
+| `sh macos/scripts/generate_screenshots.sh` | Draw the pictures in the README and the user guide |
+
+Builds need a [signing certificate](../CONTRIBUTING.md#macos). Without one, `DESKTOP_COLLECTIONS_ALLOW_ADHOC=1` builds an app that loses its permissions with every build. `DESKTOP_COLLECTIONS_BUILD_DIR` moves the build folder.

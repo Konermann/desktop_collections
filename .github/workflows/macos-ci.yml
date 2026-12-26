@@ -8,6 +8,8 @@ on:
     paths:
       - "macos/**"
       - "shared/**"
+      - "install.sh"
+      - "scripts/test_installer.py"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - ".github/workflows/macos-ci.yml"
@@ -16,6 +18,8 @@ on:
     paths:
       - "macos/**"
       - "shared/**"
+      - "install.sh"
+      - "scripts/test_installer.py"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - ".github/workflows/macos-ci.yml"
@@ -52,4 +56,28 @@ jobs:
         with:
           name: macos-arm64-build
           path: dist/
+          retention-days: 14
+
+  tools:
+    name: Links, README images and benchmark
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open links in test apps
+        run: sh macos/scripts/check_links.sh
+
+      - name: Draw the README images
+        run: sh macos/scripts/generate_screenshots.sh "$RUNNER_TEMP/images"
+
+      - name: Measure the switcher
+        run: sh macos/scripts/benchmark_switcher.sh
+
+      - name: Upload the images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-images
+          path: ${{ runner.temp }}/images
           retention-days: 14

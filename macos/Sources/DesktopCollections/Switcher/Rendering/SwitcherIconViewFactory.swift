@@ -68,7 +68,9 @@ final class SwitcherIconViewFactory {
             showsGreenAccent: showsGreenAccent,
             showsEverywhereOpenWindowAccent: showsOpenWindowAccent,
             toolTip: "\(item.name)\n\(placementStatus.detail)",
-            accessibilityLabel: placementStatus.note.isEmpty ? item.name : "\(item.name), \(placementStatus.note)",
+            accessibilityLabel: placementStatus.note.isEmpty ?
+                item.name :
+                "\(item.name), \(placementStatus.accessibilityNote)",
             appearance: appearance,
             onClick: { [weak self, clickTarget] in
                 self?.app.switcherCoordinator.activationController.activateSwitcherItem(

@@ -13,7 +13,8 @@ final class SwitcherTransitionController {
 
     unowned let app: AppCoordinator
     let windowFocusService = ApplicationWindowFocusService()
-    var generation = 0
+    /// Changes with every new switch, so that an older one can tell that it is no longer wanted.
+    private(set) var generation = 0
     private var completions: [Int: (Bool) -> Void] = [:]
     private let pollInterval: TimeInterval = 0.04
 
@@ -69,6 +70,7 @@ final class SwitcherTransitionController {
         if let configuration {
             selectConfiguration(configuration)
         }
+        app.switcherCoordinator.placementSnapshotController.dropOutdatedWindows()
 
         guard let configuration else {
             guard activateAndRecordApplication(application, item: item) else {
@@ -309,7 +311,7 @@ final class SwitcherTransitionController {
         do {
             try app.settingsService.selectConfiguration(id: configuration.id)
             app.saveSettings()
-            app.collectionsController.refreshAll()
+            app.settingsWindowCoordinator.refreshIfVisible()
         } catch {
             app.setStatus("Could not select \(configuration.name).", isError: true)
         }

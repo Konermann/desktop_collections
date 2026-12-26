@@ -1,52 +1,61 @@
 import AppKit
-import Foundation
 
+/// Opens the links of VS Code, VSCodium and Cursor in the editor of the collection.
 final class CodeLinkRoutingController {
     private unowned let app: AppCoordinator
     let resolver: CodeEditorResolver
     private let deliveryService: ApplicationLinkDeliveryService
-    private let defaultHandler = DefaultURLHandlerBinding(schemes: ["vscode"])
+    private let defaultHandler: DefaultURLHandlerBinding
 
     init(
         app: AppCoordinator,
         applicationResolver: RoutedApplicationResolver,
-        deliveryService: ApplicationLinkDeliveryService
+        deliveryService: ApplicationLinkDeliveryService,
+        registry: LinkTypeRegistry = .system
     ) {
         self.app = app
         self.deliveryService = deliveryService
-        resolver = CodeEditorResolver(app: app, applicationResolver: applicationResolver)
+        resolver = CodeEditorResolver(app: app, applicationResolver: applicationResolver, registry: registry)
+        defaultHandler = DefaultURLHandlerBinding(schemes: CodeEditorURLScheme.supportedSchemes, registry: registry)
     }
 
-    func prepareForRuntime() {
-        defaultHandler.prepare()
-        guard app.settings.codeLinkRoutingEnabled ?? true,
-              !defaultHandler.isCurrentApplicationHandler(for: "vscode") else {
-            return
-        }
-        enableRouting()
-    }
+    // MARK: Opening links
 
-    func handle(_ url: URL, completion: @escaping () -> Void) {
+    func handle(_ url: URL, in configuration: DesktopConfiguration?, completion: @escaping () -> Void) {
         do {
             try IncomingLinkPolicy.validateVSCodeURL(
                 url,
                 sanitizationEnabled: app.settings.sanitizeIncomingAppLinks ?? true
             )
+        } catch IncomingLinkError.unsafeVSCodeLink {
+            // Sign-ins, installs and clones arrive this way, so refusing them would break them.
+            app.linkAlertController.ask(
+                url,
+                title: "Open this link in your editor?",
+                detail: "It asks the editor or one of its extensions to do something. Open it only if you expected it."
+            ) { [weak self] in
+                self?.route(url, in: configuration) {}
+            }
+            completion()
+            return
         } catch {
-            reject(error)
+            app.linkAlertController.report(url, error)
             completion()
             return
         }
+        route(url, in: configuration, completion: completion)
+    }
 
-        guard let configuration = selectedConfiguration,
-              let editor = resolver.preferredEditor(for: configuration) else {
-            app.setStatus("No VS Code application is available for the selected collection.", isError: true)
+    private func route(_ url: URL, in configuration: DesktopConfiguration?, completion: @escaping () -> Void) {
+        guard let configuration = configuration ?? app.settings.configurations.first,
+              let editor = resolver.preferredEditor(for: url, in: configuration) else {
+            app.linkAlertController.report(url, "No editor for this link is installed.")
             completion()
             return
         }
 
         desktopCollectionsDebugLog(
-            "routing VS Code link collection=\(configuration.name) app=\(editor.reference.name)",
+            "routing editor link collection=\(configuration.name) app=\(editor.reference.name)",
             category: "Links"
         )
         deliver(
@@ -58,43 +67,6 @@ final class CodeLinkRoutingController {
         )
     }
 
-    func controlState() -> LinkRoutingControlState {
-        if let pendingState = defaultHandler.pendingControlState(
-            enablingStatus: "Enabling collection-aware VS Code links...",
-            disablingStatus: "Restoring the previous VS Code link handler..."
-        ) {
-            return pendingState
-        }
-        let isActive = defaultHandler.isCurrentApplicationHandler(for: "vscode")
-        let statusText: String
-        if isActive {
-            statusText = "Active. VS Code links follow the editor preference of the selected collection."
-        } else if let configuration = selectedConfiguration,
-                  let fallback = resolver.baselineEditor(configuration: configuration) {
-            statusText = "Inactive. VS Code links currently open with \(fallback.reference.name)."
-        } else {
-            statusText = "Inactive. No previous VS Code handler is available."
-        }
-        return LinkRoutingControlState(
-            isActive: isActive,
-            canChange: defaultHandler.canChange,
-            statusText: statusText
-        )
-    }
-
-    func setRoutingEnabled(_ enabled: Bool) {
-        app.settings.codeLinkRoutingEnabled = enabled
-        app.saveSettings()
-        enabled ? enableRouting() : disableRouting()
-    }
-
-    private var selectedConfiguration: DesktopConfiguration? {
-        guard let selectedID = app.settings.selectedConfigurationID else {
-            return nil
-        }
-        return app.settings.configurations.first { $0.id == selectedID }
-    }
-
     private func deliver(
         _ url: URL,
         with editor: CodeEditorResolution,
@@ -102,11 +74,8 @@ final class CodeLinkRoutingController {
         allowFallback: Bool,
         completion: @escaping () -> Void
     ) {
-        guard let deliveryURL = CodeEditorURLScheme.deliveryURL(
-            for: url,
-            targetScheme: editor.urlScheme
-        ) else {
-            app.setStatus("Could not prepare the VS Code link for \(editor.reference.name).", isError: true)
+        guard let deliveryURL = CodeEditorURLScheme.deliveryURL(for: url, editorSchemes: editor.schemes) else {
+            app.linkAlertController.report(url, "\(editor.reference.name) does not support it.")
             completion()
             return
         }
@@ -114,24 +83,24 @@ final class CodeLinkRoutingController {
             [deliveryURL],
             to: editor.application,
             in: configuration
-        ) { [weak self] succeeded in
+        ) { [weak self] result in
             guard let self else {
                 completion()
                 return
             }
-            if succeeded {
-                self.app.setStatus("Opened the VS Code link with \(editor.reference.name).")
+            if result.succeeded {
+                app.setStatus("Opened the link in \(editor.reference.name).")
                 completion()
                 return
             }
             if allowFallback,
-               let fallback = self.resolver.baselineEditor(configuration: configuration),
+               let fallback = resolver.fallbackEditor(for: url, in: configuration),
                fallback.key != editor.key {
                 desktopCollectionsDebugLog(
-                    "VS Code route failed app=\(editor.reference.name); trying fallback=\(fallback.reference.name)",
+                    "editor link failed app=\(editor.reference.name); trying fallback=\(fallback.reference.name)",
                     category: "Links"
                 )
-                self.deliver(
+                deliver(
                     url,
                     with: fallback,
                     configuration: configuration,
@@ -140,69 +109,111 @@ final class CodeLinkRoutingController {
                 )
                 return
             }
-            self.app.setStatus(
-                "Could not open the VS Code link with \(editor.reference.name).",
-                isError: true
-            )
+            app.linkAlertController.report(url, "\(editor.reference.name) did not open it. \(result.problem)")
             completion()
         }
     }
 
-    private func enableRouting() {
+    // MARK: Getting links
+
+    func prepareForRuntime() {
+        defaultHandler.prepare()
+        if isWanted {
+            applySetting()
+        }
+    }
+
+    func applySetting() {
+        guard isWanted != isActive else {
+            return
+        }
+        isWanted ? takeOver() : giveBack()
+    }
+
+    func setRoutingEnabled(_ enabled: Bool) {
+        app.settings.codeLinkRoutingEnabled = enabled
+        app.saveSettings()
+        enabled ? takeOver() : giveBack()
+    }
+
+    private var isWanted: Bool {
+        app.settings.codeLinkRoutingEnabled ?? true
+    }
+
+    /// Links that only this app can open do not count, because macOS sends them here in any case.
+    private var isActive: Bool {
+        let schemes = defaultHandler.sharedSchemes
+        return schemes.isEmpty ? isWanted : schemes.allSatisfy(defaultHandler.isCurrentApplicationHandler)
+    }
+
+    func controlState() -> LinkRoutingControlState {
+        if let pendingState = defaultHandler.pendingControlState() {
+            return pendingState
+        }
+        let schemes = defaultHandler.sharedSchemes
+        let otherEditors = selectedConfiguration.map { configuration in
+            schemes.compactMap { resolver.currentEditor(for: $0, in: configuration) }
+        } ?? []
+        return LinkRoutingControlState(
+            isActive: isActive,
+            canChange: defaultHandler.canChange,
+            statusText: LinkRoutingControlState.statusText(
+                otherApps: names(of: otherEditors),
+                isPartial: schemes.contains(where: defaultHandler.isCurrentApplicationHandler)
+            )
+        )
+    }
+
+    private var selectedConfiguration: DesktopConfiguration? {
+        app.settings.configurations.first { $0.id == app.settings.selectedConfigurationID }
+    }
+
+    private func names(of editors: [CodeEditorResolution]) -> [String] {
+        var known: Set<String> = []
+        return editors.filter { known.insert($0.key).inserted }.map(\.reference.name)
+    }
+
+    private func takeOver() {
         guard defaultHandler.canChange, let configuration = selectedConfiguration else {
             return
         }
-        if let current = resolver.currentSystemEditor(configuration: configuration) {
-            app.settings.codeLinkRoutingFallbackEditor = current.reference
-            app.saveSettings()
+        for scheme in CodeEditorURLScheme.supportedSchemes {
+            if let current = resolver.currentEditor(for: scheme, in: configuration) {
+                app.settings.setPreviousEditor(current.reference, for: scheme)
+            }
         }
-        defaultHandler.change(
-            to: Bundle.main.bundleURL,
-            routingEnabled: true,
-            stateDidChange: { [weak self] in
-                self?.app.codeLinkSettingsController.refreshRoutingState()
-            }
-        ) { [weak self] error in
-            guard let self else {
-                return
-            }
-            self.app.setStatus(
-                error.map { "Could not enable VS Code link routing: \($0.localizedDescription)" } ??
-                    "Collection-aware VS Code link routing enabled.",
-                isError: error != nil
-            )
+        app.saveSettings()
+        defaultHandler.takeOver(stateDidChange: refreshSettings) { [weak self] error in
+            self?.didChange(error, message: "Editor links follow your collections now.")
         }
     }
 
-    private func disableRouting() {
-        guard defaultHandler.canChange,
-              let configuration = selectedConfiguration,
-            let fallback = resolver.baselineEditor(configuration: configuration) else {
-            app.setStatus("No previous VS Code handler is available to restore.", isError: true)
-            app.codeLinkSettingsController.refreshRoutingState()
+    private func giveBack() {
+        guard defaultHandler.canChange, let configuration = selectedConfiguration else {
             return
         }
-        defaultHandler.change(
-            to: fallback.launchURL,
-            routingEnabled: false,
-            stateDidChange: { [weak self] in
-                self?.app.codeLinkSettingsController.refreshRoutingState()
-            }
+        let editors = defaultHandler.sharedSchemes.compactMap { scheme in
+            resolver.previousEditor(for: scheme, in: configuration).map { (scheme, $0) }
+        }
+        let names = names(of: editors.map(\.1))
+        defaultHandler.giveBack(
+            to: Dictionary(uniqueKeysWithValues: editors.map { ($0, $1.launchURL) }),
+            stateDidChange: refreshSettings
         ) { [weak self] error in
-            guard let self else {
-                return
-            }
-            self.app.setStatus(
-                error.map { "Could not restore \(fallback.reference.name): \($0.localizedDescription)" } ??
-                    "Restored \(fallback.reference.name) as the VS Code link handler.",
-                isError: error != nil
-            )
+            self?.didChange(error, message: names.isEmpty
+                ? "Editor links no longer follow your collections."
+                : "Editor links open in \(names.listed) again.")
         }
     }
 
-    private func reject(_ error: Error) {
-        let reason = (error as? LocalizedError)?.errorDescription ?? "The link is invalid."
-        desktopCollectionsDebugLog("rejected VS Code link reason=\(reason)", category: "Links")
-        app.setStatus("Rejected VS Code link: \(reason)", isError: true)
+    private func refreshSettings() {
+        app.settingsWindowCoordinator.refreshIfVisible()
+    }
+
+    private func didChange(_ error: Error?, message: String) {
+        app.setStatus(
+            error.map { "Could not change the app for editor links: \($0.localizedDescription)" } ?? message,
+            isError: error != nil
+        )
     }
 }

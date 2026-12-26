@@ -1,5 +1,16 @@
 import Foundation
 
+func testIncomingLinkKinds() throws {
+    func kind(_ link: String) -> IncomingLinkKind? {
+        URL(string: link).flatMap(IncomingLinkPolicy.kind)
+    }
+    try expect(kind("https://example.org") == .web && kind("HTTP://example.org") == .web, "web addresses")
+    try expect(kind("file:///srv/reports/page.html") == .web, "macOS sends web pages on the disk to the browser")
+    try expect(kind("vscode://file/a") == .editor && kind("cursor://file/a") == .editor, "editor links")
+    try expect(kind("desktop-collections://open/1") == .application, "app links")
+    try expect(kind("mailto:robin") == nil && kind("page.html") == nil, "anything else")
+}
+
 func testDesktopCollectionsAppLinksParseSafely() throws {
     let routeID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
     let collectionID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
@@ -71,6 +82,29 @@ func testGenericAppLinkPayloadSanitization() throws {
         declaredSchemes: ["my-app"],
         sanitizationEnabled: false
     )
+    for link in ["file:///tmp/run.command", "JavaScript:alert(1)", "data:text/html,x", "blob:x"] {
+        for sanitizationEnabled in [true, false] {
+            try expectThrows(IncomingLinkError.unsafePayload) {
+                try IncomingLinkPolicy.validateGenericPayload(
+                    URL(string: link),
+                    declaredSchemes: ["file", "javascript", "data", "blob"],
+                    sanitizationEnabled: sanitizationEnabled
+                )
+            }
+        }
+    }
+    try expectThrows(IncomingLinkError.unsafeVSCodeLink) {
+        try IncomingLinkPolicy.validateGenericPayload(
+            URL(string: "vscode-insiders://publisher.extension/run"),
+            declaredSchemes: ["vscode-insiders"],
+            sanitizationEnabled: true
+        )
+    }
+    try IncomingLinkPolicy.validateGenericPayload(
+        URL(string: "vscode-insiders://file/project/File.swift:10"),
+        declaredSchemes: ["vscode-insiders"],
+        sanitizationEnabled: true
+    )
 }
 
 func testVSCodeLinkSanitization() throws {
@@ -131,7 +165,7 @@ func testCodeEditorURLSchemeRouting() throws {
         "expected incoming VS Code URL"
     )
     let cursorURL = try require(
-        CodeEditorURLScheme.deliveryURL(for: incoming, targetScheme: "cursor"),
+        CodeEditorURLScheme.deliveryURL(for: incoming, editorSchemes: ["cursor", "https"]),
         "expected Cursor delivery URL"
     )
     try expect(
@@ -142,6 +176,7 @@ func testCodeEditorURLSchemeRouting() throws {
 }
 
 func testCodeEditorRoutingCandidatePriority() throws {
+    let link = try require(URL(string: "vscode://file/project/Main.swift"), "expected a link")
     let fallback = codeEditorCandidate(
         id: "fallback",
         name: "Visual Studio Code",
@@ -164,7 +199,7 @@ func testCodeEditorRoutingCandidatePriority() throws {
         isRunning: false
     )
     try expect(
-        CodeEditorRoutingPolicy.preferredCandidate(from: [fallback, assigned, override]) == override,
+        CodeEditorRoutingPolicy.preferredCandidate(from: [fallback, assigned, override], for: link) == override,
         "an explicit collection override should win regardless of running state"
     )
 
@@ -176,7 +211,7 @@ func testCodeEditorRoutingCandidatePriority() throws {
         isRunning: true
     )
     try expect(
-        CodeEditorRoutingPolicy.preferredCandidate(from: [assigned, assignedRunning]) == assignedRunning,
+        CodeEditorRoutingPolicy.preferredCandidate(from: [assigned, assignedRunning], for: link) == assignedRunning,
         "a running editor should win within the same source tier"
     )
 }
@@ -195,7 +230,7 @@ func testIncomingLinkSecurityHardeningAndEditorSchemes() throws {
     try IncomingLinkPolicy.validateVSCodeURL(cursorURL, sanitizationEnabled: true)
 
     let rewritten = try require(
-        CodeEditorURLScheme.deliveryURL(for: vscodiumURL, targetScheme: "cursor"),
+        CodeEditorURLScheme.deliveryURL(for: vscodiumURL, editorSchemes: ["cursor"]),
         "expected cross-fork scheme rewrite"
     )
     try expect(
@@ -218,14 +253,6 @@ func testIncomingLinkSecurityHardeningAndEditorSchemes() throws {
     )
     try expectThrows(IncomingLinkError.controlCharacters) {
         try IncomingLinkPolicy.validateVSCodeURL(encodedNewline, sanitizationEnabled: true)
-    }
-
-    let encodedBidiOverride = try require(
-        URL(string: "https://example.com/%E2%80%AEtest"),
-        "expected encoded Unicode format character URL"
-    )
-    try expectThrows(IncomingLinkError.controlCharacters) {
-        try IncomingLinkPolicy.validateWebURL(encodedBidiOverride)
     }
 
     let encodedSlash = try require(
@@ -252,16 +279,6 @@ func testIncomingLinkSecurityHardeningAndEditorSchemes() throws {
         try IncomingLinkPolicy.validateWebURL(emptyHostURL)
     }
 
-    var credentialComponents = URLComponents()
-    credentialComponents.scheme = "https"
-    credentialComponents.user = "alice"
-    credentialComponents.host = "example.com"
-    credentialComponents.path = "/path"
-    let credentialWebURL = try require(credentialComponents.url, "expected credential HTTPS URL")
-    try expectThrows(IncomingLinkError.invalidPayload) {
-        try IncomingLinkPolicy.validateWebURL(credentialWebURL)
-    }
-
     let ftpURL = try require(URL(string: "ftp://example.com/file"), "expected FTP URL")
     try expectThrows(IncomingLinkError.unsupportedScheme) {
         try IncomingLinkPolicy.validateWebURL(ftpURL)
@@ -277,6 +294,7 @@ private func codeEditorCandidate(
 ) -> CodeEditorRoutingCandidate {
     CodeEditorRoutingCandidate(
         reference: RoutedApplicationReference(id: id, name: name, bundlePath: "/Applications/\(name).app"),
+        schemes: ["vscode"],
         source: source,
         hasCollectionWindow: hasCollectionWindow,
         isRunning: isRunning

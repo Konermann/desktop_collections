@@ -23,7 +23,7 @@ func testSwitcherPlacementFormatterMisplacedSuggestion() throws {
     )
 
     try expect(status.isMisplaced, "a managed window with no expected spaces should be misplaced")
-    try expect(status.note == "M1 D2\n-> M1 D1", "note should show current and suggested desktop")
+    try expect(status.note == "M1 D2\n→ M1 D1", "note should show current and suggested desktop")
     try expect(status.detail.contains("Code is on M1 D2"), "detail should include current desktop")
     try expect(status.detail.contains("expected M1 D1"), "detail should include expected desktop")
     try expect(status.detail.contains("Move a window to M1 D1"), "detail should include same-monitor suggestion")
@@ -133,7 +133,7 @@ func testUnexpectedPlacementFormatterShowsTargetArrow() throws {
         )
     )
 
-    try expect(status.note == "M1 D1\n-> M1 D2 +1", "unexpected placement should show a compact destination arrow")
+    try expect(status.note == "M1 D1\n→ M1 D2 +1", "unexpected placement should show a compact destination arrow")
     try expect(status.detail.contains("M1 D2, M1 D3"), "unexpected placement tooltip should include every assigned destination")
 }
 
@@ -155,8 +155,28 @@ func testSearchOnlyRemotePlacementWarnsAboutCollectionSwitch() throws {
     )
 
     try expect(status.isMisplaced, "a remote Search Only result should use the red collection-switch warning")
-    try expect(status.note == "Switch to Work", "the warning should name the collection that will be activated")
+    try expect(status.note == "Switch to\nWork", "the warning should name the collection that will be activated")
     try expect(status.detail.contains("switch the full collection"), "the warning should explain the activation behavior")
+}
+
+func testSearchResultFromAnotherCollectionNamesItsCollection() throws {
+    let work = DesktopConfiguration(id: UUID(), name: "Work", assignments: ["m1": 1])
+    let study = DesktopConfiguration(id: UUID(), name: "Study", assignments: ["m1": 2])
+    let rows = [
+        SwitcherCollectionRow(configurationIndex: 0, configuration: work, items: []),
+        SwitcherCollectionRow(configurationIndex: 1, configuration: study, items: [item("firefox", "Firefox")])
+    ]
+    let remote = SwitcherSearchEngine.additionalItems(from: rows, excluding: work.id)
+    try expect(remote.map(\.searchTargetConfigurationID) == [study.id], "remote results should remember their collection")
+
+    let status = SwitcherUnexpectedPlacementFormatter.status(
+        for: remote[0],
+        configuration: work,
+        baseStatus: SwitcherAppPlacementStatus(isMisplaced: false, note: "M1 D2", detail: "Firefox is on M1 D2."),
+        targetConfigurationName: study.name
+    )
+    try expect(status.note == "Switch to\nStudy", "a remote result should name the collection it leads to")
+    try expect(!status.note.contains("→"), "a correctly placed app must not be reported as misplaced")
 }
 
 func testSwitcherWindowVisibilityUnknownIsUsable() throws {
@@ -255,4 +275,35 @@ func testSwitcherWindowInfoIndexAndIdentityIndex() throws {
         identityIndex.uniqueMatch(for: SwitcherIdentityQuery(directIdentifiers: ["missing"], aliasIdentifiers: ["shared"])) == nil,
         "ambiguous alias match should return nil"
     )
+}
+
+func testSwitcherPlacementTileUsesShortCodesAndTooltipUsesNames() throws {
+    let home = SwitcherSpaceLocation(
+        displayIndex: 0,
+        desktopNumber: 1,
+        spaceID: 10,
+        label: WorkspaceNameFormatter.locationCode(displayIndex: 0, desktopNumber: 1),
+        detailLabel: "M1 - Built-in Display D1 - Coding"
+    )
+    let other = SwitcherSpaceLocation(
+        displayIndex: 1,
+        desktopNumber: 4,
+        spaceID: 20,
+        label: WorkspaceNameFormatter.locationCode(displayIndex: 1, desktopNumber: 4),
+        detailLabel: "M2 - Studio Display D4"
+    )
+    let locations: [SpaceID: SwitcherSpaceLocation] = [10: home, 20: other]
+    let status = SwitcherPlacementStatusFormatter { locations[$0] }.status(
+        appName: "Code",
+        placements: [placement(windowID: 1, spaceIDs: [20], suggestedTargetSpaceID: 10)],
+        expectedSpaceIDs: [10]
+    )
+
+    try expect(status.note == "M2 D4\n→ M1 D1", "tiles should show short codes that never truncate")
+    try expect(status.detail.contains("M2 - Studio Display D4"), "tooltips should name the current desktop in full")
+    try expect(
+        status.detail.contains("Move a window to M1 - Built-in Display D1 - Coding"),
+        "tooltips should name the suggested desktop in full"
+    )
+    try expect(status.accessibilityNote == "M2 D4, belongs on M1 D1", "spoken notes should not contain symbols")
 }

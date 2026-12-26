@@ -8,97 +8,65 @@ enum RegisteredHotKey: UInt32 {
     case restoreCollection = 5
 }
 
+/// The pages of the settings, the most important first.
 enum SettingsTab: String, CaseIterable, Hashable {
     case collections
-    case shortcuts
     case appSwitcher
+    case shortcuts
     case links
-    case statistics
     case settings
+    case statistics
     case spaces
 
     var title: String {
         switch self {
-        case .collections:
-            return "Collections"
-        case .shortcuts:
-            return "Shortcuts"
-        case .appSwitcher:
-            return "App Switcher"
-        case .links:
-            return "Link Routing"
-        case .statistics:
-            return "Activity"
-        case .settings:
-            return "General"
-        case .spaces:
-            return "Space Diagnostics"
+        case .collections: "Collections"
+        case .appSwitcher: "Switcher"
+        case .shortcuts: "Shortcuts"
+        case .links: "Links"
+        case .settings: "General"
+        case .statistics: "Activity"
+        case .spaces: "Diagnostics"
         }
     }
 
     var symbolName: String {
         switch self {
-        case .collections:
-            return "square.grid.2x2"
-        case .shortcuts:
-            return "keyboard"
-        case .appSwitcher:
-            return "rectangle.stack"
-        case .links:
-            return "link"
-        case .statistics:
-            return "chart.bar.xaxis"
-        case .settings:
-            return "gearshape"
-        case .spaces:
-            return "wrench.and.screwdriver"
+        case .collections: "square.stack.3d.up"
+        case .appSwitcher: "square.grid.2x2"
+        case .shortcuts: "keyboard"
+        case .links: "link"
+        case .settings: "gearshape"
+        case .statistics: "chart.bar"
+        case .spaces: "stethoscope"
         }
     }
 
     var helpText: String {
         switch self {
-        case .collections:
-            return "Create, rename, reorder, assign, and apply desktop collections."
-        case .shortcuts:
-            return "Customize global shortcuts for collections, Desktop Collections, app switching, and window actions."
-        case .appSwitcher:
-            return "Choose which apps appear in each collection and configure app-switching behavior."
-        case .links:
-            return "Route web, VS Code, and approved application links through the active desktop collection."
-        case .statistics:
-            return "Review app-switcher usage and manage tracked activity data."
-        case .settings:
-            return "Configure startup, switcher behavior, display automation, and maintenance actions."
-        case .spaces:
-            return "Inspect native Spaces, display mappings, windows, and advanced diagnostics."
+        case .collections: "Your collections with their desktops, apps, browser and editor."
+        case .appSwitcher: "What the switcher shows, and how it looks."
+        case .shortcuts: "The keys for the switcher and your collections."
+        case .links: "Which links open in the app of your collection."
+        case .settings: "Start, desktops, updates and reset."
+        case .statistics: "How often you open each app."
+        case .spaces: "Find out why something does not work."
         }
     }
 }
 
-enum SettingsTabGroup: String, CaseIterable {
-    case workspace
-    case preferences
+enum SettingsTabGroup: CaseIterable {
+    case main
     case advanced
 
-    var title: String {
-        switch self {
-        case .workspace:
-            return "Workspace"
-        case .preferences:
-            return "Preferences"
-        case .advanced:
-            return "Advanced"
-        }
+    var title: String? {
+        self == .advanced ? "Advanced" : nil
     }
 
     var tabs: [SettingsTab] {
         switch self {
-        case .workspace:
-            return [.collections, .appSwitcher, .statistics]
-        case .preferences:
-            return [.settings, .shortcuts, .links]
-        case .advanced:
-            return [.spaces]
+        case .main: [.collections, .appSwitcher, .shortcuts, .links, .settings]
+        case .advanced: [.statistics, .spaces]
         }
     }
 }
@@ -118,7 +86,6 @@ enum SpacesCommand: String, CaseIterable {
     case windowsForSpace
     case windowSpaces
     case moveWindowToSpace
-    case placementLog
     case toggleShowDesktop
     case toggleMissionControl
     case openMissionControl
@@ -149,7 +116,6 @@ enum SpacesCommand: String, CaseIterable {
         case .windowsForSpace: return "Windows For Space"
         case .windowSpaces: return "Window Spaces"
         case .moveWindowToSpace: return "Move Window To Space"
-        case .placementLog: return "Placement Log"
         case .toggleShowDesktop: return "Toggle Show Desktop"
         case .toggleMissionControl: return "Toggle Mission Control"
         case .openMissionControl: return "Open Mission Control"

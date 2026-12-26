@@ -5,6 +5,27 @@ struct ApplicationLinkReferenceRemovalResult {
     var appLinkTargets: Int
 }
 
+extension AppSettings {
+    /// The app that opened these links before this app took over.
+    func previousEditor(for scheme: String) -> RoutedApplicationReference? {
+        scheme == "vscode" ? codeLinkRoutingFallbackEditor : codeLinkRoutingPreviousEditors?[scheme]
+    }
+
+    mutating func setPreviousEditor(_ editor: RoutedApplicationReference?, for scheme: String) {
+        guard scheme != "vscode" else {
+            codeLinkRoutingFallbackEditor = editor
+            return
+        }
+        var editors = codeLinkRoutingPreviousEditors ?? [:]
+        editors[scheme] = editor
+        codeLinkRoutingPreviousEditors = editors.isEmpty ? nil : editors
+    }
+
+    var previousEditors: [RoutedApplicationReference] {
+        CodeEditorURLScheme.supportedSchemes.compactMap(previousEditor)
+    }
+}
+
 enum ApplicationLinkSettingsMutations {
     static func setPreferredCodeEditor(
         _ editor: RoutedApplicationReference?,
@@ -57,8 +78,9 @@ enum ApplicationLinkSettingsMutations {
             settings.configurations[index].preferredCodeEditor = nil
             editorOverrideCount += 1
         }
-        if referenceMatches(settings.codeLinkRoutingFallbackEditor, id: id) {
-            settings.codeLinkRoutingFallbackEditor = nil
+        for scheme in CodeEditorURLScheme.supportedSchemes
+        where referenceMatches(settings.previousEditor(for: scheme), id: id) {
+            settings.setPreviousEditor(nil, for: scheme)
             editorOverrideCount += 1
         }
 

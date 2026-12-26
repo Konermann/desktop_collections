@@ -5,9 +5,11 @@ struct RoutedApplicationResolution {
     var reference: RoutedApplicationReference
     var launchURL: URL
     var isParallShortcut: Bool = false
+    /// Copies of browsers made with Parall get their links in another way than those of other apps.
+    var isBrowser: Bool = false
 
     var key: String {
-        launchURL.standardizedFileURL.path.lowercased()
+        RoutedApplicationPathPolicy.key(for: launchURL)
     }
 }
 
@@ -33,7 +35,7 @@ final class RoutedApplicationResolver {
 
     func resolve(_ reference: RoutedApplicationReference) -> RoutedApplicationResolution? {
         guard let launchURL = launchURL(for: reference),
-              !isDesktopCollections(launchURL) else {
+              !RoutedApplicationPathPolicy.isDesktopCollections(launchURL) else {
             return nil
         }
         var reference = reference
@@ -64,8 +66,15 @@ final class RoutedApplicationResolver {
     }
 
     func runningApplication(for resolution: RoutedApplicationResolution) -> NSRunningApplication? {
-        let records = app.switcherCoordinator.discoveryController
-            .switcherRunningAppRecords(includeBlocked: true)
+        app.switcherCoordinator.discoveryController.findRunningApplication { records in
+            runningApplication(for: resolution, in: records)
+        }
+    }
+
+    private func runningApplication(
+        for resolution: RoutedApplicationResolution,
+        in records: [SwitcherRunningAppRecord]
+    ) -> NSRunningApplication? {
         if let shortcut = exactParallShortcut(
             for: resolution.reference,
             launchURL: resolution.launchURL
@@ -88,60 +97,74 @@ final class RoutedApplicationResolver {
             }.first?.application
         }
 
-        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
-        let parallBundleIDs = Set(shortcuts.map(\.bundleID))
-        let parallBundlePaths = Set(shortcuts.map(\.bundlePath))
+        let isParallCopy = parallCopyFilter()
         let nativeRecords = records.filter { record in
-            !parallBundleIDs.contains(record.id) &&
-                record.iconPathOverride.map { !parallBundlePaths.contains($0) } ?? true
+            !isParallCopy(record) && !Self.isAnotherInstallation(record.application, than: resolution.launchURL)
         }
-        if let record = app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
+        return app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
             forStoredID: resolution.reference.id,
             runningRecords: nativeRecords
-        ) {
-            return record.application
-        }
-        return nil
+        )?.application
     }
 
-    func hasSiblingProcessSharingBundleURL(for resolution: RoutedApplicationResolution) -> Bool {
+    /// Whether a copy made with Parall runs the app of this original.
+    func hasRunningCopy(of resolution: RoutedApplicationResolution) -> Bool {
         guard !resolution.isParallShortcut else {
             return false
         }
         let targetPath = resolution.launchURL.standardizedFileURL.path
-        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
-        let parallBundleIDs = Set(shortcuts.map(\.bundleID))
-        let parallBundlePaths = Set(shortcuts.map(\.bundlePath))
-        let records = app.switcherCoordinator.discoveryController
+        let isParallCopy = parallCopyFilter()
+        return app.switcherCoordinator.discoveryController
             .switcherRunningAppRecords(includeBlocked: true)
-        return records.contains { record in
-            !record.application.isTerminated &&
-                (parallBundleIDs.contains(record.id) ||
-                    record.iconPathOverride.map { parallBundlePaths.contains($0) } == true) &&
-                record.application.bundleURL?.standardizedFileURL.path == targetPath
+            .contains { record in
+                !record.application.isTerminated && isParallCopy(record) &&
+                    record.application.bundleURL?.standardizedFileURL.path == targetPath
+            }
+    }
+
+    private func parallCopyFilter() -> (SwitcherRunningAppRecord) -> Bool {
+        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
+        let bundleIDs = Set(shortcuts.map(\.bundleID))
+        let bundlePaths = Set(shortcuts.map(\.bundlePath))
+        return { record in
+            bundleIDs.contains(record.id) || record.iconPathOverride.map(bundlePaths.contains) == true
+        }
+    }
+
+    /// The same app can be installed twice, each with its own data. Both have the same identifier, so only
+    /// the file on the disk tells them apart.
+    private static func isAnotherInstallation(_ application: NSRunningApplication, than launchURL: URL) -> Bool {
+        guard let bundleURL = application.bundleURL,
+              !runsElsewherePaths.contains(where: bundleURL.path.contains),
+              let runningFile = FileIdentity(bundleURL), let chosenFile = FileIdentity(launchURL) else {
+            return false
+        }
+        return runningFile != chosenFile
+    }
+
+    /// Downloaded apps run from a temporary place until they are moved. Others start a newer version of
+    /// themselves that they keep in the Library folder.
+    private static let runsElsewherePaths = ["/AppTranslocation/", "/Library/Application Support/"]
+
+    /// The same for all paths that lead to a file, for example through a symbolic link.
+    private struct FileIdentity: Equatable {
+        private let device: dev_t
+        private let number: ino_t
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else {
+                return nil
+            }
+            device = info.st_dev
+            number = info.st_ino
         }
     }
 
     func declaredURLSchemes(for resolution: RoutedApplicationResolution) -> Set<String> {
-        var bundles = [Bundle(url: resolution.launchURL)].compactMap { $0 }
-        if let shortcut = exactParallShortcut(
-            for: resolution.reference,
-            launchURL: resolution.launchURL
-        ),
-           let targetURL = NSWorkspace.shared.urlForApplication(
-               withBundleIdentifier: shortcut.targetBundleID
-           ),
-           let targetBundle = Bundle(url: targetURL) {
-            bundles.append(targetBundle)
-        }
-
-        return Set(bundles.flatMap(Self.declaredURLSchemes))
-    }
-
-    func isDesktopCollections(_ applicationURL: URL) -> Bool {
-        let applicationURL = applicationURL.standardizedFileURL
-        return applicationURL.path == Bundle.main.bundleURL.standardizedFileURL.path ||
-            Bundle(url: applicationURL)?.bundleIdentifier == Bundle.main.bundleIdentifier
+        let shortcut = exactParallShortcut(for: resolution.reference, launchURL: resolution.launchURL)
+        let bundles = [Bundle(url: resolution.launchURL), shortcut?.targetBundle]
+        return Set(bundles.compactMap { $0 }.flatMap(Self.declaredURLSchemes))
     }
 
     private func launchURL(for reference: RoutedApplicationReference) -> URL? {
@@ -170,7 +193,7 @@ final class RoutedApplicationResolver {
         return resolvedURL
     }
 
-    private func exactParallShortcut(
+    func exactParallShortcut(
         for reference: RoutedApplicationReference,
         launchURL: URL
     ) -> ParallShortcutApp? {

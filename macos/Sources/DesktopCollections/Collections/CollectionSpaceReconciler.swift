@@ -17,6 +17,7 @@ final class CollectionSpaceReconciler {
     private unowned let app: AppCoordinator
     private let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.collection-space-reconciler")
     private var isReconciling = false
+    private var waitingRequest: (preferredRemovalIndex: Int?, resetAssignmentsOnSuccess: Bool)?
 
     init(app: AppCoordinator) {
         self.app = app
@@ -53,7 +54,10 @@ final class CollectionSpaceReconciler {
         resetAssignmentsOnSuccess: Bool
     ) {
         guard !isReconciling else {
-            app.setStatus("Space equalization is already running.")
+            waitingRequest = (
+                preferredRemovalIndex,
+                resetAssignmentsOnSuccess || waitingRequest?.resetAssignmentsOnSuccess == true
+            )
             return
         }
 
@@ -194,7 +198,7 @@ final class CollectionSpaceReconciler {
                 displays: app.spaceService.nativeSpaceOrderedDisplays()
             )
             app.saveSettings()
-            app.collectionsController.refreshAll()
+            app.settingsWindowCoordinator.refreshIfVisible()
         }
 
         app.refreshDesktopSpaceCache()
@@ -213,5 +217,13 @@ final class CollectionSpaceReconciler {
             "target=\(targetCount) added=\(summary.added) removed=\(summary.removed) failures=\(summary.failures)",
             category: "SpaceReconciliation"
         )
+
+        if let waitingRequest {
+            self.waitingRequest = nil
+            startReconciliation(
+                preferredRemovalIndex: waitingRequest.preferredRemovalIndex,
+                resetAssignmentsOnSuccess: waitingRequest.resetAssignmentsOnSuccess
+            )
+        }
     }
 }

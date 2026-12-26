@@ -1,0 +1,123 @@
+import SwiftUI
+
+/// Asks once what the app may do. Until then, it changes nothing.
+struct OnboardingView: View {
+    static let size = CGSize(width: 680, height: 760)
+
+    @ObservedObject var model: OnboardingViewModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingsPage {
+                header
+                choices
+                desktops
+                privacy
+            }
+            Divider()
+            HStack {
+                Button("Privacy Statement", action: model.onOpenPrivacy)
+                    .buttonStyle(.link)
+                Spacer()
+                Button("Quit", action: model.onQuit)
+                Button("Continue") { model.onContinue(model.choices) }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, SettingsStyle.pageInset)
+            .padding(.vertical, 16)
+        }
+        .frame(minWidth: Self.size.width, minHeight: Self.size.height)
+    }
+
+    private var header: some View {
+        HStack(spacing: 18) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Desktop Collections")
+                    .font(.largeTitle.bold())
+                Text("Group your desktops and switch all displays at once.")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var choices: some View {
+        SettingsSection("What the app may do", note: "You can change all of this later in the settings.") {
+            SettingsBox {
+                choice(
+                    "Use shortcuts and the app switcher",
+                    detail: "Asks macOS for the Accessibility permission, which both need.",
+                    isOn: $model.choices.requestAccessibility
+                )
+                SettingsDivider()
+                choice(
+                    "Start at login",
+                    detail: "The app has to run for its shortcuts and links to work.",
+                    isOn: $model.choices.startAtLogin
+                )
+                SettingsDivider()
+                choice(
+                    "Open editor links in the editor of the collection",
+                    detail: "Links to files then come here first, instead of to VS Code, VSCodium or Cursor.",
+                    isOn: $model.choices.routeCodeLinks
+                )
+                SettingsDivider()
+                choice(
+                    "Count how often you open each app",
+                    detail: "Apps that you use often get larger icons. The counts stay on this Mac.",
+                    isOn: $model.choices.storeUsageStatistics
+                )
+                SettingsDivider()
+                choice(
+                    "Install updates automatically",
+                    detail: "Looks for a new version on GitHub once a day. Without it, the app stays offline.",
+                    isOn: $model.choices.installUpdates
+                )
+            }
+        }
+    }
+
+    private func choice(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+    }
+
+    private var desktops: some View {
+        SettingsSection("What you do once", note: "In Keyboard Settings, \(DesktopKeys.instruction)") {
+            HStack(alignment: .bottom) {
+                DesktopKeys()
+                Spacer(minLength: 12)
+                Button("Open Keyboard Settings", action: model.onOpenKeyboardSettings)
+            }
+        }
+    }
+
+    private var privacy: some View {
+        SettingsSection("Good to know") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Desktop Collections works on this Mac only, without an account, analytics or ads. To do its job, it reads your displays, Spaces, running apps and window titles.")
+                Text("macOS does not let apps move windows to another Space. The switcher marks windows on an unexpected desktop instead.")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

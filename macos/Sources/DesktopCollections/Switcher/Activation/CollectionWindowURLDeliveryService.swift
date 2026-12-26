@@ -20,12 +20,9 @@ final class CollectionWindowURLDeliveryService {
         _ urls: [URL],
         to application: NSRunningApplication,
         appName: String,
-        launchURL: URL?,
         targetWindowIDs: Set<WindowID>? = nil,
-        activateApplication: Bool = true,
-        allowWorkspaceFallback: Bool = true,
         closeInitialBlankTabAfterDelivery: Bool = false,
-        completion: @escaping (AppleEventURLDeliveryResult) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         if application.isTerminated {
             completion(.processTerminated)
@@ -35,8 +32,7 @@ final class CollectionWindowURLDeliveryService {
         if let targetWindowIDs, !targetWindowIDs.isEmpty {
             ensureWindowFocusedAndReady(
                 for: application,
-                targetWindowIDs: targetWindowIDs,
-                activateApplication: activateApplication
+                targetWindowIDs: targetWindowIDs
             ) { [weak self, application] in
                 guard let self else {
                     completion(.failed("Window URL delivery service deallocated."))
@@ -52,8 +48,6 @@ final class CollectionWindowURLDeliveryService {
                     urls,
                     to: application,
                     appName: appName,
-                    launchURL: launchURL,
-                    allowWorkspaceFallback: allowWorkspaceFallback,
                     cleanupSession: cleanupSession,
                     completion: completion
                 )
@@ -61,18 +55,14 @@ final class CollectionWindowURLDeliveryService {
             return
         }
 
-        if activateApplication {
-            if application.isHidden {
-                _ = application.unhide()
-            }
-            _ = application.activate(options: [])
+        if application.isHidden {
+            _ = application.unhide()
         }
+        _ = application.activate(options: [])
         deliverAfterWindowReady(
             urls,
             to: application,
             appName: appName,
-            launchURL: launchURL,
-            allowWorkspaceFallback: allowWorkspaceFallback,
             cleanupSession: nil,
             completion: completion
         )
@@ -82,22 +72,14 @@ final class CollectionWindowURLDeliveryService {
         _ urls: [URL],
         to application: NSRunningApplication,
         appName: String,
-        launchURL: URL?,
-        allowWorkspaceFallback: Bool,
         cleanupSession: BrowserInitialTabCleanupService.CleanupSession?,
-        completion: @escaping (AppleEventURLDeliveryResult) -> Void
+        completion: @escaping (LinkDeliveryResult) -> Void
     ) {
         guard !urls.isEmpty else {
             completion(application.isTerminated ? .processTerminated : .delivered)
             return
         }
-        appleEventURLDelivery.deliverURLs(
-            urls,
-            to: application,
-            appName: appName,
-            launchURL: launchURL,
-            allowWorkspaceFallback: allowWorkspaceFallback
-        ) { [weak self, application] result in
+        appleEventURLDelivery.deliverURLs(urls, to: application, appName: appName) { [weak self, application] result in
             guard let self,
                   let cleanupSession else {
                 completion(result)
@@ -126,7 +108,6 @@ final class CollectionWindowURLDeliveryService {
     private func ensureWindowFocusedAndReady(
         for application: NSRunningApplication,
         targetWindowIDs: Set<WindowID>,
-        activateApplication: Bool,
         completion: @escaping () -> Void
     ) {
         if application.isHidden {
@@ -136,9 +117,7 @@ final class CollectionWindowURLDeliveryService {
             processID: application.processIdentifier,
             matching: targetWindowIDs
         )
-        if activateApplication {
-            _ = application.activate(options: [])
-        }
+        _ = application.activate(options: [])
 
         let deadline = Date().addingTimeInterval(
             LinkDeliveryPipelinePolicy.windowFocusReadinessTimeout

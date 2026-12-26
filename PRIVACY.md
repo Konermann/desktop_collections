@@ -1,48 +1,43 @@
 # Privacy
 
-Desktop Collections operates locally on the Mac. It does not include analytics, advertising, user accounts, or a service that receives your data.
+Desktop Collections has no account, no analytics, no ads and no server of its own. What it stores stays on your computer, in files that only you can read.
 
-## Information the App Uses
+## What it stores
 
-To provide collection switching and app routing, Desktop Collections may inspect:
+| | Contents |
+| --- | --- |
+| Settings | Your collections, shortcuts, assigned apps and link rules |
+| Activity | How often and when Desktop Collections opened an app, and a daily total for the last 30 days. App paths are stored as fingerprints. The macOS file also contains the names of the apps. |
+| Log (macOS) | App and collection names, desktops, file paths of apps and error messages. Never links or window titles. |
 
-- connected displays and native macOS Spaces;
-- installed application bundles and their icons;
-- running application identities and sanitized process markers;
-- application windows, window titles, and their Space assignments;
-- the apps selected through the Desktop Collections switcher.
+| | macOS | Linux |
+| --- | --- | --- |
+| Settings | `~/Library/Application Support/Desktop Collections/` | `~/.config/desktop-collections/` |
+| Activity | in the same folder | `~/.local/state/desktop-collections/` |
+| Log | `~/Library/Logs/Desktop Collections/` | messages in the system journal |
 
-Raw process command lines and environment variables are not retained. Incoming web, editor, and application-link payloads are not written to Desktop Collections logs.
+You can turn off activity, delete single apps from it or clear it on the Activity page.
 
-## Information Stored Locally
+## What it reads while it runs
 
-Desktop Collections stores configuration and optional activity statistics under:
+To show and switch apps, it reads your displays, desktops, running apps, windows and window titles. To tell apart copies of an app made with Parall, the macOS app also looks at the arguments of their processes and keeps only which copy it is. None of this is stored or sent.
 
-```text
-~/Library/Application Support/Desktop Collections/
-```
+## When it goes online
 
-The settings file contains collections, shortcuts, application assignments, aliases, and link-routing preferences. Optional activity statistics contain bounded, pseudonymous application fingerprints, display names, local activation counts, and timestamps used for the Activity view and adaptive icon sizing.
+Only to look for updates, and only if you turn on automatic updates or start a check yourself. It then asks GitHub for the list of versions and downloads a new one. GitHub sees your IP address, as with every visit, but nothing about you or your apps.
 
-Diagnostic logs can contain application names, collection names, desktop identifiers, macOS error messages, and local file paths involved in diagnostics. They remain on the Mac unless you deliberately copy or share them.
+Links that you open go to your browser or app, which follow their own privacy rules.
 
-## Permissions and System Changes
+## What it asks for on macOS
 
-Desktop Collections asks before enabling its first-run integrations:
+| Permission | Why |
+| --- | --- |
+| Accessibility | Notice the shortcuts, bring windows to the front and add desktops in Mission Control. Key presses are neither stored nor sent. |
+| Automation | Hand a link to the right copy if an app is open twice, for example with Parall. macOS asks only then. |
+| Login item | Start when you log in, if you want that |
+| Default app for web links, web pages, and links to VS Code, VSCodium and Cursor | Only if you turn on these links. Turning them off gives them back to the previous app. |
 
-- **Accessibility** observes global shortcuts and coordinates native Spaces and windows.
-- **Start at Login** registers the app with the macOS Login Items service.
-- **VS Code Link Routing** can make Desktop Collections the handler for `vscode://` links.
-- **Local Activity Tracking** records app-switcher selections on the Mac.
+## Delete everything
 
-Web link routing and allowlisted application links are configured separately in Link Routing settings. Apple Events are used to send URLs and new-window requests to applications selected by the user.
-
-## Control and Deletion
-
-Activity tracking can be disabled and its records can be removed from the Activity screen. Diagnostic logs can be viewed or cleared from General settings. A factory reset removes Desktop Collections settings and activity data. The application-support directory can also be deleted after quitting the app.
-
-Removing the app does not automatically change macOS Accessibility, Login Item, Automation, or default URL-handler permissions. Those can be reviewed in System Settings.
-
-## Network Access
-
-Desktop Collections does not contact a Desktop Collections server. Opening a URL can cause the selected browser or application to access the network according to that application's own behavior and privacy policy.
+- **macOS:** General > Factory Reset. If you remove the app, also delete its entries under System Settings > Privacy & Security.
+- **Linux:** run `desktop-collections-setup uninstall`, then delete the two folders above.

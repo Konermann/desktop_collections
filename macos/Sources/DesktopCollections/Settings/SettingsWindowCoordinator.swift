@@ -1,298 +1,199 @@
 import AppKit
-import Foundation
 import SwiftUI
 
-final class SettingsWindowCoordinator: NSObject, SettingsTabContentProvider, NSWindowDelegate {
+/// Owns the settings window. Builds each page when it is shown for the first time.
+final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private unowned let app: AppCoordinator
-    private var layoutRequestGeneration = 0
-    lazy var layoutController = SettingsWindowLayoutController(app: app, coordinator: self)
+    private lazy var detail = SettingsDetailController(model: model)
+    private var pages: [SettingsTab: NSView] = [:]
+    private var lastRefresh: TimeInterval = 0
+    private var isRefreshScheduled = false
+    private var clickMonitor: Any?
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
+    deinit {
+        if let clickMonitor {
+            NSEvent.removeMonitor(clickMonitor)
+        }
+    }
+
+    var model: SettingsWindowModel {
+        app.settingsWindowModel
+    }
+
+    var selectedTab: SettingsTab {
+        model.selectedTab
+    }
+
     func buildWindow() {
-        app.window = NSWindow(
+        let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: SettingsWindowMetrics.preferredContentSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        app.window.title = "Desktop Collections"
-        app.window.collectionBehavior = [.moveToActiveSpace]
-        app.window.contentMinSize = SettingsWindowMetrics.minimumContentSize
-        app.window.isReleasedWhenClosed = false
-        app.window.delegate = self
-        app.window.center()
-
-        app.settingsUI.settingsWindowController.reset(to: .collections)
-        app.settingsUI.settingsWindowController.onSelectionChanged = { [weak self] tab in
-            self?.handleSettingsTabSelection(tab)
+        // Makes the list of pages as high as the window.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
+        window.contentViewController = SettingsSplitViewController(model: model, detail: detail)
+        window.collectionBehavior = [.moveToActiveSpace]
+        window.contentMinSize = SettingsWindowMetrics.minimumContentSize
+        window.setContentSize(initialContentSize(on: NSScreen.main))
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        app.window = window
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            self?.endEditing(beside: event)
+            return event
         }
-        _ = ensureSettingsTabContent(for: .collections)
 
-        let rootView = DesktopCollectionsSettingsRootView(
-            model: app.settingsUI.settingsWindowController.model,
-            contentProvider: self
+        model.onSelectionChanged = { [weak self] _ in
+            self?.showSelectedPage()
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(activeSpaceDidChange),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
         )
-        let hostingView = NSHostingView(rootView: rootView)
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        app.window.contentView = hostingView
-
-        installSettingsWindowMouseMonitor()
-        app.window.orderOut(nil)
+        showSelectedPage()
     }
 
-    func windowDidResize(_ notification: Notification) {
-        guard app.window?.isVisible == true,
-              !app.settingsUI.isCalculatingSettingsWindowSize else {
+    private func initialContentSize(on screen: NSScreen?) -> NSSize {
+        let preferred = SettingsWindowMetrics.preferredContentSize
+        let available = (screen?.visibleFrame.height ?? preferred.height) - 60
+        return NSSize(
+            width: preferred.width,
+            height: max(min(preferred.height, available), SettingsWindowMetrics.minimumContentSize.height)
+        )
+    }
+
+    // MARK: Pages
+
+    private func showSelectedPage() {
+        if let focused = app.window.firstResponder as? NSView, focused.isDescendant(of: detail.view) {
+            app.collectionsController.commitEditing()
+        }
+        app.window.title = selectedTab.title
+        detail.show(page(selectedTab))
+        refreshSelectedPage()
+        desktopCollectionsDebugLog("selected settings tab \(selectedTab.title)", category: "Window")
+    }
+
+    private func page(_ tab: SettingsTab) -> NSView {
+        if let page = pages[tab] {
+            return page
+        }
+        let page = DesktopCollectionsProfiler.measure(
+            "SettingsWindow.buildTab",
+            thresholdMs: 5,
+            metadata: "tab=\(tab.rawValue)"
+        ) {
+            makePage(tab)
+        }
+        pages[tab] = page
+        return page
+    }
+
+    private func makePage(_ tab: SettingsTab) -> NSView {
+        switch tab {
+        case .collections: hosting(CollectionsPage(model: app.collectionsPageModel))
+        case .appSwitcher: hosting(SwitcherPage(model: app.switcherPageModel))
+        case .shortcuts: hosting(ShortcutsPage(controller: app.shortcutSettingsController))
+        case .links: hosting(LinksPage(model: app.linksPageModel))
+        case .settings: hosting(GeneralPage(system: app.systemController, updates: app.updateController))
+        case .statistics: hosting(ActivityPage(controller: app.usageStatisticsController))
+        case .spaces: hosting(DiagnosticsPage(controller: app.spacesDiagnosticsController, system: app.systemController))
+        }
+    }
+
+    private func hosting(_ page: some View) -> NSView {
+        let view = NSHostingView(rootView: page)
+        view.sizingOptions = []
+        return view
+    }
+
+    /// For changes from other parts of the app. Waits until they are complete.
+    func refreshIfVisible() {
+        guard app.window?.isVisible == true, !isRefreshScheduled else {
             return
         }
-
-        layoutController.preserveSelectedSettingsTabScrollPosition()
-        let delay = app.window?.inLiveResize == true ? 0.08 : 0
-        scheduleSettingsTabLayout(reason: "window resized", delay: delay)
+        isRefreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.isRefreshScheduled = false
+            self?.refreshSelectedPage()
+        }
     }
 
-    func windowDidEndLiveResize(_ notification: Notification) {
-        scheduleSettingsTabLayout(reason: "live resize ended")
+    func refreshSelectedPage() {
+        guard app.window != nil else {
+            return
+        }
+        lastRefresh = ProcessInfo.processInfo.systemUptime
+        switch selectedTab {
+        case .collections:
+            app.collectionsPageModel.refresh()
+        case .appSwitcher:
+            app.switcherPageModel.refresh()
+        case .shortcuts:
+            app.shortcutSettingsController.refresh()
+        case .links:
+            app.linksPageModel.refresh()
+        case .settings:
+            app.systemController.refreshSettings()
+            app.updateController.applySetting()
+        case .statistics:
+            app.usageStatisticsController.refresh()
+        case .spaces:
+            app.spacesDiagnosticsController.refresh()
+        }
     }
 
-    func windowDidChangeScreen(_ notification: Notification) {
-        scheduleSettingsTabLayout(reason: "window screen changed")
+    // MARK: Window
+
+    /// A click beside a text field ends the editing, as in Finder.
+    private func endEditing(beside click: NSEvent) {
+        guard let window = app.window, click.window === window,
+              let editor = window.firstResponder as? NSText, editor.isFieldEditor else {
+            return
+        }
+        let field = editor.delegate as? NSView ?? editor
+        if !field.bounds.contains(field.convert(click.locationInWindow, from: nil)) {
+            app.collectionsController.commitEditing()
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        // Opening the window has just refreshed it.
+        if ProcessInfo.processInfo.systemUptime - lastRefresh > 0.5 {
+            refreshSelectedPage()
+        }
+    }
+
+    /// A field that waits for a new shortcut has turned off all shortcuts.
+    func windowDidResignKey(_ notification: Notification) {
+        if app.hotKeyCoordinator.isEditingShortcut {
+            app.window?.makeFirstResponder(nil)
+        }
+    }
+
+    func windowWillMiniaturize(_ notification: Notification) {
+        app.collectionsController.commitEditing()
     }
 
     func windowWillClose(_ notification: Notification) {
+        app.collectionsController.commitEditing()
         app.hideFromDockIfNoPrimaryWindowIsVisible()
     }
 
-    func installSettingsWindowMouseMonitor() {
-        if let settingsWindowMouseMonitor = app.settingsUI.settingsWindowMouseMonitor {
-            NSEvent.removeMonitor(settingsWindowMouseMonitor)
-            app.settingsUI.settingsWindowMouseMonitor = nil
-        }
-
-        app.settingsUI.settingsWindowMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
-            guard let self,
-                  self.app.window != nil,
-                  event.window === self.app.window else {
-                return event
-            }
-
-            return self.routeSettingsWindowMouseDown(event) ? nil : event
-        }
-    }
-
-    func routeSettingsWindowMouseDown(_ event: NSEvent) -> Bool {
-        if routeSwitcherAssignmentClick(event) {
-            return true
-        }
-
-        if routeCollectionNameClick(event) {
-            return true
-        }
-
-        return false
-    }
-
-    func routeSwitcherAssignmentClick(_ event: NSEvent) -> Bool {
-        guard selectedSettingsTab() == .appSwitcher,
-              app.settingsUI.appSwitcher.assignmentCandidateGrid != nil else {
-            return false
-        }
-
-        let fixedGrids = [
-            app.settingsUI.appSwitcher.assignmentCandidateGrid,
-            app.settingsUI.appSwitcher.windowPerCollectionGrid,
-            app.settingsUI.appSwitcher.allDesktopsGrid,
-            app.settingsUI.appSwitcher.configuredAppsGrid
-        ].compactMap { $0 }
-        let grids = fixedGrids + app.settingsUI.appSwitcher.assignmentBucketGrids
-        let windowGrids = grids.filter { $0.window === event.window }
-        let hitGrid: SwitcherAppGridView? = event.window?.contentView.flatMap { contentView in
-            let hitTestPoint = contentView.superview.map {
-                $0.convert(event.locationInWindow, from: nil)
-            } ?? contentView.convert(event.locationInWindow, from: nil)
-            guard let hitView = contentView.hitTest(hitTestPoint) else {
-                return nil
-            }
-            return windowGrids.first { grid in
-                hitView === grid || hitView.isDescendant(of: grid)
-            }
-        }
-
-        if let hitGrid {
-            let point = hitGrid.convert(event.locationInWindow, from: nil)
-            if hitGrid.handleVisibleMouseDown(at: point) {
-                return true
-            }
-        }
-
-        for grid in windowGrids where grid !== hitGrid {
-            let point = grid.convert(event.locationInWindow, from: nil)
-            if grid.handleVisibleMouseDown(at: point) {
-                return true
-            }
-        }
-        return false
-    }
-
-    func routeCollectionNameClick(_ event: NSEvent) -> Bool {
-        guard event.clickCount >= 2,
-              selectedSettingsTab() == .collections,
-              app.settingsUI.collections.tableView != nil,
-              app.settingsUI.collections.tableView.window === event.window else {
-            return false
-        }
-
-        let point = app.settingsUI.collections.tableView.convert(event.locationInWindow, from: nil)
-        guard app.settingsUI.collections.tableView.bounds.contains(point) else {
-            return false
-        }
-
-        let row = app.settingsUI.collections.tableView.row(at: point)
-        let column = app.settingsUI.collections.tableView.column(at: point)
-        guard row >= 0,
-              column >= 0,
-              app.settingsUI.collections.tableView.tableColumns.indices.contains(column),
-              app.settingsUI.collections.tableView.tableColumns[column].identifier == AppCoordinator.collectionNameColumnID else {
-            return false
-        }
-
-        app.collectionsController.editCollectionName(at: row)
-        return true
-    }
-
-    func settingsContentView(for tab: SettingsTab) -> NSView {
-        ensureSettingsTabContent(for: tab)
-    }
-
-    func ensureSettingsTabContent(for tab: SettingsTab) -> NSView {
-        app.settingsUI.settingsWindowController.contentView(for: tab) {
-            DesktopCollectionsProfiler.measure(
-                "SettingsWindow.buildTab",
-                thresholdMs: 5,
-                metadata: "tab=\(tab.rawValue)"
-            ) {
-                makeSettingsTabContent(for: tab)
-            }
-        }
-    }
-
-    func makeSettingsTabContent(for tab: SettingsTab) -> NSView {
-        switch tab {
-        case .collections:
-            return app.collectionsTabController.makeCollectionsTab()
-        case .shortcuts:
-            return app.shortcutSettingsController.makeShortcutsTab()
-        case .appSwitcher:
-            return app.switcherCoordinator.assignmentControlsController.makeAppSwitcherTab()
-        case .links:
-            return app.linkRoutingSettingsController.makeLinksTab()
-        case .statistics:
-            return app.usageStatisticsController.makeStatisticsTab()
-        case .settings:
-            return app.systemController.makeSettingsTab()
-        case .spaces:
-            return app.spacesDiagnosticsController.makeSpacesTab()
-        }
-    }
-
-    func selectedSettingsTab() -> SettingsTab? {
-        app.settingsUI.settingsWindowController.selectedTab
-    }
-
-    func isSelectedSettingsTab(_ tab: SettingsTab) -> Bool {
-        selectedSettingsTab() == tab
-    }
-
-    func refreshSelectedSettingsTabControls() {
-        guard let selectedTab = selectedSettingsTab() else {
-            return
-        }
-        _ = ensureSettingsTabContent(for: selectedTab)
-
-        switch selectedTab {
-        case .collections:
-            app.collectionsController.refreshCollectionsTabControls()
-        case .shortcuts:
-            app.shortcutSettingsController.refreshShortcutFields()
-        case .appSwitcher:
-            app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
-            app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
-            app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
-            app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControlsIfNeeded()
-        case .links:
-            app.linkRoutingSettingsController.refreshControls()
-        case .statistics:
-            app.usageStatisticsController.refreshControls()
-        case .settings:
-            app.systemController.refreshStartAtLoginMenuItem()
-            app.systemController.refreshAutomaticSpaceManagementSwitch()
-            app.switcherCoordinator.optionsController.refreshCollectionBrowsingControl()
-            app.switcherCoordinator.optionsController.refreshViewerSharedAppsControl()
-            app.switcherCoordinator.optionsController.refreshReopenWithoutWindowsControl()
-            app.switcherCoordinator.optionsController.refreshQuickAccessDuplicateConnectionsControl()
-            app.switcherCoordinator.optionsController.refreshAdaptiveAppSizingControl()
-            app.switcherCoordinator.optionsController.refreshFitIconSizesToAvailableSpaceControl()
-            app.switcherCoordinator.optionsController.refreshIconSizeRangeControls()
-            app.switcherCoordinator.optionsController.refreshSearchAllCollectionsControl()
-        case .spaces:
-            break
-        }
-    }
-
-    func handleSettingsTabSelection(_ selectedTab: SettingsTab) {
-        guard !app.settingsUI.isCalculatingSettingsWindowSize else {
-            return
-        }
-
-        _ = ensureSettingsTabContent(for: selectedTab)
-        desktopCollectionsDebugLog("selected settings tab \(selectedTab.title)", category: "Window")
-        layoutController.clearPendingSettingsTabScrollPosition()
-        if selectedTab != .appSwitcher && selectedTab != .statistics {
-            refreshSelectedSettingsTabControls()
-        }
-        scheduleSettingsTabLayout(reason: "tab selected", scrollToTop: true)
-        if selectedTab == .appSwitcher {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else {
-                    return
-                }
-                self.refreshSelectedSettingsTabControls()
-                self.app.settingsUI.appSwitcher.assignmentCandidateGrid?.layoutSubtreeIfNeeded()
-                self.app.settingsUI.appSwitcher.assignmentCandidateGrid?.needsDisplay = true
-                self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.layoutSubtreeIfNeeded()
-                self.app.settingsUI.appSwitcher.windowPerCollectionGrid?.needsDisplay = true
-                self.app.settingsUI.appSwitcher.allDesktopsGrid?.layoutSubtreeIfNeeded()
-                self.app.settingsUI.appSwitcher.allDesktopsGrid?.needsDisplay = true
-                self.app.settingsUI.appSwitcher.configuredAppsGrid?.layoutSubtreeIfNeeded()
-                self.app.settingsUI.appSwitcher.configuredAppsGrid?.needsDisplay = true
-                self.scheduleSettingsTabLayout(reason: "app switcher selected", scrollToTop: true)
-            }
-        } else if selectedTab == .statistics {
-            DispatchQueue.main.async { [weak self] in
-                self?.app.usageStatisticsController.refreshControls()
-                self?.scheduleSettingsTabLayout(reason: "statistics selected", scrollToTop: true)
-            }
-        }
-    }
-
-    func scheduleSettingsTabLayout(
-        reason: String = "scheduled",
-        delay: TimeInterval = 0,
-        scrollToTop: Bool = false
-    ) {
-        layoutRequestGeneration &+= 1
-        let generation = layoutRequestGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else {
-                return
-            }
-            guard generation == self.layoutRequestGeneration else {
-                return
-            }
-            self.layoutController.repairSettingsTabLayout(reason: reason, scrollToTop: scrollToTop)
+    /// The page "Collections" marks the visible one.
+    @objc private func activeSpaceDidChange() {
+        if selectedTab == .collections {
+            refreshIfVisible()
         }
     }
 }

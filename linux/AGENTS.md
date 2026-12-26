@@ -1,36 +1,26 @@
-# Linux Platform Instructions (linux/AGENTS.md)
+# Linux app
 
-These instructions apply to all work under `linux/` in addition to the root `AGENTS.md`.
+Rust for KDE Plasma 6 on Wayland. One program contains everything: the switcher and the settings, drawn with GPUI, and the backend that talks to KWin and KDE.
 
-## Stack and Layout
-- Target: KDE Plasma Wayland (verified on Fedora 45 / KWin 6.8.4 / Qt 6.11 / KF6 6.32 / Rust 1.100).
-- Two-process architecture:
-  - **KDE Companion (`linux/src/`)**: C++20 / Qt 6 / KF6 (`KGlobalAccel`, `KService`, `KIO`, `KWindowSystem`, `LayerShellQt`, Plasma Wayland protocols). Owns KWin window & virtual desktop management, global shortcuts, desktop-entry launching, link routing, and local XDG persistence. Also serves as the selectable Qt Quick fallback UI (`linux/qml/`).
-  - **GPUI Frontend (`linux/gpui/`)**: Rust + pinned Zed GPUI (`ce8287d2db6a529656c58b26161187b499652caf`) communicating with the companion over bounded JSON lines on private close-on-exec pipes. Renders the low-latency LayerShell switcher overlay and the seven-page Settings interface.
-  - **Vendored Apache-2.0 GPUI crates (`linux/gpui/vendor/`)**: `gpui_linux` (single-slot pooled layer surface + `zwp_keyboard_shortcuts_inhibit_manager_v1` while overlay is open) and `gpui_wgpu` (Vulkan-first init + shared pipeline reuse). Keep vendor READMEs and `THIRD_PARTY_NOTICES.md` accurate when modifying vendored crates.
-- `linux/tests/model_test.cpp` — QtTest unit suite, including shared behavioral vectors from `shared/fixtures/`.
-- `linux/setup.py` — Reversible per-user installer, frontend selector (`gpui`/`qt`), autostart/MIME handler manager, and auto-restart helper.
-- `linux/rebuild.sh` — Local Toolbx rebuild, test, install, and auto-restart script.
-- `linux/scripts/` — Quality gate (`check_quality.sh`) and reproducible release packager (`package_release.sh`).
+[`docs/architecture.md`](docs/architecture.md) explains how the parts work together and how to try a change without touching your own desktop.
 
-## Safety & Verification Boundaries
-- Build inside the rootless Fedora Toolbx (`desktop-collections-dev`) or matching Fedora 45 container; use `--locked` for all Cargo builds and tests.
-- Run routine GUI verification in a **disposable KWin Wayland session** (`kwin_wayland --virtual --no-lockscreen --xwayland`) with isolated temporary `XDG_*` paths and a private D-Bus session.
-- Preserve SELinux enforcing mode and compositor input permissions.
-- Never silently overwrite user KDE global shortcuts or MIME associations; exercise production setup/rollback strictly through the explicit reversible `linux/setup.py` path (and only when explicitly requested).
-- Never commit personal paths, local settings, or `build/`/`dist/` artifacts.
+## Rules
 
-## Versioning & Releases
-- Single source of truth: `linux/VERSION`.
-- `linux/CMakeLists.txt` reads `linux/VERSION` directly; keep `linux/gpui/Cargo.toml`, `linux/gpui/Cargo.lock`, and `linux/CHANGELOG.md` synchronized via `python3 scripts/bump_version.py linux <version>`.
-- Release tag format: `linux-vX.Y.Z` (or `linux-vX.Y.Z-(alpha|beta|rc).N`).
+- No Qt, KDE or C++ libraries. The program must start on a desktop without them.
+- New dependencies need a permissive license, which `scripts/check_licenses.py` checks. The only LGPL files are the protocol descriptions from KDE in `protocols/`.
+- `vendor/` holds changed copies of two GPUI crates. Keep the changes small, mark them in the code and list them in the README of the crate.
+- Never take a shortcut or a link type away from another app unless the user agrees. Whatever `setup.py` changes, it can also undo.
+- Try windows, shortcuts and links only in a separate KWin session with temporary folders. Run `setup.py` on a real desktop only when its user asks for it, and keep SELinux enforcing.
+- Build with `--locked`, so that everyone gets the same versions of all crates.
 
-## Build & Verification Commands
-- Full Linux quality gate (format, lint, CMake build, CTest, Cargo release build, Cargo tests, version/fixture/security checks):
-  - `bash linux/scripts/check_quality.sh`
-- Package reproducible release tarball + SHA-256:
-  - `bash linux/scripts/package_release.sh`
-- Local Toolbx rebuild, test, install, and restart:
-  - `./linux/rebuild.sh` (or `./linux/rebuild.sh --settings`)
-- Format Rust code before committing:
-  - `cargo fmt --manifest-path linux/gpui/Cargo.toml`
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `bash linux/scripts/check_quality.sh` | Run everything CI runs: format, lints, licenses, build, tests |
+| `bash linux/scripts/package_release.sh` | Pack the release archive |
+| `./linux/rebuild.sh` | Build, install for the current user and restart |
+| `cargo fmt --manifest-path linux/Cargo.toml` | Format the code |
+| `python3 linux/scripts/benchmark.py` | Measure the switcher |
+
+Fedora 45 is the reference system. On another one, build in a Toolbx container as described there.

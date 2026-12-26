@@ -11,18 +11,12 @@ final class SettingsStore {
     private let stateLock = NSLock()
     private var pendingSettings: AppSettings?
     private var pendingSaveWorkItem: DispatchWorkItem?
-    private var _lastLoadErrorDescription: String?
+    private var storedLoadProblem: String?
+    private var mustKeepDamagedFile = false
 
-    var lastLoadErrorDescription: String? {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return _lastLoadErrorDescription
-    }
-
-    private func setLastLoadErrorDescription(_ value: String?) {
-        stateLock.lock()
-        _lastLoadErrorDescription = value
-        stateLock.unlock()
+    /// What to tell the user when the settings file could not be read.
+    var loadProblem: String? {
+        stateLock.withLock { storedLoadProblem }
     }
 
     var settingsURL: URL {
@@ -34,7 +28,7 @@ final class SettingsStore {
     }
 
     func load(displays: [DisplayInfo]) -> AppSettings {
-        setLastLoadErrorDescription(nil)
+        stateLock.withLock { storedLoadProblem = nil }
         if FileManager.default.fileExists(atPath: url.path) {
             secureExistingSettings()
             do {
@@ -51,8 +45,7 @@ final class SettingsStore {
                 Self.prepareLoadedSettings(&settings, displays: displays)
                 return settings
             } catch {
-                setLastLoadErrorDescription(error.localizedDescription)
-                preserveInvalidSettings(error: error)
+                keepDamagedFile(reason: error.localizedDescription)
             }
         }
 
@@ -70,7 +63,7 @@ final class SettingsStore {
             try SecureLocalStorage.prepareDirectory(url.deletingLastPathComponent())
             try SecureLocalStorage.hardenFile(at: url)
         } catch {
-            NSLog("Desktop Collections could not secure the settings location: \(error.localizedDescription)")
+            desktopCollectionsDebugLog("could not secure the settings folder error=\(error.localizedDescription)", category: "Storage")
         }
     }
 
@@ -83,7 +76,7 @@ final class SettingsStore {
             return writeSettings(settings)
         }
         if succeeded {
-            setLastLoadErrorDescription(nil)
+            stateLock.withLock { storedLoadProblem = nil }
         }
         return succeeded
     }
@@ -108,7 +101,7 @@ final class SettingsStore {
                 self.pendingSaveWorkItem = nil
                 let succeeded = self.writeSettings(snapshot)
                 if succeeded {
-                    self.setLastLoadErrorDescription(nil)
+                    self.stateLock.withLock { self.storedLoadProblem = nil }
                 }
                 onCompletion?(succeeded)
             }
@@ -129,7 +122,7 @@ final class SettingsStore {
             return (true, writeSettings(snapshot))
         }
         if result.wrote && result.succeeded {
-            setLastLoadErrorDescription(nil)
+            stateLock.withLock { storedLoadProblem = nil }
         }
         return result.succeeded
     }
@@ -140,56 +133,39 @@ final class SettingsStore {
             guard data.count <= Int(Self.maximumFileBytes) else {
                 throw SettingsFileError.fileTooLarge
             }
+            guard !stateLock.withLock({ mustKeepDamagedFile }) ||
+                    !FileManager.default.fileExists(atPath: url.path) else {
+                throw SettingsFileError.damagedFileNotCopied
+            }
             try SecureLocalStorage.write(data, to: url)
             return true
         } catch {
-            NSLog("Desktop Collections could not save settings: \(error.localizedDescription)")
+            desktopCollectionsDebugLog("could not save settings error=\(error.localizedDescription)", category: "Storage")
             return false
         }
     }
 
-    private func preserveInvalidSettings(error: Error) {
-        let recoveryURL = url.deletingLastPathComponent().appendingPathComponent("settings.invalid.json")
+    private func keepDamagedFile(reason: String) {
+        var problem = "settings.json could not be read (\(reason)), so the defaults are in use. "
         do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
-            if size > Self.maximumFileBytes {
-                try moveInvalidSettings(to: recoveryURL)
-                NSLog(
-                    "Desktop Collections settings were invalid and moved to \(recoveryURL.path): \(error.localizedDescription)"
-                )
-                return
-            }
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            let data = try handle.read(upToCount: Int(Self.maximumFileBytes)) ?? Data()
-            try SecureLocalStorage.write(data, to: recoveryURL)
-            NSLog(
-                "Desktop Collections settings were invalid and preserved at \(recoveryURL.path): \(error.localizedDescription)"
-            )
-        } catch let preservationError {
-            NSLog(
-                "Desktop Collections settings were invalid (\(error.localizedDescription)) and could not be preserved: " +
-                    preservationError.localizedDescription
-            )
+            try SecureLocalStorage.copyDamagedFile(at: url)
+            problem += "The old file was kept as \(SecureLocalStorage.damagedCopyURL(of: url).lastPathComponent)."
+        } catch {
+            // The damaged file is the only copy of the user's data, so nothing may replace it.
+            stateLock.withLock { mustKeepDamagedFile = true }
+            problem += "It could not be backed up, so changes are not saved until you repair or remove it."
         }
+        stateLock.withLock { storedLoadProblem = problem }
     }
 
-    private func moveInvalidSettings(to recoveryURL: URL) throws {
-        let fileManager = FileManager.default
-        try SecureLocalStorage.prepareDirectory(recoveryURL.deletingLastPathComponent())
-        if fileManager.fileExists(atPath: recoveryURL.path) {
-            try fileManager.removeItem(at: recoveryURL)
-        }
-        try fileManager.moveItem(at: url, to: recoveryURL)
-        try SecureLocalStorage.hardenFile(at: recoveryURL)
+    /// Lets go of a damaged file and its copy, for a factory reset.
+    func discardDamagedFile() {
+        stateLock.withLock { mustKeepDamagedFile = false }
+        try? SecureLocalStorage.removeDamagedCopy(of: url)
     }
 
     private static func defaultURL() -> URL {
-        FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Desktop Collections", isDirectory: true)
-            .appendingPathComponent("settings.json")
+        AppPaths.support.appendingPathComponent("settings.json")
     }
 
     private static func prettyJSONEncoder() -> JSONEncoder {
@@ -232,6 +208,13 @@ final class SettingsStore {
     }
 
     private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+        // Collections are looked up by ID everywhere, and a hand-edited file may repeat one.
+        var knownIDs: Set<UUID> = []
+        for index in settings.configurations.indices
+            where !knownIDs.insert(settings.configurations[index].id).inserted {
+            settings.configurations[index].id = UUID()
+        }
+
         let collectionCount = max(settings.configurations.count, Self.defaultCollectionCount(displays: displays))
         for index in settings.configurations.indices {
             for (displayIndex, display) in displays.enumerated() {
@@ -338,9 +321,12 @@ final class SettingsStore {
 private enum SettingsFileError: LocalizedError {
     case emptyConfigurations
     case fileTooLarge
+    case damagedFileNotCopied
 
     var errorDescription: String? {
         switch self {
+        case .damagedFileNotCopied:
+            "The damaged settings file has no backup yet."
         case .emptyConfigurations:
             "The settings file contains no desktop collections."
         case .fileTooLarge:

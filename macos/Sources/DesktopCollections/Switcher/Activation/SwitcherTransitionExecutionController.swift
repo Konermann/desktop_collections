@@ -185,20 +185,12 @@ extension SwitcherTransitionController {
             return
         }
 
-        let displayBatches: [[DisplayInfo]]
-        do {
-            displayBatches = try SpaceSwitcher.modifierSeparatedDisplayBatches(
-                configuration: context.configuration,
-                displays: displaysToSwitch
-            )
-        } catch {
-            completion(error)
-            return
-        }
-
         applyNextDisplayBatch(
             context,
-            remainingBatches: displayBatches,
+            remainingBatches: SpaceSwitcher.modifierSeparatedDisplayBatches(
+                configuration: context.configuration,
+                displays: displaysToSwitch
+            ),
             completion: completion
         )
     }

@@ -137,10 +137,10 @@ final class SwitcherInputSelectionController {
     }
 
     func switcherSearchText(for event: NSEvent) -> String? {
+        // Option may still be held after Option+Tab.
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.command),
               !modifiers.contains(.control),
-              !modifiers.contains(.option),
               let text = event.charactersIgnoringModifiers,
               !text.isEmpty else {
             return nil

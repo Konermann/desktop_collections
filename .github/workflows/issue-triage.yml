@@ -37,14 +37,13 @@ jobs:
           label_defs = {
               "bug": ("d73a4a", "Something isn't working"),
               "idea": ("a2eeef", "Feature idea, improvement, or design proposal"),
-              "prompt": ("7057ff", "AI agent task prompt or structured implementation brief"),
               "macos": ("0e8a16", "macOS native Swift / AppKit / SwiftUI implementation"),
-              "linux": ("fbca04", "Linux C++/Qt companion or Rust/GPUI implementation"),
+              "linux": ("fbca04", "Linux app"),
               "kde": ("1d76db", "KDE Plasma / KWin / Wayland integration"),
           }
 
           platform_labels = ("macos", "linux", "kde")
-          type_labels = ("bug", "idea", "prompt")
+          type_labels = ("bug", "idea")
 
           existing_raw = subprocess.check_output(
               ["gh", "issue", "view", issue_number, "--repo", repo, "--json", "labels"],
@@ -80,9 +79,9 @@ jobs:
                   elif unchecked and label in existing:
                       to_remove.add(label)
 
-          # Fallback type detection for blank issues using [Bug], [Idea], or [Prompt] title prefixes.
+          # Fallback type detection for blank issues using [Bug] or [Idea] title prefixes.
           if not any(label in existing for label in type_labels):
-              prefix_match = re.match(r"^\s*\[(bug|idea|prompt)\]", title, re.IGNORECASE)
+              prefix_match = re.match(r"^\s*\[(bug|idea)\]", title, re.IGNORECASE)
               if prefix_match:
                   to_add.add(prefix_match.group(1).lower())
 

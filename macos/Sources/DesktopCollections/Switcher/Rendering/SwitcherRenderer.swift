@@ -2,11 +2,14 @@ import AppKit
 import Foundation
 
 final class SwitcherRenderer {
+    static let panelCornerRadius: CGFloat = 14
+
     var panel: SwitcherPanel?
     var overlayView: SwitcherOverlayView?
     var effectView: NSVisualEffectView?
     var rowsCanvas: SwitcherRowsCanvasView?
     var titleOverlayView: SwitcherPassThroughOverlayView?
+    var connectionView: SwitcherConnectionView?
     var renderedIconViewsByRowIndex: [Int: [SwitcherIconView]] = [:]
     var highlightedRowIndex: Int?
     var highlightedItemIndex: Int?
@@ -80,10 +83,24 @@ final class SwitcherRenderer {
             titleTextCacheBySlot[slot] = text
             titleFontSizeCacheBySlot[slot] = fontSize
             titleIsCurrentCacheBySlot[slot] = isCurrent
-            title.attributedStringValue = attributedTitle
+            title.attributedStringValue = Self.centered(attributedTitle)
             title.alphaValue = isCurrent ? 1 : 0.36
         }
         title.onClick = onClick
+    }
+
+    /// Attributed strings ignore the alignment of their text field, so it has to be part of the text.
+    private static func centered(_ title: NSAttributedString) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byTruncatingTail
+        let centered = NSMutableAttributedString(attributedString: title)
+        centered.addAttribute(
+            .paragraphStyle,
+            value: paragraph,
+            range: NSRange(location: 0, length: centered.length)
+        )
+        return centered
     }
 
     func endRenderPass(metrics: SwitcherLayoutMetrics) {
@@ -142,8 +159,18 @@ final class SwitcherRenderer {
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 14
+        effectView.layer?.cornerRadius = Self.panelCornerRadius
         effectView.translatesAutoresizingMaskIntoConstraints = true
+
+        let tintView = SwitcherBackdropTintView(frame: effectView.bounds)
+        tintView.wantsLayer = true
+        tintView.layer?.cornerRadius = Self.panelCornerRadius
+        tintView.translatesAutoresizingMaskIntoConstraints = true
+        effectView.addSubview(tintView)
+
+        let connectionView = SwitcherConnectionView(frame: effectView.bounds)
+        connectionView.translatesAutoresizingMaskIntoConstraints = true
+        effectView.addSubview(connectionView)
 
         let rowsCanvas = SwitcherRowsCanvasView(frame: effectView.bounds)
         rowsCanvas.translatesAutoresizingMaskIntoConstraints = true
@@ -163,5 +190,6 @@ final class SwitcherRenderer {
         self.effectView = effectView
         self.rowsCanvas = rowsCanvas
         self.titleOverlayView = titleOverlayView
+        self.connectionView = connectionView
     }
 }

@@ -40,6 +40,13 @@ struct SwitcherIconSizeRange: Codable, Equatable {
     }
 }
 
+extension SwitcherIconSizeRange {
+    /// For people, for example "70% to 130%".
+    var text: String {
+        [minimum, maximum].map { "\(Int(($0 * 100).rounded()))%" }.joined(separator: " to ")
+    }
+}
+
 enum SwitcherIconSizingPurpose {
     case usage
     case fitToSpace
@@ -116,6 +123,21 @@ struct KeyboardShortcut: Codable, Equatable {
         }
         parts.append(keyName)
         return parts.joined(separator: "+")
+    }
+
+    /// As printed on the keyboard of a Mac. A shortcut with only one modifier also shows its name.
+    var keyCaps: [String] {
+        let modifiers = NSEvent.ModifierFlags(rawValue: modifierRawValue)
+        let names: [(NSEvent.ModifierFlags, String, String)] = [
+            (.control, "⌃", "Control"),
+            (.option, "⌥", "Option"),
+            (.shift, "⇧", "Shift"),
+            (.command, "⌘", "Command")
+        ]
+        let used = names.filter { modifiers.contains($0.0) }
+        let caps = used.map { used.count == 1 ? "\($0.1) \($0.2)" : $0.1 }
+        let arrows = ["Left": "←", "Right": "→", "Up": "↑", "Down": "↓"]
+        return caps + [arrows[keyName] ?? keyName]
     }
 
     var carbonModifierFlags: UInt32 {
@@ -302,13 +324,31 @@ struct AppSettings: Codable {
     var linkRoutingPreferredBrowserFamily: String? = nil
     var linkRoutingUseAnyAssignedBrowserFallback: Bool? = nil
     var codeLinkRoutingEnabled: Bool? = nil
+    /// The app that opened `vscode` links before this app took over.
     var codeLinkRoutingFallbackEditor: RoutedApplicationReference? = nil
+    /// The same for the other editor links, by scheme.
+    var codeLinkRoutingPreviousEditors: [String: RoutedApplicationReference]? = nil
     var appLinkTargets: [AppLinkTarget]? = nil
     var sanitizeIncomingAppLinks: Bool? = nil
     var monitorNames: [String: String]? = nil
     var desktopNames: [String: String]? = nil
     var automaticallyManageSpacesForCollections: Bool? = nil
+    var automaticUpdatesEnabled: Bool? = nil
+}
 
+/// `AppSettings` decodes through these. A choice that only a newer version knows is ignored,
+/// because one unknown word must not cost someone all their collections.
+extension KeyedDecodingContainer {
+    func decodeIfPresent(
+        _ type: SwitcherEverywhereAppsDisplayMode.Type,
+        forKey key: Key
+    ) throws -> SwitcherEverywhereAppsDisplayMode? {
+        try decodeIfPresent(String.self, forKey: key).flatMap(SwitcherEverywhereAppsDisplayMode.init)
+    }
+
+    func decodeIfPresent(_ type: [ShortcutKind].Type, forKey key: Key) throws -> [ShortcutKind]? {
+        try decodeIfPresent([String].self, forKey: key)?.compactMap(ShortcutKind.init)
+    }
 }
 
 enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
@@ -318,23 +358,17 @@ enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .hidden:
-            return "Hide Quick Access"
-        case .mergedIntoCollections:
-            return "Merge into Collection Rows"
-        case .separateTopRow:
-            return "Show Quick Access Row"
+        case .hidden: "Hidden"
+        case .mergedIntoCollections: "In every collection"
+        case .separateTopRow: "Own row"
         }
     }
 
-    var statusText: String {
+    var help: String {
         switch self {
-        case .hidden:
-            return "Quick-access apps are hidden in the app viewer."
-        case .mergedIntoCollections:
-            return "Quick-access apps are shown inside each collection row."
-        case .separateTopRow:
-            return "Quick-access apps are shown as a separate top row."
+        case .hidden: "You find the apps of Quick Access only by searching."
+        case .mergedIntoCollections: "The apps of Quick Access are part of every collection."
+        case .separateTopRow: "Quick Access has its own row at the top."
         }
     }
 }
@@ -394,6 +428,7 @@ struct DisplayInfo {
     var id: String
     var name: String
     var frame: NSRect
+    var isBuiltIn = false
 }
 
 enum DesktopCollectionsError: LocalizedError {

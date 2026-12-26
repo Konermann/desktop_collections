@@ -1,17 +1,80 @@
-# Changelog — macOS
+# Changelog of the macOS app
 
-All notable changes to Desktop Collections for macOS are documented in this file.
-
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this platform uses independent [Semantic Versioning](https://semver.org/spec/v2.0.0.html) released under `macos-vX.Y.Z` tags.
+What changed for users, newest first. Versions follow [Semantic Versioning](https://semver.org/) and are tagged `macos-vX.Y.Z`. The Linux app has [its own versions](../linux/CHANGELOG.md).
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-13
+### Added
+
+- Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
+- Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.
+
+### Changed
+
+- New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
+- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it.
+- You choose the browser and the editor for links together with the apps of a collection.
+- Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
+- The welcome window shows the shortcuts and the one step that macOS leaves to you.
+- A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
+- Links that open together stay together in one browser.
+- Links and *reopen* no longer need the permission to control other apps. The app asks for it only if two copies of an app are open. If you refuse, links open in your previous browser.
+- A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing, and opens in the editor that it was made for.
+
+### Fixed
+
+- Links no longer get lost: a message says why one did not open, and lets you copy it. A link that hangs does not hold up the next one, and several messages appear one after the other.
+- A link opens in the window of its collection, even if you see another collection by then or on a second display.
+- Links reach the right copy of an app that you installed twice or copied with Parall, also if this copy has to start first.
+- An automatic update waits until all links are open.
+- Web links open while the welcome window is still open.
+- The icon preview in the settings is exactly as large as the icons in the switcher.
+- Both ends of the sliders for icon sizes work with the keyboard. Tab goes from one to the other.
+- Safari and other apps that macOS keeps in another folder count as one app, also in the list of browsers.
+- Copies of an app with the same name can be told apart in the lists of browsers and editors.
+
+## [0.2.0] - 2026-12-23
 
 ### Added
-- Named, reorderable desktop collections coordinating native macOS Spaces across displays via Mission Control shortcuts.
-- Option+Tab collection-aware app switcher with active and neighboring collection rows, Quick Access modes (`separate`, `merged`, `hidden`), Search Only apps, blocklists, ranked diacritic-folded search, and unexpected placement indicators.
-- Exact app and Parall variant identity matching plus Window per Collection multi-window creation.
-- Collection-aware routing for Web (`http`/`https`), VS Code/VSCodium/Cursor, and allowlisted `desktop-collections://` application links with incoming URL sanitization.
-- Local-only salted usage statistics with adaptive icon sizing and full reset/opt-out controls.
-- Menu-bar lifecycle, onboarding guide, Spaces diagnostics, and Developer ID signed/notarized arm64 release packaging.
+
+- Install with one line in the Terminal or with Homebrew. The app now belongs in the Applications folder.
+- Automatic updates. They are off until you turn them on.
+- Letters also search while Option is still held after Option+Tab.
+- **Factory Reset** also deletes the log and shows the welcome window again.
+
+### Changed
+
+- The switcher opens and changes collections almost twice as fast.
+- Titles are centered, and each tile names its desktop in a short form. Connection lines run behind the icons, and names stay readable over bright windows.
+- An app found in another collection shows where it is, for example "Switch to Study", instead of looking misplaced.
+- Activity counts only apps that you opened with Desktop Collections, by days of your time zone.
+- There is a single log file, in `~/Library/Logs/Desktop Collections`. It contains no links or window titles.
+- **Reset Settings** keeps your choice for VS Code links.
+- Settings have titled groups, and the welcome window is clearer.
+
+### Fixed
+
+- Collection shortcuts work right after you allow Accessibility, without a restart of the app.
+- If one display belongs to a desktop above 20, for which macOS has no shortcut, the other displays still switch, and the app names the desktop that did not.
+- Fullscreen windows stay in their collection, and the switcher goes straight to them.
+- Changing one setting no longer overwrites other settings with old values.
+- Web links that contain a user name or encoded line breaks open. A slow browser gets a link only once, and a failed desktop switch no longer loses it.
+- Shortcuts keep working if you leave the settings while recording one.
+- Mission Control closes again if adding or removing a desktop fails.
+- The app saves everything when it is stopped and stays in the background when it restarts.
+- Safari and other apps behind a link in the file system no longer look like an alias.
+
+### Security
+
+- Links that read files or run scripts (`file`, `javascript`, `data`, `blob`) are always refused. The check for editor links covers all editors based on VS Code.
+- Damaged settings are never overwritten without a copy.
+
+## [0.1.0] - 2026-12-13
+
+The first version.
+
+- Collections: named groups of desktops across all displays, with shortcuts to switch between them.
+- A switcher for the apps of the current collection and its neighbors, with search, Quick Access, Search Only and hidden apps, and colors for windows that are in the wrong place.
+- A separate window for each collection, and separate handling of app copies made with Parall.
+- Links open in the browser or editor of the current collection.
+- Activity counts that stay on the Mac and can size the icons.

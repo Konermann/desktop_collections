@@ -13,8 +13,8 @@ final class SettingsService {
         store.settingsURL
     }
 
-    var lastLoadErrorDescription: String? {
-        store.lastLoadErrorDescription
+    var loadProblem: String? {
+        store.loadProblem
     }
 
     @discardableResult
@@ -48,7 +48,8 @@ final class SettingsService {
     }
 
     func factoryReset(displays: [DisplayInfo]) {
-        current = SettingsReset.factorySettings(displays: displays)
+        current = SettingsReset.factorySettings(displays: displays, replacing: current)
+        store.discardDamagedFile()
     }
 
     func addMissingDisplayAssignments(displays: [DisplayInfo]) {
@@ -60,8 +61,9 @@ final class SettingsService {
         Self.resetDesktopAssignments(&current, displays: displays)
     }
 
+    /// - Parameter template: Gives a collection beyond the prepared desktops its desktop numbers.
     @discardableResult
-    func addConfiguration(displays: [DisplayInfo], selectedConfiguration: DesktopConfiguration?) -> DesktopConfiguration {
+    func addConfiguration(displays: [DisplayInfo], template: DesktopConfiguration?) -> DesktopConfiguration {
         let defaultCollectionCount = SettingsStore.defaultCollectionCount(displays: displays)
         let collectionIndex = current.configurations.count
         let assignments: [String: Int]
@@ -72,7 +74,7 @@ final class SettingsService {
                 collectionCount: defaultCollectionCount
             )
         } else {
-            assignments = selectedConfiguration?.assignments ?? [:]
+            assignments = template?.assignments ?? [:]
         }
 
         let configuration = DesktopConfiguration(
@@ -81,7 +83,7 @@ final class SettingsService {
             assignments: assignments
         )
         current.configurations.append(configuration)
-        current.selectedConfigurationID = configuration.id
+        ensureSelectedConfiguration()
         return configuration
     }
 
@@ -98,7 +100,7 @@ final class SettingsService {
             collectionApps.removeValue(forKey: removedConfiguration.id.uuidString)
             current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
         }
-        current.selectedConfigurationID = current.configurations.first?.id
+        ensureSelectedConfiguration()
     }
 
     func selectConfiguration(at index: Int) throws -> DesktopConfiguration {
@@ -143,7 +145,6 @@ final class SettingsService {
         destinationIndex = max(0, min(destinationIndex, current.configurations.count))
 
         current.configurations.insert(movedConfiguration, at: destinationIndex)
-        current.selectedConfigurationID = movedConfiguration.id
         return movedConfiguration
     }
 
@@ -160,7 +161,6 @@ final class SettingsService {
         }
 
         current.configurations[index].name = trimmedName
-        current.selectedConfigurationID = current.configurations[index].id
         return true
     }
 

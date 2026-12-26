@@ -7,9 +7,6 @@ labels:
   - name: idea
     color: a2eeef
     description: Feature idea, improvement, or design proposal
-  - name: prompt
-    color: 7057ff
-    description: AI agent task prompt or structured implementation brief
 
   # Target platforms & desktop environments
   - name: macos
@@ -17,7 +14,7 @@ labels:
     description: macOS native Swift / AppKit / SwiftUI implementation
   - name: linux
     color: fbca04
-    description: Linux C++/Qt companion or Rust/GPUI implementation
+    description: Linux app
   - name: kde
     color: 1d76db
     description: KDE Plasma / KWin / Wayland integration

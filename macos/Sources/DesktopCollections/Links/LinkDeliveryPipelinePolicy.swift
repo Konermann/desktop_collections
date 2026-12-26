@@ -14,31 +14,55 @@ struct LinkWindowSnapshot: Equatable {
     var visibleWindowIDs: Set<WindowID>?
     /// Known normal windows belonging to the target collection's Spaces.
     var collectionWindowIDs: Set<WindowID>
+    /// Known normal windows that belong to other collections only, so a link must not end up in them.
+    var otherCollectionWindowIDs: Set<WindowID> = []
     var windowPresence: SwitcherCollectionWindowPresence
 }
 
-enum ColdLaunchURLStrategy: Equatable {
-    /// Native macOS bundle supporting LaunchServices URL opening (`NSWorkspace.shared.open(_:withApplicationAt:)`).
-    case workspaceOpenURLs(createsNewInstance: Bool)
-    /// Parall launcher stub without `CFBundleURLTypes`; passes URLs via `OpenConfiguration.arguments`.
-    case openApplicationWithArguments(createsNewInstance: Bool)
+/// How an app that does not run yet gets its links.
+enum LinkLaunchStrategy: Equatable {
+    /// macOS starts the app and hands it the links.
+    case openLinks(createsNewInstance: Bool)
+    /// A copy made with Parall declares no link types, so macOS does not hand it any. Browsers read them
+    /// from their arguments.
+    case arguments
+    /// Other copies get their links once they run.
+    case startThenDeliver
 }
 
 enum LinkDeliveryStep: Equatable {
-    case coldLaunch(ColdLaunchURLStrategy)
-    case awaitLaunchThenDeliver
-    case deliverDirectToRunningProcess(activateApplication: Bool)
-    case focusWindowThenDeliver(targetWindowIDs: Set<WindowID>, activateApplication: Bool)
+    case launch
+    /// Waits until the app has started.
+    case deliver
+    case focusWindowThenDeliver(targetWindowIDs: Set<WindowID>)
     case createCollectionWindowThenDeliver
+    /// Another collection is on the screen, for example because the link had to wait or on a second display.
+    case switchToCollectionThenDeliver
 }
 
 enum AppleEventDeliveryDecision: Equatable {
     case delivered
     case retryNotReady
     case processTerminated
-    case fallbackWorkspaceOpen
-    case timedOutAmbiguous
+    case notPermitted
+    case unanswered
     case failed(OSStatus)
+}
+
+enum AutomationPermission: Equatable {
+    case granted
+    case denied
+    /// macOS would show a dialog now.
+    case undecided
+}
+
+enum LinkTransport: Equatable {
+    /// Reaches one exact process and reports whether the link arrived.
+    case appleEvent
+    /// Needs no permission, but macOS finds the process by its app.
+    case workspace
+    case askForPermission
+    case unavailable
 }
 
 enum CollectionNewWindowMatchScope: Equatable {
@@ -58,94 +82,96 @@ enum LinkDeliveryPipelinePolicy {
     static let appleEventPerAttemptTimeout: TimeInterval = 2.5
     static let appleEventDeliveryBudget: TimeInterval = 6.0
     static let launchReadinessTimeout: TimeInterval = 8.0
+    /// For an app that macOS cannot keep the link for. Even a slow one should not lose it.
+    static let longestLaunch: TimeInterval = 60
+    /// Until the process of a copy made with Parall must have appeared.
+    static let copyStartTimeout: TimeInterval = 15
     static let windowFocusReadinessTimeout: TimeInterval = 0.55
     static let windowFocusPollInterval: TimeInterval = 0.025
-    static let newWindowEscalationDelay: TimeInterval = 0.65
+    /// Long enough for a slow browser to open the first window, or it would end up with two.
+    static let newWindowEscalationDelay: TimeInterval = 2
     static let anyNewWindowGraceDelay: TimeInterval = 0.35
 
-    static func coldLaunchStrategy(
+    /// - Parameter hasRunningCopy: Whether a copy made with Parall uses the same bundle. macOS would hand the
+    ///   link to it instead of starting this app.
+    static func launchStrategy(
         isParallShortcut: Bool,
-        hasSiblingProcessSharingBundle: Bool,
+        isBrowser: Bool,
+        hasRunningCopy: Bool,
         requiresExactInstance: Bool
-    ) -> ColdLaunchURLStrategy {
-        let createsNewInstance = !isParallShortcut &&
-            (hasSiblingProcessSharingBundle || requiresExactInstance)
-        if isParallShortcut {
-            return .openApplicationWithArguments(createsNewInstance: false)
+    ) -> LinkLaunchStrategy {
+        guard isParallShortcut else {
+            return .openLinks(createsNewInstance: hasRunningCopy || requiresExactInstance)
         }
-        return .workspaceOpenURLs(createsNewInstance: createsNewInstance)
+        return isBrowser ? .arguments : .startThenDeliver
     }
 
+    /// - Parameter showsOtherCollection: Whether a new window could end up in another collection.
     static func plan(
         processState: LinkProcessState,
         usesCollectionWindows: Bool,
-        isParallShortcut: Bool,
-        hasSiblingProcessSharingBundle: Bool,
-        requiresExactInstance: Bool
+        showsOtherCollection: Bool
     ) -> LinkDeliveryStep {
         switch processState {
         case .notRunning:
-            return .coldLaunch(
-                coldLaunchStrategy(
-                    isParallShortcut: isParallShortcut,
-                    hasSiblingProcessSharingBundle: hasSiblingProcessSharingBundle,
-                    requiresExactInstance: requiresExactInstance
-                )
-            )
+            return usesCollectionWindows && showsOtherCollection ? .switchToCollectionThenDeliver : .launch
         case .launching:
-            return .awaitLaunchThenDeliver
+            return .deliver
         case let .running(snapshot):
             guard usesCollectionWindows else {
-                return .deliverDirectToRunningProcess(activateApplication: true)
+                return .deliver
             }
 
-            if let visibleWindowIDs = snapshot.visibleWindowIDs, !visibleWindowIDs.isEmpty {
-                let preferred = CollectionWindowPolicy.preferredVisibleWindowIDs(
-                    visibleWindowIDs: visibleWindowIDs,
-                    collectionWindowIDs: snapshot.collectionWindowIDs
-                )
+            let usableWindowIDs = snapshot.visibleWindowIDs?.subtracting(snapshot.otherCollectionWindowIDs)
+            if let usableWindowIDs, !usableWindowIDs.isEmpty {
                 return .focusWindowThenDeliver(
-                    targetWindowIDs: preferred,
-                    activateApplication: true
+                    targetWindowIDs: CollectionWindowPolicy.preferredVisibleWindowIDs(
+                        visibleWindowIDs: usableWindowIDs,
+                        collectionWindowIDs: snapshot.collectionWindowIDs
+                    )
                 )
+            }
+            if showsOtherCollection {
+                return .switchToCollectionThenDeliver
             }
 
             // A running browser with zero open windows anywhere naturally opens a clean
             // single-tab window on the active Space when receiving kAEGetURL directly.
             if snapshot.hasAnyNormalWindow == false {
-                return .deliverDirectToRunningProcess(activateApplication: true)
+                return .deliver
             }
 
-            let hasVisibleWindow = snapshot.visibleWindowIDs.map { !$0.isEmpty } ?? true
             let action = CollectionWindowPolicy.action(
                 isEnabled: true,
                 hasRunningApplication: true,
                 windowPresence: snapshot.windowPresence,
-                hasVisibleWindow: hasVisibleWindow,
+                hasVisibleWindow: usableWindowIDs == nil,
                 context: .linkRouting
             )
             switch action {
-            case .reuseWindow:
-                if !snapshot.collectionWindowIDs.isEmpty {
-                    return .focusWindowThenDeliver(
-                        targetWindowIDs: snapshot.collectionWindowIDs,
-                        activateApplication: true
-                    )
-                }
-                return .deliverDirectToRunningProcess(activateApplication: true)
+            case .reuseWindow where !snapshot.collectionWindowIDs.isEmpty:
+                return .focusWindowThenDeliver(targetWindowIDs: snapshot.collectionWindowIDs)
             case .createWindow:
                 return .createCollectionWindowThenDeliver
-            case .launchApplication:
-                return .coldLaunch(
-                    coldLaunchStrategy(
-                        isParallShortcut: isParallShortcut,
-                        hasSiblingProcessSharingBundle: hasSiblingProcessSharingBundle,
-                        requiresExactInstance: requiresExactInstance
-                    )
-                )
-            case .standardApplication:
-                return .deliverDirectToRunningProcess(activateApplication: true)
+            case .reuseWindow, .launchApplication, .standardApplication:
+                return .deliver
             }
+        }
+    }
+
+    /// A link must not wait for a permission dialog. So macOS only asks if nothing else leads to the right
+    /// copy of an app.
+    ///
+    /// - Parameter canUseWorkspace: Whether macOS can tell the process by its app alone. A link that ends up
+    ///   in the wrong copy, and so in the wrong profile, is worse than one that opens in the previous browser.
+    static func transport(permission: AutomationPermission, canUseWorkspace: Bool) -> LinkTransport {
+        switch permission {
+        case .granted:
+            return .appleEvent
+        case .denied:
+            return canUseWorkspace ? .workspace : .unavailable
+        case .undecided:
+            return canUseWorkspace ? .workspace : .askForPermission
         }
     }
 
@@ -172,13 +198,13 @@ enum LinkDeliveryPipelinePolicy {
             // errAEEventNotHandled (-1708) or connectionInvalid (-609):
             // target process has not registered its URL handler yet or is still starting.
             return .retryNotReady
-        case -1743:
-            // errAEEventNotPermitted (-1743): Automation TCC permission denied.
-            return .fallbackWorkspaceOpen
+        case -1743, -1744:
+            // errAEEventNotPermitted (-1743), errAEEventWouldRequireUserConsent (-1744):
+            // the user has withdrawn the permission in the meantime.
+            return .notPermitted
         case -1712:
-            // errAETimeout (-1712): retry only if app had not finished launching;
-            // otherwise treat as ambiguous to avoid opening duplicate tabs.
-            return isFinishedLaunching ? .timedOutAmbiguous : .retryNotReady
+            // errAETimeout (-1712): a launched app has the link in its queue.
+            return isFinishedLaunching ? .unanswered : .retryNotReady
         default:
             return .failed(effectiveStatus)
         }

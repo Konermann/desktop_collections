@@ -3,7 +3,8 @@ import Foundation
 
 struct CodeEditorResolution {
     var application: RoutedApplicationResolution
-    var urlScheme: String
+    /// The links that this editor opens itself.
+    var schemes: Set<String>
     var source: CodeEditorCandidateSource
     var runningApplication: NSRunningApplication?
     var hasCollectionWindow: Bool
@@ -15,6 +16,7 @@ struct CodeEditorResolution {
     var policyCandidate: CodeEditorRoutingCandidate {
         CodeEditorRoutingCandidate(
             reference: reference,
+            schemes: schemes,
             source: source,
             hasCollectionWindow: hasCollectionWindow,
             isRunning: runningApplication != nil
@@ -25,13 +27,15 @@ struct CodeEditorResolution {
 final class CodeEditorResolver {
     private unowned let app: AppCoordinator
     private let applicationResolver: RoutedApplicationResolver
+    private let registry: LinkTypeRegistry
 
-    init(app: AppCoordinator, applicationResolver: RoutedApplicationResolver) {
+    init(app: AppCoordinator, applicationResolver: RoutedApplicationResolver, registry: LinkTypeRegistry) {
         self.app = app
         self.applicationResolver = applicationResolver
+        self.registry = registry
     }
 
-    func preferredEditor(for configuration: DesktopConfiguration) -> CodeEditorResolution? {
+    func preferredEditor(for link: URL, in configuration: DesktopConfiguration) -> CodeEditorResolution? {
         var candidates: [CodeEditorResolution] = []
         if let explicit = configuration.preferredCodeEditor,
            let editor = resolve(explicit, source: .explicitOverride, configuration: configuration) {
@@ -45,13 +49,14 @@ final class CodeEditorResolver {
         candidates.append(contentsOf: (collectionApps[AppCoordinator.switcherQuickAccessKey] ?? []).compactMap {
             resolve($0, source: .quickAccess, configuration: configuration)
         })
-        if let fallback = baselineEditor(configuration: configuration) {
+        if let fallback = fallbackEditor(for: link, in: configuration) {
             candidates.append(fallback)
         }
 
         let resolvedCandidates = deduplicated(candidates)
         guard let selected = CodeEditorRoutingPolicy.preferredCandidate(
-            from: resolvedCandidates.map { $0.policyCandidate }
+            from: resolvedCandidates.map { $0.policyCandidate },
+            for: link
         ) else {
             return nil
         }
@@ -60,15 +65,23 @@ final class CodeEditorResolver {
         }
     }
 
+    /// The editor of a collection without a choice. Nothing if the kinds of links go to different ones.
+    func automaticEditor(for configuration: DesktopConfiguration) -> CodeEditorResolution? {
+        var configuration = configuration
+        configuration.preferredCodeEditor = nil
+        let editors = CodeEditorURLScheme.supportedSchemes
+            .compactMap { URL(string: "\($0)://file/") }
+            .map { preferredEditor(for: $0, in: configuration) }
+        return editors.allSatisfy { $0?.key == editors[0]?.key } ? editors[0] : nil
+    }
+
     func availableEditors(for configuration: DesktopConfiguration) -> [CodeEditorResolution] {
         var references = (app.settings.switcherCollectionApps ?? [:]).values.joined().map {
             RoutedApplicationReference(id: $0.id, name: $0.name, bundlePath: nil)
         }
         references.append(contentsOf: app.settings.configurations.compactMap(\.preferredCodeEditor))
-        if let fallback = app.settings.codeLinkRoutingFallbackEditor {
-            references.append(fallback)
-        }
-        references.append(contentsOf: registeredEditorApplicationURLs().map {
+        references.append(contentsOf: app.settings.previousEditors)
+        references.append(contentsOf: CodeEditorURLScheme.supportedSchemes.flatMap(registry.applications).map {
             applicationResolver.reference(for: $0)
         })
         references.append(contentsOf: app.switcherCoordinator.appIdentityCacheController
@@ -87,42 +100,36 @@ final class CodeEditorResolver {
         }
     }
 
-    func currentSystemEditor(configuration: DesktopConfiguration) -> CodeEditorResolution? {
-        guard let sampleURL = URL(string: "vscode://file/Applications"),
-              let applicationURL = NSWorkspace.shared.urlForApplication(toOpen: sampleURL),
-              !applicationResolver.isDesktopCollections(applicationURL) else {
-            return nil
+    /// The app that opens these links now, unless it is this one.
+    func currentEditor(for scheme: String, in configuration: DesktopConfiguration) -> CodeEditorResolution? {
+        registry.defaultApplication(scheme).flatMap {
+            resolve(applicationResolver.reference(for: $0), source: .fallback, configuration: configuration)
         }
-        return resolve(
-            applicationResolver.reference(for: applicationURL),
-            source: .fallback,
-            configuration: configuration
-        )
     }
 
-    func baselineEditor(configuration: DesktopConfiguration) -> CodeEditorResolution? {
-        if let current = currentSystemEditor(configuration: configuration) {
+    /// The app that opens these links without this one.
+    func previousEditor(for scheme: String, in configuration: DesktopConfiguration) -> CodeEditorResolution? {
+        if let current = currentEditor(for: scheme, in: configuration) {
             return current
         }
-        if let stored = app.settings.codeLinkRoutingFallbackEditor {
-            return resolve(stored, source: .fallback, configuration: configuration)
+        if let stored = app.settings.previousEditor(for: scheme),
+           let editor = resolve(stored, source: .fallback, configuration: configuration) {
+            return editor
         }
-        return availableEditorExcludingDesktopCollections(configuration: configuration)
+        return registry.applications(scheme)
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            .lazy
+            .compactMap { [self] in
+                resolve(applicationResolver.reference(for: $0), source: .fallback, configuration: configuration)
+            }
+            .first
     }
 
-    private func availableEditorExcludingDesktopCollections(
-        configuration: DesktopConfiguration
-    ) -> CodeEditorResolution? {
-        return registeredEditorApplicationURLs()
-            .filter { !applicationResolver.isDesktopCollections($0) }
-            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
-            .compactMap {
-                resolve(
-                    applicationResolver.reference(for: $0),
-                    source: .fallback,
-                    configuration: configuration
-                )
-            }.first
+    /// For a collection without an editor, and if the chosen one does not start.
+    func fallbackEditor(for link: URL, in configuration: DesktopConfiguration) -> CodeEditorResolution? {
+        let scheme = link.scheme?.lowercased() ?? ""
+        let others = CodeEditorURLScheme.supportedSchemes.filter { $0 != scheme }
+        return ([scheme] + others).lazy.compactMap { [self] in previousEditor(for: $0, in: configuration) }.first
     }
 
     private func resolve(
@@ -152,9 +159,8 @@ final class CodeEditorResolver {
         source: CodeEditorCandidateSource,
         configuration: DesktopConfiguration
     ) -> CodeEditorResolution? {
-        guard let urlScheme = CodeEditorURLScheme.preferredDeclaredScheme(
-            in: applicationResolver.declaredURLSchemes(for: application)
-        ) else {
+        let schemes = applicationResolver.declaredURLSchemes(for: application)
+        guard CodeEditorURLScheme.preferredDeclaredScheme(in: schemes) != nil else {
             return nil
         }
         let runningApplication = applicationResolver.runningApplication(for: application)
@@ -163,7 +169,7 @@ final class CodeEditorResolver {
         } ?? false
         return CodeEditorResolution(
             application: application,
-            urlScheme: urlScheme,
+            schemes: schemes,
             source: source,
             runningApplication: runningApplication,
             hasCollectionWindow: hasCollectionWindow
@@ -180,14 +186,5 @@ final class CodeEditorResolver {
             candidatesByKey[candidate.key] = candidate
         }
         return Array(candidatesByKey.values)
-    }
-
-    private func registeredEditorApplicationURLs() -> [URL] {
-        CodeEditorURLScheme.supportedSchemes.flatMap { scheme -> [URL] in
-            guard let sampleURL = URL(string: "\(scheme)://file/Applications") else {
-                return []
-            }
-            return NSWorkspace.shared.urlsForApplications(toOpen: sampleURL)
-        }
     }
 }

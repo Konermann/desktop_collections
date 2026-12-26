@@ -1,0 +1,113 @@
+# How the Linux app works
+
+One program contains everything. The **window thread** draws the switcher and the settings with [GPUI](https://github.com/zed-industries/gpui). The **controller** has its own thread, knows the state and decides what happens. They only exchange the messages in `platform.rs`: `UiCommand` for what the user did, `Event` for what to show.
+
+## From Meta+Tab to the other desktop
+
+```mermaid
+flowchart LR
+    kde["Windows, desktops, displays<br/>kwin.rs"] -->|every change| rows["One row per collection<br/>model.rs"]
+    key["Shortcut<br/>shortcuts.rs"] --> open["Open the switcher<br/>controller.rs"]
+    rows -.->|ready before you need them| open
+    open --> draw["Panel on screen<br/>overlay.rs"]
+    draw -->|each key| choose["Selection, search<br/>controller.rs"]
+    choose --> go["Switch the desktops,<br/>then focus the window<br/>or start the app"]
+```
+
+The switcher has to appear at once, so nothing is asked when it opens. KWin reports every change, and the controller keeps the rows up to date in the background. The surface on the screen also survives closing: opening it again only gives it a new place.
+
+While the switcher is open, KWin leaves all shortcuts to it. Otherwise the Meta key would open the application menu.
+
+After a choice, the controller sends the request to KWin and waits for the answer. If it does not come in time, a message says what did not work.
+
+## Where to find what
+
+| Path below `linux/` | Job |
+| --- | --- |
+| `src/main.rs` | Start, options of the program, opening and closing the two windows |
+| `src/platform.rs` | The messages between window thread and controller |
+| `src/overlay.rs` | The switcher, also the small one in the settings |
+| `src/settings/` | The settings, with one file for each page. `apps.rs` shows apps and their options on several pages, `widgets.rs` has the controls that all pages share. |
+| `src/style.rs` | Colors and icons |
+| `src/backend/controller.rs` | The state and everything that happens to it |
+| `src/backend/model.rs` | Rows, colors, search, and which window belongs to which app. It only calculates. |
+| `src/backend/kwin.rs` | Windows, virtual desktops and displays |
+| `src/backend/shortcuts.rs` | Global shortcuts |
+| `src/backend/dbus_service.rs` | Single instance, tray icon, notifications, light or dark |
+| `src/backend/desktop_entries.rs` | Finding apps and what starts them |
+| `src/backend/links.rs` | Checking links and choosing an app for them |
+| `src/backend/delivery.rs` | Starting apps, and the next one if the first cannot open a link |
+| `src/backend/preferences.rs` | Files with settings and activity |
+| `setup.py` | Install, update, remove, start at login, become the default app for links |
+| `vendor/` | Changed copies of two GPUI crates. Their READMEs list the changes. |
+
+The settings page calls `setup.py` for everything that changes files outside of the app's own folders. So the same code can undo it, also without the app.
+
+## Which app is which
+
+KWin gives each window an identifier, and installed apps are described by `.desktop` files. The first rule that fits decides:
+
+1. The user has set *Window identity match* for exactly one app.
+2. There is a `.desktop` file with the name of the identifier.
+3. Exactly one `.desktop` file has it as its name or as `StartupWMClass`, if capital letters do not count.
+4. Otherwise the window counts as an app of its own, because a wrong guess would open the wrong app.
+
+## What happens to a link
+
+KDE starts this app with `--route` and the link. If the app runs already, it gets the link over D-Bus, and the new process ends.
+
+The controller keeps the link until an app was started with it. If the screen gets locked before that, the link goes back to the queue. If a desktop or a window does not do what it should, the app gets the link anyway. Before the controller ends, it opens all links that still wait. A click in this moment finds the bus name still taken but nobody who takes the link, so the new process waits and becomes the app.
+
+If a browser cannot start, or if it ends with an error within three seconds, `delivery.rs` gives the link to the previous browser. The same way opens links if KWin does not answer, or if there is no Wayland at all.
+
+## Interfaces of KDE
+
+The app uses the same interfaces as the KDE panel. KDE does not promise to keep them, but KWin still offers older versions of each. The files in `protocols/` describe the versions that the app knows, and the code only uses what the running KWin has. The older versions in Plasma 6.0 and later are supported as well, but without a separate desktop for each display. The tests use the app on Plasma 6.8 and 6.3.
+
+Before Plasma 6.8, KWin shows its windows only to programs that ask for it in their `.desktop` file, with `X-KDE-Wayland-Interfaces`. `setup.py` writes this line into every `.desktop` file of the app. A program that is not installed never gets ready there.
+
+| Interface | Used for |
+| --- | --- |
+| `org_kde_plasma_window_management` | List, focus and move windows |
+| `org_kde_plasma_virtual_desktop_management` | List, switch, create and remove desktops |
+| `kde_output_device_registry_v2`, `kde_output_order_v1` | Displays, their scale and order |
+| `zwlr_layer_shell_v1` | The panel, and invisible areas that notice clicks on other displays |
+| `org.kde.kglobalaccel` (D-Bus) | Global shortcuts |
+| `org.kde.ActivityManager`, `org.freedesktop.ScreenSaver` (D-Bus) | Current activity and lock screen |
+
+## Threads
+
+The window thread never waits for KDE or the disk. The controller handles one message after the other, so its state needs no locks. Threads for KWin, shortcuts and D-Bus wait for news and pass them on to it. Starting apps, reading the list of apps, writing files and running `setup.py` happen on short-lived threads that report back.
+
+## Build and test
+
+Fedora 45 is the reference system. The build needs these packages:
+
+```sh
+sudo dnf install rust cargo rustfmt clippy gcc pkgconf-pkg-config wayland-devel fontconfig-devel vulkan-loader-devel libxkbcommon-devel libxcb-devel
+```
+
+On another system, or to keep yours clean, install them into a Toolbx container instead. The scripts find it by its name when `cargo` is missing outside. `DC_TOOLBOX` changes the name.
+
+```sh
+toolbox create --distro fedora --release 45 desktop-collections-dev
+```
+
+| Command | What it does |
+| --- | --- |
+| `bash linux/scripts/check_quality.sh` | Everything that GitHub checks: format, licenses, lints, build, unit tests |
+| `linux/scripts/cargo.sh test --manifest-path linux/Cargo.toml --locked` | Only the unit tests |
+| `python3 linux/tests/gui_test.py` | Uses the app with real key presses: switch, search, move a window, open a link, change settings, restart |
+| `python3 linux/tests/links_test.py` | Clicks links and web pages, which KDE hands to the app, and checks where they arrive |
+| `bash linux/scripts/test_on_debian.sh` | Runs these two tests in a container with the older Plasma 6.3 |
+| `sh linux/scripts/capture_previews.sh` | Takes the pictures of the [guide](user-guide.md) again |
+| `python3 linux/scripts/benchmark.py` | Measures how long the switcher takes |
+| `./linux/rebuild.sh` | Installs the app for your user and restarts it |
+
+Only the last command changes your desktop. The five before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, PyGObject for the links and Spectacle for the pictures, so run them outside of the container after a build. The test on Debian needs only Podman or Docker.
+
+To look at a certain situation, change the invented desktop in `scripts/preview_story.py` and take the pictures.
+
+A release has to start on older systems than the one it was built on. `check_quality.sh` therefore refuses a program that needs a newer glibc than 2.39. `src/math.rs` shows what to do then.
+
+Numbers are only in [`benchmarks/results.json`](../../benchmarks/results.json), and [Releasing](../../docs/releasing.md#benchmark-numbers) says how to replace them.

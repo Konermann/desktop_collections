@@ -1,47 +1,88 @@
 import AppKit
-import Foundation
 import ServiceManagement
 
-final class SystemController: NSObject {
+/// Login item, restart, reset and the log. The page "General" shows most of it.
+final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
     private unowned let app: AppCoordinator
+    @Published private(set) var loginItemStatus = SMAppService.Status.notRegistered
+    @Published private(set) var managesDesktops = false
+    private(set) lazy var startAtLoginMenuItem = app.menuItem(
+        "Start at Login",
+        target: self,
+        action: #selector(toggleStartAtLogin(_:))
+    )
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
-    @objc func copyDebugLog(_ sender: Any?) {
+    func refreshSettings() {
+        refreshStartAtLogin()
+        managesDesktops = app.settings.automaticallyManageSpacesForCollections == true
+    }
+
+    /// What a problem report needs to know about this Mac.
+    func logStart() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let startAtLogin = switch SMAppService.mainApp.status {
+        case .enabled: "on"
+        case .requiresApproval: "needs approval"
+        default: "off"
+        }
+        desktopCollectionsDebugLog(
+            "started version=\(version ?? "unknown") macOS=\(ProcessInfo.processInfo.operatingSystemVersionString) " +
+                "accessibility=\(AXIsProcessTrusted()) startAtLogin=\(startAtLogin)",
+            category: "Lifecycle"
+        )
+    }
+
+    // MARK: Files
+
+    @objc func copyLog() {
         let log = DesktopCollectionsDebugLog.shared.read()
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(log, forType: .string)
-        app.setStatus(log.isEmpty ? "Debug log is empty." : "Copied debug log.")
+        app.setStatus(log.isEmpty ? "The log is empty." : "Copied the log.")
     }
 
-    @objc func revealDebugLog(_ sender: Any?) {
+    @objc func showLogInFinder() {
         let url = DesktopCollectionsDebugLog.shared.url
-        DesktopCollectionsDebugLog.shared.append("revealing debug log at \(url.path)", category: "Diagnostics")
+        // Finder can only show a file that exists.
+        desktopCollectionsDebugLog("showing the log in Finder", category: "Diagnostics")
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    @objc func clearDebugLog(_ sender: Any?) {
+    func clearLog() {
         DesktopCollectionsDebugLog.shared.clear()
-        app.setStatus("Cleared debug log.")
+        app.setStatus("Cleared the log.")
     }
 
-    @objc func openMissionControlShortcutSettings(_ sender: Any?) {
-        guard let url = URL(
-            string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
-        ), NSWorkspace.shared.open(url) else {
-            app.setStatus("Could not open Keyboard settings.", isError: true)
+    func showSettingsFileInFinder() {
+        _ = app.settingsService.save()
+        NSWorkspace.shared.activateFileViewerSelecting([app.settingsService.settingsURL])
+    }
+
+    // MARK: Desktops
+
+    func openKeyboardSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
+              NSWorkspace.shared.open(url) else {
+            app.setStatus("Could not open the Keyboard settings.", isError: true)
             return
         }
-        app.setStatus("Opened Keyboard settings. Choose Keyboard Shortcuts, then Mission Control.")
+        app.setStatus("Choose Keyboard Shortcuts, then Mission Control.")
     }
+
+    func setManagesDesktops(_ isOn: Bool) {
+        app.settingsService.setAutomaticSpaceManagementEnabled(isOn)
+        app.saveSettings()
+        refreshSettings()
+        app.logChange("Add and remove desktops automatically: \(isOn ? "on" : "off").")
+    }
+
+    // MARK: Login
 
     func setStartAtLoginEnabled(_ enabled: Bool, reportsStatus: Bool = true) {
-        guard #available(macOS 13.0, *) else {
-            return
-        }
-
         do {
             if enabled {
                 switch SMAppService.mainApp.status {
@@ -66,9 +107,7 @@ final class SystemController: NSObject {
                         isError: true
                     )
                 } else {
-                    app.setStatus(enabled
-                        ? "Added Desktop Collections to Login Items."
-                        : "Removed Desktop Collections from Login Items.")
+                    app.logChange("Start at login: \(enabled ? "on" : "off").")
                 }
             }
         } catch {
@@ -78,83 +117,37 @@ final class SystemController: NSObject {
                     isError: true
                 )
             } else {
-                NSLog("Desktop Collections could not update Login Items: \(error.localizedDescription)")
+                desktopCollectionsDebugLog("could not update Login Items error=\(error.localizedDescription)", category: "System")
             }
         }
 
-        refreshStartAtLoginMenuItem()
+        refreshStartAtLogin()
     }
 
     @objc func toggleStartAtLogin(_ sender: Any?) {
-        guard #available(macOS 13.0, *) else {
-            app.setStatus("Start at Login requires macOS 13 or newer.", isError: true)
-            return
-        }
-
-        let shouldEnable: Bool
-        if let control = sender as? NSButton {
-            shouldEnable = control.state == .on
-        } else {
-            switch SMAppService.mainApp.status {
-            case .enabled, .requiresApproval:
-                shouldEnable = false
-            default:
-                shouldEnable = true
-            }
-        }
-        setStartAtLoginEnabled(shouldEnable)
+        setStartAtLoginEnabled(![.enabled, .requiresApproval].contains(SMAppService.mainApp.status))
     }
 
-    func refreshStartAtLoginMenuItem() {
-        guard app.settingsUI.startAtLoginMenuItem != nil || app.settingsUI.startAtLoginCheckbox != nil else {
-            return
-        }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshStartAtLogin()
+    }
 
-        guard #available(macOS 13.0, *) else {
-            app.settingsUI.startAtLoginMenuItem?.title = "Start at Login Unavailable"
-            app.settingsUI.startAtLoginMenuItem?.isEnabled = false
-            app.settingsUI.startAtLoginCheckbox?.isEnabled = false
-            app.settingsUI.startAtLoginCheckbox?.state = .off
-            return
-        }
-
-        app.settingsUI.startAtLoginMenuItem?.isEnabled = true
-        app.settingsUI.startAtLoginCheckbox?.isEnabled = true
-        switch SMAppService.mainApp.status {
-        case .enabled:
-            app.settingsUI.startAtLoginMenuItem?.title = "Disable Start at Login"
-            app.settingsUI.startAtLoginCheckbox?.state = .on
-            app.settingsUI.startAtLoginCheckbox?.toolTip = "Remove Desktop Collections from macOS Login Items."
-        case .requiresApproval:
-            app.settingsUI.startAtLoginMenuItem?.title = "Start at Login Requires Approval"
-            app.settingsUI.startAtLoginCheckbox?.state = .off
-            app.settingsUI.startAtLoginCheckbox?.toolTip =
-                "Approve Desktop Collections in System Settings > General > Login Items."
-        default:
-            app.settingsUI.startAtLoginMenuItem?.title = "Enable Start at Login"
-            app.settingsUI.startAtLoginCheckbox?.state = .off
-            app.settingsUI.startAtLoginCheckbox?.toolTip = "Add Desktop Collections to macOS Login Items."
+    private func refreshStartAtLogin() {
+        loginItemStatus = SMAppService.mainApp.status
+        startAtLoginMenuItem.title = switch loginItemStatus {
+        case .enabled: "Disable Start at Login"
+        case .requiresApproval: "Start at Login Requires Approval"
+        default: "Enable Start at Login"
         }
     }
 
-    @objc func toggleAutomaticSpaceManagement(_ sender: NSSwitch) {
-        let isAutomatic = sender.state == .on
-        app.settingsService.setAutomaticSpaceManagementEnabled(isAutomatic)
-        app.saveSettings()
-        app.setStatus(isAutomatic
-            ? "Automatic native Space management enabled."
-            : "Automatic native Space management disabled.")
-    }
-
-    func refreshAutomaticSpaceManagementSwitch() {
-        guard app.settingsUI.automaticSpaceManagementSwitch != nil else {
-            return
-        }
-        app.settingsUI.automaticSpaceManagementSwitch.state =
-            app.settings.automaticallyManageSpacesForCollections == true ? .on : .off
-    }
+    // MARK: Restart
 
     @objc func restartDesktopCollections(_ sender: Any?) {
+        restart()
+    }
+
+    func restart(arguments: [String] = []) {
         let bundleURL = Bundle.main.bundleURL.standardizedFileURL
         guard FileManager.default.fileExists(atPath: bundleURL.path) else {
             app.setStatus(
@@ -184,12 +177,13 @@ final class SystemController: NSObject {
                 sleep 0.05
                 attempts=$((attempts + 1))
             done
-            exec /usr/bin/open -n "$bundle"
+            shift 2
+            exec /usr/bin/open -n -g "$bundle" --args "$@"
             """,
             "desktop-collections-restart",
             String(ProcessInfo.processInfo.processIdentifier),
             bundleURL.path
-        ]
+        ] + arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -202,25 +196,21 @@ final class SystemController: NSObject {
         }
     }
 
-    @objc func revealSettingsFile(_ sender: Any?) {
-        _ = app.settingsService.save()
-        NSWorkspace.shared.activateFileViewerSelecting([app.settingsService.settingsURL])
-        app.setStatus("Revealed settings.json in Finder.")
-    }
+    // MARK: Reset
 
-    @objc func confirmResetSettings(_ sender: Any?) {
+    func askToResetSettings() {
         confirmReset(
             title: "Reset Settings?",
-            message: "Restore shortcuts and behavior preferences to their defaults. Collections, configured apps, names, and browser assignments are preserved.",
+            message: "Sets shortcuts and options back. Your collections, apps, names and browsers stay.",
             buttonTitle: "Reset Settings",
             factoryReset: false
         )
     }
 
-    @objc func confirmFactoryReset(_ sender: Any?) {
+    func askForFactoryReset() {
         confirmReset(
             title: "Factory Reset Desktop Collections?",
-            message: "Remove all Desktop Collections collections, configured apps, names, browser assignments, and usage statistics. Login Item and macOS default-browser registrations are not changed.",
+            message: "Deletes all collections, settings, statistics and the log, then shows the welcome window again. The login item and the default browser stay as they are.",
             buttonTitle: "Factory Reset",
             factoryReset: true
         )
@@ -256,6 +246,7 @@ final class SystemController: NSObject {
             app.settingsService.factoryReset(displays: app.spaceService.nativeSpaceOrderedDisplays())
             app.switcherCoordinator.usageController.clearStatistics()
             app.switcherCoordinator.appUsageOrder.removeAll()
+            DesktopCollectionsDebugLog.shared.clear()
         } else {
             app.settingsService.resetPreferences()
         }
@@ -265,159 +256,11 @@ final class SystemController: NSObject {
         app.hotKeyCoordinator.registerHotKeys()
         app.invalidateSwitcherPlacementStatusCache()
         app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
-        app.switcherCoordinator.assignmentControlsController.refreshAppSwitcherControls()
-        app.linkRoutingSettingsController.refreshControls()
-        app.usageStatisticsController.refreshControls()
-        app.settingsWindowCoordinator.refreshSelectedSettingsTabControls()
-        app.settingsWindowCoordinator.scheduleSettingsTabLayout()
-        app.setStatus(factoryReset ? "Desktop Collections was restored to factory defaults." : "Settings restored to defaults.")
-    }
-
-    func makeSettingsTab() -> NSView {
-        let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("General"))
-        addSettingsGroup(
-            title: "System",
-            description: "Controls how Desktop Collections participates in your macOS session.",
-            to: stack,
-            content: addSystemSettings
-        )
-        addSettingsGroup(
-            title: "Desktop Collections",
-            description: "Desktop Collections keeps the number of normal Spaces on every display aligned with your collection count by default.",
-            to: stack,
-            content: addDesktopSettings
-        )
-        addSettingsGroup(
-            title: "App Switcher",
-            description: "Option+Tab behavior. Enabled switches represent the default Desktop Collections behavior.",
-            to: stack,
-            content: addAppSwitcherSettings
-        )
-        addSettingsGroup(
-            title: "Maintenance",
-            description: "Restart Desktop Collections or restore part or all of its local configuration.",
-            to: stack,
-            content: addMaintenanceSettings
-        )
-        addSettingsGroup(
-            title: "Diagnostics",
-            description: "Inspect or clear the local development log.",
-            to: stack,
-            content: addDiagnosticsSettings
-        )
-        return makeTabContainer(stack)
-    }
-
-    private func addSystemSettings(to stack: NSStackView) {
-        app.settingsUI.startAtLoginCheckbox = settingsSwitch(target: self, action: #selector(toggleStartAtLogin(_:)))
-        stack.addArrangedSubview(switchRow(
-            "Start Desktop Collections at Login",
-            switchControl: app.settingsUI.startAtLoginCheckbox,
-            toolTip: "On by default. Add or remove Desktop Collections from macOS Login Items."
-        ))
-        refreshStartAtLoginMenuItem()
-
-        let shortcutGuide = copyableLabel(
-            "Required once: in Keyboard Shortcuts > Mission Control, enable every Switch to Desktop entry used by your collections. Use Control+1 through Control+0 for Desktops 1-10 and add Option for Desktops 11-20."
-        )
-        shortcutGuide.font = .systemFont(ofSize: 12)
-        shortcutGuide.textColor = .secondaryLabelColor
-        shortcutGuide.maximumNumberOfLines = 4
-        shortcutGuide.lineBreakMode = .byWordWrapping
-        stack.addArrangedSubview(shortcutGuide)
-        stack.addArrangedSubview(settingsButton(
-            title: "Open Keyboard Settings",
-            symbol: "keyboard",
-            action: #selector(openMissionControlShortcutSettings(_:)),
-            toolTip: "Open macOS Keyboard settings. Then choose Keyboard Shortcuts > Mission Control."
-        ))
-    }
-
-    private func addDesktopSettings(to stack: NSStackView) {
-        app.settingsUI.automaticSpaceManagementSwitch = settingsSwitch(
-            target: self,
-            action: #selector(toggleAutomaticSpaceManagement(_:))
-        )
-        refreshAutomaticSpaceManagementSwitch()
-        stack.addArrangedSubview(switchRow(
-            "Automatically Manage Native Spaces",
-            switchControl: app.settingsUI.automaticSpaceManagementSwitch,
-            toolTip: "On by default. Keep each display's normal Space count matched to the collection count. Fullscreen Spaces are ignored."
-        ))
-    }
-
-    private func addAppSwitcherSettings(to stack: NSStackView) {
-        app.switcherCoordinator.optionsController.addGeneralSettings(to: stack)
-    }
-
-    private func addMaintenanceSettings(to stack: NSStackView) {
-        let row = horizontalRow()
-        row.addArrangedSubview(settingsButton(
-            title: "Restart Desktop Collections",
-            symbol: "arrow.clockwise",
-            action: #selector(restartDesktopCollections(_:)),
-            toolTip: "Quit and reopen Desktop Collections."
-        ))
-        row.addArrangedSubview(settingsButton(
-            title: "Reset Settings",
-            symbol: "arrow.counterclockwise",
-            action: #selector(confirmResetSettings(_:)),
-            toolTip: "Restore shortcuts and behavior preferences while preserving collections and apps."
-        ))
-        let factoryButton = settingsButton(
-            title: "Factory Reset",
-            symbol: "trash",
-            action: #selector(confirmFactoryReset(_:)),
-            toolTip: "Remove all Desktop Collections configuration and usage statistics."
-        )
-        factoryButton.contentTintColor = .systemRed
-        row.addArrangedSubview(factoryButton)
-        stack.addArrangedSubview(row)
-    }
-
-    private func addDiagnosticsSettings(to stack: NSStackView) {
-        let logPath = copyableLabel(DesktopCollectionsDebugLog.shared.url.path)
-        logPath.font = .systemFont(ofSize: 11)
-        logPath.textColor = .secondaryLabelColor
-        logPath.lineBreakMode = .byTruncatingMiddle
-        logPath.maximumNumberOfLines = 2
-        stack.addArrangedSubview(logPath)
-
-        let row = horizontalRow()
-        row.addArrangedSubview(settingsButton(
-            title: "Copy Debug Log",
-            symbol: "doc.on.doc",
-            action: #selector(copyDebugLog(_:)),
-            toolTip: "Copy debug.log to the clipboard."
-        ))
-        row.addArrangedSubview(settingsButton(
-            title: "Reveal Debug Log",
-            symbol: "folder",
-            action: #selector(revealDebugLog(_:)),
-            toolTip: "Reveal debug.log in Finder."
-        ))
-        row.addArrangedSubview(settingsButton(
-            title: "Clear Debug Log",
-            symbol: "trash",
-            action: #selector(clearDebugLog(_:)),
-            toolTip: "Clear debug.log."
-        ))
-        stack.addArrangedSubview(row)
-    }
-
-    private func settingsButton(
-        title: String,
-        symbol: String,
-        action: Selector,
-        toolTip: String
-    ) -> NSButton {
-        let button = DesktopCollectionsButton(title: title, target: self, action: action)
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        button.imagePosition = .imageLeading
-        button.bezelStyle = .rounded
-        button.toolTip = toolTip
-        return button
+        app.updateController.applySetting()
+        app.settingsWindowCoordinator.refreshSelectedPage()
+        app.setStatus(factoryReset ? "Everything is as it was in the beginning." : "Shortcuts and options are as they were in the beginning.")
+        if factoryReset {
+            app.onboardingCoordinator.show()
+        }
     }
 }

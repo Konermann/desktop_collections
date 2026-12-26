@@ -31,6 +31,8 @@ final class SwitcherPlacementSnapshotController {
     private struct Candidate {
         var key: String
         var processID: pid_t
+        /// Asking an app for its open windows wakes it up, so this is only done where the switcher shows them.
+        var needsOpenWindows: Bool
     }
 
     private unowned let app: AppCoordinator
@@ -42,7 +44,6 @@ final class SwitcherPlacementSnapshotController {
     private var installedSnapshotID: UUID?
     private var lastAppliedSignature: SwitcherPlacementSnapshotSignature?
     private var scheduledRefresh: DispatchWorkItem?
-    private var refreshTimer: Timer?
     private var generation = 0
     private var isRefreshInFlight = false
     private var refreshRequestedWhileBusy = false
@@ -52,24 +53,9 @@ final class SwitcherPlacementSnapshotController {
         self.app = app
     }
 
+    /// Changes of apps, desktops and displays refresh the snapshot, and so does opening the switcher.
     func start() {
         isPausedForSystemState = false
-        guard refreshTimer == nil else {
-            return
-        }
-
-        // Event-driven refreshes handle app/space/screen changes; keep only a gentle fallback timer.
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            guard let self,
-                  !self.isPausedForSystemState,
-                  self.app.switcherCoordinator.renderer.panel?.isVisible != true else {
-                return
-            }
-            self.scheduleRefresh(after: 0)
-        }
-        timer.tolerance = 5
-        RunLoop.main.add(timer, forMode: .common)
-        refreshTimer = timer
         scheduleRefresh(after: 0.8)
     }
 
@@ -87,8 +73,6 @@ final class SwitcherPlacementSnapshotController {
     func stop() {
         scheduledRefresh?.cancel()
         scheduledRefresh = nil
-        refreshTimer?.invalidate()
-        refreshTimer = nil
         generation += 1
         cachedSnapshot = nil
         installedSnapshotID = nil
@@ -105,10 +89,18 @@ final class SwitcherPlacementSnapshotController {
         }
     }
 
+    /// The first picture may show what was known before, but decisions about windows need current data.
+    func dropOutdatedWindows() {
+        if let cachedSnapshot, Date().timeIntervalSince(cachedSnapshot.capturedAt) < 2 {
+            return
+        }
+        installedSnapshotID = nil
+        app.switcherCoordinator.placementService.invalidateCache()
+    }
+
     @discardableResult
     func applyCachedSnapshotIfAvailable(refreshSelection: Bool) -> Bool {
-        guard let snapshot = cachedSnapshot,
-              Date().timeIntervalSince(snapshot.capturedAt) <= 15 else {
+        guard let snapshot = cachedSnapshot else {
             return false
         }
 
@@ -156,10 +148,12 @@ final class SwitcherPlacementSnapshotController {
         }
         guard !app.desktopSpaceIDByDisplayID.isEmpty,
               !app.managedDisplayIDByDisplayID.isEmpty else {
-            scheduleRefresh(after: 0.8)
+            // Schedules a refresh if it works. Otherwise the next change of an app, desktop or display tries again.
+            app.updateDesktopSpaceMap()
             return
         }
 
+        app.switcherCoordinator.discoveryController.regularApplications.checkInBackground()
         let model = DesktopCollectionsProfiler.measure("Switcher.prewarmModel", thresholdMs: 5) {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         }
@@ -211,6 +205,10 @@ final class SwitcherPlacementSnapshotController {
 
         let previousSignature = lastAppliedSignature
         cachedSnapshot = snapshot
+        let knownWindows = snapshot.knownWindowsByProcessID.values
+        if knownWindows.allSatisfy(\.isComplete) {
+            app.spaceService.fullscreenSpaceStore.pruneClosedWindows(keeping: Set(knownWindows.flatMap(\.ids)))
+        }
         installKnownWindows(from: snapshot)
         if app.switcherCoordinator.renderer.panel?.isVisible == true {
             let needsRender = previousSignature != snapshot.signature ||
@@ -244,13 +242,18 @@ final class SwitcherPlacementSnapshotController {
 
     private func placementCandidates(for model: SwitcherCollectionModel) -> [Candidate] {
         let items = model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
+        let showsOpenWindows = Set((model.everywhereItems + model.searchOnlyItems).map(\.dedupeKey))
         var seen = Set<String>()
         return items.compactMap { item in
             guard let application = item.application,
                   seen.insert(item.dedupeKey).inserted else {
                 return nil
             }
-            return Candidate(key: item.dedupeKey, processID: application.processIdentifier)
+            return Candidate(
+                key: item.dedupeKey,
+                processID: application.processIdentifier,
+                needsOpenWindows: showsOpenWindows.contains(item.dedupeKey)
+            )
         }
     }
 
@@ -277,22 +280,13 @@ final class SwitcherPlacementSnapshotController {
             )
         }
 
-        var openWindowsResults = Array<ApplicationWindowFocusService.OpenNormalWindows?>(
-            repeating: nil,
-            count: uniqueProcessIDs.count
-        )
-        let resultsLock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: uniqueProcessIDs.count) { index in
-            let discovered = windowStateService.openNormalWindows(processID: uniqueProcessIDs[index])
-            resultsLock.lock()
-            openWindowsResults[index] = discovered
-            resultsLock.unlock()
-        }
-
+        let openWindowProcessIDs = Array(Set(candidates.filter(\.needsOpenWindows).map(\.processID)))
         var openWindowsByProcessID: [pid_t: ApplicationWindowFocusService.OpenNormalWindows] = [:]
-        openWindowsByProcessID.reserveCapacity(uniqueProcessIDs.count)
-        for (index, processID) in uniqueProcessIDs.enumerated() {
-            if let discovered = openWindowsResults[index] {
+        let resultsLock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: openWindowProcessIDs.count) { index in
+            let processID = openWindowProcessIDs[index]
+            let discovered = windowStateService.openNormalWindows(processID: processID)
+            resultsLock.withLock {
                 openWindowsByProcessID[processID] = discovered
             }
         }

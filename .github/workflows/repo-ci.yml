@@ -17,72 +17,12 @@ concurrency:
 
 jobs:
   checks:
-    name: Repo policy, versions, scripts, and shared fixtures
+    name: Repository checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check whitespace and tracked binary artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-          git diff --check
-          tracked_dmg=$(git ls-files "*.dmg")
-          if [[ -n "$tracked_dmg" ]]; then
-            echo "error: tracked .dmg artifacts found: $tracked_dmg" >&2
-            exit 1
-          fi
-
-      - name: Scan for tracked secrets and personal data
-        run: sh scripts/check_sensitive_data.sh
-
-      - name: Validate independent platform SemVer metadata and changelogs
-        run: python3 scripts/check_versions.py --platform all --require-changelog
-
-      - name: Validate shared behavioral fixtures and assets
-        run: python3 scripts/validate_shared_fixtures.py
-
-      - name: Validate Python and shell scripts
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m py_compile \
-            scripts/check_versions.py \
-            scripts/bump_version.py \
-            scripts/extract_release_notes.py \
-            scripts/validate_shared_fixtures.py \
-            linux/setup.py
-          sh -n scripts/check_sensitive_data.sh
-          sh -n macos/build.sh
-          sh -n macos/scripts/check_quality.sh
-          sh -n macos/scripts/run_logic_tests.sh
-          sh -n macos/scripts/check_release_bundle.sh
-          sh -n macos/scripts/package_release.sh
-          sh -n macos/scripts/benchmark_switcher.sh
-          sh -n macos/scripts/generate_app_icon.sh
-          bash -n linux/rebuild.sh
-          bash -n linux/scripts/check_quality.sh
-          bash -n linux/scripts/package_release.sh
-          shellcheck -S warning \
-            scripts/check_sensitive_data.sh \
-            macos/build.sh \
-            macos/scripts/check_quality.sh \
-            macos/scripts/run_logic_tests.sh \
-            macos/scripts/check_release_bundle.sh \
-            macos/scripts/package_release.sh \
-            macos/scripts/benchmark_switcher.sh \
-            macos/scripts/generate_app_icon.sh \
-            linux/rebuild.sh \
-            linux/scripts/check_quality.sh \
-            linux/scripts/package_release.sh
-
-      - name: Verify release-notes extraction for both platforms
-        shell: bash
-        run: |
-          set -euo pipefail
-          macos_ver=$(tr -d '[:space:]' < macos/VERSION)
-          linux_ver=$(tr -d '[:space:]' < linux/VERSION)
-          python3 scripts/extract_release_notes.py --platform macos --tag "macos-v${macos_ver}" > /dev/null
-          python3 scripts/extract_release_notes.py --platform linux --tag "linux-v${linux_ver}" > /dev/null
+      - name: Run the repository checks
+        run: sh scripts/check_repository.sh

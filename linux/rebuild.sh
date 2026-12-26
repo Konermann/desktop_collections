@@ -1,82 +1,37 @@
 #!/usr/bin/env bash
+# Build, test, install, and restart Desktop Collections from this checkout.
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONTAINER="${DC_TOOLBOX:-desktop-collections-dev}"
-BUILD_CMAKE="$REPO/build/linux-gpui-platform"
-CARGO_TARGET="$REPO/build/gpui-target"
-CARGO_HOME_DIR="$REPO/build/gpui-cargo"
-
+LINUX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET="${CARGO_TARGET_DIR:-$LINUX_DIR/../build/gpui-target}"
 RUN_TESTS=1
-RESTART_MODE="--restart"
-OPEN_SETTINGS=""
+INSTALL_OPTIONS=(--restart)
 
-for arg in "$@"; do
-    case "$arg" in
-        --settings)
-            OPEN_SETTINGS="--settings"
-            ;;
-        --no-restart)
-            RESTART_MODE="--no-restart"
-            ;;
-        --skip-tests)
-            RUN_TESTS=0
-            ;;
-        -h|--help)
-            cat <<'EOF'
-Usage: linux/rebuild.sh [--settings] [--no-restart] [--skip-tests]
-
-Rebuilds the KDE companion and GPUI frontend inside the desktop-collections-dev
-Toolbx, runs unit tests, installs the updated binaries via linux/setup.py, and
-automatically restarts Desktop Collections.
-
-Options:
-  --settings    Open the Settings window after restarting
-  --no-restart  Install the rebuilt binaries without restarting the running app
-  --skip-tests  Skip ctest and cargo test
-EOF
+for option in "$@"; do
+    case "$option" in
+        --settings) INSTALL_OPTIONS+=(--settings) ;;
+        --no-restart) INSTALL_OPTIONS=(--no-restart) ;;
+        --skip-tests) RUN_TESTS=0 ;;
+        -h | --help)
+            echo "Usage: linux/rebuild.sh [--settings] [--no-restart] [--skip-tests]"
+            echo "  --settings    Open Settings after the restart"
+            echo "  --no-restart  Install without restarting the app"
+            echo "  --skip-tests  Do not run the tests"
             exit 0
             ;;
         *)
-            echo "Unknown option: $arg" >&2
+            echo "Unknown option: $option" >&2
             exit 2
             ;;
     esac
 done
 
-echo "==> Building KDE companion ($BUILD_CMAKE)"
-if [[ ! -f "$BUILD_CMAKE/build.ninja" ]]; then
-    toolbox run --container "$CONTAINER" \
-        cmake -S "$REPO/linux" -B "$BUILD_CMAKE" -G Ninja -DCMAKE_BUILD_TYPE=Release
-fi
-toolbox run --container "$CONTAINER" cmake --build "$BUILD_CMAKE"
-
-CARGO_ENV=("CARGO_TARGET_DIR=$CARGO_TARGET")
-CARGO_FLAGS=(--manifest-path "$REPO/linux/gpui/Cargo.toml" --release --locked)
-if [[ -d "$CARGO_HOME_DIR" ]]; then
-    CARGO_ENV+=("CARGO_HOME=$CARGO_HOME_DIR")
-    CARGO_FLAGS+=(--offline)
-fi
-
-echo "==> Building GPUI frontend ($CARGO_TARGET/release/desktop-collections-gpui)"
-toolbox run --container "$CONTAINER" env "${CARGO_ENV[@]}" \
-    cargo build "${CARGO_FLAGS[@]}"
-
+FLAGS=(--manifest-path "$LINUX_DIR/Cargo.toml" --release --locked)
+echo "==> Building"
+"$LINUX_DIR/scripts/cargo.sh" build "${FLAGS[@]}"
 if [[ "$RUN_TESTS" -eq 1 ]]; then
-    echo "==> Running unit tests"
-    toolbox run --container "$CONTAINER" ctest --test-dir "$BUILD_CMAKE" --output-on-failure
-    toolbox run --container "$CONTAINER" env "${CARGO_ENV[@]}" \
-        cargo test "${CARGO_FLAGS[@]}"
+    echo "==> Testing"
+    "$LINUX_DIR/scripts/cargo.sh" test "${FLAGS[@]}"
 fi
-
-echo "==> Installing and restarting Desktop Collections"
-INSTALL_ARGS=(
-    "$REPO/linux/setup.py" install-gpui
-    "$CARGO_TARGET/release/desktop-collections-gpui"
-    "$BUILD_CMAKE/desktop-collections"
-    "$RESTART_MODE"
-)
-if [[ -n "$OPEN_SETTINGS" ]]; then
-    INSTALL_ARGS+=("$OPEN_SETTINGS")
-fi
-python3 "${INSTALL_ARGS[@]}"
+echo "==> Installing"
+python3 -I "$LINUX_DIR/setup.py" install "$TARGET/release/desktop-collections" "${INSTALL_OPTIONS[@]}"

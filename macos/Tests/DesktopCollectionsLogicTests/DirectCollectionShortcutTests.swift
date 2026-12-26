@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 
 func testDirectCollectionShortcutNumbers() throws {
@@ -22,8 +23,6 @@ func testDirectCollectionShortcutNumbers() throws {
         DirectCollectionShortcutPolicy.action(
             keyCode: 18,
             collectionCount: 3,
-            hasRequiredModifiers: true,
-            isSyntheticDesktopSwitch: false,
             isKeyDown: true,
             isRepeat: false
         ) == .activate(0),
@@ -33,24 +32,38 @@ func testDirectCollectionShortcutNumbers() throws {
         DirectCollectionShortcutPolicy.action(
             keyCode: 18,
             collectionCount: 3,
-            hasRequiredModifiers: true,
-            isSyntheticDesktopSwitch: true,
-            isKeyDown: true,
-            isRepeat: false
-        ) == .passThrough,
-        "a tagged Desktop 11 event must pass through to Mission Control"
-    )
-    try expect(
-        DirectCollectionShortcutPolicy.action(
-            keyCode: 18,
-            collectionCount: 3,
-            hasRequiredModifiers: true,
-            isSyntheticDesktopSwitch: false,
             isKeyDown: false,
             isRepeat: false
         ) == .consume,
         "the matching physical key-up should not leak to Mission Control"
     )
+}
+
+func testCollectionShortcutsLetOtherKeysPass() throws {
+    let monitor = DirectCollectionHotKeyMonitor(collectionCount: { 3 }, dispatch: { _ in })
+    func event(_ keyCode: CGKeyCode, _ flags: CGEventFlags) throws -> CGEvent {
+        let event = try require(
+            CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
+            "expected a keyboard event"
+        )
+        event.flags = flags
+        return event
+    }
+
+    let desktopSwitch = try event(18, [.maskControl, .maskAlternate])
+    desktopSwitch.setIntegerValueField(
+        .eventSourceUserData,
+        value: SpaceSwitcher.syntheticDesktopShortcutEventMarker
+    )
+    try expect(
+        monitor.handle(type: .keyDown, event: desktopSwitch) != nil,
+        "Control+Option+1 sent by the app itself means Desktop 11 and must reach Mission Control"
+    )
+    // These would hang here if they asked the main thread, which must not happen for normal typing.
+    let plainDigit = try event(18, [])
+    let otherKey = try event(0, [.maskControl, .maskAlternate])
+    try expect(monitor.handle(type: .keyDown, event: plainDigit) != nil, "typing a digit should pass")
+    try expect(monitor.handle(type: .keyDown, event: otherKey) != nil, "Control+Option+A should pass")
 }
 
 func testSettingsShortcutConflictsUsePhysicalKeysAndReserveCollectionChords() throws {
@@ -141,4 +154,29 @@ func testSettingsShortcutResetConflictIdentificationAndNamedKeys() throws {
     try expect(KeyboardShortcut.namedKeyName(for: 122) == "F1", "keyCode 122 should map to F1")
     try expect(KeyboardShortcut.namedKeyName(for: 111) == "F12", "keyCode 111 should map to F12")
     try expect(KeyboardShortcut.namedKeyName(for: 90) == "F20", "keyCode 90 should map to F20")
+}
+
+func testShortcutMonitorDoesNotWaitForABusyMainThread() throws {
+    var selected: Int?
+    let monitor = DirectCollectionHotKeyMonitor(collectionCount: { 3 }, dispatch: { selected = $0 })
+    let event = try require(CGEvent(keyboardEventSource: nil, virtualKey: 19, keyDown: true), "expected a key event")
+    event.flags = [.maskControl, .maskAlternate]
+    let handled = DispatchSemaphore(value: 0)
+    let press = {
+        Thread.detachNewThread {
+            _ = monitor.handle(type: .keyDown, event: event)
+            handled.signal()
+        }
+    }
+
+    press()
+    // Waits on the main thread, which therefore cannot answer the monitor.
+    try expect(handled.wait(timeout: .now() + 2) == .success, "a busy main thread must not block typing")
+
+    press()
+    let deadline = Date().addingTimeInterval(2)
+    while selected == nil, Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    try expect(selected == 1, "Control+Option+2 must select the second collection")
 }

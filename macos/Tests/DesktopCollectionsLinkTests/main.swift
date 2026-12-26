@@ -1,0 +1,306 @@
+import AppKit
+
+// Opens real links with the app's own code and checks what arrives in test apps. Run it with
+// macos/scripts/check_links.sh.
+
+struct TestFailure: Error, CustomStringConvertible {
+    var description: String
+}
+
+let executable = URL(fileURLWithPath: CommandLine.arguments[1])
+/// The real path, because that is what macOS hands to an app.
+let folder = URL(fileURLWithPath: String(cString: realpath(CommandLine.arguments[2], nil)), isDirectory: true)
+AppPaths.overrideDirectory = folder.appendingPathComponent("settings", isDirectory: true)
+NSApplication.shared.setActivationPolicy(.prohibited)
+
+let app = AppCoordinator()
+let web = ["http", "https"]
+let workBrowser = try InstalledTestApp(name: "Work Browser", schemes: web, executable: executable, folder: folder)
+let studyBrowser = try InstalledTestApp(name: "Study Browser", schemes: web, executable: executable, folder: folder)
+let editor = try InstalledTestApp(name: "Test Editor", schemes: ["vscode"], executable: executable, folder: folder)
+let otherEditor = try InstalledTestApp(name: "Other Editor", schemes: ["cursor"], executable: executable, folder: folder)
+let secondBrowser = try InstalledTestApp(
+    secondInstallationOf: workBrowser, name: "Second Browser", schemes: web, executable: executable, folder: folder
+)
+/// Never run themselves. Only their copies do.
+let originals = [
+    try InstalledTestApp(name: "Original Browser", schemes: web, executable: executable, folder: folder),
+    try InstalledTestApp(name: "Original Editor", schemes: ["vscode"], executable: executable, folder: folder)
+]
+let browserCopy = try InstalledTestApp(
+    parallCopyOf: originals[0], name: "Browser Copy", executable: executable, folder: folder
+)
+let editorCopy = try InstalledTestApp(
+    parallCopyOf: originals[1], name: "Editor Copy", executable: executable, folder: folder
+)
+let testApps = [workBrowser, studyBrowser, editor, otherEditor, secondBrowser, browserCopy, editorCopy] + originals
+
+/// Two collections with their own browser. Work has the desktop that is visible now.
+func setUp() throws {
+    app.spaceService.reloadDisplays()
+    app.refreshDesktopSpaceCache()
+    guard let display = app.spaceService.focusedDisplayID(),
+          let visibleDesktop = app.spaceService.visibleDesktopNumbers()[display] else {
+        throw TestFailure(description: "no desktop is visible")
+    }
+    // Without displays, no part of the app can switch a real desktop.
+    app.displays = []
+
+    var work = DesktopConfiguration(id: UUID(), name: "Work", assignments: [display: visibleDesktop])
+    work.preferredBrowser = reference(to: workBrowser)
+    work.preferredCodeEditor = reference(to: editor)
+    var study = DesktopConfiguration(id: UUID(), name: "Study", assignments: [display: visibleDesktop + 100])
+    study.preferredBrowser = reference(to: studyBrowser)
+    app.settings = AppSettings(selectedConfigurationID: work.id, configurations: [work, study])
+    // Otherwise the app would try to become the editor for VS Code links.
+    app.settings.codeLinkRoutingEnabled = false
+    app.switcherCoordinator.appIdentityCacheController.applicationFolders = [folder]
+    app.linkRoutingController = LinkRoutingController(app: app, registry: registry(for: studyBrowser))
+    app.codeLinkRoutingController = CodeLinkRoutingController(
+        app: app,
+        applicationResolver: app.routedApplicationResolver,
+        deliveryService: app.applicationLinkDeliveryService,
+        registry: registry(for: editor)
+    )
+}
+
+/// A Mac on which one test app opens all links.
+func registry(for testApp: InstalledTestApp) -> LinkTypeRegistry {
+    LinkTypeRegistry(
+        ownApplication: Bundle.main.bundleURL,
+        defaultApplication: { _ in testApp.appURL },
+        applications: { _ in [testApp.appURL] },
+        register: { _ in },
+        setDefaultApplication: { _, _, _ in fatalError("Tests never change the app for a link.") }
+    )
+}
+
+func reference(to app: InstalledTestApp) -> RoutedApplicationReference {
+    RoutedApplicationReference(id: app.bundleIdentifier, name: app.name, bundlePath: app.appURL.path)
+}
+
+/// Uses other settings for a step.
+func with(_ change: (inout AppSettings) -> Void, _ step: () throws -> Void) rethrows {
+    let settings = app.settings
+    defer { app.settings = settings }
+    change(&app.settings)
+    try step()
+}
+
+/// Study has the visible desktop, as if a link had led there.
+func onOtherDesktop(_ step: () throws -> Void) rethrows {
+    try with({ settings in
+        let assignments = settings.configurations.map(\.assignments)
+        settings.configurations[0].assignments = assignments[1]
+        settings.configurations[1].assignments = assignments[0]
+    }, step)
+}
+
+/// Buttons work after a moment, so that a double click does not answer two messages.
+func answer(_ title: String) throws {
+    guard let button = app.linkAlertController.alert?.buttons.first(where: { $0.title == title }) else {
+        throw TestFailure(description: "no message with the button \(title)")
+    }
+    try expect(!button.isEnabled, "a second click should not answer the message")
+    wait(0.8)
+    button.performClick(nil)
+}
+
+func open(_ urls: [URL], expecting expected: [String]? = nil, in target: InstalledTestApp) throws {
+    testApps.forEach { $0.forget() }
+    app.incomingURLCoordinator.handle(urls)
+    try expectArrival(of: expected ?? urls.map(\.absoluteString), in: target)
+}
+
+func expectArrival(of expected: [String], in target: InstalledTestApp) throws {
+    let deadline = Date().addingTimeInterval(15)
+    while target.received.count < expected.count, Date() < deadline {
+        wait(0.02)
+    }
+    // Long enough for a second copy of a link to show up.
+    wait(0.3)
+    for testApp in testApps where testApp.received != (testApp.name == target.name ? expected : []) {
+        let received = testApps.filter { !$0.received.isEmpty }.map { "\($0.name): \($0.received)" }
+        throw TestFailure(description: "\(target.name) should get \(expected), but this arrived: \(received)")
+    }
+}
+
+func expect(_ condition: Bool, _ message: String) throws {
+    guard condition else {
+        throw TestFailure(description: message)
+    }
+}
+
+func wait(_ seconds: TimeInterval) {
+    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+}
+
+func link(_ address: String) -> URL {
+    URL(string: address)!
+}
+
+func page(_ name: String) throws -> URL {
+    let url = folder.appendingPathComponent(name)
+    try Data("<h1>Page</h1>".utf8).write(to: url)
+    return url
+}
+
+let steps: [(String, () throws -> Void)] = [
+    ("while the welcome window is open, web links open in the previous browser", {
+        app.incomingURLCoordinator.prepareForWelcomeWindow()
+        try open([link("https://example.invalid/welcome")], in: studyBrowser)
+    }),
+    ("a link starts the browser", {
+        app.incomingURLCoordinator.prepareForRuntime()
+        try open([link("https://example.invalid/start?q=1#top")], in: workBrowser)
+    }),
+    ("a link reaches the running browser", {
+        try open([link("https://example.invalid/running")], in: workBrowser)
+    }),
+    ("a web page on the disk opens in the browser", {
+        try open([try page("page.html")], in: workBrowser)
+    }),
+    ("a file name may contain any character", {
+        try open([try page("Übung #1 100% & mehr?.html")], in: workBrowser)
+    }),
+    ("many links arrive once and in order", {
+        try open((1...8).map { link("https://example.invalid/\($0)") } + [try page("last.html")], in: workBrowser)
+    }),
+    ("links arrive while other apps start and quit", {
+        let otherApps = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
+            _ = try? Process.run(executable, arguments: ["--quit"])
+        }
+        defer { otherApps.invalidate() }
+        try open((1...60).map { link("https://example.invalid/busy/\($0)") }, in: workBrowser)
+    }),
+    ("an editor link starts the editor of the collection", {
+        try open([link("vscode://file/project/File.swift:10:2")], in: editor)
+    }),
+    ("an editor link changes its scheme for another editor", {
+        try with({ $0.configurations[0].preferredCodeEditor = reference(to: otherEditor) }) {
+            try open(
+                [link("vscode://file/project/File.swift:10:2")],
+                expecting: ["cursor://file/project/File.swift:10:2"],
+                in: otherEditor
+            )
+        }
+    }),
+    ("the end of a sign-in reaches the editor that has started it", {
+        try with({ $0.configurations[0].preferredCodeEditor = reference(to: otherEditor) }) {
+            let signIn = link("vscode://publisher.extension/signed-in?code=3")
+            try open([signIn], expecting: [], in: editor)
+            try answer("Open")
+            try expectArrival(of: [signIn.absoluteString], in: editor)
+        }
+    }),
+    ("a link to an editor extension asks first", {
+        let signIn = link("vscode://publisher.extension/signed-in?code=1")
+        try open([signIn], expecting: [], in: editor)
+        let buttons = app.linkAlertController.alert?.buttons ?? []
+        try expect(buttons.map(\.title) == ["Open", "Cancel", "Copy Link"], "expected a question")
+        try answer("Open")
+        try expectArrival(of: [signIn.absoluteString], in: editor)
+        try expect(!app.linkAlertController.isWaitingForUser, "the question should close")
+    }),
+    ("two questions are asked one after the other", {
+        let links = (1...2).map { link("vscode://publisher.extension/signed-in?code=\($0)") }
+        try open(links + [links[0]], expecting: [], in: editor)
+        try answer("Open")
+        try answer("Cancel")
+        try expectArrival(of: [links[0].absoluteString], in: editor)
+        try expect(!app.linkAlertController.isWaitingForUser, "the link that came twice should be asked about once")
+    }),
+    ("a refused link says why and does not hold up the next one", {
+        let next = link("https://example.invalid/next")
+        try open([link("https:///no-host"), next], expecting: [next.absoluteString], in: workBrowser)
+        let buttons = app.linkAlertController.alert?.buttons ?? []
+        try expect(buttons.map(\.title) == ["OK", "Copy Link"], "expected a message")
+        try answer("OK")
+    }),
+    ("a link follows the visible desktop, not the collection chosen last", {
+        try with({ $0.selectedConfigurationID = $0.configurations[1].id }) {
+            try open([link("https://example.invalid/visible")], in: workBrowser)
+        }
+    }),
+    ("links that arrive together stay together, even if the first one leads to another desktop", {
+        let urls = (1...3).map { link("https://example.invalid/together/\($0)") }
+        testApps.forEach { $0.forget() }
+        app.incomingURLCoordinator.handle(urls)
+        try onOtherDesktop {
+            try expectArrival(of: urls.map(\.absoluteString), in: workBrowser)
+        }
+    }),
+    ("this is also true for links that start the app", {
+        let urls = (1...3).map { link("https://example.invalid/first/\($0)") }
+        testApps.forEach { $0.forget() }
+        let coordinator = IncomingURLCoordinator(app: app)
+        coordinator.handle(urls)
+        coordinator.prepareForRuntime()
+        try onOtherDesktop {
+            try expectArrival(of: urls.map(\.absoluteString), in: workBrowser)
+        }
+    }),
+    ("a browser with a window for each collection gets a link there, not on the desktop that is visible by now", {
+        let urls = (1...2).map { link("https://example.invalid/window/\($0)") }
+        try with({ settings in
+            settings.switcherWindowPerCollectionApps = [
+                SwitcherKnownApp(id: workBrowser.bundleIdentifier, name: workBrowser.name)
+            ]
+        }) {
+            testApps.forEach { $0.forget() }
+            app.incomingURLCoordinator.handle(urls)
+            app.settings.selectedConfigurationID = app.settings.configurations[1].id
+            try onOtherDesktop {
+                try expectArrival(of: urls.map(\.absoluteString), in: workBrowser)
+                try expect(
+                    app.settings.selectedConfigurationID == app.settings.configurations[0].id,
+                    "the app should have gone back to Work"
+                )
+            }
+        }
+    }),
+    ("two installations of the same browser are told apart", {
+        try with({ $0.configurations[0].preferredBrowser = reference(to: secondBrowser) }) {
+            try open([link("https://example.invalid/second/start")], in: secondBrowser)
+            try open([link("https://example.invalid/second/running")], in: secondBrowser)
+        }
+        try open([link("https://example.invalid/first/running")], in: workBrowser)
+    }),
+    ("a browser copy made with Parall gets the link that starts it, and the next ones", {
+        try with({ $0.configurations[0].preferredBrowser = reference(to: browserCopy) }) {
+            try open((1...2).map { link("https://example.invalid/copy/\($0)") }, in: browserCopy)
+            try open([link("https://example.invalid/copy/running"), try page("copy.html")], in: browserCopy)
+        }
+    }),
+    ("an editor copy made with Parall gets the link that starts it", {
+        try with({ $0.configurations[0].preferredCodeEditor = reference(to: editorCopy) }) {
+            try open([link("vscode://file/project/Copy.swift:3")], in: editorCopy)
+        }
+    }),
+    ("a browser that is gone is replaced", {
+        workBrowser.remove()
+        wait(0.5)
+        try open([link("https://example.invalid/replaced")], in: studyBrowser)
+    })
+]
+
+var failed = 0
+do {
+    defer { testApps.forEach { $0.remove() } }
+    try setUp()
+    for (name, step) in steps {
+        DesktopCollectionsDebugLog.shared.clear()
+        do {
+            try step()
+            print("PASS \(name)")
+        } catch {
+            failed += 1
+            print("FAIL \(name)\n  \(error)\n\n\(DesktopCollectionsDebugLog.shared.read())")
+        }
+    }
+} catch {
+    failed += 1
+    print("FAIL set up: \(error)")
+}
+print("DesktopCollectionsLinkTests: \(max(0, steps.count - failed)) of \(steps.count) passed")
+exit(failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE)

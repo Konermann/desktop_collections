@@ -15,7 +15,7 @@ final class ApplicationLinkRoutingController {
         self.deliveryService = deliveryService
     }
 
-    func handle(_ url: URL, completion: @escaping () -> Void) {
+    func handle(_ url: URL, in configuration: DesktopConfiguration?, completion: @escaping () -> Void) {
         do {
             let request = try IncomingLinkPolicy.parseDesktopCollectionsLink(url)
             let targets = app.settings.appLinkTargets ?? []
@@ -28,7 +28,7 @@ final class ApplicationLinkRoutingController {
                   let resolution = resolver.resolve(target.application) else {
                 throw IncomingLinkError.unknownRoute
             }
-            let configuration = try targetConfiguration(for: request)
+            let configuration = try targetConfiguration(for: request, clickedIn: configuration)
             try IncomingLinkPolicy.validateGenericPayload(
                 request.payloadURL,
                 declaredSchemes: resolver.declaredURLSchemes(for: resolution),
@@ -43,39 +43,35 @@ final class ApplicationLinkRoutingController {
                 request.payloadURL.map { [$0] } ?? [],
                 to: resolution,
                 in: configuration
-            ) { [weak self] succeeded in
-                if succeeded {
+            ) { [weak self] result in
+                if result.succeeded {
                     self?.app.setStatus(
                         "Opened \(resolution.reference.name) for \(configuration.name)."
                     )
                 } else {
-                    self?.app.setStatus(
-                        "Could not open \(resolution.reference.name) for \(configuration.name).",
-                        isError: true
+                    self?.app.linkAlertController.report(
+                        url,
+                        "\(resolution.reference.name) did not open it. \(result.problem)"
                     )
                 }
                 completion()
             }
         } catch {
-            reject(error)
+            app.linkAlertController.report(url, error)
             completion()
         }
     }
 
     private func targetConfiguration(
-        for request: DesktopCollectionsLinkRequest
+        for request: DesktopCollectionsLinkRequest,
+        clickedIn current: DesktopConfiguration?
     ) throws -> DesktopConfiguration {
-        let targetID = request.collectionID ?? app.settings.selectedConfigurationID
-        guard let targetID,
-              let configuration = app.settings.configurations.first(where: { $0.id == targetID }) else {
+        let configuration = request.collectionID.map { id in
+            app.settings.configurations.first { $0.id == id }
+        } ?? current
+        guard let configuration else {
             throw IncomingLinkError.unknownCollection
         }
         return configuration
-    }
-
-    private func reject(_ error: Error) {
-        let reason = (error as? LocalizedError)?.errorDescription ?? "The link is invalid."
-        desktopCollectionsDebugLog("rejected application link reason=\(reason)", category: "Links")
-        app.setStatus("Rejected application link: \(reason)", isError: true)
     }
 }

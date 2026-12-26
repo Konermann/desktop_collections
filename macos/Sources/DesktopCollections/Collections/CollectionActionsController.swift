@@ -8,61 +8,56 @@ final class CollectionActionsController: NSObject {
         self.app = app
     }
 
-    @objc func addConfiguration(_ sender: Any?) {
+    /// Adds a collection without switching to it.
+    /// - Parameter index: The collection whose desktops the new one shares if there are no others left.
+    func addCollection(like index: Int?) -> UUID {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
-
-        _ = app.settingsService.addConfiguration(
+        let added = app.settingsService.addConfiguration(
             displays: assignmentDisplays,
-            selectedConfiguration: app.collectionsController.selectedConfiguration
+            template: index.map { app.settings.configurations[$0] }
         )
-        if app.settings.automaticallyManageSpacesForCollections == true {
-            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
-        }
-        app.saveSettings()
-        app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
+        didChangeCollections()
         app.collectionSpaceReconciler.reconcileAfterCollectionChange()
+        return added.id
     }
 
-    @objc func removeConfiguration(_ sender: Any?) {
+    func removeCollection(_ id: UUID) {
         app.collectionsController.commitEditing()
-        guard let index = app.collectionsController.selectedConfigurationIndex else {
-            app.setStatus("Select a collection first.", isError: true)
+        guard let index = app.settings.configurations.firstIndex(where: { $0.id == id }) else {
             return
         }
-
+        let name = app.settings.configurations[index].name
         do {
             try app.settingsService.removeConfiguration(at: index)
-        } catch SettingsMutationError.cannotRemoveLastCollection {
-            app.setStatus("Keep at least one collection.")
-            return
         } catch {
-            app.setStatus("Select a collection first.", isError: true)
+            app.setStatus("Keep at least one collection.", isError: true)
             return
         }
-
-        if app.settings.automaticallyManageSpacesForCollections == true {
-            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
-        }
-        app.saveSettings()
-        app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
+        didChangeCollections()
+        app.logChange("Removed \(name).")
         app.collectionSpaceReconciler.reconcileAfterCollectionChange(preferredRemovalIndex: index)
     }
 
-    @objc func refreshDisplays(_ sender: Any?) {
+    private func didChangeCollections() {
+        if app.settings.automaticallyManageSpacesForCollections == true {
+            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
+        }
+        app.saveSettings()
+        app.refreshDesktopSpaceCache()
+        app.settingsWindowCoordinator.refreshSelectedPage()
+    }
+
+    func refreshDisplays() {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.collectionsController.reloadDisplays()
         app.settingsService.addMissingDisplayAssignments(displays: assignmentDisplays)
         app.saveSettings()
         app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
+        app.settingsWindowCoordinator.refreshSelectedPage()
         app.setStatus("Displays refreshed.")
     }
 
-    @objc func resetCollectionDesktopNumbers(_ sender: Any?) {
+    func resetCollectionDesktopNumbers() {
         app.collectionsController.commitEditing()
         app.collectionsController.reloadDisplays()
 
@@ -70,39 +65,16 @@ final class CollectionActionsController: NSObject {
 
         app.saveSettings()
         app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
+        app.settingsWindowCoordinator.refreshSelectedPage()
         app.setStatus("Reset desktop numbers for \(collectionCount) collections.")
     }
 
-    @objc func equalizeCollectionSpaces(_ sender: Any?) {
+    func equalizeCollectionSpaces() {
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.saveSettings()
         app.collectionsController.reloadDisplays(refreshSpaceCache: false)
-        app.collectionsController.refreshAll()
+        app.settingsWindowCoordinator.refreshSelectedPage()
         app.collectionSpaceReconciler.equalizeCurrentDisplayLayout()
-    }
-
-    @objc func saveConfiguration(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
-        app.saveSettings()
-        app.collectionsController.reloadCollectionTable()
-        app.setStatus("Saved.")
-    }
-
-    @objc func applyConfiguration(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
-        app.saveSettings()
-        app.collectionsController.reloadCollectionTable()
-
-        guard let configuration = app.collectionsController.selectedConfiguration else {
-            app.setStatus("Select a collection first.", isError: true)
-            return
-        }
-
-        apply(configuration: configuration)
     }
 
     func restoreCurrentCollection() {
@@ -114,7 +86,6 @@ final class CollectionActionsController: NSObject {
         }
 
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.saveSettings()
 
         guard let configuration = app.collectionsController.selectedConfiguration else {
@@ -172,7 +143,6 @@ final class CollectionActionsController: NSObject {
         }
 
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         guard !app.settings.configurations.isEmpty else {
             app.setStatus("Create a collection first.", isError: true)
             return
@@ -186,13 +156,14 @@ final class CollectionActionsController: NSObject {
             return
         }
         app.saveSettings()
-        app.collectionsController.refreshAll()
+        app.settingsWindowCoordinator.refreshIfVisible()
 
         app.isCyclingCollection = true
         defer {
             app.isCyclingCollection = false
         }
 
+        app.switcherCoordinator.transitionController.cancel()
         apply(configuration: configuration)
     }
 
@@ -202,6 +173,14 @@ final class CollectionActionsController: NSObject {
                 configuration: configuration,
                 displays: app.displays
             )
+            let unreachable = SpaceSwitcher.unreachableDesktops(configuration: configuration, displays: app.displays)
+            guard unreachable.isEmpty else {
+                app.setStatus(
+                    "Applied \(configuration.name) except for desktop \(unreachable.map(String.init).joined(separator: ", ")). macOS has shortcuts for desktops 1 to 20 only.",
+                    isError: true
+                )
+                return
+            }
             app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")
         } catch {
             app.setStatus(error.localizedDescription, isError: true)

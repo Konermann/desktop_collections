@@ -169,6 +169,23 @@ final class SwitcherOverlayView: NSView {
     }
 }
 
+/// Evens out whatever shines through the panel, so labels stay readable over bright windows.
+final class SwitcherBackdropTintView: NSView {
+    static let tintColor = NSColor(name: "switcherBackdropTint") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+            NSColor(white: 0.08, alpha: 0.5) :
+            NSColor(white: 1, alpha: 0.5)
+    }
+
+    override var wantsUpdateLayer: Bool {
+        true
+    }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Self.tintColor.cgColor
+    }
+}
+
 final class SwitcherLabelField: NSTextField {
     var onClick: (() -> Void)?
 
@@ -198,7 +215,20 @@ final class SwitcherLabelField: NSTextField {
     }
 }
 
+/// Holds the row titles above everything else without taking clicks from the tiles.
 final class SwitcherPassThroughOverlayView: NSView {
+    override var isFlipped: Bool {
+        true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
+/// Lines between a Quick Access app and its window in the selected collection. The view sits below
+/// the rows, so a line never covers an icon or a label.
+final class SwitcherConnectionView: NSView {
     struct Connection {
         var source: NSView
         var destination: NSView
@@ -210,6 +240,22 @@ final class SwitcherPassThroughOverlayView: NSView {
                 needsDisplay = true
             }
         }
+    }
+
+    /// Drawing into a bitmap as large as the panel would take longer than everything else in it.
+    private let lineLayer = CAShapeLayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        lineLayer.fillColor = nil
+        lineLayer.lineWidth = 2.5
+        lineLayer.lineCap = .round
+        layer?.addSublayer(lineLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
     }
 
     override var isFlipped: Bool {
@@ -227,13 +273,12 @@ final class SwitcherPassThroughOverlayView: NSView {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard !connections.isEmpty else {
-            return
-        }
+    override var wantsUpdateLayer: Bool {
+        true
+    }
 
-        SwitcherIconView.everywhereOpenWindowColor.withAlphaComponent(0.72).setStroke()
+    override func updateLayer() {
+        let path = CGMutablePath()
         for connection in connections {
             guard connection.source.window === window,
                   connection.destination.window === window else {
@@ -244,23 +289,25 @@ final class SwitcherPassThroughOverlayView: NSView {
             let destinationRect = convert(connection.destination.bounds, from: connection.destination)
             let endpoints = closestVerticalEndpoints(sourceRect, destinationRect)
             let verticalDistance = endpoints.destination.y - endpoints.source.y
-            let path = NSBezierPath()
             path.move(to: endpoints.source)
-            path.curve(
+            path.addCurve(
                 to: endpoints.destination,
-                controlPoint1: NSPoint(
+                control1: NSPoint(
                     x: endpoints.source.x,
                     y: endpoints.source.y + verticalDistance * 0.42
                 ),
-                controlPoint2: NSPoint(
+                control2: NSPoint(
                     x: endpoints.destination.x,
                     y: endpoints.destination.y - verticalDistance * 0.42
                 )
             )
-            path.lineWidth = 2.5
-            path.lineCapStyle = .round
-            path.stroke()
         }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        lineLayer.frame = bounds
+        lineLayer.path = path
+        lineLayer.strokeColor = SwitcherIconView.everywhereOpenWindowColor.withAlphaComponent(0.6).cgColor
+        CATransaction.commit()
     }
 
     private func closestVerticalEndpoints(

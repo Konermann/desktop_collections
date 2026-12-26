@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report broken behavior, crashes, or regressions
+description: Something does not work
 title: "[Bug]: "
 labels:
   - bug
@@ -8,34 +8,32 @@ body:
     id: platforms
     attributes:
       label: Platform / Area
-      description: Select every affected platform or desktop environment (labels are applied automatically).
+      description: Choose all that apply.
       options:
-        - label: "macos — macOS (Swift / AppKit / native Spaces)"
-        - label: "linux — Linux (C++/Qt companion or Rust/GPUI)"
-        - label: "kde — KDE Plasma / KWin / Wayland"
+        - label: "macos: Mac app"
+        - label: "linux: Linux app"
+        - label: "kde: KDE Plasma, KWin or Wayland"
 
   - type: input
     id: version
     attributes:
-      label: Version & Environment
-      description: App version and OS / desktop version (for example macOS 15.x or Fedora 45 / KDE Plasma 6.x).
-      placeholder: "e.g. macOS 0.1.0 on macOS 15.x / Linux 0.1.0 on Fedora 45 KDE Plasma 6.x"
+      label: Which version?
+      description: The version of the app and of your system.
+      placeholder: "0.2.0 on macOS 26, or 0.2.0 on Fedora 45 with Plasma 6.8"
     validations:
       required: true
 
   - type: textarea
     id: summary
     attributes:
-      label: What Happened vs. Expected Behavior
-      description: Describe what actually happened and what you expected instead.
+      label: What happened, and what did you expect?
     validations:
       required: true
 
   - type: textarea
     id: reproduction
     attributes:
-      label: Steps to Reproduce
-      description: Minimal conditions and steps to trigger the issue.
+      label: How can it be seen again?
       placeholder: |
         1. ...
         2. ...
@@ -46,8 +44,8 @@ body:
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics / Logs
-      description: Optional relevant log excerpts (please redact personal paths, tokens, or private URLs).
+      label: Log
+      description: Optional. The log can contain names of apps and collections, so remove what you do not want to share. The guides tell where to find it.
       render: text
     validations:
       required: false

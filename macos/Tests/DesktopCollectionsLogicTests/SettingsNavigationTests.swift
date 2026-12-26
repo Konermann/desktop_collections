@@ -4,15 +4,17 @@ func testSettingsNavigationGroupsCoverEveryTabOnce() throws {
     let groupedTabs = SettingsTabGroup.allCases.flatMap(\.tabs)
 
     try expect(
-        groupedTabs == [.collections, .appSwitcher, .statistics, .settings, .shortcuts, .links, .spaces],
-        "settings navigation should keep workspace, preferences, and advanced tools in a stable order"
+        groupedTabs == SettingsTab.allCases,
+        "the settings should show the most important pages first"
     )
     try expect(
-        Set(groupedTabs) == Set(SettingsTab.allCases) && groupedTabs.count == SettingsTab.allCases.count,
-        "settings navigation groups should contain every tab exactly once"
+        groupedTabs == [.collections, .appSwitcher, .shortcuts, .links, .settings, .statistics, .spaces],
+        "activity and diagnostics should come after the pages that people need every day"
     )
-    try expect(SettingsTab.settings.title == "General", "the generic Settings tab should be named General")
-    try expect(SettingsTab.spaces.title == "Space Diagnostics", "Spaces API tools should be presented as diagnostics")
+    try expect(
+        groupedTabs.map(\.title) == ["Collections", "Switcher", "Shortcuts", "Links", "General", "Activity", "Diagnostics"],
+        "both apps should use the same names"
+    )
     try expect(
         SettingsTab.allCases.allSatisfy { !$0.helpText.isEmpty && $0.helpText != $0.title },
         "every settings category should provide descriptive hover help"

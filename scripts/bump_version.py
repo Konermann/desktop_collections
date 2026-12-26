@@ -42,7 +42,7 @@ def bump_macos(new_version: str) -> None:
 
 def bump_linux(new_version: str) -> None:
     (ROOT / "linux/VERSION").write_text(f"{new_version}\n", encoding="utf-8")
-    cargo_path = ROOT / "linux/gpui/Cargo.toml"
+    cargo_path = ROOT / "linux/Cargo.toml"
     cargo_text = cargo_path.read_text(encoding="utf-8")
     updated_cargo, count = re.subn(
         r'(?ms)(^\[package\]\s.*?^version\s*=\s*")([^"]+)(")',
@@ -54,17 +54,17 @@ def bump_linux(new_version: str) -> None:
         raise ValueError(f"Could not update [package] version in {cargo_path}")
     cargo_path.write_text(updated_cargo, encoding="utf-8")
 
-    lock_path = ROOT / "linux/gpui/Cargo.lock"
+    lock_path = ROOT / "linux/Cargo.lock"
     if lock_path.is_file():
         lock_text = lock_path.read_text(encoding="utf-8")
         updated_lock, lock_count = re.subn(
-            r'(?ms)(^\[\[package\]\]\s+name = "desktop-collections-gpui"\s+version = ")([^"]+)(")',
+            r'(?ms)(^\[\[package\]\]\s+name = "desktop-collections"\s+version = ")([^"]+)(")',
             rf"\g<1>{new_version}\g<3>",
             lock_text,
             count=1,
         )
         if lock_count != 1:
-            raise ValueError(f"Could not update desktop-collections-gpui version in {lock_path}")
+            raise ValueError(f"Could not update desktop-collections version in {lock_path}")
         lock_path.write_text(updated_lock, encoding="utf-8")
     update_changelog("linux", new_version)
 

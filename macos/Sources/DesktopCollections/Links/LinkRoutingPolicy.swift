@@ -4,6 +4,13 @@ struct LinkRoutingControlState: Equatable {
     var isActive: Bool
     var canChange: Bool
     var statusText: String
+
+    /// - Parameters:
+    ///   - otherApps: The names of the apps that get these links instead of this app.
+    ///   - isPartial: Whether this app gets some of them.
+    static func statusText(otherApps: [String], isPartial: Bool) -> String {
+        otherApps.isEmpty ? "" : "\(isPartial ? "Some" : "They") open in \(otherApps.listed) at the moment."
+    }
 }
 
 struct URLHandlerChangeState: Equatable {
@@ -52,23 +59,6 @@ struct LinkBrowserCandidate: Equatable {
 }
 
 enum LinkRoutingPolicy {
-    enum OpenStrategy: Equatable {
-        case runningProcess
-        case launchApplication
-    }
-
-    static func openStrategy(hasRunningApplication: Bool) -> OpenStrategy {
-        hasRunningApplication ? .runningProcess : .launchApplication
-    }
-
-    static func nextDefaultHandlerScheme(
-        in schemes: [String],
-        targetBundleIdentifier: String,
-        currentBundleIdentifiers: [String: String]
-    ) -> String? {
-        schemes.first { currentBundleIdentifiers[$0] != targetBundleIdentifier }
-    }
-
     static func preferredCandidate(
         from candidates: [LinkBrowserCandidate],
         preferredFamily: String?,

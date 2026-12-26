@@ -4,9 +4,15 @@ import Foundation
 final class SessionLifecycleController {
     private static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
     private static let screenUnlockedNotification = Notification.Name("com.apple.screenIsUnlocked")
+    private static let accessibilityChangedNotification = Notification.Name("com.apple.accessibility.api")
 
     private unowned let app: AppCoordinator
-    private(set) var isSessionLocked = false
+    private var isScreenLocked = false
+    private var isAsleep = false
+    /// Waking up shows the lock screen first, so both have to end before anything runs again.
+    var isSessionLocked: Bool {
+        isScreenLocked || isAsleep
+    }
     private var distributedObservers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
 
@@ -26,6 +32,7 @@ final class SessionLifecycleController {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                self?.isScreenLocked = true
                 self?.handleSessionLocked(reason: "screen locked")
             }
         )
@@ -35,7 +42,21 @@ final class SessionLifecycleController {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                self?.isScreenLocked = false
                 self?.handleSessionUnlocked(reason: "screen unlocked")
+            }
+        )
+
+        distributedObservers.append(
+            distributed.addObserver(
+                forName: Self.accessibilityChangedNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                // The new permission takes effect shortly after the notification.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    self?.app.hotKeyCoordinator.installCollectionShortcuts()
+                }
             }
         )
 
@@ -46,6 +67,7 @@ final class SessionLifecycleController {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                self?.isAsleep = true
                 self?.handleSessionLocked(reason: "system sleep")
             }
         )
@@ -55,6 +77,7 @@ final class SessionLifecycleController {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                self?.isAsleep = false
                 self?.handleSessionUnlocked(reason: "system wake")
             }
         )
@@ -99,22 +122,40 @@ final class SessionLifecycleController {
             workspace.removeObserver(observer)
         }
         workspaceObservers.removeAll()
-        isSessionLocked = false
+        isScreenLocked = false
+        isAsleep = false
+    }
+
+    /// If a notification gets lost, links would wait forever. So each link asks macOS again.
+    func confirmSessionIsLocked() -> Bool {
+        guard isSessionLocked, !Self.isScreenLockedNow() else {
+            return isSessionLocked
+        }
+        isScreenLocked = false
+        isAsleep = false
+        handleSessionUnlocked(reason: "a missed unlock")
+        return false
+    }
+
+    private static func isScreenLockedNow() -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
 
     private func handleSessionLocked(reason: String) {
-        isSessionLocked = true
         app.switcherCoordinator.transitionController.cancel()
         if app.switcherCoordinator.renderer.panel?.isVisible == true {
-            app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+            app.switcherCoordinator.activationController.hideWindowSwitcher(restoreCollection: false)
         }
         app.switcherCoordinator.placementSnapshotController.pauseForSystemState()
         desktopCollectionsDebugLog("paused runtime for \(reason)", category: "Lifecycle")
     }
 
     private func handleSessionUnlocked(reason: String) {
-        isSessionLocked = false
-        app.spaceService.observeCurrentSpaces()
+        guard !isSessionLocked else {
+            return
+        }
+        app.updateDesktopSpaceMap()
         app.switcherCoordinator.placementSnapshotController.resumeFromSystemState()
         app.incomingURLCoordinator.resumePendingAfterUnlock()
         desktopCollectionsDebugLog("resumed runtime after \(reason)", category: "Lifecycle")
@@ -129,7 +170,7 @@ final class SessionLifecycleController {
     }
 
     private func handleActiveSpaceChanged() {
-        app.spaceService.observeCurrentSpaces()
+        app.updateDesktopSpaceMap()
         guard !isSessionLocked, app.isConsentedRuntimeActive else {
             return
         }

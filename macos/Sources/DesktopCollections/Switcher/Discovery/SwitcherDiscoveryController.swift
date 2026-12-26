@@ -12,6 +12,7 @@ final class SwitcherDiscoveryController {
     }
 
     private unowned let app: AppCoordinator
+    let regularApplications = RegularApplicationList()
 
     init(app: AppCoordinator) {
         self.app = app
@@ -136,16 +137,18 @@ final class SwitcherDiscoveryController {
         )
     }
 
-    func baseRunningSwitcherApplications() -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter { application in
-            application.activationPolicy == .regular &&
-                !application.isTerminated &&
-                application.processIdentifier != ProcessInfo.processInfo.processIdentifier
+    /// For links, which can arrive while the app they belong to is still starting.
+    func findRunningApplication(
+        _ search: ([SwitcherRunningAppRecord]) -> NSRunningApplication?
+    ) -> NSRunningApplication? {
+        if let application = search(switcherRunningAppRecords(includeBlocked: true)) {
+            return application
         }
+        return regularApplications.refresh() ? search(switcherRunningAppRecords(includeBlocked: true)) : nil
     }
 
     func switcherRunningAppRecords(includeBlocked: Bool = false) -> [SwitcherRunningAppRecord] {
-        let records = makeSwitcherRunningAppRecords(from: baseRunningSwitcherApplications())
+        let records = makeSwitcherRunningAppRecords(from: regularApplications.current())
         guard !includeBlocked else {
             return records
         }

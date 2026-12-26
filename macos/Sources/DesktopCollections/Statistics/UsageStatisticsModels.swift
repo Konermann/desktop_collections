@@ -94,6 +94,7 @@ struct UsageStatisticsAppItem: Equatable {
 }
 
 struct UsageStatisticsDayItem: Equatable {
+    /// Midnight in UTC of the local calendar day, so it has to be shown with a UTC formatter.
     let date: Date
     let activationCount: Int
 }
@@ -193,7 +194,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
             }
         }
 
-        let dayKey = Self.utcDayKey(for: safeDate)
+        let dayKey = Self.localDayKey(for: safeDate)
         dailyActivationCounts[dayKey] = min(
             (dailyActivationCounts[dayKey] ?? 0) + 1,
             Self.maximumActivationCount
@@ -220,7 +221,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
             .prefix(SwitcherUsageSizingPolicy.maximumTrackedApps)
             .map { ($0.key, $0.value) })
 
-        let currentDay = Self.utcDayNumber(for: safeNow)
+        let currentDay = Self.localDayNumber(for: safeNow)
         dailyActivationCounts = dailyActivationCounts.filter { key, value in
             guard let day = Int(key) else {
                 return false
@@ -259,7 +260,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
             )
         }
         let dayCount = min(max(recentDayCount, 0), Self.maximumDailyBuckets)
-        let currentDay = Self.utcDayNumber(for: now)
+        let currentDay = Self.localDayNumber(for: now)
         let days = (0..<dayCount).reversed().map { offset in
             let day = currentDay - offset
             return UsageStatisticsDayItem(
@@ -289,12 +290,13 @@ struct UsageStatisticsArchive: Codable, Equatable {
         return lhs.key < rhs.key
     }
 
-    private static func utcDayNumber(for date: Date) -> Int {
-        Int(floor(date.timeIntervalSince1970 / 86_400))
+    private static func localDayNumber(for date: Date) -> Int {
+        let localTime = date.timeIntervalSince1970 + TimeInterval(TimeZone.current.secondsFromGMT(for: date))
+        return Int(floor(localTime / 86_400))
     }
 
-    private static func utcDayKey(for date: Date) -> String {
-        String(utcDayNumber(for: date))
+    private static func localDayKey(for date: Date) -> String {
+        String(localDayNumber(for: date))
     }
 
     private static func validDate(_ date: Date, now: Date) -> Date {

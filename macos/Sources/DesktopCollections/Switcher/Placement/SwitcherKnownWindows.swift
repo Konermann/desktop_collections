@@ -49,7 +49,7 @@ enum SwitcherWindowInfoIndex {
     }
 }
 
-struct SwitcherKnownWindows {
+struct SwitcherKnownWindows: Equatable {
     var ids: Set<WindowID>
     var spaceIDs: Set<SpaceID>
     var spaceIDsByWindowID: [WindowID: Set<SpaceID>]

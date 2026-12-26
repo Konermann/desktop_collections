@@ -61,8 +61,8 @@ final class ApplicationWindowCommandService {
             appName: appName
         )
         let axApp = AXUIElementCreateApplication(application.processIdentifier)
-        guard let menuBar = elementAttribute(kAXMenuBarAttribute, from: axApp),
-              let topLevelItems = children(of: menuBar),
+        guard let menuBar = axApp.element(kAXMenuBarAttribute),
+              let topLevelItems = menuBar.elements(kAXChildrenAttribute),
               !topLevelItems.isEmpty else {
             return false
         }
@@ -70,23 +70,23 @@ final class ApplicationWindowCommandService {
         // Skip index 0 (Apple menu) and search File / early menus first for low latency.
         let orderedTopLevel = prioritizedMenuBarItems(topLevelItems)
         for topItem in orderedTopLevel {
-            guard let submenus = children(of: topItem) else {
+            guard let submenus = topItem.elements(kAXChildrenAttribute) else {
                 continue
             }
             for submenu in submenus {
-                guard let items = children(of: submenu) else {
+                guard let items = submenu.elements(kAXChildrenAttribute) else {
                     continue
                 }
                 if let match = items.first(where: { item in
                     ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-                        title: stringAttribute(kAXTitleAttribute, from: item),
-                        commandChar: stringAttribute(kAXMenuItemCmdCharAttribute, from: item),
-                        commandModifiers: intAttribute(kAXMenuItemCmdModifiersAttribute, from: item),
-                        enabled: booleanAttribute(kAXEnabledAttribute, from: item),
+                        title: item.string(kAXTitleAttribute),
+                        commandChar: item.string(kAXMenuItemCmdCharAttribute),
+                        commandModifiers: item.integer(kAXMenuItemCmdModifiersAttribute),
+                        enabled: item.boolean(kAXEnabledAttribute),
                         expectedShortcut: expectedShortcut
                     )
                 }) {
-                    return AXUIElementPerformAction(match, kAXPressAction as CFString) == .success
+                    return match.perform(kAXPressAction)
                 }
             }
         }
@@ -108,48 +108,5 @@ final class ApplicationWindowCommandService {
             ordered.append(contentsOf: withoutAppleMenu.dropFirst(2))
         }
         return ordered
-    }
-
-    private func elementAttribute(_ attribute: String, from element: AXUIElement) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let value,
-              CFGetTypeID(value) == AXUIElementGetTypeID() else {
-            return nil
-        }
-        return (value as! AXUIElement)
-    }
-
-    private func children(of element: AXUIElement) -> [AXUIElement]? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
-              let children = value as? [AXUIElement] else {
-            return nil
-        }
-        return children
-    }
-
-    private func stringAttribute(_ attribute: String, from element: AXUIElement) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        return value as? String
-    }
-
-    private func intAttribute(_ attribute: String, from element: AXUIElement) -> Int? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        return (value as? NSNumber)?.intValue
-    }
-
-    private func booleanAttribute(_ attribute: String, from element: AXUIElement) -> Bool? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
-            return nil
-        }
-        return (value as? NSNumber)?.boolValue
     }
 }

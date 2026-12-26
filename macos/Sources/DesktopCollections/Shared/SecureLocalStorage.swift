@@ -22,31 +22,23 @@ enum SecureLocalStorage {
         try hardenFile(at: url)
     }
 
-    static func append(_ data: Data, to url: URL, maximumBytes: UInt64) throws {
-        try prepareDirectory(url.deletingLastPathComponent())
+    /// Where the copy of a damaged file goes: "settings.json" becomes "settings.invalid.json".
+    static func damagedCopyURL(of url: URL) -> URL {
+        url.deletingPathExtension().appendingPathExtension("invalid").appendingPathExtension(url.pathExtension)
+    }
 
-        let fileManager = FileManager.default
-        let byteLimit = Int(min(maximumBytes, UInt64(Int.max)))
-        guard byteLimit > 0 else {
-            try write(Data(), to: url)
-            return
-        }
-        let retainedData = data.count > byteLimit ? Data(data.suffix(byteLimit)) : data
-        let existingSize = try fileSize(at: url)
-        if existingSize + UInt64(retainedData.count) > maximumBytes {
-            let marker = Data("[Earlier log entries were discarded to limit file size.]\n".utf8)
-            let markerLimit = max(0, byteLimit - retainedData.count)
-            try write(Data(marker.prefix(markerLimit)), to: url)
-        }
+    /// Keeps a damaged file for repair before new data replaces it.
+    static func copyDamagedFile(at url: URL) throws {
+        let copyURL = damagedCopyURL(of: url)
+        try removeDamagedCopy(of: url)
+        try FileManager.default.copyItem(at: url, to: copyURL)
+        try hardenFile(at: copyURL)
+    }
 
-        if fileManager.fileExists(atPath: url.path) {
-            let handle = try FileHandle(forWritingTo: url)
-            defer { try? handle.close() }
-            try handle.seekToEnd()
-            try handle.write(contentsOf: retainedData)
-            try hardenFile(at: url)
-        } else {
-            try write(retainedData, to: url)
+    static func removeDamagedCopy(of url: URL) throws {
+        let copyURL = damagedCopyURL(of: url)
+        if FileManager.default.fileExists(atPath: copyURL.path) {
+            try FileManager.default.removeItem(at: copyURL)
         }
     }
 
@@ -58,13 +50,5 @@ enum SecureLocalStorage {
             [.posixPermissions: filePermissions],
             ofItemAtPath: url.path
         )
-    }
-
-    private static func fileSize(at url: URL) throws -> UInt64 {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return 0
-        }
-        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-        return (attributes[.size] as? NSNumber)?.uint64Value ?? 0
     }
 }

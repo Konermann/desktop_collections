@@ -13,13 +13,21 @@ final class SpaceService {
         displays = NSScreen.screens.enumerated().map { index, screen in
             let fallbackName = "Display \(index + 1)"
             let name = screen.localizedName.isEmpty ? fallbackName : screen.localizedName
-            return DisplayInfo(id: Self.displayID(for: screen, fallbackIndex: index), name: name, frame: screen.frame)
+            return DisplayInfo(
+                id: Self.displayID(for: screen, fallbackIndex: index),
+                name: name,
+                frame: screen.frame,
+                isBuiltIn: Self.screenCGDisplayID(screen).map { CGDisplayIsBuiltin($0) != 0 } ?? false
+            )
         }
     }
 
-    func refreshDesktopSpaceCache(settings _: AppSettings) throws {
+    /// Returns whether the desktops changed. macOS reorders them in Mission Control and, unless
+    /// "Automatically rearrange Spaces" is off, on its own.
+    @discardableResult
+    func refreshDesktopSpaceMap() throws -> Bool {
         guard !displays.isEmpty else {
-            return
+            return false
         }
 
         let managedDisplays = try spacesAPI.managedDisplaySpaces()
@@ -54,17 +62,36 @@ final class SpaceService {
             spaceID: { $0.id },
             isUserSpace: { $0.kind == .user }
         )
-        (desktopSpaceIDByDisplayID, managedDisplayIDByDisplayID) = (
-            cache.desktopSpaceIDByDisplayID,
-            cache.managedDisplayIDByDisplayID
-        )
+        guard desktopSpaceIDByDisplayID != cache.desktopSpaceIDByDisplayID ||
+                managedDisplayIDByDisplayID != cache.managedDisplayIDByDisplayID else {
+            return false
+        }
+        desktopSpaceIDByDisplayID = cache.desktopSpaceIDByDisplayID
+        managedDisplayIDByDisplayID = cache.managedDisplayIDByDisplayID
+        return true
     }
 
-    func observeCurrentSpaces() {
-        guard let managedDisplays = try? spacesAPI.managedDisplaySpaces() else {
-            return
+    /// The number of the desktop on each display. A full-screen app counts as the desktop it came from.
+    func visibleDesktopNumbers() -> [String: Int] {
+        guard let activeSpaces = try? spacesAPI.activeSpaces() else {
+            return [:]
         }
-        observeManagedDisplays(managedDisplays)
+        return desktopSpaceIDByDisplayID.reduce(into: [:]) { numbers, desktops in
+            guard let managedDisplayID = managedDisplayIDByDisplayID[desktops.key],
+                  let activeSpaceID = activeSpaces[managedDisplayID] else {
+                return
+            }
+            let desktopID = fullscreenSpaceStore.originUserSpace(forFullscreenSpaceID: activeSpaceID) ?? activeSpaceID
+            numbers[desktops.key] = desktops.value.first { $0.value == desktopID }?.key
+        }
+    }
+
+    /// The display with the keyboard focus, which is where the user clicked last.
+    func focusedDisplayID() -> String? {
+        guard spacesAPI.screensHaveSeparateSpaces() else {
+            return displays.first?.id
+        }
+        return NSScreen.main.map { Self.displayID(for: $0, fallbackIndex: 0) }
     }
 
     func observeManagedDisplays(_ managedDisplays: [ManagedDisplaySpaces]) {

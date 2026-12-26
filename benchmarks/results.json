@@ -1,0 +1,81 @@
+{
+  "macos": {
+    "version": "0.2.0",
+    "date": "2026-12-23",
+    "machine": "Apple M4 Pro, macOS 26.6",
+    "setup": "9 collections, 40 apps, 90 windows, 2 displays",
+    "metrics": [
+      {
+        "id": "open",
+        "label": "Open the switcher",
+        "median_ms": 16.2,
+        "p95_ms": 17.91,
+        "runs": 100
+      },
+      {
+        "id": "next_app",
+        "label": "Select the next app",
+        "median_ms": 2.48,
+        "p95_ms": 3.61,
+        "runs": 100
+      },
+      {
+        "id": "next_collection",
+        "label": "Show the next collection",
+        "median_ms": 18.86,
+        "p95_ms": 25.32,
+        "runs": 100
+      },
+      {
+        "id": "search",
+        "label": "Type a search letter",
+        "median_ms": 13.03,
+        "p95_ms": 20.61,
+        "runs": 100
+      }
+    ]
+  },
+  "linux": {
+    "version": "0.2.0",
+    "date": "2026-12-23",
+    "machine": "AMD Ryzen 9 7950X3D, NVIDIA GeForce RTX 3070 Ti, Fedora Linux 45, Plasma 6.8.4",
+    "setup": "9 collections, 40 apps, 90 windows, 2 displays",
+    "metrics": [
+      {
+        "id": "open",
+        "label": "Open the switcher",
+        "median_ms": 3.5,
+        "p95_ms": 3.67,
+        "runs": 75
+      },
+      {
+        "id": "next_app",
+        "label": "Select the next app",
+        "median_ms": 2.27,
+        "p95_ms": 2.45,
+        "runs": 150
+      },
+      {
+        "id": "next_collection",
+        "label": "Show the next collection",
+        "median_ms": 3.43,
+        "p95_ms": 3.65,
+        "runs": 150
+      },
+      {
+        "id": "search",
+        "label": "Type a search letter",
+        "median_ms": 2.9,
+        "p95_ms": 3.31,
+        "runs": 150
+      },
+      {
+        "id": "rebuild",
+        "label": "Update all lists after a window changed",
+        "median_ms": 0.28,
+        "p95_ms": 0.39,
+        "runs": 150
+      }
+    ]
+  }
+}
