@@ -14,7 +14,14 @@ final class SpacesDiagnosticsController: NSObject {
     func makeSpacesTab() -> NSView {
         commandButtons.removeAll()
         let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Space Diagnostics"))
+        stack.addArrangedSubview(sectionTitle("Diagnostics"))
+        addSettingsGroup(
+            title: "Log",
+            description: "Read it before you share it. It can contain the names of apps and collections.",
+            to: stack,
+            content: app.systemController.addLogSettings
+        )
+        stack.addArrangedSubview(sectionTitle("Spaces"))
 
         app.settingsUI.spacesScreenPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         app.settingsUI.spacesScreenPopup.widthAnchor.constraint(equalToConstant: 520).isActive = true

@@ -112,8 +112,8 @@ final class SwitcherIconSizeRangeSlider: NSControl {
 
     private var accessibilityName: String {
         switch purpose {
-        case .usage: "Usage-based app icon size range"
-        case .fitToSpace: "Fit-to-space app icon size range"
+        case .usage: "Icon sizes for rarely and often used apps"
+        case .fitToSpace: "Smallest and largest icon size for the available space"
         }
     }
 
@@ -178,70 +178,46 @@ final class SwitcherIconSizeRangeSlider: NSControl {
     }
 
     private func updateAccessibilityValue() {
-        setAccessibilityValue(String(format: "%.2fx to %.2fx", range.minimum, range.maximum))
+        setAccessibilityValue(range.text)
     }
 }
 
+/// A switch with a range for each of the two ways to change the icon sizes, and a preview.
 final class SwitcherIconSizingSettingsView: NSStackView {
     var onUsageRangeChanged: ((SwitcherIconSizeRange, Bool) -> Void)?
     var onFitToSpaceRangeChanged: ((SwitcherIconSizeRange, Bool) -> Void)?
+    /// Tells the sizes on a display. The view asks again whenever they can have changed.
+    var sizes: ((NSScreen?) -> SwitcherIconSizePreview)? {
+        didSet { refreshPreview() }
+    }
 
-    private let usageSlider: SwitcherIconSizeRangeSlider
-    private let fitToSpaceSlider: SwitcherIconSizeRangeSlider
-    private let previewTitle = copyableLabel("")
-    private let minimumLabel = copyableLabel("")
-    private let maximumLabel = copyableLabel("")
-    private let usageRangeLabel = copyableLabel("")
-    private let fitToSpaceRangeLabel = copyableLabel("")
-    private let minimumIcon = NSImageView()
-    private let maximumIcon = NSImageView()
-    private var minimumWidthConstraint: NSLayoutConstraint!
-    private var minimumHeightConstraint: NSLayoutConstraint!
-    private var maximumWidthConstraint: NSLayoutConstraint!
-    private var maximumHeightConstraint: NSLayoutConstraint!
-    private var usageSection: NSView!
-    private var fitToSpaceSection: NSView!
-    private var previewedPurpose = SwitcherIconSizingPurpose.usage
+    private let preview = SwitcherIconSizePreviewView()
+    private let fitToSpace: Section
+    private let usage: Section
 
-    init(usageRange: SwitcherIconSizeRange, fitToSpaceRange: SwitcherIconSizeRange) {
-        usageSlider = SwitcherIconSizeRangeSlider(purpose: .usage, range: usageRange)
-        fitToSpaceSlider = SwitcherIconSizeRangeSlider(purpose: .fitToSpace, range: fitToSpaceRange)
+    init(
+        fitToSpaceSwitch: NSView,
+        fitToSpaceRange: SwitcherIconSizeRange,
+        usageSwitch: NSView,
+        usageRange: SwitcherIconSizeRange
+    ) {
+        fitToSpace = Section(switchRow: fitToSpaceSwitch, purpose: .fitToSpace, range: fitToSpaceRange)
+        usage = Section(switchRow: usageSwitch, purpose: .usage, range: usageRange)
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
-        spacing = 8
+        spacing = 12
+        // The preview grows with the icons, so it is below the controls that change it.
+        [fitToSpace, usage, preview].forEach(addArrangedSubview)
 
-        previewTitle.font = .systemFont(ofSize: 11, weight: .semibold)
-        previewTitle.textColor = .secondaryLabelColor
-        addArrangedSubview(previewTitle)
-        addArrangedSubview(makePreviews())
-
-        fitToSpaceSection = makeRangeSection(
-            title: "Fit-to-space range",
-            valueLabel: fitToSpaceRangeLabel,
-            slider: fitToSpaceSlider
-        )
-        usageSection = makeRangeSection(
-            title: "Usage-based range",
-            valueLabel: usageRangeLabel,
-            slider: usageSlider
-        )
-        addArrangedSubview(fitToSpaceSection)
-        addArrangedSubview(usageSection)
-
-        fitToSpaceSlider.onValuesChanged = { [weak self] range, isFinal in
-            self?.previewedPurpose = .fitToSpace
-            self?.updateFitToSpaceRange(range)
+        fitToSpace.slider.onValuesChanged = { [weak self] range, isFinal in
             self?.onFitToSpaceRangeChanged?(range, isFinal)
+            self?.setFitToSpaceRange(range)
         }
-        usageSlider.onValuesChanged = { [weak self] range, isFinal in
-            self?.previewedPurpose = .usage
-            self?.updateUsageRange(range)
+        usage.slider.onValuesChanged = { [weak self] range, isFinal in
             self?.onUsageRangeChanged?(range, isFinal)
+            self?.setUsageRange(range)
         }
-        setUsageRange(usageRange)
-        setFitToSpaceRange(fitToSpaceRange)
-        updatePreview(for: usageSlider.range, purpose: .usage)
     }
 
     required init(coder: NSCoder) {
@@ -249,141 +225,82 @@ final class SwitcherIconSizingSettingsView: NSStackView {
     }
 
     func setUsageRange(_ range: SwitcherIconSizeRange) {
-        usageSlider.setRange(range)
-        updateUsageRange(usageSlider.range)
+        usage.show(range)
+        refreshPreview()
     }
 
     func setFitToSpaceRange(_ range: SwitcherIconSizeRange) {
-        fitToSpaceSlider.setRange(range)
-        updateFitToSpaceRange(fitToSpaceSlider.range)
+        fitToSpace.show(range)
+        refreshPreview()
     }
 
     func setUsageControlsEnabled(_ isEnabled: Bool) {
-        usageSlider.isEnabled = isEnabled
-        usageSection.alphaValue = isEnabled ? 1 : 0.50
-        usageSlider.needsDisplay = true
+        usage.setRangeEnabled(isEnabled)
+        refreshPreview()
     }
 
     func setFitToSpaceControlsEnabled(_ isEnabled: Bool) {
-        fitToSpaceSlider.isEnabled = isEnabled
-        fitToSpaceSection.alphaValue = isEnabled ? 1 : 0.50
-        fitToSpaceSlider.needsDisplay = true
+        fitToSpace.setRangeEnabled(isEnabled)
+        refreshPreview()
     }
 
-    private func makePreviews() -> NSView {
-        let baseIconSize = SwitcherLayoutEngine.rowAppearance(isCurrent: true).imageSize
-        let demoIcon = NSApp.applicationIconImage
-            ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-        minimumIcon.image = demoIcon
-        maximumIcon.image = demoIcon
-        let normalIcon = NSImageView(image: demoIcon)
-        [minimumIcon, normalIcon, maximumIcon].forEach {
-            $0.imageScaling = .scaleProportionallyUpOrDown
+    // The size also depends on the display and on the apps of the collection.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        guard let window else {
+            return
         }
-
-        minimumWidthConstraint = minimumIcon.widthAnchor.constraint(equalToConstant: baseIconSize)
-        minimumHeightConstraint = minimumIcon.heightAnchor.constraint(equalToConstant: baseIconSize)
-        maximumWidthConstraint = maximumIcon.widthAnchor.constraint(equalToConstant: baseIconSize)
-        maximumHeightConstraint = maximumIcon.heightAnchor.constraint(equalToConstant: baseIconSize)
-        NSLayoutConstraint.activate([
-            minimumWidthConstraint,
-            minimumHeightConstraint,
-            maximumWidthConstraint,
-            maximumHeightConstraint,
-            normalIcon.widthAnchor.constraint(equalToConstant: baseIconSize),
-            normalIcon.heightAnchor.constraint(equalToConstant: baseIconSize)
-        ])
-
-        let previews = NSStackView(views: [
-            preview(icon: minimumIcon, label: minimumLabel),
-            preview(icon: normalIcon, label: copyableLabel("Normal 1.00x")),
-            preview(icon: maximumIcon, label: maximumLabel)
-        ])
-        previews.orientation = .horizontal
-        previews.alignment = .centerY
-        previews.distribution = .fillEqually
-        previews.widthAnchor.constraint(equalToConstant: 620).isActive = true
-        return previews
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(refreshPreview), name: name, object: window
+            )
+        }
+        refreshPreview()
     }
 
-    private func makeRangeSection(
-        title: String,
-        valueLabel: NSTextField,
-        slider: SwitcherIconSizeRangeSlider
-    ) -> NSView {
-        let stack = intrinsicHeightVerticalStack(spacing: 3)
-        let header = horizontalRow()
-        let titleLabel = copyableLabel(title)
-        titleLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        valueLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        valueLabel.textColor = .secondaryLabelColor
-        header.addArrangedSubview(titleLabel)
-        header.addArrangedSubview(NSView())
-        header.addArrangedSubview(valueLabel)
-        header.widthAnchor.constraint(equalToConstant: 620).isActive = true
-        stack.addArrangedSubview(header)
-        slider.widthAnchor.constraint(equalToConstant: 620).isActive = true
-        slider.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        stack.addArrangedSubview(slider)
-        return stack
-    }
-
-    private func preview(icon: NSImageView, label: NSTextField) -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.spacing = 4
-
-        let iconContainer = NSView()
-        iconContainer.translatesAutoresizingMaskIntoConstraints = false
-        iconContainer.widthAnchor.constraint(equalToConstant: 200).isActive = true
-        iconContainer.heightAnchor.constraint(equalToConstant: 200).isActive = true
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        iconContainer.addSubview(icon)
-        NSLayoutConstraint.activate([
-            icon.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
-            icon.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor)
-        ])
-
-        label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        label.textColor = .secondaryLabelColor
-        label.alignment = .center
-        stack.addArrangedSubview(iconContainer)
-        stack.addArrangedSubview(label)
-        return stack
-    }
-
-    private func updateUsageRange(_ range: SwitcherIconSizeRange) {
-        usageRangeLabel.stringValue = rangeText(range)
-        if previewedPurpose == .usage {
-            updatePreview(for: range, purpose: .usage)
+    @objc private func refreshPreview() {
+        if let sizes {
+            preview.show(sizes(window?.screen))
         }
     }
 
-    private func updateFitToSpaceRange(_ range: SwitcherIconSizeRange) {
-        fitToSpaceRangeLabel.stringValue = rangeText(range)
-        if previewedPurpose == .fitToSpace {
-            updatePreview(for: range, purpose: .fitToSpace)
+    private final class Section: NSStackView {
+        let slider: SwitcherIconSizeRangeSlider
+        private let value = copyableLabel("")
+
+        init(switchRow: NSView, purpose: SwitcherIconSizingPurpose, range: SwitcherIconSizeRange) {
+            slider = SwitcherIconSizeRangeSlider(purpose: purpose, range: range)
+            super.init(frame: .zero)
+            orientation = .vertical
+            alignment = .leading
+            spacing = 2
+            value.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            value.textColor = .secondaryLabelColor
+            let header = horizontalRow()
+            [switchRow, NSView(), value].forEach(header.addArrangedSubview)
+            header.widthAnchor.constraint(equalToConstant: SwitcherIconSizePreviewView.width).isActive = true
+            slider.widthAnchor.constraint(equalToConstant: SwitcherIconSizePreviewView.width).isActive = true
+            slider.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            addArrangedSubview(header)
+            addArrangedSubview(slider)
+            show(range)
         }
-    }
 
-    private func updatePreview(
-        for range: SwitcherIconSizeRange,
-        purpose: SwitcherIconSizingPurpose
-    ) {
-        let baseSize = SwitcherLayoutEngine.rowAppearance(isCurrent: true).imageSize
-        minimumWidthConstraint.constant = baseSize * CGFloat(range.minimum)
-        minimumHeightConstraint.constant = baseSize * CGFloat(range.minimum)
-        maximumWidthConstraint.constant = baseSize * CGFloat(range.maximum)
-        maximumHeightConstraint.constant = baseSize * CGFloat(range.maximum)
-        minimumLabel.stringValue = String(format: "Minimum %.2fx", range.minimum)
-        maximumLabel.stringValue = String(format: "Maximum %.2fx", range.maximum)
-        previewTitle.stringValue = purpose == .usage ?
-            "Previewing usage-based sizing" :
-            "Previewing fit-to-space sizing"
-    }
+        required init(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
 
-    private func rangeText(_ range: SwitcherIconSizeRange) -> String {
-        String(format: "%.2fx - %.2fx", range.minimum, range.maximum)
+        func show(_ range: SwitcherIconSizeRange) {
+            slider.setRange(range)
+            value.stringValue = slider.range.text
+        }
+
+        func setRangeEnabled(_ isEnabled: Bool) {
+            slider.isEnabled = isEnabled
+            slider.alphaValue = isEnabled ? 1 : 0.50
+            value.alphaValue = isEnabled ? 1 : 0.50
+            slider.needsDisplay = true
+        }
     }
 }

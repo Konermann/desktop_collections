@@ -17,7 +17,7 @@ final class CodeLinkSettingsController: NSObject {
     func addCodeSettingsGroup(to rootStack: NSStackView) {
         addSettingsGroup(
             title: "VS Code Links",
-            description: "Route vscode:// links to the VS Code, VSCodium, or Cursor variant selected for the active collection.",
+            description: "Links to files and folders open in VS Code, VSCodium or Cursor, depending on the collection that you are in.",
             to: rootStack,
             content: addControls
         )
@@ -41,9 +41,9 @@ final class CodeLinkSettingsController: NSObject {
         let enabledSwitch = settingsSwitch(target: self, action: #selector(toggleRouting(_:)))
         self.enabledSwitch = enabledSwitch
         stack.addArrangedSubview(switchRow(
-            "Route VS Code Links by Collection",
+            "Open VS Code Links in the Editor of the Collection",
             switchControl: enabledSwitch,
-            toolTip: "Make Desktop Collections the vscode:// handler and select a compatible editor using the active collection."
+            toolTip: "Makes Desktop Collections the app for vscode:// links. It passes each link on to an editor of your collection."
         ))
 
         let statusLabel = copyableLabel("")
@@ -54,19 +54,9 @@ final class CodeLinkSettingsController: NSObject {
         self.statusLabel = statusLabel
         stack.addArrangedSubview(statusLabel)
 
-        let header = horizontalRow()
-        let title = copyableLabel("Collection Editors")
+        let title = copyableLabel("Editor of Each Collection")
         title.font = .systemFont(ofSize: 13, weight: .semibold)
-        header.addArrangedSubview(title)
-        let refreshButton = NSButton(
-            title: "Refresh Editors",
-            target: self,
-            action: #selector(refreshEditors(_:))
-        )
-        refreshButton.bezelStyle = .rounded
-        refreshButton.toolTip = "Rescan installed VS Code, VSCodium, Cursor, and Parall apps."
-        header.addArrangedSubview(refreshButton)
-        stack.addArrangedSubview(header)
+        stack.addArrangedSubview(title)
 
         let overridesStack = intrinsicHeightVerticalStack(spacing: 8)
         collectionOverridesStack = overridesStack
@@ -101,7 +91,7 @@ final class CodeLinkSettingsController: NSObject {
         popup.widthAnchor.constraint(equalToConstant: 360).isActive = true
         popup.target = self
         popup.action = #selector(changeCollectionEditor(_:))
-        popup.toolTip = "Choose an exact compatible editor for \(configuration.name), or use automatic assignment-based routing."
+        popup.toolTip = "Automatic uses an editor of \(configuration.name). Choose one if there are several."
         popup.addItem(withTitle: "Automatic")
         popup.lastItem?.representedObject = Self.automaticEditorKey
 
@@ -167,12 +157,6 @@ final class CodeLinkSettingsController: NSObject {
         } catch {
             app.setStatus("Could not update the collection editor.", isError: true)
         }
-    }
-
-    @objc private func refreshEditors(_ sender: Any?) {
-        app.switcherCoordinator.appIdentityCacheController.clearSwitcherAppIdentityCaches()
-        refreshControls()
-        app.setStatus("VS Code app list refreshed.")
     }
 
     private func popupKey(_ reference: RoutedApplicationReference) -> String {

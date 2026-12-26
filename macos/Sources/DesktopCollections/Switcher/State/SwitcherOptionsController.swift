@@ -49,7 +49,9 @@ final class SwitcherOptionsController: NSObject {
         let isEnabled = app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch?.state != .on
         app.settingsService.setSwitcherApplyCollectionWhileBrowsing(isEnabled)
         app.saveSettings()
-        app.setStatus(isEnabled ? "Switcher Up/Down applies collections immediately." : "Switcher Up/Down only selects collections.")
+        app.setStatus(isEnabled
+            ? "Your desktops change as soon as you go up or down in the switcher."
+            : "Your desktops change when you choose an app.")
     }
 
     @objc func changeEverywhereAppsDisplayMode(_ sender: Any?) {
@@ -65,7 +67,7 @@ final class SwitcherOptionsController: NSObject {
         let isEnabled = app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch?.state == .on
         app.settingsService.setSwitcherReopenRunningAppsWithoutWindows(isEnabled)
         app.saveSettings()
-        app.setStatus(isEnabled ? "Running apps without visible windows will be reopened." : "Running apps without visible windows will only be activated.")
+        app.setStatus(isEnabled ? "Apps without a window open a new one." : "Apps without a window show only their menu bar.")
     }
 
     @objc func toggleAdaptiveAppSizing(_ sender: Any?) {
@@ -76,7 +78,7 @@ final class SwitcherOptionsController: NSObject {
             app.switcherCoordinator.renderingController.renderSwitcherItems()
         }
         refreshAdaptiveAppSizingControl()
-        app.setStatus(isEnabled ? "Adaptive app sizing enabled." : "Adaptive app sizing disabled.")
+        app.setStatus(isEnabled ? "Apps that you use often get larger icons." : "All apps get equally large icons.")
     }
 
     func setUsageIconSizeRange(_ range: SwitcherIconSizeRange, persist: Bool) {
@@ -87,11 +89,7 @@ final class SwitcherOptionsController: NSObject {
         if persist {
             app.saveSettings()
             let normalizedRange = range.normalized(for: .usage)
-            app.setStatus(String(
-                format: "Usage icon sizing set to %.2fx through %.2fx.",
-                normalizedRange.minimum,
-                normalizedRange.maximum
-            ))
+            app.setStatus("Icons get \(normalizedRange.text) of their size, depending on use.")
         }
     }
 
@@ -103,11 +101,7 @@ final class SwitcherOptionsController: NSObject {
         if persist {
             app.saveSettings()
             let normalizedRange = range.normalized(for: .fitToSpace)
-            app.setStatus(String(
-                format: "Fit-to-space icon sizing set to %.2fx through %.2fx.",
-                normalizedRange.minimum,
-                normalizedRange.maximum
-            ))
+            app.setStatus("Icons get \(normalizedRange.text) of their size, depending on the space.")
         }
     }
 
@@ -120,8 +114,8 @@ final class SwitcherOptionsController: NSObject {
         }
         refreshFitIconSizesToAvailableSpaceControl()
         app.setStatus(isEnabled ?
-            "Switcher icons now fit the available space." :
-            "Switcher icons now use their fixed base size.")
+            "Icons fit the available space." :
+            "Icons always have the same size.")
     }
 
     @objc func toggleQuickAccessDuplicateConnections(_ sender: Any?) {
@@ -131,7 +125,7 @@ final class SwitcherOptionsController: NSObject {
         if app.switcherCoordinator.renderer.panel?.isVisible == true {
             app.switcherCoordinator.renderingController.renderSwitcherItems()
         }
-        app.setStatus(isEnabled ? "Quick Access connections enabled." : "Quick Access connections disabled.")
+        app.setStatus(isEnabled ? "Lines connect the same app." : "Lines are off.")
     }
 
     @objc func toggleSearchAllCollections(_ sender: Any?) {
@@ -144,8 +138,8 @@ final class SwitcherOptionsController: NSObject {
             app.switcherCoordinator.renderingController.showSwitcherPanel()
         }
         app.setStatus(isEnabled ?
-            "Switcher search now includes every collection." :
-            "Switcher search now stays in the selected collection and Quick Access.")
+            "Typing finds the apps of all collections." :
+            "Typing finds only apps of this collection and Quick Access.")
     }
 
     func refreshCollectionBrowsingControl() {
@@ -226,21 +220,16 @@ final class SwitcherOptionsController: NSObject {
     }
 
     func addGeneralSettings(to stack: NSStackView) {
-        addPreferenceSection("Navigation & Selection", to: stack)
         addSearchScopeSetting(to: stack)
         addCollectionBrowsingSetting(to: stack)
+        addReopenSetting(to: stack)
 
-        addPreferenceSection("Icon Sizing", to: stack)
-        addFitIconSizesSetting(to: stack)
-        addAdaptiveSizingSetting(to: stack)
-        addUsageIconSizeRangeSetting(to: stack)
+        addPreferenceSection("Icon Size", to: stack)
+        addIconSizeSettings(to: stack)
 
         addPreferenceSection("Quick Access", to: stack)
         addQuickAccessModeSetting(to: stack)
         addQuickAccessConnectionSetting(to: stack)
-
-        addPreferenceSection("App Launching", to: stack)
-        addReopenSetting(to: stack)
     }
 
     private func addPreferenceSection(_ title: String, to stack: NSStackView) {
@@ -272,7 +261,7 @@ final class SwitcherOptionsController: NSObject {
         stack.addArrangedSubview(switchRow(
             "Search All Collections",
             switchControl: app.settingsUI.appSwitcher.searchAllCollectionsSwitch,
-            toolTip: "On by default. Search every collection while typing in Option+Tab. Current-collection and Quick Access matches remain preferred."
+            toolTip: "On by default. Typing also finds apps of the other collections. Apps of this collection come first."
         ))
     }
 
@@ -283,53 +272,64 @@ final class SwitcherOptionsController: NSObject {
         )
         refreshCollectionBrowsingControl()
         stack.addArrangedSubview(switchRow(
-            "Change Collections Only After App Selection",
+            "Stay on This Desktop Until You Choose an App",
             switchControl: app.settingsUI.appSwitcher.applyCollectionWhileBrowsingSwitch,
-            toolTip: "On by default. Turn this off to switch desktops immediately while browsing collections with Up and Down."
+            toolTip: "On by default. Otherwise your desktops change as soon as you go up or down in the switcher."
         ))
     }
 
-    private func addFitIconSizesSetting(to stack: NSStackView) {
-        app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch = settingsSwitch(
+    private func addIconSizeSettings(to stack: NSStackView) {
+        let controls = app.settingsUI.appSwitcher
+        controls.fitIconSizesToAvailableSpaceSwitch = settingsSwitch(
             target: self,
             action: #selector(toggleFitIconSizesToAvailableSpace(_:))
         )
-        refreshFitIconSizesToAvailableSpaceControl()
-        stack.addArrangedSubview(switchRow(
-            "Resize Icons to Fit Available Space",
-            switchControl: app.settingsUI.appSwitcher.fitIconSizesToAvailableSpaceSwitch,
-            toolTip: "On by default. Grow the selected collection's icons when space is available, while preserving the number of icons that fit on each row."
-        ))
-    }
-
-    private func addAdaptiveSizingSetting(to stack: NSStackView) {
-        app.settingsUI.appSwitcher.adaptiveAppSizingSwitch = settingsSwitch(
+        controls.adaptiveAppSizingSwitch = settingsSwitch(
             target: self,
             action: #selector(toggleAdaptiveAppSizing(_:))
         )
-        refreshAdaptiveAppSizingControl()
-        stack.addArrangedSubview(switchRow(
-            "Adapt App Icon Size to Usage",
-            switchControl: app.settingsUI.appSwitcher.adaptiveAppSizingSwitch,
-            toolTip: "On by default. Frequently used app icons grow and less-used icons shrink within the selected range."
-        ))
-    }
-
-    private func addUsageIconSizeRangeSetting(to stack: NSStackView) {
-        let rangeView = SwitcherIconSizingSettingsView(
-            usageRange: usageIconSizeRange,
-            fitToSpaceRange: fitToSpaceIconSizeRange
+        let sizing = SwitcherIconSizingSettingsView(
+            fitToSpaceSwitch: switchRow(
+                "Fit Icons to the Available Space",
+                switchControl: controls.fitIconSizesToAvailableSpaceSwitch,
+                toolTip: "On by default. Icons get larger if a collection has only a few apps."
+            ),
+            fitToSpaceRange: fitToSpaceIconSizeRange,
+            usageSwitch: switchRow(
+                "Larger Icons for Apps You Use Often",
+                switchControl: controls.adaptiveAppSizingSwitch,
+                toolTip: "On by default. Apps that you rarely use get smaller icons."
+            ),
+            usageRange: usageIconSizeRange
         )
-        app.settingsUI.appSwitcher.iconSizingSettingsView = rangeView
-        rangeView.onUsageRangeChanged = { [weak self] range, isFinal in
+        sizing.onUsageRangeChanged = { [weak self] range, isFinal in
             self?.setUsageIconSizeRange(range, persist: isFinal)
         }
-        rangeView.onFitToSpaceRangeChanged = { [weak self] range, isFinal in
+        sizing.onFitToSpaceRangeChanged = { [weak self] range, isFinal in
             self?.setFitToSpaceIconSizeRange(range, persist: isFinal)
         }
-        rangeView.setUsageControlsEnabled(isAdaptiveSizingEnabled)
-        rangeView.setFitToSpaceControlsEnabled(shouldFitIconSizesToAvailableSpace)
-        stack.addArrangedSubview(rangeView)
+        controls.iconSizingSettingsView = sizing
+        refreshFitIconSizesToAvailableSpaceControl()
+        refreshAdaptiveAppSizingControl()
+        sizing.sizes = { [unowned self] in iconSizePreview(on: $0) }
+        stack.addArrangedSubview(sizing)
+    }
+
+    /// Prepares and measures the switcher like a real opening, so the sizes are the real ones.
+    private func iconSizePreview(on screen: NSScreen?) -> SwitcherIconSizePreview {
+        let switcher = app.switcherCoordinator
+        if switcher.renderer.panel?.isVisible != true {
+            switcher.prepareRows()
+        }
+        let row = switcher.renderingController.selectedSwitcherRow()
+        return SwitcherIconSizePreview(
+            appearance: switcher.renderingController.switcherLayoutMetrics(for: screen).currentAppearance,
+            usageRange: isAdaptiveSizingEnabled ? usageIconSizeRange : nil,
+            place: shouldFitIconSizesToAvailableSpace ? row.map { row in
+                let apps = row.items.count == 1 ? "1 app" : "\(row.items.count) apps"
+                return "\(row.configuration.name) with \(apps) on this display"
+            } : nil
+        )
     }
 
     private func addQuickAccessModeSetting(to stack: NSStackView) {
@@ -346,7 +346,7 @@ final class SwitcherOptionsController: NSObject {
         popup.target = self
         popup.action = #selector(changeEverywhereAppsDisplayMode(_:))
         refreshViewerSharedAppsControl()
-        popup.toolTip = "Choose whether Quick Access is hidden, merged into collections, or shown as a separate row."
+        popup.toolTip = "Quick Access holds the apps that you need in every collection."
         row.addArrangedSubview(label)
         row.addArrangedSubview(popup)
         stack.addArrangedSubview(row)
@@ -359,9 +359,9 @@ final class SwitcherOptionsController: NSObject {
         )
         refreshQuickAccessDuplicateConnectionsControl()
         stack.addArrangedSubview(switchRow(
-            "Connect Quick Access Window Copies",
+            "Connect the Same App With a Line",
             switchControl: app.settingsUI.appSwitcher.connectQuickAccessDuplicatesSwitch,
-            toolTip: "On by default. Draw a blue line between matching Quick Access and current-collection windows."
+            toolTip: "On by default. The line leads from the app in Quick Access to its window in this collection."
         ))
     }
 
@@ -372,9 +372,9 @@ final class SwitcherOptionsController: NSObject {
         )
         refreshReopenWithoutWindowsControl()
         stack.addArrangedSubview(switchRow(
-            "Reopen Running Apps Without Visible Windows",
+            "Open a Window If an App Has None",
             switchControl: app.settingsUI.appSwitcher.reopenRunningAppsWithoutWindowsSwitch,
-            toolTip: "On by default. Selecting a running app without a visible normal window sends a reopen request."
+            toolTip: "On by default. Otherwise choosing a running app without a window shows only its menu bar."
         ))
     }
 }

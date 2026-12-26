@@ -3,7 +3,7 @@ use crate::platform::{Choice, OptionValue, UiCommand};
 pub use crate::style::tooltip_view;
 use crate::style::{BOLD, MEDIUM, Palette};
 use gpui::{
-    AccessibleAction, AnyElement, App, Bounds, Context, Div, KeyDownEvent, MouseButton,
+    AccessibleAction, AnyElement, App, Bounds, Context, Div, KeyDownEvent, KeyUpEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Role, SharedString, Stateful, Toggled, Window, canvas,
     div, prelude::*, px, rgb,
 };
@@ -82,6 +82,24 @@ fn control(
         })
 }
 
+/// Scrolls to a control when the Tab key moves the focus to it. The key goes up when the focus is
+/// already there.
+pub fn follow_focus(control: Stateful<Div>, cx: &Context<Settings>) -> Stateful<Div> {
+    let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+    let measured = bounds.clone();
+    control
+        .child(
+            canvas(move |rect, _, _| measured.set(rect), |_, _, _, _| {})
+                .absolute()
+                .inset_0(),
+        )
+        .on_key_up(cx.listener(move |me, event: &KeyUpEvent, _, cx| {
+            if event.keystroke.key == "tab" {
+                me.scroll_to(bounds.get(), cx);
+            }
+        }))
+}
+
 pub fn button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
@@ -92,22 +110,23 @@ pub fn button(
     act: impl Fn(&mut Settings, &mut Window, &mut Context<Settings>) + 'static,
 ) -> Stateful<Div> {
     let act = cx.listener(move |me, _: &(), window, cx| act(me, window, cx));
-    control(id, label, enabled, p, move |window, cx| {
+    let control = control(id, label, enabled, p, move |window, cx| {
         act(&(), window, cx)
-    })
-    .h(px(25.0))
-    .px(px(9.0))
-    .justify_center()
-    .rounded(px(5.0))
-    .font_weight(MEDIUM)
-    .bg(if active { p.accent } else { p.raised })
-    .text_color(if active { rgb(0xffffff) } else { p.text })
-    .when(enabled && !active, move |control| {
-        control.hover(move |style| style.bg(p.hover))
-    })
-    .when(enabled && active, move |control| {
-        control.hover(move |style| style.bg(p.blue))
-    })
+    });
+    follow_focus(control, cx)
+        .h(px(25.0))
+        .px(px(9.0))
+        .justify_center()
+        .rounded(px(5.0))
+        .font_weight(MEDIUM)
+        .bg(if active { p.accent } else { p.raised })
+        .text_color(if active { rgb(0xffffff) } else { p.text })
+        .when(enabled && !active, move |control| {
+            control.hover(move |style| style.bg(p.hover))
+        })
+        .when(enabled && active, move |control| {
+            control.hover(move |style| style.bg(p.blue))
+        })
 }
 
 pub fn command(
@@ -143,42 +162,43 @@ pub fn toggle(
     let p = settings.palette;
     let label = label.into();
     let act = cx.listener(move |me, _: &(), _, _| me.send(action.clone()));
-    control(id, label.clone(), enabled, p, move |window, cx| {
+    let control = control(id, label.clone(), enabled, p, move |window, cx| {
         act(&(), window, cx)
-    })
-    .rounded(px(5.0))
-    .self_start()
-    .px(px(4.0))
-    .py(px(2.0))
-    .ml(px(-4.0))
-    .gap(px(8.0))
-    .role(Role::Switch)
-    .aria_toggled(if on { Toggled::True } else { Toggled::False })
-    .font_weight(MEDIUM)
-    .when(enabled, move |el| {
-        el.hover(move |style| style.bg(p.hover.alpha(0.45)))
-    })
-    .child(
-        div()
-            .w(px(42.0))
-            .h(px(21.0))
-            .p(px(2.0))
-            .relative()
-            .rounded(px(11.0))
-            .bg(if on { p.accent } else { p.raised })
-            .border_color(p.line)
-            .border_1()
-            .child(
-                div()
-                    .absolute()
-                    .top(px(2.0))
-                    .left(px(if on { 21.0 } else { 2.0 }))
-                    .size(px(15.0))
-                    .rounded(px(8.0))
-                    .bg(rgb(0xf8f8fa)),
-            ),
-    )
-    .child(label)
+    });
+    follow_focus(control, cx)
+        .rounded(px(5.0))
+        .self_start()
+        .px(px(4.0))
+        .py(px(2.0))
+        .ml(px(-4.0))
+        .gap(px(8.0))
+        .role(Role::Switch)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .font_weight(MEDIUM)
+        .when(enabled, move |el| {
+            el.hover(move |style| style.bg(p.hover.alpha(0.45)))
+        })
+        .child(
+            div()
+                .w(px(42.0))
+                .h(px(21.0))
+                .p(px(2.0))
+                .relative()
+                .rounded(px(11.0))
+                .bg(if on { p.accent } else { p.raised })
+                .border_color(p.line)
+                .border_1()
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(2.0))
+                        .left(px(if on { 21.0 } else { 2.0 }))
+                        .size(px(15.0))
+                        .rounded(px(8.0))
+                        .bg(rgb(0xf8f8fa)),
+                ),
+        )
+        .child(label)
 }
 
 pub fn option_toggle(
@@ -309,6 +329,7 @@ pub struct RangeValues {
     pub label: &'static str,
     pub tooltip: &'static str,
     pub keys: [&'static str; 2],
+    pub names: [&'static str; 2],
     pub low: f32,
     pub high: f32,
     pub values: [f32; 2],
@@ -327,7 +348,7 @@ impl RangeValues {
         if self.step >= 1.0 {
             format!("{value:.0}{}", self.suffix)
         } else {
-            format!("{value:.2}{}", self.suffix)
+            format!("{:.0}{}", value * 100.0, self.suffix)
         }
     }
 
@@ -441,27 +462,11 @@ pub fn range(values: RangeValues, width: f32, me: &Settings, cx: &Context<Settin
                 )
                 .children(values.keys.into_iter().enumerate().map(|(side, key)| {
                     let current = values.values[side];
-                    let thumb_tip = if side == 0 {
-                        format!(
-                            "Minimum {}: {}",
-                            values.label.to_lowercase(),
-                            values.format(current)
-                        )
-                    } else {
-                        format!(
-                            "Maximum {}: {}",
-                            values.label.to_lowercase(),
-                            values.format(current)
-                        )
-                    };
-                    div()
-                        .id(key)
+                    let name = values.names[side];
+                    let thumb_tip = format!("{name}: {}", values.format(current));
+                    follow_focus(div().id(key), cx)
                         .role(Role::Slider)
-                        .aria_label(format!(
-                            "{} {}",
-                            values.label,
-                            if side == 0 { "minimum" } else { "maximum" }
-                        ))
+                        .aria_label(name)
                         .aria_numeric_value(f64::from(current))
                         .aria_min_numeric_value(f64::from(values.low))
                         .aria_max_numeric_value(f64::from(values.high))

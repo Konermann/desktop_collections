@@ -288,55 +288,62 @@ final class SystemController: NSObject, NSMenuDelegate {
         let stack = makeTabStack()
         stack.addArrangedSubview(sectionTitle("General"))
         addSettingsGroup(
-            title: "System",
-            description: "Controls how Desktop Collections participates in your macOS session.",
+            title: "Start",
+            description: "The app has to run for its shortcuts and links to work.",
             to: stack,
-            content: addSystemSettings
-        )
-        addSettingsGroup(
-            title: "Updates",
-            description: "Desktop Collections contacts GitHub only if this is on or if you choose Check Now.",
-            to: stack,
-            content: app.updateController.addSettings
-        )
-        addSettingsGroup(
-            title: "Desktop Collections",
-            description: "Desktop Collections keeps the number of normal Spaces on every display aligned with your collection count by default.",
-            to: stack,
-            content: addDesktopSettings
+            content: addStartSettings
         )
         addSettingsGroup(
             title: "App Switcher",
-            description: "Option+Tab behavior. Enabled switches represent the default Desktop Collections behavior.",
+            description: "What the switcher shows, and how large.",
             to: stack,
             content: addAppSwitcherSettings
         )
         addSettingsGroup(
-            title: "Maintenance",
-            description: "Restart Desktop Collections or restore part or all of its local configuration.",
+            title: "Desktops",
+            description: "Each collection has its own desktop on every display.",
             to: stack,
-            content: addMaintenanceSettings
+            content: addDesktopSettings
         )
         addSettingsGroup(
-            title: "Diagnostics",
-            description: "Inspect or clear the local development log.",
+            title: "Updates",
+            description: "The app contacts GitHub only if this is on or if you choose Check Now.",
             to: stack,
-            content: addDiagnosticsSettings
+            content: app.updateController.addSettings
+        )
+        addSettingsGroup(
+            title: "Reset",
+            description: "Reset Settings keeps your collections and apps. Factory Reset deletes everything.",
+            to: stack,
+            content: addMaintenanceSettings
         )
         return makeTabContainer(stack)
     }
 
-    private func addSystemSettings(to stack: NSStackView) {
+    private func addStartSettings(to stack: NSStackView) {
         app.settingsUI.startAtLoginCheckbox = settingsSwitch(target: self, action: #selector(toggleStartAtLogin(_:)))
         stack.addArrangedSubview(switchRow(
             "Start Desktop Collections at Login",
             switchControl: app.settingsUI.startAtLoginCheckbox,
-            toolTip: "On by default. Add or remove Desktop Collections from macOS Login Items."
+            toolTip: "On by default. Adds Desktop Collections to the Login Items of macOS."
         ))
         refreshStartAtLoginMenuItem()
+    }
+
+    private func addDesktopSettings(to stack: NSStackView) {
+        app.settingsUI.automaticSpaceManagementSwitch = settingsSwitch(
+            target: self,
+            action: #selector(toggleAutomaticSpaceManagement(_:))
+        )
+        refreshAutomaticSpaceManagementSwitch()
+        stack.addArrangedSubview(switchRow(
+            "Add and Remove Desktops Automatically",
+            switchControl: app.settingsUI.automaticSpaceManagementSwitch,
+            toolTip: "On by default. Keeps as many desktops on every display as you have collections. Full-screen apps do not count."
+        ))
 
         let shortcutGuide = copyableLabel(
-            "Required once: in Keyboard Shortcuts > Mission Control, enable every Switch to Desktop entry used by your collections. Use Control+1 through Control+0 for Desktops 1-10 and add Option for Desktops 11-20."
+            "Needed once: turn on Switch to Desktop for each of your desktops, under Keyboard Shortcuts > Mission Control. Use Control+1 to Control+0 for the desktops 1 to 10, and Control+Option for 11 to 20."
         )
         shortcutGuide.font = .systemFont(ofSize: 12)
         shortcutGuide.textColor = .secondaryLabelColor
@@ -347,20 +354,7 @@ final class SystemController: NSObject, NSMenuDelegate {
             title: "Open Keyboard Settings",
             symbol: "keyboard",
             action: #selector(openMissionControlShortcutSettings(_:)),
-            toolTip: "Open macOS Keyboard settings. Then choose Keyboard Shortcuts > Mission Control."
-        ))
-    }
-
-    private func addDesktopSettings(to stack: NSStackView) {
-        app.settingsUI.automaticSpaceManagementSwitch = settingsSwitch(
-            target: self,
-            action: #selector(toggleAutomaticSpaceManagement(_:))
-        )
-        refreshAutomaticSpaceManagementSwitch()
-        stack.addArrangedSubview(switchRow(
-            "Automatically Manage Native Spaces",
-            switchControl: app.settingsUI.automaticSpaceManagementSwitch,
-            toolTip: "On by default. Keep each display's normal Space count matched to the collection count. Fullscreen Spaces are ignored."
+            toolTip: "Then choose Keyboard Shortcuts > Mission Control."
         ))
     }
 
@@ -371,29 +365,30 @@ final class SystemController: NSObject, NSMenuDelegate {
     private func addMaintenanceSettings(to stack: NSStackView) {
         let row = horizontalRow()
         row.addArrangedSubview(settingsButton(
-            title: "Restart Desktop Collections",
+            title: "Restart App",
             symbol: "arrow.clockwise",
             action: #selector(restartDesktopCollections(_:)),
-            toolTip: "Quit and reopen Desktop Collections."
+            toolTip: "Quits Desktop Collections and opens it again."
         ))
         row.addArrangedSubview(settingsButton(
             title: "Reset Settings",
             symbol: "arrow.counterclockwise",
             action: #selector(confirmResetSettings(_:)),
-            toolTip: "Restore shortcuts and behavior preferences while preserving collections and apps."
+            toolTip: "Sets shortcuts and options back. Your collections and apps stay."
         ))
         let factoryButton = settingsButton(
             title: "Factory Reset",
             symbol: "trash",
             action: #selector(confirmFactoryReset(_:)),
-            toolTip: "Remove all settings, usage statistics, and logs."
+            toolTip: "Deletes collections, settings, statistics and the log."
         )
         factoryButton.contentTintColor = .systemRed
         row.addArrangedSubview(factoryButton)
         stack.addArrangedSubview(row)
     }
 
-    private func addDiagnosticsSettings(to stack: NSStackView) {
+    /// The log is part of the Diagnostics page.
+    func addLogSettings(to stack: NSStackView) {
         let logPath = copyableLabel(DesktopCollectionsDebugLog.shared.url.path)
         logPath.font = .systemFont(ofSize: 11)
         logPath.textColor = .secondaryLabelColor
@@ -403,22 +398,22 @@ final class SystemController: NSObject, NSMenuDelegate {
 
         let row = horizontalRow()
         row.addArrangedSubview(settingsButton(
-            title: "Copy Debug Log",
+            title: "Copy Log",
             symbol: "doc.on.doc",
             action: #selector(copyDebugLog(_:)),
-            toolTip: "Copy debug.log to the clipboard."
+            toolTip: "Copies the text, for example for a bug report."
         ))
         row.addArrangedSubview(settingsButton(
-            title: "Reveal Debug Log",
+            title: "Show in Finder",
             symbol: "folder",
             action: #selector(revealDebugLog(_:)),
-            toolTip: "Reveal debug.log in Finder."
+            toolTip: "Opens the folder of the log."
         ))
         row.addArrangedSubview(settingsButton(
-            title: "Clear Debug Log",
+            title: "Clear Log",
             symbol: "trash",
             action: #selector(clearDebugLog(_:)),
-            toolTip: "Clear debug.log."
+            toolTip: "Deletes the text of the log."
         ))
         stack.addArrangedSubview(row)
     }

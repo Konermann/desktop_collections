@@ -19,10 +19,10 @@ final class LinkRoutingSettingsController: NSObject {
 
     func makeLinksTab() -> NSView {
         let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Link Routing"))
+        stack.addArrangedSubview(sectionTitle("Links"))
         addSettingsGroup(
             title: "Web Links",
-            description: "Route HTTP and HTTPS links to a browser selected for the active collection.",
+            description: "Links open in the browser of the collection that you are in.",
             to: stack,
             content: addWebLinkControls
         )
@@ -37,16 +37,16 @@ final class LinkRoutingSettingsController: NSObject {
         let enabledSwitch = settingsSwitch(target: self, action: #selector(toggleLinkRouting(_:)))
         self.enabledSwitch = enabledSwitch
         stack.addArrangedSubview(switchRow(
-            "Route Web Links by Collection",
+            "Open Web Links in the Browser of the Collection",
             switchControl: enabledSwitch,
-            toolTip: "Make Desktop Collections the HTTP and HTTPS handler and route links using the active collection."
+            toolTip: "Makes Desktop Collections the default browser. It passes each link on to a browser of your collection."
         ))
 
         let familyRow = horizontalRow()
-        let familyLabel = copyableLabel("Default Browser Family")
+        let familyLabel = copyableLabel("Preferred Browser")
         familyLabel.alignment = .right
         familyLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        familyLabel.toolTip = "Choose the browser family Desktop Collections should look for in every collection before considering other assigned browsers."
+        familyLabel.toolTip = "The browser to look for first in every collection."
         let familyPopup = NSPopUpButton(frame: .zero, pullsDown: false)
         familyPopup.widthAnchor.constraint(equalToConstant: 300).isActive = true
         familyPopup.target = self
@@ -63,9 +63,9 @@ final class LinkRoutingSettingsController: NSObject {
         )
         self.assignedFallbackSwitch = assignedFallbackSwitch
         stack.addArrangedSubview(switchRow(
-            "Use Another Browser Assigned to the Collection",
+            "If It Is Missing, Use Another Browser of the Collection",
             switchControl: assignedFallbackSwitch,
-            toolTip: "When the preferred browser family is unavailable in a collection, use another browser assigned to that collection before falling back outside it."
+            toolTip: "On by default. Otherwise the preferred browser opens the link, even if it belongs to another collection."
         ))
 
         let statusLabel = copyableLabel("")
@@ -76,19 +76,9 @@ final class LinkRoutingSettingsController: NSObject {
         self.statusLabel = statusLabel
         stack.addArrangedSubview(statusLabel)
 
-        let overridesHeader = horizontalRow()
-        let overridesTitle = copyableLabel("Collection Browsers")
+        let overridesTitle = copyableLabel("Browser of Each Collection")
         overridesTitle.font = .systemFont(ofSize: 13, weight: .semibold)
-        overridesHeader.addArrangedSubview(overridesTitle)
-        let refreshButton = NSButton(
-            title: "Refresh Browsers",
-            target: self,
-            action: #selector(refreshBrowsers(_:))
-        )
-        refreshButton.bezelStyle = .rounded
-        refreshButton.toolTip = "Rescan installed browsers and Parall shortcuts."
-        overridesHeader.addArrangedSubview(refreshButton)
-        stack.addArrangedSubview(overridesHeader)
+        stack.addArrangedSubview(overridesTitle)
 
         let collectionOverridesStack = intrinsicHeightVerticalStack(spacing: 8)
         self.collectionOverridesStack = collectionOverridesStack
@@ -96,6 +86,8 @@ final class LinkRoutingSettingsController: NSObject {
     }
 
     func refreshControls() {
+        // Somebody may have added a copy of a browser with Parall since the last look.
+        app.switcherCoordinator.appIdentityService.parallShortcutAppsCache = nil
         refreshWebRoutingState()
         refreshPreferredFamily()
         assignedFallbackSwitch?.state =
@@ -142,8 +134,8 @@ final class LinkRoutingSettingsController: NSObject {
 
         let baselineFamily = app.linkRoutingController.resolver.baselineBrowser()?.family
         let automaticTitle = baselineFamily.map {
-            "Previous macOS Default (\(BrowserFamilyClassifier.displayName(for: $0)))"
-        } ?? "Previous macOS Default"
+            "Previous Default (\(BrowserFamilyClassifier.displayName(for: $0)))"
+        } ?? "Previous Default"
         popup.addItem(withTitle: automaticTitle)
         popup.lastItem?.representedObject = Self.automaticFamilyKey
 
@@ -186,7 +178,7 @@ final class LinkRoutingSettingsController: NSObject {
         popup.widthAnchor.constraint(equalToConstant: 360).isActive = true
         popup.target = self
         popup.action = #selector(changeCollectionBrowser(_:))
-        popup.toolTip = "Choose an exact browser app for \(configuration.name), or use automatic collection routing."
+        popup.toolTip = "Automatic uses a browser of \(configuration.name). Choose one if there are several."
 
         let automaticBrowser = app.linkRoutingController.resolver.automaticBrowser(for: configuration)
         let automaticTitle = automaticBrowser.map { "Automatic (\($0.reference.name))" } ?? "Automatic"
@@ -240,7 +232,7 @@ final class LinkRoutingSettingsController: NSObject {
         refreshControls()
         app.setStatus(family.map {
             "Preferred browser set to \(BrowserFamilyClassifier.displayName(for: $0))."
-        } ?? "Preferred browser follows the previous macOS default.")
+        } ?? "Your previous default browser is the preferred one.")
     }
 
     @objc private func toggleAssignedBrowserFallback(_ sender: NSSwitch) {
@@ -249,8 +241,8 @@ final class LinkRoutingSettingsController: NSObject {
         app.saveSettings()
         refreshCollectionOverrides()
         app.setStatus(enabled
-            ? "Other assigned browsers may be used when the preferred browser is unavailable."
-            : "Automatic routing now stays with the preferred browser family.")
+            ? "Another browser of the collection opens links if the preferred one is missing."
+            : "Links always open in the preferred browser.")
     }
 
     @objc private func changeCollectionBrowser(_ sender: NSPopUpButton) {
@@ -270,16 +262,10 @@ final class LinkRoutingSettingsController: NSObject {
             let collectionName = app.settings.configurations[index].name
             app.setStatus(browser.map {
                 "\($0.name) will open links for \(collectionName)."
-            } ?? "\(collectionName) now uses automatic browser routing.")
+            } ?? "Links for \(collectionName) open in one of its browsers.")
         } catch {
             app.setStatus("Could not update the collection browser.", isError: true)
         }
-    }
-
-    @objc private func refreshBrowsers(_ sender: Any?) {
-        app.switcherCoordinator.appIdentityCacheController.clearSwitcherAppIdentityCaches()
-        refreshControls()
-        app.setStatus("Browser list refreshed.")
     }
 
     private func browserMenuTitle(

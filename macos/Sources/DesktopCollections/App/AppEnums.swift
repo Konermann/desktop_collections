@@ -8,13 +8,14 @@ enum RegisteredHotKey: UInt32 {
     case restoreCollection = 5
 }
 
+/// The pages of the settings, the most important first.
 enum SettingsTab: String, CaseIterable, Hashable {
     case collections
-    case shortcuts
     case appSwitcher
     case links
-    case statistics
+    case shortcuts
     case settings
+    case statistics
     case spaces
 
     var title: String {
@@ -26,13 +27,13 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .appSwitcher:
             return "App Switcher"
         case .links:
-            return "Link Routing"
+            return "Links"
         case .statistics:
             return "Activity"
         case .settings:
             return "General"
         case .spaces:
-            return "Space Diagnostics"
+            return "Diagnostics"
         }
     }
 
@@ -60,17 +61,17 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .collections:
             return "Create, rename, reorder, assign, and apply desktop collections."
         case .shortcuts:
-            return "Customize global shortcuts for collections, Desktop Collections, app switching, and window actions."
+            return "Change the keys for the switcher and your collections."
         case .appSwitcher:
-            return "Choose which apps appear in each collection and configure app-switching behavior."
+            return "Choose which apps belong to each collection."
         case .links:
-            return "Route web, VS Code, and approved application links through the active desktop collection."
+            return "Open links in the browser and the editor of the collection that you are in."
         case .statistics:
-            return "Review app-switcher usage and manage tracked activity data."
+            return "See how often you use each app, or clear these numbers."
         case .settings:
-            return "Configure startup, switcher behavior, display automation, and maintenance actions."
+            return "Start at login, desktops, the look of the switcher, updates and reset."
         case .spaces:
-            return "Inspect native Spaces, display mappings, windows, and advanced diagnostics."
+            return "Find out why something does not work: the log, Spaces and windows."
         }
     }
 }
@@ -94,11 +95,11 @@ enum SettingsTabGroup: String, CaseIterable {
     var tabs: [SettingsTab] {
         switch self {
         case .workspace:
-            return [.collections, .appSwitcher, .statistics]
+            return [.collections, .appSwitcher, .links]
         case .preferences:
-            return [.settings, .shortcuts, .links]
+            return [.shortcuts, .settings]
         case .advanced:
-            return [.spaces]
+            return [.statistics, .spaces]
         }
     }
 }

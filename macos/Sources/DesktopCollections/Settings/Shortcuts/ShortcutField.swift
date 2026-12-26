@@ -1,6 +1,20 @@
 import AppKit
 
+/// Draws its text in the middle. A text field draws at the top if it is higher than its text.
+private final class CenteredTextFieldCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        let area = super.drawingRect(forBounds: rect)
+        let height = min(area.height, ceil(attributedStringValue.size().height))
+        return NSRect(x: area.minX, y: rect.midY - height / 2, width: area.width, height: height)
+    }
+}
+
 final class ShortcutField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { CenteredTextFieldCell.self }
+        set { super.cellClass = newValue }
+    }
+
     var onBeginRecording: (() -> Void)?
     var onEndRecording: (() -> Void)?
     var onShortcutChanged: ((KeyboardShortcut) -> Bool)?
@@ -33,6 +47,9 @@ final class ShortcutField: NSTextField {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard isEnabled else {
+            return
+        }
         window?.makeFirstResponder(self)
         beginRecording()
     }

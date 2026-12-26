@@ -10,6 +10,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Changed
 
+- The settings show the most important pages first and use plain words. Each option has a short name, and the switcher options are together.
 - A link belongs to the collection that you see, even if you got there without this app.
 - Links that open together stay together in one browser.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of only failing.
@@ -20,6 +21,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - The switcher also opens the first time without a graphics card, for example in a virtual machine.
 - Links that arrive while the screen is locked open after you unlock it.
 - Links no longer get lost if many arrive at once or while the app starts.
+- The icon preview in the settings is exactly as large as the icons in the switcher.
+- The settings scroll to the control that you reach with the Tab key.
 
 ## [0.2.0] - 2026-12-23
 

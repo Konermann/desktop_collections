@@ -104,52 +104,51 @@ final class ShortcutSettingsController {
 
     func makeShortcutsTab() -> NSView {
         let stack = makeTabStack()
-        stack.addArrangedSubview(sectionTitle("Keyboard Shortcuts"))
+        stack.addArrangedSubview(sectionTitle("Shortcuts"))
 
         app.settingsUI.previousShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that switches to the previous desktop collection.",
+            toolTip: "Goes to the previous collection.",
             kind: .previous
         ) { [weak self] shortcut in
             self?.setShortcut(shortcut, forPrevious: true) ?? false
         }
         app.settingsUI.nextShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that switches to the next desktop collection.",
+            toolTip: "Goes to the next collection.",
             kind: .next
         ) { [weak self] shortcut in
             self?.setShortcut(shortcut, forPrevious: false) ?? false
         }
         app.settingsUI.restoreShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that restores the active collection's desktop assignments.",
+            toolTip: "Shows the desktops of the current collection again on all displays.",
             kind: .restore
         ) { [weak self] shortcut in
             self?.setRestoreShortcut(shortcut) ?? false
         }
         app.settingsUI.showShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that shows or hides the Desktop Collections settings window.",
+            toolTip: "Shows or hides this window.",
             kind: .show
         ) { [weak self] shortcut in
             self?.setShowShortcut(shortcut) ?? false
         }
         app.settingsUI.windowSwitcherShortcutField = makeShortcutField(
-            toolTip: "Set the shortcut that opens the Desktop Collections app switcher.",
+            toolTip: "Opens the switcher.",
             kind: .windowSwitcher
         ) { [weak self] shortcut in
             self?.setWindowSwitcherShortcut(shortcut) ?? false
         }
 
-        stack.addArrangedSubview(sectionTitle("Collection Navigation"))
+        stack.addArrangedSubview(makeShortcutGrid([
+            ("App Switcher", "rectangle.stack", app.settingsUI.windowSwitcherShortcutField),
+            ("Settings", "gearshape", app.settingsUI.showShortcutField)
+        ]))
+
+        stack.addArrangedSubview(sectionTitle("Collections"))
         stack.addArrangedSubview(makeShortcutGrid([
             ("Previous Collection", "chevron.left.2", app.settingsUI.previousShortcutField),
             ("Next Collection", "chevron.right.2", app.settingsUI.nextShortcutField),
             ("Restore Desktops", "arrow.counterclockwise", app.settingsUI.restoreShortcutField)
         ]))
         stack.addArrangedSubview(makeDirectCollectionShortcutRow())
-
-        stack.addArrangedSubview(sectionTitle("Desktop Collections"))
-        stack.addArrangedSubview(makeShortcutGrid([
-            ("Show Settings", "gearshape", app.settingsUI.showShortcutField),
-            ("App Switcher", "rectangle.stack", app.settingsUI.windowSwitcherShortcutField)
-        ]))
 
         refreshShortcutFields()
         return makeTabContainer(stack)
@@ -161,7 +160,7 @@ final class ShortcutSettingsController {
         onChange: @escaping (KeyboardShortcut) -> Bool
     ) -> ShortcutField {
         let field = shortcutField()
-        field.toolTip = "\(toolTip) Press Delete or Backspace to disable it."
+        field.toolTip = "\(toolTip) Click to change the keys, or press Delete to turn them off."
         field.onBeginRecording = { [weak self] in
             self?.app.hotKeyCoordinator.unregisterHotKeys()
         }
@@ -216,7 +215,7 @@ final class ShortcutSettingsController {
         )
         resetButton.bezelStyle = .shadowlessSquare
         resetButton.isBordered = false
-        resetButton.toolTip = "Reset this shortcut to its default."
+        resetButton.toolTip = "Back to the default keys."
         resetButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
         resetButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
 
@@ -227,7 +226,7 @@ final class ShortcutSettingsController {
         )
         clearButton.bezelStyle = .shadowlessSquare
         clearButton.isBordered = false
-        clearButton.toolTip = "Disable this shortcut."
+        clearButton.toolTip = "Turn this shortcut off."
         clearButton.widthAnchor.constraint(equalToConstant: 26).isActive = true
         clearButton.heightAnchor.constraint(equalToConstant: 26).isActive = true
         row.addArrangedSubview(field)
@@ -237,21 +236,17 @@ final class ShortcutSettingsController {
     }
 
     private func makeDirectCollectionShortcutRow() -> NSView {
-        let toolTip = "Open Collections 1 through 9 with the matching number. Use 0 for Collection 10."
+        let toolTip = "The number of the collection in your list. 0 stands for the tenth."
         let row = horizontalRow()
         row.spacing = 24
 
-        let nameView = shortcutNameView(title: "Direct Collection 1...10", symbol: "number")
+        let nameView = shortcutNameView(title: "Collection 1 to 10", symbol: "number")
         nameView.widthAnchor.constraint(equalToConstant: 250).isActive = true
         nameView.toolTip = toolTip
 
-        let shortcut = copyableLabel("Control+Option+1...0")
-        shortcut.alignment = .center
-        shortcut.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
-        shortcut.isBordered = true
-        shortcut.drawsBackground = true
-        shortcut.bezelStyle = .roundedBezel
-        shortcut.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        let shortcut = shortcutField()
+        shortcut.stringValue = "Control+Option+1 to 0"
+        shortcut.isEnabled = false
         shortcut.toolTip = toolTip
 
         row.addArrangedSubview(nameView)

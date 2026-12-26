@@ -116,26 +116,6 @@ impl Overlay {
         });
     }
 
-    fn tile_size(&self, width: f32, tile: &Tile, active: bool) -> f32 {
-        let natural: f32 = if active { 64.0 } else { 37.0 };
-        let adaptive = if self.options.adaptive {
-            tile.scale.clamp(0.55, 1.5)
-        } else {
-            1.0
-        };
-        let fit = if self.options.fit && active {
-            (width - 22.0).min(natural).clamp(
-                self.options.icon_min.max(20.0),
-                self.options.icon_max.max(self.options.icon_min).max(24.0),
-            )
-        } else {
-            natural
-        };
-        (fit * adaptive)
-            .clamp(17.0, width - 12.0)
-            .min(if active { 76.0 } else { 42.0 })
-    }
-
     fn tile(
         &self,
         row: &Row,
@@ -155,7 +135,7 @@ impl Overlay {
         } else {
             color.dim
         };
-        let icon_size = self.tile_size(width, tile, active);
+        let icon_size = icon_size(&self.options, width, tile.scale, active);
         let location =
             if accent.is_none() && tile.window.is_empty() && tile.can_launch && !tile.running {
                 if row.quick {
@@ -344,7 +324,7 @@ impl Render for Overlay {
         let color = self.palette;
         let session = self.session;
         let viewport = f32::from(window.viewport_size().width);
-        let max_width = (viewport - 76.0).max(160.0);
+        let max_width = row_width(viewport);
         let layouts: Vec<_> = self
             .rows
             .iter()
@@ -690,6 +670,36 @@ fn layout(count: usize, active: bool, selected: usize, limit: f32) -> Layout {
     }
 }
 
+fn row_width(screen: f32) -> f32 {
+    (screen - 76.0).max(160.0)
+}
+
+/// How wide a tile of the current collection is on a display.
+pub fn tile_width(tiles: usize, screen: f32) -> f32 {
+    layout(tiles, true, 0, row_width(screen)).tile
+}
+
+/// How large an app icon is. The settings show the same sizes.
+pub fn icon_size(options: &Options, tile: f32, usage: f32, active: bool) -> f32 {
+    let natural: f32 = if active { 64.0 } else { 37.0 };
+    let usage = if options.adaptive {
+        usage.clamp(0.55, 1.5)
+    } else {
+        1.0
+    };
+    let fit = if options.fit && active {
+        (tile - 22.0).min(natural).clamp(
+            options.icon_min.max(20.0),
+            options.icon_max.max(options.icon_min).max(24.0),
+        )
+    } else {
+        natural
+    };
+    (fit * usage)
+        .clamp(17.0, tile - 12.0)
+        .min(if active { 76.0 } else { 42.0 })
+}
+
 struct LinkLine {
     a: (f32, f32),
     b: (f32, f32),
@@ -785,5 +795,26 @@ mod tests {
         assert!(row.start <= 37 && row.end > 37);
         assert!(row.width <= 640.0);
         assert_eq!(layout(2, false, 0, 480.0).tile, 70.0);
+    }
+
+    #[test]
+    fn icons_follow_the_space_and_the_usage() {
+        let mut options = Options {
+            fit: true,
+            adaptive: true,
+            icon_min: 32.0,
+            icon_max: 56.0,
+            ..Options::default()
+        };
+        let few = tile_width(5, 1600.0);
+        assert_eq!(icon_size(&options, few, 1.0, true), 56.0);
+        assert_eq!(icon_size(&options, few, 0.75, true), 42.0);
+        assert_eq!(icon_size(&options, few, 1.5, true), 76.0);
+        let many = tile_width(40, 1600.0);
+        assert!(icon_size(&options, many, 1.0, true) < 56.0);
+        options.adaptive = false;
+        assert_eq!(icon_size(&options, few, 1.5, true), 56.0);
+        options.fit = false;
+        assert_eq!(icon_size(&options, few, 1.5, true), 64.0);
     }
 }

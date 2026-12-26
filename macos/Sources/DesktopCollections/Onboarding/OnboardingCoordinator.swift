@@ -113,7 +113,7 @@ private struct OnboardingView: View {
                         isOn: $model.choices.startAtLogin
                     )
                     consentToggle(
-                        title: "Route VS Code Links by Collection",
+                        title: "Open VS Code Links in the Editor of the Collection",
                         detail: "Opens vscode:// links in the editor that you chose for the current collection.",
                         isOn: $model.choices.routeCodeLinks
                     )

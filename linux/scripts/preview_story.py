@@ -239,7 +239,7 @@ def main():
     time.sleep(1)
     capture("settings-collections", "--activewindow")
     # The page buttons are the first controls in the window.
-    for page, tabs in (("settings-apps", 2), ("settings-general", 2)):
+    for page, tabs in (("settings-apps", 2), ("settings-general", 3)):
         for _ in range(tabs):
             press("Tab")
         press("Return")

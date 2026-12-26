@@ -117,14 +117,14 @@ def main():
     step("Change settings with the keyboard")
     desktop.tell_app("--settings")
     check.wayland.handle_events(1)
-    check.press(*["Tab"] * 4, "Return")
-    check.press(*["Tab"] * 5, "Space")
+    check.press(*["Tab"] * 5, "Return")
+    check.press(*["Tab"] * 4, "Space")
     wait_for(AUTOSTART.exists, "the autostart file")
     check.wayland.handle_events(0.5)
     check.press("Space")
     wait_for(lambda: not AUTOSTART.exists(), "the end of the autostart file")
     check.wayland.handle_events(0.5)
-    check.press(*["Tab"] * 3, "Return")
+    check.press(*["Tab"] * 4, "Return")
     wait_for(lambda: json.loads(SETTINGS.read_text())["appearance"] == "dark", "the new setting")
     desktop.stop_app()
 
@@ -133,8 +133,8 @@ def main():
     assert not desktop.has_shortcut(META_CTRL_UP), "The app took a shortcut without a question"
     desktop.tell_app("--settings")
     check.wayland.handle_events(1)
-    check.press(*["Tab"] * 5, "Return")
-    check.press(*["Tab"] * 19, "Return")
+    check.press(*["Tab"] * 4, "Return")
+    check.press(*["Tab"] * 13, "Return")
     wait_for(lambda: desktop.has_shortcut(META_CTRL_UP), "the shortcut")
 
     step("Use the shortcuts after each of three restarts")

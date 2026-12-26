@@ -148,12 +148,12 @@ final class MainMenuController: NSObject {
     private func makeHelpMenu() -> NSMenu {
         let menu = NSMenu(title: "Help")
         menu.addItem(item(
-            "Copy Debug Log",
+            "Copy Log",
             target: app.systemController,
             action: #selector(SystemController.copyDebugLog(_:))
         ))
         menu.addItem(item(
-            "Reveal Debug Log",
+            "Show Log in Finder",
             target: app.systemController,
             action: #selector(SystemController.revealDebugLog(_:))
         ))

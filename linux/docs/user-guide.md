@@ -79,11 +79,11 @@ On the **App Switcher** page you decide where each app appears. Click the apps, 
 
 ## Links
 
-The **Link Routing** page has three independent parts:
+The **Links** page has three independent parts:
 
 - **Web links** and web pages on your computer open in the browser of the collection you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
 - **Editor links** (`vscode://`, `vscodium://` and `cursor://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
-- **Application links** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
+- **Links to apps** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
 
   ```text
   desktop-collections://open/<app>
@@ -93,7 +93,7 @@ The **Link Routing** page has three independent parts:
 
 One browser is enough for all collections: set it to **Window per Collection** (see above), and links open in the window of this collection.
 
-Links are checked before they are passed on, and they can never run commands. With *Validate Editor and Application Link Payloads*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
+Links are checked before they are passed on, and they can never run commands. With *Check Links to Editors and Apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
 ## Activity
 
@@ -101,9 +101,9 @@ Counts how often Desktop Collections opened each app, and uses the counts to siz
 
 ## Updates
 
-<p align="center"><img src="previews/settings-general.png" width="560" alt="The General page with start at login, appearance, desktops and options for the switcher."></p>
+<p align="center"><img src="previews/settings-general.png" width="560" alt="The General page with start at login, appearance and options for the switcher."></p>
 
-Off by default. With **General > Automatic Updates**, the app looks for a new version on GitHub once a day and installs it. **Check Now** looks once. The same works in a terminal:
+Off by default. With **General > Install Updates Automatically**, the app looks for a new version on GitHub once a day and installs it. **Check Now** looks once. The same works in a terminal:
 
 ```sh
 ~/.local/bin/desktop-collections-setup update
@@ -123,7 +123,7 @@ Everything belongs to your user and works without root.
 
 There is also an entry in the application menu with its icon and, if you turn them on, entries for the start at login, links and updates. If you have set `XDG_CONFIG_HOME`, `XDG_STATE_HOME` or `XDG_DATA_HOME`, the app uses these folders.
 
-**Reset Switcher Settings** under General keeps your collections and apps.
+**Reset Settings** under General keeps your collections, apps and shortcuts.
 
 ## Remove the app
 
@@ -143,10 +143,10 @@ This removes all of the files above except settings and activity, and your brows
 | Shortcuts do nothing | Check on the Shortcuts page that they are on and that no key is marked in red. |
 | The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, choose *Match virtual desktops to collections* (⊞) on the Collections page. |
 | A display was added or removed | Choose *Refresh displays* (↻) on the Collections page. |
-| A link opens in the wrong app | Look at the Link Routing page. It says whether routing is active, and you choose the app for each collection there. |
+| A link opens in the wrong app | Look at the Links page. It says whether the app opens these links, and you choose the browser or editor for each collection there. |
 | A window does not belong to its app | On the App Switcher page, double-click the app and set *Window identity match*. |
 | An update did not arrive | `journalctl --user -u desktop-collections-update` says why. |
-| Anything else | `journalctl --user -t desktop-collections` shows the messages of the app. **Space Diagnostics** shows what it knows about displays, desktops and windows. That includes window titles, so read it before you share it. |
+| Anything else | `journalctl --user -t desktop-collections` shows the messages of the app. The **Diagnostics** page shows what it knows about displays, desktops and windows. That includes window titles, so read it before you share it. |
 
 ## Limits
 

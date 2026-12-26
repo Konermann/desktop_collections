@@ -1135,20 +1135,7 @@ impl Controller {
         self.previous_activity = self.work.activity.clone();
         self.selected.open(&self.model, &self.prefs.active);
 
-        let screen = find_collection(&self.prefs, &self.prefs.active)
-            .and_then(|c| self.kwin_snapshot.screen(&c.output))
-            .or_else(|| {
-                self.previous
-                    .as_ref()
-                    .and_then(|w| self.kwin_snapshot.screen(&w.output))
-            })
-            .or_else(|| {
-                self.kwin_snapshot
-                    .screen(&self.kwin_snapshot.primary_screen)
-            })
-            .or_else(|| self.kwin_snapshot.screens.first())
-            .cloned();
-        let Some(screen) = screen else {
+        let Some(screen) = self.switcher_screen(self.previous.as_ref()).cloned() else {
             return;
         };
 
@@ -1179,6 +1166,16 @@ impl Controller {
             FIRST_OVERLAY_TIMEOUT
         };
         self.focus_watchdog_deadline = Some((Instant::now() + patience, self.last_opened));
+    }
+
+    /// The display that the switcher opens on, if this window is active.
+    fn switcher_screen(&self, window: Option<&model::WindowInfo>) -> Option<&ScreenInfo> {
+        let screens = &self.kwin_snapshot;
+        find_collection(&self.prefs, &self.prefs.active)
+            .and_then(|collection| screens.screen(&collection.output))
+            .or_else(|| window.and_then(|window| screens.screen(&window.output)))
+            .or_else(|| screens.screen(&screens.primary_screen))
+            .or_else(|| screens.screens.first())
     }
 
     fn cancel(&mut self, restore: bool) {
@@ -2900,7 +2897,15 @@ impl Controller {
             links,
             options: self.ui_options(),
             active: self.prefs.active.clone(),
-            config_path: self.config_dir.to_string_lossy().into_owned(),
+            tiles: self
+                .model
+                .rows
+                .iter()
+                .find(|row| row.id == self.prefs.active)
+                .map_or(0, |row| row.items.len()),
+            switcher_width: self
+                .switcher_screen(self.kwin_snapshot.active_window())
+                .map_or(0.0, |screen| screen.geometry.width as f32),
             notice: self.message.clone(),
             ready: self.ready(),
             independent: self.work.independent_outputs,

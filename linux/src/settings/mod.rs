@@ -9,8 +9,8 @@ use crate::platform::{
 };
 use crate::style::{BOLD, Palette};
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Render, ScrollHandle,
-    SharedString, Window, div, point, prelude::*, px,
+    AnyElement, Bounds, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Pixels, Render,
+    ScrollHandle, SharedString, Window, div, point, prelude::*, px,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,10 +21,10 @@ use widgets::{SliderDrag, button, row, tooltip_view};
 enum Page {
     Collections,
     Apps,
-    Activity,
-    General,
-    Shortcuts,
     Links,
+    Shortcuts,
+    General,
+    Activity,
     Diagnostics,
 }
 
@@ -33,32 +33,28 @@ impl Page {
         match self {
             Self::Collections => "Desktop Collections",
             Self::Apps => "App Switcher",
-            Self::Activity => "Usage Statistics",
+            Self::Activity => "Activity",
             Self::General => "General",
-            Self::Shortcuts => "Keyboard Shortcuts",
-            Self::Links => "Link Routing",
-            Self::Diagnostics => "Space Diagnostics",
+            Self::Shortcuts => "Shortcuts",
+            Self::Links => "Links",
+            Self::Diagnostics => "Diagnostics",
         }
     }
 
     fn help(self) -> &'static str {
         match self {
             Self::Collections => "Create, rename, reorder, assign, and apply desktop collections.",
-            Self::Apps => {
-                "Choose which apps appear in each collection and configure app-switching behavior."
-            }
-            Self::Activity => "Review app-switcher usage and manage tracked activity data.",
-            Self::General => {
-                "Configure startup, switcher behavior, desktop automation, and maintenance actions."
-            }
-            Self::Shortcuts => {
-                "Customize global shortcuts for collections, Desktop Collections, and the app switcher."
-            }
+            Self::Apps => "Choose which apps belong to each collection.",
             Self::Links => {
-                "Route web, VS Code, and approved application links through the active desktop collection."
+                "Open links in the browser and the editor of the collection that you are in."
             }
+            Self::Shortcuts => "Change the keys for the switcher and your collections.",
+            Self::General => {
+                "Start at login, desktops, the look of the switcher, updates and reset."
+            }
+            Self::Activity => "See how often you use each app, or clear these numbers.",
             Self::Diagnostics => {
-                "Inspect KWin virtual desktops, display mappings, windows, and diagnostics."
+                "Find out why something does not work: displays, desktops and windows."
             }
         }
     }
@@ -103,7 +99,6 @@ pub struct Settings {
     recording: String,
     manual_shortcut: String,
     shortcut_feedback: Option<ShortcutResult>,
-    preview_fit: bool,
     confirmation: String,
     drag: Option<SliderDrag>,
     show_direct: bool,
@@ -148,7 +143,6 @@ impl Settings {
             recording: String::new(),
             manual_shortcut: String::new(),
             shortcut_feedback: None,
-            preview_fit: false,
             confirmation: String::new(),
             drag: None,
             show_direct: false,
@@ -598,26 +592,43 @@ impl Settings {
         cx.notify();
     }
 
+    fn scroll_to(&self, control: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let page = self.scroll.bounds();
+        let space = px(20.0);
+        let above = page.top() + space - control.top();
+        let below = control.bottom() + space - page.bottom();
+        let mut offset = self.scroll.offset();
+        offset.y += above.max(px(0.0)) - below.max(px(0.0));
+        offset.y = offset.y.clamp(-self.scroll.max_offset().y, px(0.0));
+        if offset != self.scroll.offset() {
+            self.scroll.set_offset(offset);
+            cx.notify();
+        }
+    }
+
     fn navigation(&self, cx: &Context<Self>) -> impl IntoElement {
         let palette = self.palette;
+        // The most important pages come first.
         let groups: &[(&str, &[(Page, &str)])] = &[
             (
                 "WORKSPACE",
                 &[
                     (Page::Collections, "Collections"),
                     (Page::Apps, "App Switcher"),
-                    (Page::Activity, "Activity"),
+                    (Page::Links, "Links"),
                 ],
             ),
             (
                 "PREFERENCES",
+                &[(Page::Shortcuts, "Shortcuts"), (Page::General, "General")],
+            ),
+            (
+                "ADVANCED",
                 &[
-                    (Page::General, "General"),
-                    (Page::Shortcuts, "Shortcuts"),
-                    (Page::Links, "Link Routing"),
+                    (Page::Activity, "Activity"),
+                    (Page::Diagnostics, "Diagnostics"),
                 ],
             ),
-            ("ADVANCED", &[(Page::Diagnostics, "Space Diagnostics")]),
         ];
         div()
             .flex()

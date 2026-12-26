@@ -28,12 +28,7 @@ final class SwitcherActivationController {
         app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
         app.switcherCoordinator.searchController.resetSwitcherSearch()
 
-        let model = DesktopCollectionsProfiler.measure("Switcher.collectionModel", thresholdMs: 5) {
-            app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
-        }
-        app.switcherCoordinator.replaceCollectionModel(model)
-        let appliedCachedSnapshot = app.switcherCoordinator.placementSnapshotController
-            .applyCachedSnapshotIfAvailable(refreshSelection: false)
+        let appliedCachedSnapshot = app.switcherCoordinator.prepareRows()
         guard app.switcherCoordinator.rows.contains(where: { !$0.items.isEmpty }) ||
                 !app.switcherCoordinator.everywhereItems.isEmpty ||
                 !app.switcherCoordinator.searchOnlyItems.isEmpty else {
@@ -42,12 +37,7 @@ final class SwitcherActivationController {
             return
         }
 
-        app.switcherCoordinator.selectedCollectionIndex =
-            app.switcherCoordinator.renderingController.selectedConfigurationSwitcherRowIndex()
-        app.switcherCoordinator.selectedIndex = 0
-        app.switcherCoordinator.inputSelectionController.refreshSelectedSwitcherItems()
         app.switcherCoordinator.lastMouseMovementTime = 0
-        app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
         app.switcherCoordinator.inputSelectionController.resetSwitcherModifierStateFromCurrentFlags()
         app.switcherCoordinator.renderingController.buildSwitcherPanelIfNeeded()
         DesktopCollectionsProfiler.measure("Switcher.firstRender", thresholdMs: 5) {

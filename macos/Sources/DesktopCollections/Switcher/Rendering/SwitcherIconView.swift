@@ -34,9 +34,6 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             NSColor(calibratedRed: 0.08, green: 0.24, blue: 0.52, alpha: 1)
     }
 
-    /// Space kept free between the tile border and its content.
-    private static let verticalPadding: CGFloat = 5
-
     private let selectionLayer = CALayer()
     private let accentLayer = CALayer()
     /// Not an image view, because that prepares a placeholder for every new icon, which used to be
@@ -276,15 +273,14 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         needsChildLayout = false
 
         let spacing = appearance.contentSpacing
-        let nameLineHeight = ceil(appearance.appNameFont.ascender - appearance.appNameFont.descender + 2)
-        let placementFont = placementLabel.font ?? NSFont.systemFont(ofSize: appearance.placementFontSize)
-        let placementHeight = ceil(placementFont.ascender - placementFont.descender + 2) *
+        let nameLineHeight = SwitcherRowAppearance.lineHeight(appearance.appNameFont)
+        let placementHeight = SwitcherRowAppearance.lineHeight(placementLabel.font ?? appearance.noteFont) *
             CGFloat(placementLineCount)
-        let textHeight = spacing + nameLineHeight + (placementHeight > 0 ? spacing + placementHeight : 0)
-        // Icons enlarged by usage give way to the labels, so text never crosses the tile border.
-        let imageSize = min(
-            currentImageSize,
-            max(0, floor(bounds.height - Self.verticalPadding * 2 - textHeight))
+        let textHeight = appearance.textHeight(noteHeight: placementHeight)
+        let imageSize = appearance.iconSize(
+            wanted: currentImageSize,
+            tileHeight: bounds.height,
+            textHeight: textHeight
         )
         var y = floor((bounds.height - imageSize - textHeight) / 2)
 

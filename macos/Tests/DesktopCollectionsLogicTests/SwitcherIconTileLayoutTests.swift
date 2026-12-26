@@ -63,6 +63,31 @@ func testSwitcherTileShowsTheIconOfItsApp() throws {
     try expect(pictures[0] != pictures[1], "a reused tile should show the icon of its new app")
 }
 
+func testIconSizePreviewIsAsLargeAsTheSwitcher() throws {
+    for scale in [0.5, 0.8, 1, 1.45, 2, 3] {
+        for range in [SwitcherIconSizeRange.defaultUsage, SwitcherIconSizeRange(minimum: 0.1, maximum: 3)] {
+            let appearance = SwitcherLayoutEngine.rowAppearance(
+                isCurrent: true,
+                scale: scale,
+                maximumIconScale: range.maximum
+            )
+            let preview = SwitcherIconSizePreview(appearance: appearance, usageRange: range, place: nil)
+            for (iconScale, size) in [
+                (range.minimum, preview.rarelyUsed), (1, preview.normal), (range.maximum, preview.oftenUsed)
+            ] {
+                let icon = makeTile(appearance: appearance, iconScale: iconScale, note: "M1 D2").imageLayer.frame
+                try expect(
+                    abs(icon.height - size) < 0.01,
+                    "the settings show \(size) points, but the switcher \(icon.height): scale=\(scale) icon=\(iconScale)"
+                )
+            }
+        }
+    }
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
+    let equal = SwitcherIconSizePreview(appearance: appearance, usageRange: nil, place: nil)
+    try expect(equal.rarelyUsed == 64 && equal.oftenUsed == 64, "without the setting all icons are equally large")
+}
+
 private func makeTile(
     appearance: SwitcherRowAppearance,
     iconScale: CGFloat,

@@ -415,7 +415,9 @@ pub struct Preferences {
     pub links: Vec<Link>,
     pub options: Options,
     pub active: String,
-    pub config_path: String,
+    /// Tiles in the row of the current collection, and the width of the display that shows them.
+    pub tiles: usize,
+    pub switcher_width: f32,
     pub notice: String,
     pub ready: bool,
     pub independent: bool,

@@ -21,6 +21,27 @@ struct SwitcherRowAppearance {
     var horizontalSpacing: CGFloat
     var verticalSpacing: CGFloat
     var contentSpacing: CGFloat
+
+    /// Space kept free between the tile border and its content.
+    static let tilePadding: CGFloat = 5
+
+    var noteFont: NSFont {
+        .systemFont(ofSize: placementFontSize, weight: .semibold)
+    }
+
+    static func lineHeight(_ font: NSFont) -> CGFloat {
+        ceil(font.ascender - font.descender + 2)
+    }
+
+    /// Height below the icon for the app name and a note.
+    func textHeight(noteHeight: CGFloat) -> CGFloat {
+        contentSpacing + Self.lineHeight(appNameFont) + (noteHeight > 0 ? contentSpacing + noteHeight : 0)
+    }
+
+    /// Icons enlarged by usage give way to the labels, so text never crosses the tile border.
+    func iconSize(wanted: CGFloat, tileHeight: CGFloat, textHeight: CGFloat) -> CGFloat {
+        min(wanted, max(0, floor(tileHeight - Self.tilePadding * 2 - textHeight)))
+    }
 }
 
 struct SwitcherLayoutRow {

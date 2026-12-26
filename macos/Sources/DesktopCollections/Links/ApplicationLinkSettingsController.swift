@@ -14,22 +14,22 @@ final class ApplicationLinkSettingsController: NSObject {
 
     func addSettingsGroups(to rootStack: NSStackView) {
         addSettingsGroup(
-            title: "Application Links",
-            description: "Allow generated desktop-collections:// links to open only the applications listed here.",
+            title: "Links to Apps",
+            description: "Copy a link to an app into your notes or scripts. It opens the app in the collection that you are in. Only apps in this list can be opened.",
             to: rootStack,
             content: addApplicationLinkControls
         )
         addSettingsGroup(
-            title: "Link Security",
-            description: "Incoming application links are parsed as URLs and are never executed as commands.",
+            title: "Safety",
+            description: "Links can never run commands.",
             to: rootStack,
             content: addSecurityControls
         )
     }
 
-    func refreshControls(forceDiscovery: Bool = false) {
+    func refreshControls() {
         sanitizerSwitch?.state = (app.settings.sanitizeIncomingAppLinks ?? true) ? .on : .off
-        rebuildCandidates(forceDiscovery: forceDiscovery)
+        rebuildCandidates()
         rebuildTargets()
     }
 
@@ -37,28 +37,20 @@ final class ApplicationLinkSettingsController: NSObject {
         let pickerRow = horizontalRow()
         let candidatePopup = NSPopUpButton(frame: .zero, pullsDown: false)
         candidatePopup.widthAnchor.constraint(equalToConstant: 360).isActive = true
-        candidatePopup.toolTip = "Choose an application to permit as a Desktop Collections link target."
+        candidatePopup.toolTip = "Running apps and the apps of your collections."
         self.candidatePopup = candidatePopup
         pickerRow.addArrangedSubview(candidatePopup)
 
         let addButton = NSButton(
-            title: "Allow App",
+            title: "Add",
             target: self,
             action: #selector(addSelectedTarget(_:))
         )
         addButton.bezelStyle = .rounded
-        addButton.toolTip = "Add the selected application to the application-link allowlist."
+        addButton.toolTip = "Let links open this app."
         self.addButton = addButton
         pickerRow.addArrangedSubview(addButton)
 
-        let refreshButton = NSButton(
-            title: "Refresh Apps",
-            target: self,
-            action: #selector(refreshApps(_:))
-        )
-        refreshButton.bezelStyle = .rounded
-        refreshButton.toolTip = "Rescan running and configured applications."
-        pickerRow.addArrangedSubview(refreshButton)
         stack.addArrangedSubview(pickerRow)
 
         let targetsStack = intrinsicHeightVerticalStack(spacing: 6)
@@ -74,20 +66,20 @@ final class ApplicationLinkSettingsController: NSObject {
         )
         self.sanitizerSwitch = sanitizerSwitch
         stack.addArrangedSubview(switchRow(
-            "Sanitize Incoming App Links",
+            "Check Links to Editors and Apps",
             switchControl: sanitizerSwitch,
-            toolTip: "On by default. Restrict VS Code links and generic payloads to URL forms declared safe for the selected application."
+            toolTip: "On by default. Asks before a link reaches an extension of your editor, and refuses addresses that an app does not know."
         ))
         sanitizerSwitch.state = (app.settings.sanitizeIncomingAppLinks ?? true) ? .on : .off
     }
 
-    private func rebuildCandidates(forceDiscovery: Bool) {
+    private func rebuildCandidates() {
         guard let popup = candidatePopup, let addButton else {
             return
         }
         popup.removeAllItems()
         let existingIDs = Set((app.settings.appLinkTargets ?? []).map { $0.application.id })
-        let references = candidateReferences(forceDiscovery: forceDiscovery).filter {
+        let references = candidateReferences().filter {
             !existingIDs.contains($0.id)
         }
         for reference in references {
@@ -102,16 +94,14 @@ final class ApplicationLinkSettingsController: NSObject {
         }
         let hasCandidates = popup.numberOfItems > 0
         if !hasCandidates {
-            popup.addItem(withTitle: "No additional apps available")
+            popup.addItem(withTitle: "No More Apps")
         }
         popup.isEnabled = hasCandidates
         addButton.isEnabled = hasCandidates
     }
 
-    private func candidateReferences(forceDiscovery: Bool) -> [RoutedApplicationReference] {
-        let snapshot = app.switcherCoordinator.settingsAppSnapshotController.snapshot(
-            forceRefresh: forceDiscovery
-        )
+    private func candidateReferences() -> [RoutedApplicationReference] {
+        let snapshot = app.switcherCoordinator.settingsAppSnapshotController.snapshot()
         var resolutionsByKey: [String: RoutedApplicationResolution] = [:]
         let runningEntries = app.switcherCoordinator.assignmentRowsController
             .switcherAssignmentCandidateEntries(runningRecords: snapshot.runningRecords)
@@ -145,7 +135,7 @@ final class ApplicationLinkSettingsController: NSObject {
         }
         let targets = app.settings.appLinkTargets ?? []
         if targets.isEmpty {
-            let label = copyableLabel("No applications are allowed yet.")
+            let label = copyableLabel("No apps yet.")
             label.textColor = .secondaryLabelColor
             label.font = .systemFont(ofSize: 12)
             stack.addArrangedSubview(label)
@@ -174,25 +164,25 @@ final class ApplicationLinkSettingsController: NSObject {
         copyButton.identifier = NSUserInterfaceItemIdentifier(target.id.uuidString)
         copyButton.image = NSImage(
             systemSymbolName: "doc.on.doc",
-            accessibilityDescription: "Copy Application Link"
+            accessibilityDescription: "Copy Link"
         )
         copyButton.isBordered = false
         copyButton.target = self
         copyButton.action = #selector(copyTargetLink(_:))
-        copyButton.toolTip = "Copy a link that opens \(target.application.name) in the active collection."
+        copyButton.toolTip = "Copy the link to \(target.application.name)."
         row.addArrangedSubview(copyButton)
 
         let removeButton = DesktopCollectionsButton()
         removeButton.identifier = NSUserInterfaceItemIdentifier(target.id.uuidString)
         removeButton.image = NSImage(
             systemSymbolName: "xmark.circle.fill",
-            accessibilityDescription: "Remove Application Link"
+            accessibilityDescription: "Remove App"
         )
         removeButton.contentTintColor = .systemRed
         removeButton.isBordered = false
         removeButton.target = self
         removeButton.action = #selector(removeTarget(_:))
-        removeButton.toolTip = "Stop allowing links to target \(target.application.name)."
+        removeButton.toolTip = "Links can no longer open \(target.application.name)."
         row.addArrangedSubview(removeButton)
         return row
     }
@@ -208,7 +198,7 @@ final class ApplicationLinkSettingsController: NSObject {
         app.saveSettings()
         refreshControls()
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
-        app.setStatus("Allowed Desktop Collections links for \(reference.name).")
+        app.setStatus("Links can open \(reference.name) now.")
     }
 
     @objc private func copyTargetLink(_ sender: NSButton) {
@@ -219,7 +209,7 @@ final class ApplicationLinkSettingsController: NSObject {
         let link = "\(IncomingLinkPolicy.desktopCollectionsScheme)://open/\(routeID.uuidString)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(link, forType: .string)
-        app.setStatus("Copied application link.")
+        app.setStatus("Link copied.")
     }
 
     @objc private func removeTarget(_ sender: NSButton) {
@@ -231,29 +221,23 @@ final class ApplicationLinkSettingsController: NSObject {
         app.saveSettings()
         refreshControls()
         app.settingsWindowCoordinator.scheduleSettingsTabLayout()
-        app.setStatus("Removed application link target.")
-    }
-
-    @objc private func refreshApps(_ sender: Any?) {
-        app.switcherCoordinator.appIdentityCacheController.clearSwitcherAppIdentityCaches()
-        refreshControls(forceDiscovery: true)
-        app.setStatus("Application link candidates refreshed.")
+        app.setStatus("App removed. Its links no longer work.")
     }
 
     @objc private func toggleSanitization(_ sender: NSSwitch) {
         guard sender.state == .off else {
             app.settings.sanitizeIncomingAppLinks = true
             app.saveSettings()
-            app.setStatus("Incoming app-link sanitization enabled.")
+            app.setStatus("Links to editors and apps are checked.")
             return
         }
 
         sender.state = .on
         let alert = NSAlert()
-        alert.messageText = "Disable App-Link Sanitization?"
-        alert.informativeText = "Extension-defined and undeclared URL payloads may trigger actions inside allowed applications. Desktop Collections will still reject unknown apps, commands, executables, raw arguments, and recursive links."
+        alert.messageText = "Stop checking links?"
+        alert.informativeText = "Links from websites and messages could then start actions in your editor and in the apps of this list, without asking you. Commands and other apps stay blocked."
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Disable Sanitization")
+        alert.addButton(withTitle: "Stop Checking")
         alert.addButton(withTitle: "Cancel")
         guard let window = app.window else {
             return
@@ -267,8 +251,8 @@ final class ApplicationLinkSettingsController: NSObject {
             self.app.settings.sanitizeIncomingAppLinks = !disabled
             self.app.saveSettings()
             self.app.setStatus(disabled
-                ? "Incoming app-link sanitization disabled."
-                : "Incoming app-link sanitization remains enabled.")
+                ? "Links to editors and apps are no longer checked."
+                : "Links to editors and apps are still checked.")
         }
     }
 }

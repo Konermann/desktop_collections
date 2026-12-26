@@ -66,11 +66,11 @@ Copies of an app made with Parall are treated as separate apps.
 
 ## Links
 
-The **Link Routing** page has three independent parts:
+The **Links** page has three independent parts:
 
 - **Web links** and web pages on your Mac open in the browser of the collection you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
 - **VS Code links** (`vscode://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
-- **Application links** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
+- **Links to apps** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
 
   ```text
   desktop-collections://open/<app>
@@ -80,7 +80,7 @@ The **Link Routing** page has three independent parts:
 
 One browser is enough for all collections: set it to **Window per Collection** (see above), and links open in the window of this collection.
 
-Links are checked before they are passed on, and they can never run commands. With *Sanitize Incoming App Links*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
+Links are checked before they are passed on, and they can never run commands. With *Check Links to Editors and Apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
 ## Activity
 
@@ -115,11 +115,11 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 | Some displays do not switch | Check the *Switch to Desktop* shortcuts from the setup. Every desktop needs one. |
 | The wrong desktop appears | Press Control+Option+Down. If it stays wrong, choose *Match Desktops* (three rectangles) on the Collections page. |
 | A display was added or removed | Choose *Refresh Displays* (round arrow) on the Collections page. |
-| A link opens in the wrong app | Look at the Link Routing page. It says whether routing is active, and you choose the app for each collection there. |
-| Anything else | General > Copy Debug Log. It can contain app and collection names, so read it before you share it. |
+| A link opens in the wrong app | Look at the Links page. It says whether the app opens these links, and you choose the browser or editor for each collection there. |
+| Anything else | Diagnostics > Copy Log. It can contain app and collection names, so read it before you share it. |
 
 ## Limits
 
 - macOS does not let apps move windows to another desktop. The switcher shows where a window should be, and you move it yourself.
 - Collections can use the desktops 1 to 20, because macOS has shortcuts only for these.
-- The **Space Diagnostics** page uses undocumented parts of macOS. A macOS update can break some of its commands. Switching collections does not depend on them.
+- The **Diagnostics** page uses undocumented parts of macOS. A macOS update can break some of its commands. Switching collections does not depend on them.

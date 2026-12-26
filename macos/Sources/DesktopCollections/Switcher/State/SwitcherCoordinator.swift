@@ -71,6 +71,23 @@ final class SwitcherCoordinator {
         desktopCollectionsDebugLog("switcher runtime prepared", category: "Lifecycle")
     }
 
+    /// Fill the rows and select the current collection, as the switcher shows them when it opens.
+    /// Returns whether the places of the windows are known already.
+    @discardableResult
+    func prepareRows() -> Bool {
+        let model = DesktopCollectionsProfiler.measure("Switcher.collectionModel", thresholdMs: 5) {
+            discoveryController.availableSwitcherCollectionModel()
+        }
+        replaceCollectionModel(model)
+        let appliedCachedSnapshot = placementSnapshotController
+            .applyCachedSnapshotIfAvailable(refreshSelection: false)
+        selectedCollectionIndex = renderingController.selectedConfigurationSwitcherRowIndex()
+        selectedIndex = 0
+        returnCollectionIndexBeforeEverywhere = nil
+        inputSelectionController.refreshSelectedSwitcherItems()
+        return appliedCachedSnapshot
+    }
+
     func replaceCollectionModel(_ model: SwitcherCollectionModel) {
         rows = model.rows
         everywhereItems = model.everywhereItems

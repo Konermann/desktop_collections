@@ -40,6 +40,13 @@ struct SwitcherIconSizeRange: Codable, Equatable {
     }
 }
 
+extension SwitcherIconSizeRange {
+    /// For people, for example "70% to 130%".
+    var text: String {
+        [minimum, maximum].map { "\(Int(($0 * 100).rounded()))%" }.joined(separator: " to ")
+    }
+}
+
 enum SwitcherIconSizingPurpose {
     case usage
     case fitToSpace
@@ -334,22 +341,22 @@ enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
     var title: String {
         switch self {
         case .hidden:
-            return "Hide Quick Access"
+            return "Hide"
         case .mergedIntoCollections:
-            return "Merge into Collection Rows"
+            return "Show in Every Collection"
         case .separateTopRow:
-            return "Show Quick Access Row"
+            return "Show as Own Row"
         }
     }
 
     var statusText: String {
         switch self {
         case .hidden:
-            return "Quick-access apps are hidden in the app viewer."
+            return "Quick Access is hidden."
         case .mergedIntoCollections:
-            return "Quick-access apps are shown inside each collection row."
+            return "Quick Access apps are part of every collection."
         case .separateTopRow:
-            return "Quick-access apps are shown as a separate top row."
+            return "Quick Access has its own row at the top."
         }
     }
 }
