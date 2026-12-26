@@ -50,9 +50,15 @@ fi
 
 mv "$work/certificate.p12" "$release_file"
 cat <<NEXT
-Created $release_file. Keep a private backup: whoever has it can sign updates, and without it
-every user has to allow the app again.
+Created $release_file. Its password:
+
+  $password
+
+Store both in your password manager. Whoever has them can sign updates, and without them every user
+has to allow the app again. Then give them to GitHub. The second command asks for the password.
 
   base64 -i "$release_file" | gh secret set MACOS_CERTIFICATE
-  gh secret set MACOS_CERTIFICATE_PASSWORD --body $password
+  gh secret set MACOS_CERTIFICATE_PASSWORD
+
+After that, delete $release_file here. Only GitHub and your password manager need it.
 NEXT

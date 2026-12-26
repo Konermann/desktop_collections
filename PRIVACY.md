@@ -35,7 +35,7 @@ Links that you open go to your browser or app, which follow their own privacy ru
 | Accessibility | Notice the shortcuts, bring windows to the front and add desktops in Mission Control. Key presses are neither stored nor sent. |
 | Automation | Hand a link to the right copy if an app is open twice, for example with Parall. macOS asks only then. |
 | Login item | Start when you log in, if you want that |
-| Default browser, web pages and `vscode://` links | Only if you turn on link routing. Turning it off gives them back to the previous app. |
+| Default app for web links, web pages, and links to VS Code, VSCodium and Cursor | Only if you turn on these links. Turning them off gives them back to the previous app. |
 
 ## Delete everything
 

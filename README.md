@@ -53,7 +53,7 @@ One Firefox can keep a window for every collection. A link then opens in the col
 
 <img src="docs/images/links.jpg" alt="Left: a link in a mail on the Work desktop opens in the Firefox window next to it. Right: a link in a PDF on the Study desktop opens in the Firefox window of Study.">
 
-You can also give each collection its own browser. VS Code links work the same way.
+You can also give each collection its own browser and its own editor. The same `vscode://` or `cursor://` link then opens in VS Code at work and in Cursor at home.
 
 ### Know where every window is
 
@@ -92,11 +92,13 @@ More shortcuts jump straight to a collection. You can change them in the setting
 | --- | :---: | :---: |
 | Collections that switch the desktops of all displays | ✅ | ✅ |
 | Desktops created and removed along with your collections | ✅ | ✅ |
-| Quick Access, Search Only and hidden apps | ✅ | ✅ |
+| Quick Access, hidden apps, and apps that only a search finds | ✅ | ✅ |
 | Search across all collections | ✅ | ✅ |
 | Colors for windows on another desktop | ✅ | ✅ |
 | A separate window per collection, for browsers and file managers | ✅ | ✅ |
-| Links, local web pages and VS Code links that follow the collection | ✅ | ✅ |
+| Links and local web pages that open in the browser of the collection | ✅ | ✅ |
+| VS Code, VSCodium and Cursor links that open in the editor of the collection | ✅ | ✅ |
+| Copies of an app with the same name kept apart, for example made with [Parall](https://parall.app) | ✅ | if each has its own desktop entry |
 | Icon sizes that follow use or the free space | ✅ | ✅ |
 | Automatic updates, off by default | ✅ | ✅ |
 | Move a window to its own desktop from the switcher | macOS does not allow it | ✅ |
@@ -109,7 +111,7 @@ With other app switchers:
 | --- | :---: | :---: | :---: | :---: | :---: |
 | Groups apps by project | ✅ | no | no | no | no |
 | Switches the desktops of all displays | ✅ | no | no | no | no |
-| Links follow the project | ✅ | no | no | no | no |
+| Links to websites, VS Code and Cursor follow the project | ✅ | no | no | no | no |
 | Shows where a window is | ✅ | no | ✅ | ✅ | ✅ |
 | Search by typing | ✅ | no | Pro | ✅ | ✅ |
 | Window previews | no | no | ✅ | no | ✅ |
@@ -123,7 +125,7 @@ With window managers that have workspaces:
 | --- | :---: | :---: | :---: | :---: |
 | Groups apps by project | ✅ | ✅ | ✅ | ✅ |
 | Switches the desktops of all displays | ✅ | no | no | optional |
-| Links follow the project | ✅ | no | no | no |
+| Links to websites, VS Code and Cursor follow the project | ✅ | no | no | no |
 | A switcher that shows and finds all apps | ✅ | no | no | workspaces only |
 | A window of the same app in each project | ✅ | ✅ | ✅ | no |
 | Arranges windows side by side | no | ✅ | ✅ | no |

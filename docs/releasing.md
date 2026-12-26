@@ -62,13 +62,13 @@ The secrets in the repository settings on GitHub decide how a release is signed:
 | `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | Permissions stay and automatic updates work. After a manual download, macOS asks people to allow the app once. |
 | also `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_SPECIFIC_PASSWORD` | Apple has checked the app, so macOS opens it without a question. |
 
-**With a free certificate,** run this once. It creates the certificate and prints the two commands that store it on GitHub.
+**With a free certificate,** run this once. It creates the certificate and says how to store it on GitHub.
 
 ```sh
 sh macos/scripts/create_signing_certificate.sh release.p12
 ```
 
-Keep `release.p12` and its password in a safe place and use them for every release. Updates signed with another certificate are refused by the app.
+Keep `release.p12` and its password in a password manager, not in this folder. GitHub does not give them back, and the app refuses updates signed with another certificate.
 
 **With an Apple Developer account,** export a *Developer ID Application* certificate as `release.p12`, store it in the same two secrets and add the three Apple secrets. The app-specific password comes from [account.apple.com](https://account.apple.com). Then run `update_cask.py` with `--notarized`.
 
