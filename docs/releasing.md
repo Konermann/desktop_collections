@@ -31,10 +31,14 @@ The example releases version 0.2.0 of the macOS app. For Linux, replace `macos` 
 
 5. **Try the published version** with the one-line installer from the README.
 
-6. **Update Homebrew** (macOS only). This writes the checksum of the published version into `Casks/desktop-collections.rb`. Commit the file to `main` and `dev`.
+6. **Update Homebrew** (macOS only). Homebrew reads the version and its checksum from the repository [homebrew-tap](https://github.com/Konermann/homebrew-tap).
 
    ```sh
-   python3 scripts/update_cask.py
+   gh repo clone Konermann/homebrew-tap ../homebrew-tap  # only the first time
+   python3 scripts/update_cask.py ../homebrew-tap
+   git -C ../homebrew-tap add Casks
+   git -C ../homebrew-tap commit -m "desktop-collections 0.2.0"
+   git -C ../homebrew-tap push
    ```
 
 For a test version, use a number like `0.2.0-rc.1`. GitHub marks it as a prerelease, and neither the installer nor the automatic updates offer it.

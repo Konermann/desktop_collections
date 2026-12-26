@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/Konermann/desktop_collections/main/
 Or with Homebrew on macOS:
 
 ```sh
-brew tap konermann/desktop-collections https://github.com/Konermann/desktop_collections && brew install --cask konermann/desktop-collections/desktop-collections
+brew install --cask konermann/tap/desktop-collections
 ```
 
 The app guides you through the setup. Then press <kbd>Option</kbd> <kbd>Tab</kbd>, or <kbd>Meta</kbd> <kbd>Tab</kbd> on Linux.
