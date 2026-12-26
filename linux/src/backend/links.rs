@@ -15,6 +15,8 @@ const MAX_LINK: usize = 16 * 1024;
 const ROUTE_SCHEME: &str = "desktop-collections";
 /// Editors that share links with each other.
 const EDITOR_SCHEMES: [&str; 3] = ["vscode", "vscodium", "cursor"];
+/// Hosts of links that mean the same in every editor: a file, a setting or a folder on a server.
+const SHARED_EDITOR_HOSTS: [&str; 3] = ["file", "settings", "vscode-remote"];
 /// Other editors based on VS Code. Their links can reach extensions in the same way.
 const OTHER_EDITOR_SCHEMES: [&str; 7] = [
     "code-oss",
@@ -355,6 +357,17 @@ pub fn editor_scheme(app: &Application) -> Option<&'static str> {
         .find(|&scheme| declares(app, scheme))
 }
 
+/// Whether only an editor with the scheme of this link understands it, for example the end of a
+/// sign-in in one of its extensions.
+fn is_for_one_editor(url: &Url) -> bool {
+    EDITOR_SCHEMES.contains(&url.scheme())
+        && !url.host_str().is_some_and(|host| {
+            SHARED_EDITOR_HOSTS
+                .iter()
+                .any(|shared| host.eq_ignore_ascii_case(shared))
+        })
+}
+
 /// The address of a link as this app knows it. Editors share their links except for the scheme.
 pub fn address_for(app: &Application, address: &Url) -> String {
     let mut address = address.clone();
@@ -385,6 +398,43 @@ pub fn is_browser(app: &Application) -> bool {
         && !app.id.starts_with("msedge-")
 }
 
+/// The app that opens web links or editor links in a collection without a choice. Nothing if the kinds
+/// of links go to different apps.
+pub fn automatic_app(
+    editor: bool,
+    collection: &str,
+    preferences: &Preferences,
+    workspace: &Workspace,
+    inventory: &Inventory,
+    fallbacks: &HashMap<String, String>,
+) -> Option<String> {
+    let mut preferences = preferences.clone();
+    for entry in &mut preferences.collections {
+        entry.browser.clear();
+        entry.editor.clear();
+    }
+    let links = if editor {
+        EDITOR_SCHEMES
+            .map(|scheme| format!("{scheme}://file/a"))
+            .to_vec()
+    } else {
+        vec!["https://localhost".to_string()]
+    };
+    let mut apps = links.iter().map(|link| {
+        route_link(
+            link,
+            collection,
+            &preferences,
+            workspace,
+            inventory,
+            fallbacks,
+        )
+        .app
+    });
+    let app = apps.next().filter(|app| !app.is_empty())?;
+    apps.all(|other| other == app).then_some(app)
+}
+
 /// Choose the app for a link that was clicked in this collection.
 pub fn route_link(
     input: &str,
@@ -405,6 +455,7 @@ pub fn route_link(
     }
     let web = is_web(&url);
     let editor = EDITOR_SCHEMES.contains(&url.scheme());
+    let for_one_editor = is_for_one_editor(&url);
     if !web && !editor {
         return Link {
             error: "This link format cannot be routed.".to_string(),
@@ -459,9 +510,16 @@ pub fn route_link(
         if rank < 0 && fallback_id == Some(app.id.as_str()) {
             rank = 4;
         }
+        if rank < 0 && for_one_editor && declares(app, url.scheme()) {
+            rank = 5;
+        }
         if rank >= 0 {
             choices.push((rank, app));
         }
+    }
+    let understands = |(_, app): &(i32, &Application)| declares(app, url.scheme());
+    if for_one_editor && choices.iter().any(understands) {
+        choices.retain(understands);
     }
 
     if choices.is_empty() {

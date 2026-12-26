@@ -10,7 +10,7 @@ use crate::backend::dbus_service::{self, Acquisition, ServiceGuard};
 use crate::backend::delivery;
 use crate::overlay::Overlay;
 use crate::platform::{APP_ID, Arguments, Connection, Event, OverlayUpdate, UiCommand};
-use crate::settings::Settings;
+use crate::settings::{Page, Settings};
 use crate::style::{DesktopIcons, Palette};
 use gpui::{
     App, AppContext, AsyncApp, Bounds, Context, Font, FontWeight, Global, IntoElement, QuitMode,
@@ -38,6 +38,8 @@ struct Shell {
     metrics: bool,
     keep_running_in_background: bool,
     settings_toggled_close: bool,
+    /// The page that the settings show, also the next time they open.
+    page: Rc<Cell<Page>>,
 }
 
 pub fn quit_app(bridge: &Connection, cx: &mut App) {
@@ -257,6 +259,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         metrics: args.metrics,
         keep_running_in_background: true,
         settings_toggled_close: false,
+        page: Rc::default(),
     }));
 
     gpui_platform::application()
@@ -359,7 +362,7 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             if let Some((_, handle)) = settings {
                 let _ = cx.update(move |app| {
                     handle.update(app, |settings, window, cx| match other {
-                        Event::Settings(state) => settings.update(*state, cx),
+                        Event::Settings(state) => settings.update(*state, window, cx),
                         Event::Diagnostics(state) => settings.set_diagnostics(state, cx),
                         Event::Setup(state) => settings.set_setup(state, cx),
                         Event::Notice { text } => settings.set_notice(text, cx),
@@ -539,13 +542,14 @@ async fn show_settings(
     token: Option<String>,
 ) {
     let existing = shell.borrow().settings;
-    let (bridge, palette, theme, setup) = {
+    let (bridge, palette, theme, setup, page) = {
         let shell = shell.borrow();
         (
             shell.bridge.clone(),
             shell.colors,
             shell.theme.clone(),
             shell.setup,
+            shell.page.clone(),
         )
     };
     if let Some((_, handle)) = existing {
@@ -601,7 +605,7 @@ async fn show_settings(
                 ..Default::default()
             },
             move |window, cx| {
-                cx.new(|cx| Settings::new(settings_bridge, palette, theme, setup, window, cx))
+                cx.new(|cx| Settings::new(settings_bridge, palette, theme, setup, page, window, cx))
             },
         )
     });

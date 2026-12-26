@@ -10,10 +10,13 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Changed
 
-- The settings show the most important pages first and use plain words. Each option has a short name, and the switcher options are together.
+- New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
+- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it.
+- You choose the browser and the editor for links together with the apps of a collection.
+- Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - A link belongs to the collection that you see, even if you got there without this app.
 - Links that open together stay together in one browser.
-- A link to an extension of your editor, for example for a sign-in, now asks instead of only failing.
+- A link to an extension of your editor, for example for a sign-in, now asks instead of only failing, and opens in the editor that it was made for.
 
 ### Fixed
 

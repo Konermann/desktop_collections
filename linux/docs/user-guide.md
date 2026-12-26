@@ -10,24 +10,33 @@ Releases are made for x86-64 processors. On others, [build the app yourself](arc
 
 After the [installation](../../README.md#install) the settings open, and every virtual desktop you have is a collection already. Two steps are left:
 
-1. **Turn on the shortcuts.** On the **Shortcuts** page, choose *Enable Desktop Collections Shortcuts*.
+1. **Turn on the shortcuts.** On the **Shortcuts** page, choose *Enable shortcuts*.
 2. **Take over keys that KDE uses.** Plasma often has its own action for Meta+Tab and Meta+Ctrl+Up. The page then names this action in red, and **Reassign** next to it gives the key to Desktop Collections.
 
-If you want the app to be there after every login, turn on **General > Start Desktop Collections at Login**. It stays in the background when you close the settings and has an icon in the system tray.
+<p align="center"><img src="previews/settings-shortcuts.png" width="560" alt="The Shortcuts page with the keys of each action. One key is used by KWin, with the button Reassign next to it."></p>
+
+If you want the app to be there after every login, turn on **General > Start at login**. It stays in the background when you close the settings and has an icon in the system tray.
 
 ## Collections
 
-A collection is a named virtual desktop with its apps. Switching to it changes all displays together. On the **Collections** page you add, rename and reorder collections. The app adds and removes virtual desktops so that each collection has its own. You can turn this off under General.
+A collection is a named virtual desktop with its apps. Switching to it changes all displays together. The app adds and removes virtual desktops so that each collection has its own. You can turn this off under General.
 
-<p align="center"><img src="previews/settings-collections.png" width="560" alt="The Collections page with Work, Study and Personal, and the desktop of Work on two displays."></p>
+The **Collections** page shows a card for each collection. Click it to see its desktops, its apps, and the browser and editor for its links. **+** adds a collection, and the menu **⋯** of a card renames, moves or removes it.
 
-KDE can also switch the desktops of each display on their own: System Settings > Window Management > Virtual Desktops > *Switch desktops independently for each screen*. A collection then has one desktop on every display, and you choose them on the same page. With three collections and two displays:
+<p align="center"><img src="previews/settings-collections.png" width="560" alt="The Collections page with Work, Study and Personal. Below them the two displays and the apps of Work, with the options of Firefox."></p>
 
-| Collection | First display | Second display |
-| --- | --- | --- |
-| Work | Desktop 1 | Desktop 4 |
-| Study | Desktop 2 | Desktop 5 |
-| Personal | Desktop 3 | Desktop 6 |
+**Add** puts apps into the collection. Click an app to decide where it appears:
+
+- **A collection:** the app is shown there. Apps without a collection appear in the first one while they run.
+- **Quick Access:** the app is always at hand, in every collection.
+- **Only in search:** the app shows up when you type its name, or where it has a window.
+
+Two options are about its windows:
+
+- **Own window in each collection:** for a browser or the file manager. If a collection has no window yet, the app opens one.
+- **On all desktops:** its windows never count as misplaced.
+
+*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps.
 
 | Shortcut | What it does |
 | --- | --- |
@@ -37,7 +46,17 @@ KDE can also switch the desktops of each display on their own: System Settings >
 | Meta+Ctrl+Home | Show all desktops of the current collection again, after you changed one by hand |
 | Meta+Ctrl+Up | Open or close the settings |
 
-You can change or turn off each of them on the **Shortcuts** page. If KDE reacts to a key before the page can record it, choose **Type…** and write it, for example `Meta+Tab`.
+You can change or remove each of them on the **Shortcuts** page: click the keys and press the new ones. If KDE reacts to a key before the page can record it, choose **Type Instead** and write it, for example `Meta+Tab`.
+
+### Separate desktops for each display
+
+KDE can also switch the desktops of each display on their own: System Settings > Window Management > Virtual Desktops > *Switch desktops independently for each screen*. A collection then has one desktop on every display. Click a display on the Collections page to choose it. With three collections and two displays:
+
+| Collection | First display | Second display |
+| --- | --- | --- |
+| Work | Desktop 1 | Desktop 4 |
+| Study | Desktop 2 | Desktop 5 |
+| Personal | Desktop 3 | Desktop 6 |
 
 ## Switcher
 
@@ -66,22 +85,15 @@ The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the
 | --- | --- |
 | <img src="previews/overlay-search.png" width="400" alt="Typing fi finds Firefox here and LibreOffice in Study."> | <img src="previews/overlay-light.png" width="400" alt="The same switcher in light colors."> |
 
-On the **App Switcher** page you decide where each app appears. Click the apps, choose one or more places and press **Add Highlighted**. A double click on an app shows all its options.
+The **Switcher** page changes how it looks and what it finds. The small switcher at the top has your own apps and shows what an option does when the pointer is on it.
 
-- **A collection:** the app is shown there. New apps start in the first collection.
-- **Quick Access:** the app is always shown at the top.
-- **Search Only:** the app appears only when you search for it.
-- **Window per Collection:** a browser or the file manager gets a separate window in each collection. If one is missing, the app opens it.
-- **All Desktops:** windows of the app never count as misplaced.
-- **Hide from Switcher:** the app is never shown.
-
-<p align="center"><img src="previews/settings-apps.png" width="560" alt="The App Switcher page with the running apps and the apps of each collection."></p>
+<p align="center"><img src="previews/settings-switcher.png" width="560" alt="The Switcher page. A small switcher with the apps of Work at the top, below it three ways to show Quick Access."></p>
 
 ## Links
 
 The **Links** page has three independent parts:
 
-- **Web links** and web pages on your computer open in the browser of the collection you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
+- **Web links** and web pages on your computer open in the browser of the collection that you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
 - **Editor links** (`vscode://`, `vscodium://` and `cursor://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
 - **Links to apps** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
 
@@ -91,9 +103,9 @@ The **Links** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-One browser is enough for all collections: set it to **Window per Collection** (see above), and links open in the window of this collection.
+You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them: turn on **Own window in each collection**, and links open in the window of this collection.
 
-Links are checked before they are passed on, and they can never run commands. With *Check Links to Editors and Apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
+Links are checked before they are passed on, and they can never run commands. With *Check links to editors and apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
 ## Activity
 
@@ -101,9 +113,7 @@ Counts how often Desktop Collections opened each app, and uses the counts to siz
 
 ## Updates
 
-<p align="center"><img src="previews/settings-general.png" width="560" alt="The General page with start at login, appearance and options for the switcher."></p>
-
-Off by default. With **General > Install Updates Automatically**, the app looks for a new version on GitHub once a day and installs it. **Check Now** looks once. The same works in a terminal:
+Off by default. With **General > Install updates automatically**, the app looks for a new version on GitHub once a day and installs it. **Check Now** looks once. The same works in a terminal:
 
 ```sh
 ~/.local/bin/desktop-collections-setup update
@@ -141,10 +151,10 @@ This removes all of the files above except settings and activity, and your brows
 | Problem | Solution |
 | --- | --- |
 | Shortcuts do nothing | Check on the Shortcuts page that they are on and that no key is marked in red. |
-| The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, choose *Match virtual desktops to collections* (⊞) on the Collections page. |
-| A display was added or removed | Choose *Refresh displays* (↻) on the Collections page. |
-| A link opens in the wrong app | Look at the Links page. It says whether the app opens these links, and you choose the browser or editor for each collection there. |
-| A window does not belong to its app | On the App Switcher page, double-click the app and set *Window identity match*. |
+| The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. |
+| A display was added or removed | Choose *Refresh Displays* in the same menu. |
+| A link opens in the wrong app | The Links page says whether the app opens these links. The Collections page has the browser and the editor of each collection. |
+| A window does not belong to its app | Click the app on the Collections page, choose *More Options* in its menu **⋯** and set *Window identity match*. |
 | An update did not arrive | `journalctl --user -u desktop-collections-update` says why. |
 | Anything else | `journalctl --user -t desktop-collections` shows the messages of the app. The **Diagnostics** page shows what it knows about displays, desktops and windows. That includes window titles, so read it before you share it. |
 

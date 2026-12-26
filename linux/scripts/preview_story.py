@@ -237,13 +237,27 @@ def main():
 
     desktop.tell_app("--settings")
     time.sleep(1)
-    capture("settings-collections", "--activewindow")
-    # The page buttons are the first controls in the window.
-    for page, tabs in (("settings-apps", 2), ("settings-general", 3)):
+
+    def use_control(tabs, name=""):
+        """Go to a control of the settings with the Tab key, use it and take a picture."""
         for _ in range(tabs):
             press("Tab")
         press("Return")
-        capture(page, "--activewindow")
+        if name:
+            # A move of the pointer hides the frame that shows where the keyboard is.
+            for y in (450, 500):
+                desktop.wayland.move_pointer(230, y)
+            capture(name, "--activewindow")
+
+    # The buttons of the pages are the first controls in the window.
+    use_control(3, "settings-shortcuts")
+    # KWin has the keys for the settings. "Reassign" takes them, and the way starts at the top again.
+    use_control(19)
+    use_control(2, "settings-switcher")
+    press("Shift", "Tab")
+    use_control(0)
+    # Firefox comes after all buttons, collections and displays.
+    use_control(18, "settings-collections")
     return desktop.close()
 
 

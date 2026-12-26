@@ -177,6 +177,37 @@ pub struct AppRule {
     pub all_desktops: bool,
 }
 
+/// An app that is only found by searching is in no other place. Choosing a place also shows an app
+/// again that was hidden.
+impl AppRule {
+    pub fn assign(&mut self, collection: &str, on: bool) {
+        if on {
+            self.collections.insert(collection.to_string());
+            self.search_only = false;
+            self.blocked = false;
+        } else {
+            self.collections.remove(collection);
+        }
+    }
+
+    pub fn set_quick(&mut self, on: bool) {
+        self.quick = on;
+        if on {
+            self.search_only = false;
+            self.blocked = false;
+        }
+    }
+
+    pub fn set_search_only(&mut self, on: bool) {
+        self.search_only = on;
+        if on {
+            self.collections.clear();
+            self.quick = false;
+            self.blocked = false;
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum QuickMode {
     Hidden,
@@ -433,6 +464,29 @@ impl SwitcherModel {
             ids.push(self.rows[(index + 1) % len].id.clone());
         }
         ids
+    }
+
+    /// The first letters of an app in another collection, and everything that a search for them finds.
+    /// They find nothing here, so the difference to a search in only this collection is easy to see.
+    pub fn search_example(&self, base: &str) -> Option<(String, Vec<Item>)> {
+        let position = self.rows.iter().position(|row| row.id == base)?;
+        let (before, after) = self.rows.split_at(position);
+        after
+            .iter()
+            .skip(1)
+            .chain(before)
+            .flat_map(|row| &row.items)
+            .take(12)
+            .find_map(|item| {
+                let name = item.name.to_lowercase();
+                (3..=name.chars().count().min(6)).find_map(|letters| {
+                    let query: String = name.chars().take(letters).collect();
+                    let found = self.items(base, base, &query);
+                    let elsewhere = found.iter().all(|other| other.collection != base);
+                    let first = found.first()?.key == item.key;
+                    (first && elsewhere).then_some((query, found))
+                })
+            })
     }
 }
 
@@ -1006,11 +1060,21 @@ pub fn build_model(
     workspace: &Workspace,
     inventory: &Inventory,
 ) -> SwitcherModel {
+    build_model_with(preferences.quick_mode, preferences, workspace, inventory)
+}
+
+/// The same rows with another way to show Quick Access.
+pub fn build_model_with(
+    quick_mode: QuickMode,
+    preferences: &Preferences,
+    workspace: &Workspace,
+    inventory: &Inventory,
+) -> SwitcherModel {
     let mut model = SwitcherModel {
         rows: Vec::new(),
         quick: HashMap::new(),
         search_only: HashMap::new(),
-        quick_mode: preferences.quick_mode,
+        quick_mode,
         search_all: preferences.search_all,
     };
     let collection_ids: BTreeSet<&str> = preferences
@@ -1095,8 +1159,7 @@ pub fn build_model(
                 }
                 search.extend(collect(search_collection, false));
             }
-            let merge =
-                rule.quick && !rule.per_collection && preferences.quick_mode == QuickMode::Merged;
+            let merge = rule.quick && !rule.per_collection && quick_mode == QuickMode::Merged;
             if assigned || keep_unknown || merge || (rule.all_desktops && running) {
                 row.items.extend(collect(collection, false));
             } else if running && (!rule.quick || rule.per_collection || rule.search_only) {

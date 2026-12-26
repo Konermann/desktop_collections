@@ -1,9 +1,9 @@
 use crate::platform::{Connection, Options, OverlayUpdate, Row, Tile, UiCommand, monotonic_micros};
 use crate::style::{BOLD, MEDIUM, Palette, icon, tooltip_view};
 use gpui::{
-    AccessibleAction, AnyElement, Context, FocusHandle, KeyDownEvent, Modifiers, MouseMoveEvent,
-    PathBuilder, Pixels, Point, Render, Rgba, Role, Window, canvas, div, point, prelude::*, px,
-    rgb,
+    AccessibleAction, AnyElement, Context, Div, FocusHandle, KeyDownEvent, Modifiers,
+    MouseMoveEvent, PathBuilder, Pixels, Point, Render, Rgba, Role, Stateful, Window, canvas, div,
+    phi, point, prelude::*, px, rgb,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -116,53 +116,32 @@ impl Overlay {
         });
     }
 
-    fn tile(
+    fn picture(&self, screen: f32) -> Picture<'_> {
+        Picture {
+            rows: &self.rows,
+            state: &self.state,
+            options: &self.options,
+            palette: self.palette,
+            theme: &self.theme,
+            screen,
+            scale: 1.0,
+            mark_quick: false,
+        }
+    }
+
+    /// Lets the pointer and screen readers use a tile.
+    fn live_tile(
         &self,
+        element: Stateful<Div>,
         row: &Row,
         index: usize,
-        active: bool,
-        width: f32,
-        strength: f32,
+        note: &Note,
         cx: &Context<Self>,
     ) -> AnyElement {
         let tile = &row.items[index];
+        let active = row.id == self.state.selected_row;
         let selected = active && self.state.selected_index == index as i32;
         let color = self.palette;
-        let (status, arrow, accent) =
-            status(tile, row, active, !self.state.query.is_empty(), color);
-        let text = if active || row.quick && !tile.window.is_empty() {
-            color.text
-        } else {
-            color.dim
-        };
-        let icon_size = icon_size(&self.options, width, tile.scale, active);
-        let location =
-            if accent.is_none() && tile.window.is_empty() && tile.can_launch && !tile.running {
-                if row.quick {
-                    "Quick Access"
-                } else {
-                    "Not running"
-                }
-            } else {
-                status.as_str()
-            };
-        let icon_opacity = strength
-            * if tile.window.is_empty() {
-                0.53
-            } else if active || row.quick {
-                1.0
-            } else {
-                0.84
-            };
-        let position = (index < 10 && active).then(|| ((index + 1) % 10).to_string());
-        let background = if selected {
-            color.select
-        } else {
-            accent.map_or(rgba_clear(), |accent| accent.alpha(0.13 * strength))
-        };
-        let border = accent.map_or(rgba_clear(), |accent| accent.alpha(strength));
-        let arrow_color = accent.unwrap_or(color.dim);
-        let name = tile.name.clone();
         let row_id = row.id.clone();
         let token = tile.token.clone();
         let click = self.bridge.clone();
@@ -172,8 +151,9 @@ impl Overlay {
         let click_token = token.clone();
         let action_row = row_id.clone();
         let action_token = token.clone();
+        let name = &tile.name;
         let placement = if tile.location.is_empty() {
-            location
+            &note.place
         } else {
             &tile.location
         };
@@ -187,10 +167,10 @@ impl Overlay {
             if !tile.title.is_empty() && tile.title != tile.name {
                 detail.push(tile.title.clone());
             }
-            if let Some(ref target) = arrow {
+            if let Some(target) = &note.arrow {
                 detail.push(format!("{placement} {target}"));
             } else {
-                detail.push(placement.to_owned());
+                detail.push(placement.clone());
             }
             if !tile.window.is_empty() {
                 detail.push("Enter or click to focus · Ctrl+M move · Ctrl+P pin".to_owned());
@@ -199,26 +179,14 @@ impl Overlay {
             }
             format!("{name}\n{}", detail.join("\n"))
         };
-        div()
-            .id(("switcher-item", index))
+        element
             .role(Role::ListBoxOption)
             .aria_label(accessible_name)
             .aria_selected(selected)
             .when(selected, |element| element.aria_active_descendant())
-            .when_some(position.clone(), |element, number| {
+            .when_some(number_key(index, active), |element, number| {
                 element.aria_keyshortcuts(number)
             })
-            .w(px(width))
-            .h(px(tile_height(active)))
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .relative()
-            .rounded(px(if active { 12.0 } else { 10.0 }))
-            .border_1()
-            .border_color(border)
-            .bg(background)
             .when(!selected, move |element| {
                 element.hover(move |style| style.bg(color.select.alpha(0.22)))
             })
@@ -250,70 +218,32 @@ impl Overlay {
                     activate: true,
                 });
             })
-            .when_some(position, |element, number| {
-                element.child(
-                    div()
-                        .absolute()
-                        .top(px(4.0))
-                        .right(px(6.0))
-                        .text_size(px(9.0))
-                        .text_color(if selected { color.text } else { color.dim })
-                        .child(number),
-                )
-            })
-            .child(
-                div()
-                    .w_full()
-                    .h(px(if active { 80.0 } else { 46.0 }))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon(
-                        &self.theme,
-                        &tile.icon,
-                        &name,
-                        icon_size,
-                        icon_opacity,
-                        color,
-                    )),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .px(px(4.0))
-                    .truncate()
-                    .text_center()
-                    .text_size(px(if active { 12.0 } else { 9.5 }))
-                    .line_height(px(if active { 15.0 } else { 12.0 }))
-                    .font_weight(if active { BOLD } else { MEDIUM })
-                    .text_color(text)
-                    .child(name),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .px(px(4.0))
-                    .truncate()
-                    .text_center()
-                    .font_weight(MEDIUM)
-                    .text_size(px(if active { 10.0 } else { 8.5 }))
-                    .line_height(px(if active { 12.0 } else { 11.0 }))
-                    .text_color(accent.unwrap_or(color.dim))
-                    .child(location.to_owned()),
-            )
-            .when_some(arrow, |element, target| {
-                element.child(
-                    div()
-                        .w_full()
-                        .px(px(3.0))
-                        .truncate()
-                        .text_center()
-                        .font_weight(BOLD)
-                        .text_size(px(if active { 10.0 } else { 8.5 }))
-                        .line_height(px(if active { 12.0 } else { 11.0 }))
-                        .text_color(arrow_color)
-                        .child(target),
-                )
+            .into_any_element()
+    }
+
+    /// Lets the pointer and screen readers use the name of a row.
+    fn live_title(&self, element: Stateful<Div>, row: &Row) -> AnyElement {
+        let color = self.palette;
+        let bridge = self.bridge.clone();
+        let session = self.session;
+        let id = row.id.clone();
+        let tip = if row.quick {
+            "Switch to Quick Access row (Alt).".to_owned()
+        } else if row.id == self.state.selected_row {
+            format!("Active row: {}. Use ↑/↓ to browse collections.", row.label)
+        } else {
+            format!("Switch to {} collection row.", row.label)
+        };
+        element
+            .role(Role::Button)
+            .cursor_pointer()
+            .hover(move |style| style.bg(color.hover.alpha(0.35)))
+            .tooltip(tooltip_view(tip, color))
+            .on_click(move |_, _, _| {
+                bridge.send(UiCommand::ChooseRow {
+                    session,
+                    row: id.clone(),
+                })
             })
             .into_any_element()
     }
@@ -321,23 +251,8 @@ impl Overlay {
 
 impl Render for Overlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let color = self.palette;
         let session = self.session;
         let viewport = f32::from(window.viewport_size().width);
-        let max_width = row_width(viewport);
-        let layouts: Vec<_> = self
-            .rows
-            .iter()
-            .map(|row| {
-                let active = row.id == self.state.selected_row;
-                let selected = if active {
-                    self.state.selected_index.max(0) as usize
-                } else {
-                    0
-                };
-                layout(row.items.len(), active, selected, max_width)
-            })
-            .collect();
 
         if self.metrics && self.first {
             let screen = self.state.screen.clone();
@@ -370,187 +285,20 @@ impl Render for Overlay {
                 }
             });
         }
-        let y = 22.0;
-        let lines = if self.options.connect_duplicates {
-            connections(&self.rows, &layouts, &self.state, y)
-        } else {
-            Vec::new()
-        };
-        let positions = layouts
-            .iter()
-            .map(|layout| layout.width)
-            .fold(0.0, f32::max);
-        let panel_width = (positions + 52.0)
-            .max(if self.state.query.is_empty() {
-                180.0
-            } else {
-                282.0
-            })
-            .min(max_width + 52.0);
-        let mut panel = div()
-            .id("switcher-panel")
+        let picture = self.picture(viewport);
+        let panel = picture
+            .panel(
+                &picture.geometry(),
+                |element, row, index, note| self.live_tile(element, row, index, note, cx),
+                |element, row| self.live_title(element, row),
+            )
             .role(Role::ListBox)
             .aria_label("Desktop Collections switcher")
-            .w(px(panel_width))
-            .max_h_full()
-            .overflow_hidden()
-            .relative()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(7.0))
-            .px(px(16.0))
-            .py(px(y))
-            .rounded(px(15.0))
-            .border_1()
-            .border_color(color.overlay_line)
-            .bg(color.overlay)
             .on_mouse_down_out(cx.listener(|me, _, _, _| {
                 me.bridge.send(UiCommand::Cancel {
                     session: me.session,
                 });
-            }))
-            .when(!lines.is_empty(), |element| {
-                element.child(draw_connections(lines, color))
-            });
-        for (row, geometry) in self.rows.iter().zip(layouts) {
-            let active = row.id == self.state.selected_row;
-            let bridge = self.bridge.clone();
-            let id = row.id.clone();
-            let row_tip = if row.quick {
-                "Switch to Quick Access row (Alt).".to_owned()
-            } else if active {
-                format!("Active row: {}. Use ↑/↓ to browse collections.", row.label)
-            } else {
-                format!("Switch to {} collection row.", row.label)
-            };
-            let row_title = div()
-                .id(format!("row-title-{}", row.id))
-                .role(Role::Button)
-                .cursor_pointer()
-                .px(px(6.0))
-                .rounded(px(4.0))
-                .hover(move |style| style.bg(color.hover.alpha(0.35)))
-                .tooltip(tooltip_view(row_tip, color))
-                .flex()
-                .items_baseline()
-                .justify_center()
-                .gap(px(4.0))
-                .h(px(18.0))
-                .line_height(px(18.0))
-                .text_size(px(if active { 14.0 } else { 12.0 }))
-                .text_color(if active { color.text } else { color.dim })
-                .font_weight(if active { BOLD } else { MEDIUM })
-                .on_click(move |_, _, _| {
-                    bridge.send(UiCommand::ChooseRow {
-                        session,
-                        row: id.clone(),
-                    })
-                })
-                .child(row.label.clone())
-                .when(!row.position.is_empty(), |element| {
-                    element.child(
-                        div()
-                            .text_color(color.dim)
-                            .child(format!("– {}", row.position)),
-                    )
-                })
-                .when(active && !self.state.query.is_empty(), |element| {
-                    element.child(
-                        div()
-                            .max_w(px((panel_width * 0.46).max(96.0)))
-                            .truncate()
-                            .text_color(color.blue)
-                            .child(format!("Search: {}", self.state.query)),
-                    )
-                });
-            // Other rows step back through their icons. Their text stays readable.
-            let strength = if active {
-                1.0
-            } else if row.quick {
-                0.72
-            } else {
-                0.47
-            };
-            let tiles = div()
-                .relative()
-                .flex()
-                .gap(px(TILE_GAP))
-                .justify_center()
-                .h(px(tile_height(active)))
-                .when(row.items.is_empty(), |element| {
-                    element.items_center().child(
-                        div().text_color(color.dim).text_size(px(12.0)).child(
-                            if active && !self.state.query.is_empty() {
-                                "No matching apps"
-                            } else {
-                                "No apps"
-                            },
-                        ),
-                    )
-                })
-                .when(geometry.start > 0, |element| {
-                    element.child(
-                        div()
-                            .absolute()
-                            .left(px(-14.0))
-                            .top(px(32.0))
-                            .text_color(color.dim)
-                            .child("‹"),
-                    )
-                })
-                .when(geometry.end < row.items.len(), |element| {
-                    element.child(
-                        div()
-                            .absolute()
-                            .right(px(-14.0))
-                            .top(px(32.0))
-                            .text_color(color.dim)
-                            .child("›"),
-                    )
-                })
-                .children(
-                    (geometry.start..geometry.end)
-                        .map(|index| self.tile(row, index, active, geometry.tile, strength, cx)),
-                );
-            panel = panel.child(
-                div()
-                    .id(format!("switcher-row-{}", row.id))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(3.0))
-                    .child(row_title)
-                    .child(tiles),
-            );
-        }
-        let selection = &self.state.selection;
-        let title = (selection.title != selection.name && !selection.title.is_empty())
-            .then_some(selection.title.as_str());
-        let location = (!selection.window.is_empty()).then_some(selection.location.as_str());
-        let context = title
-            .into_iter()
-            .chain(location)
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let notice = &self.state.notice;
-        if !notice.is_empty() || !context.is_empty() {
-            panel = panel.child(
-                div()
-                    .w_full()
-                    .truncate()
-                    .text_center()
-                    .text_color(color.dim)
-                    .text_size(px(11.0))
-                    .line_height(px(14.0))
-                    .font_weight(MEDIUM)
-                    .child(if notice.is_empty() {
-                        context
-                    } else {
-                        notice.clone()
-                    }),
-            );
-        }
+            }));
         div()
             .id("switcher")
             .size_full()
@@ -585,6 +333,412 @@ impl Render for Overlay {
                 });
             }))
             .child(panel)
+    }
+}
+
+/// The number that selects an app of the current row.
+fn number_key(index: usize, active: bool) -> Option<String> {
+    (index < 10 && active).then(|| ((index + 1) % 10).to_string())
+}
+
+/// What the switcher looks like. The settings draw a small one with the same code.
+pub struct Picture<'a> {
+    pub rows: &'a [Row],
+    pub state: &'a OverlayUpdate,
+    pub options: &'a Options,
+    pub palette: Palette,
+    pub theme: &'a str,
+    /// Width of the display.
+    pub screen: f32,
+    /// 1 is the size on the display.
+    pub scale: f32,
+    /// Draws a ring around the apps of Quick Access.
+    pub mark_quick: bool,
+}
+
+/// The size of the switcher before it is scaled.
+pub struct Geometry {
+    layouts: Vec<Layout>,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// What a tile says about the window of its app.
+pub struct Note {
+    place: String,
+    arrow: Option<String>,
+    accent: Option<Rgba>,
+}
+
+impl Picture<'_> {
+    pub fn geometry(&self) -> Geometry {
+        let limit = row_width(self.screen);
+        let layouts: Vec<_> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let active = self.is_active(row);
+                let selected = if active {
+                    self.state.selected_index.max(0) as usize
+                } else {
+                    0
+                };
+                layout(row.items.len(), active, selected, limit)
+            })
+            .collect();
+        let widest = layouts
+            .iter()
+            .map(|layout| layout.width)
+            .fold(0.0, f32::max);
+        let width = (widest + 52.0)
+            .max(if self.state.query.is_empty() {
+                180.0
+            } else {
+                282.0
+            })
+            .min(limit + 52.0);
+        let rows = self.rows.iter();
+        let rows: f32 = rows
+            .map(|row| ROW_TITLE + tile_height(self.is_active(row)))
+            .sum();
+        let gaps = ROW_GAP * self.rows.len().saturating_sub(1) as f32;
+        let line = if self.last_line().is_empty() {
+            0.0
+        } else {
+            ROW_GAP + LAST_LINE
+        };
+        Geometry {
+            layouts,
+            width,
+            height: 2.0 * (PANEL_TOP + 1.0) + rows + gaps + line,
+        }
+    }
+
+    /// Draws everything. `live_tile` and `live_title` add what the pointer can do with a part.
+    pub fn panel(
+        &self,
+        geometry: &Geometry,
+        live_tile: impl Fn(Stateful<Div>, &Row, usize, &Note) -> AnyElement,
+        live_title: impl Fn(Stateful<Div>, &Row) -> AnyElement,
+    ) -> Stateful<Div> {
+        let color = self.palette;
+        let lines = if self.options.connect_duplicates {
+            connections(self.rows, &geometry.layouts, self.state, PANEL_TOP)
+        } else {
+            Vec::new()
+        };
+        let mark_row = self.mark_quick && self.has_quick_row();
+        let rows = self
+            .rows
+            .iter()
+            .zip(&geometry.layouts)
+            .map(|(row, layout)| {
+                div()
+                    .id(format!("switcher-row-{}", row.id))
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(self.length(3.0))
+                    .when(mark_row && row.quick, |element| {
+                        element.child(self.ring(-7.0, 12.0))
+                    })
+                    .child(live_title(self.title(row, geometry.width), row))
+                    .child(self.tiles(row, layout, &live_tile))
+            });
+        let last_line = self.last_line();
+        div()
+            .id("switcher-panel")
+            .w(self.length(geometry.width))
+            .max_h_full()
+            .overflow_hidden()
+            .relative()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(self.length(ROW_GAP))
+            .px(self.length(16.0))
+            .py(self.length(PANEL_TOP))
+            .rounded(self.length(15.0))
+            .border(self.length(1.0))
+            .border_color(color.overlay_line)
+            .bg(color.overlay)
+            .text_size(self.length(16.0))
+            .line_height(phi())
+            .when(!lines.is_empty(), |element| {
+                element.child(draw_connections(lines, color, self.scale))
+            })
+            .children(rows)
+            .when(!last_line.is_empty(), |element| {
+                element.child(
+                    div()
+                        .w_full()
+                        .truncate()
+                        .text_center()
+                        .text_color(color.dim)
+                        .text_size(self.length(11.0))
+                        .line_height(self.length(LAST_LINE))
+                        .font_weight(MEDIUM)
+                        .child(last_line),
+                )
+            })
+    }
+
+    fn length(&self, value: f32) -> Pixels {
+        px(value * self.scale)
+    }
+
+    fn is_active(&self, row: &Row) -> bool {
+        row.id == self.state.selected_row
+    }
+
+    fn has_quick_row(&self) -> bool {
+        self.rows.iter().any(|row| row.quick)
+    }
+
+    /// A message, or the title and place of the selected window.
+    fn last_line(&self) -> String {
+        if !self.state.notice.is_empty() {
+            return self.state.notice.clone();
+        }
+        let selection = &self.state.selection;
+        let title = (selection.title != selection.name && !selection.title.is_empty())
+            .then_some(selection.title.as_str());
+        let location = (!selection.window.is_empty()).then_some(selection.location.as_str());
+        title
+            .into_iter()
+            .chain(location)
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    fn ring(&self, inset: f32, radius: f32) -> Div {
+        div()
+            .absolute()
+            .inset(self.length(inset))
+            .rounded(self.length(radius))
+            .border(px(2.0))
+            .border_color(self.palette.blue)
+    }
+
+    fn title(&self, row: &Row, width: f32) -> Stateful<Div> {
+        let color = self.palette;
+        let active = self.is_active(row);
+        div()
+            .id(format!("row-title-{}", row.id))
+            .px(self.length(6.0))
+            .rounded(self.length(4.0))
+            .flex()
+            .items_baseline()
+            .justify_center()
+            .gap(self.length(4.0))
+            .h(self.length(18.0))
+            .line_height(self.length(18.0))
+            .text_size(self.length(if active { 14.0 } else { 12.0 }))
+            .text_color(if active { color.text } else { color.dim })
+            .font_weight(if active { BOLD } else { MEDIUM })
+            .child(row.label.clone())
+            .when(!row.position.is_empty(), |element| {
+                element.child(
+                    div()
+                        .text_color(color.dim)
+                        .child(format!("– {}", row.position)),
+                )
+            })
+            .when(active && !self.state.query.is_empty(), |element| {
+                element.child(
+                    div()
+                        .max_w(self.length((width * 0.46).max(96.0)))
+                        .truncate()
+                        .text_color(color.blue)
+                        .child(format!("Search: {}", self.state.query)),
+                )
+            })
+    }
+
+    fn tiles(
+        &self,
+        row: &Row,
+        layout: &Layout,
+        live_tile: impl Fn(Stateful<Div>, &Row, usize, &Note) -> AnyElement,
+    ) -> Div {
+        let color = self.palette;
+        let active = self.is_active(row);
+        // Other rows step back through their icons. Their text stays readable.
+        let strength = if active {
+            1.0
+        } else if row.quick {
+            0.72
+        } else {
+            0.47
+        };
+        let more = |arrow: &'static str| {
+            div()
+                .absolute()
+                .top(self.length(32.0))
+                .text_color(color.dim)
+                .child(arrow)
+        };
+        div()
+            .relative()
+            .flex()
+            .gap(self.length(TILE_GAP))
+            .justify_center()
+            .h(self.length(tile_height(active)))
+            .when(row.items.is_empty(), |element| {
+                element.items_center().child(
+                    div()
+                        .text_color(color.dim)
+                        .text_size(self.length(12.0))
+                        .child(if active && !self.state.query.is_empty() {
+                            "No matching apps"
+                        } else {
+                            "No apps"
+                        }),
+                )
+            })
+            .when(layout.start > 0, |element| {
+                element.child(more("‹").left(self.length(-14.0)))
+            })
+            .when(layout.end < row.items.len(), |element| {
+                element.child(more("›").right(self.length(-14.0)))
+            })
+            .children((layout.start..layout.end).map(|index| {
+                let note = self.note(row, index);
+                let tile = self.tile(row, index, layout.tile, strength, &note);
+                live_tile(tile, row, index, &note)
+            }))
+    }
+
+    fn note(&self, row: &Row, index: usize) -> Note {
+        let tile = &row.items[index];
+        let searching = !self.state.query.is_empty();
+        let (status, arrow, accent) =
+            status(tile, row, self.is_active(row), searching, self.palette);
+        let place =
+            if accent.is_none() && tile.window.is_empty() && tile.can_launch && !tile.running {
+                if row.quick {
+                    "Quick Access".to_owned()
+                } else {
+                    "Not running".to_owned()
+                }
+            } else {
+                status
+            };
+        Note {
+            place,
+            arrow,
+            accent,
+        }
+    }
+
+    fn tile(
+        &self,
+        row: &Row,
+        index: usize,
+        width: f32,
+        strength: f32,
+        note: &Note,
+    ) -> Stateful<Div> {
+        let tile = &row.items[index];
+        let active = self.is_active(row);
+        let selected = active && self.state.selected_index == index as i32;
+        let color = self.palette;
+        let accent = note.accent;
+        let text = if active || row.quick && !tile.window.is_empty() {
+            color.text
+        } else {
+            color.dim
+        };
+        let icon_size = icon_size(self.options, width, tile.scale, active) * self.scale;
+        let icon_opacity = strength
+            * if tile.window.is_empty() {
+                0.53
+            } else if active || row.quick {
+                1.0
+            } else {
+                0.84
+            };
+        let background = if selected {
+            color.select
+        } else {
+            accent.map_or(rgba_clear(), |accent| accent.alpha(0.13 * strength))
+        };
+        let border = accent.map_or(rgba_clear(), |accent| accent.alpha(strength));
+        let detail = |text: String| {
+            div()
+                .w_full()
+                .truncate()
+                .text_center()
+                .text_size(self.length(if active { 10.0 } else { 8.5 }))
+                .line_height(self.length(if active { 12.0 } else { 11.0 }))
+                .text_color(accent.unwrap_or(color.dim))
+                .child(text)
+        };
+        div()
+            .id(("switcher-item", index))
+            .w(self.length(width))
+            .h(self.length(tile_height(active)))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .relative()
+            .rounded(self.length(if active { 12.0 } else { 10.0 }))
+            .border(self.length(1.0))
+            .border_color(border)
+            .bg(background)
+            .when(
+                self.mark_quick && tile.quick && !self.has_quick_row(),
+                |element| element.child(self.ring(-1.0, 12.0)),
+            )
+            .when_some(number_key(index, active), |element, number| {
+                element.child(
+                    div()
+                        .absolute()
+                        .top(self.length(4.0))
+                        .right(self.length(6.0))
+                        .text_size(self.length(9.0))
+                        .text_color(if selected { color.text } else { color.dim })
+                        .child(number),
+                )
+            })
+            .child(
+                div()
+                    .w_full()
+                    .h(self.length(if active { 80.0 } else { 46.0 }))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(
+                        self.theme,
+                        &tile.icon,
+                        &tile.name,
+                        icon_size,
+                        icon_opacity,
+                        color,
+                    )),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .px(self.length(4.0))
+                    .truncate()
+                    .text_center()
+                    .text_size(self.length(if active { 12.0 } else { 9.5 }))
+                    .line_height(self.length(if active { 15.0 } else { 12.0 }))
+                    .font_weight(if active { BOLD } else { MEDIUM })
+                    .text_color(text)
+                    .child(tile.name.clone()),
+            )
+            .child(
+                detail(note.place.clone())
+                    .px(self.length(4.0))
+                    .font_weight(MEDIUM),
+            )
+            .when_some(note.arrow.clone(), |element, target| {
+                element.child(detail(target).px(self.length(3.0)).font_weight(BOLD))
+            })
     }
 }
 
@@ -638,6 +792,11 @@ fn rgba_clear() -> Rgba {
     rgb(0).alpha(0.0)
 }
 
+const PANEL_TOP: f32 = 22.0;
+const ROW_GAP: f32 = 7.0;
+/// The name of a row and the space below it.
+const ROW_TITLE: f32 = 21.0;
+const LAST_LINE: f32 = 14.0;
 const TILE_GAP: f32 = 14.0;
 
 /// Enough for the icon, the name and two lines that tell where the window is.
@@ -743,7 +902,7 @@ fn connections(
                 }
             }
         }
-        y += height + 28.0;
+        y += ROW_TITLE + height + ROW_GAP;
     }
     quick_tiles
         .iter()
@@ -759,16 +918,16 @@ fn connections(
         .collect()
 }
 
-fn draw_connections(lines: Vec<LinkLine>, p: Palette) -> impl IntoElement {
+fn draw_connections(lines: Vec<LinkLine>, p: Palette, scale: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
             let x = bounds.center().x;
             let y = bounds.origin.y;
             for line in &lines {
-                let mut curve = PathBuilder::stroke(px(1.7));
-                let (ax, ay) = line.a;
-                let (bx, by) = line.b;
+                let mut curve = PathBuilder::stroke(px(1.7 * scale));
+                let (ax, ay) = (line.a.0 * scale, line.a.1 * scale);
+                let (bx, by) = (line.b.0 * scale, line.b.1 * scale);
                 let middle = (by + ay) / 2.0;
                 curve.move_to(point(x + px(ax), y + px(ay)));
                 curve.cubic_bezier_to(
@@ -795,6 +954,43 @@ mod tests {
         assert!(row.start <= 37 && row.end > 37);
         assert!(row.width <= 640.0);
         assert_eq!(layout(2, false, 0, 480.0).tile, 70.0);
+    }
+
+    #[test]
+    fn the_size_is_known_before_anything_is_drawn() {
+        let row = |id: &str, tiles: usize| Row {
+            id: id.to_owned(),
+            items: vec![Tile::default(); tiles],
+            ..Row::default()
+        };
+        let rows = [row("study", 2), row("work", 3)];
+        let mut state = OverlayUpdate {
+            selected_row: "work".to_owned(),
+            ..OverlayUpdate::default()
+        };
+        let options = Options::default();
+        let size = |state: &OverlayUpdate, screen| {
+            let picture = Picture {
+                rows: &rows,
+                state,
+                options: &options,
+                palette: Palette::new(true),
+                theme: "",
+                screen,
+                scale: 0.5,
+                mark_quick: false,
+            };
+            let size = picture.geometry();
+            (size.width, size.height)
+        };
+        let rows_height = 85.0 + 124.0 + 2.0 * ROW_TITLE + ROW_GAP;
+        let height = 2.0 * (PANEL_TOP + 1.0) + rows_height;
+        // The size does not depend on the scale. The widest row counts.
+        let width = 3.0 * 107.0 + 2.0 * TILE_GAP + 52.0;
+        assert_eq!(size(&state, 1600.0), (width, height));
+        assert!(size(&state, 300.0).0 < width);
+        state.notice = "Saved.".to_owned();
+        assert_eq!(size(&state, 1600.0).1, height + ROW_GAP + LAST_LINE);
     }
 
     #[test]

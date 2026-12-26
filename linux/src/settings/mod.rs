@@ -1,74 +1,79 @@
+//! The settings window. Each page has its own file.
+//!
+//! All pages follow one pattern: a click on a picture opens its options right below it, and another
+//! click closes them.
+mod activity;
+mod apps;
+mod collections;
+mod diagnostics;
+mod displays;
+mod general;
+mod icons;
+mod links;
+mod menu;
 mod navigation;
-mod preferences;
+mod shortcuts;
+mod switcher;
 mod text_field;
 mod widgets;
-mod workspace;
 
 use crate::platform::{
     AppFieldValue, Connection, Diagnostics, Preferences, Setup, ShortcutResult, UiCommand,
 };
-use crate::style::{BOLD, Palette};
+use crate::style::{Palette, tooltip_box};
+use apps::Place;
 use gpui::{
-    AnyElement, Bounds, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Pixels, Render,
-    ScrollHandle, SharedString, Window, div, point, prelude::*, px,
+    Anchor, AnyElement, Bounds, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render,
+    Role, ScrollHandle, SharedString, UniformListScrollHandle, Window, anchored, canvas, div,
+    point, prelude::*, px,
 };
-use std::collections::{BTreeMap, BTreeSet};
-
+use menu::Menu;
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use switcher::Effects;
 use text_field::{TextField, TextFieldEvent, TextFieldOptions};
-use widgets::{SliderDrag, button, row, tooltip_view};
+use widgets::{SliderDrag, column};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
+/// Wider lines are hard to read.
+const PAGE_WIDTH: f32 = 780.0;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
     Collections,
-    Apps,
-    Links,
+    Switcher,
     Shortcuts,
+    Links,
     General,
     Activity,
     Diagnostics,
 }
 
-impl Page {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Collections => "Desktop Collections",
-            Self::Apps => "App Switcher",
-            Self::Activity => "Activity",
-            Self::General => "General",
-            Self::Shortcuts => "Shortcuts",
-            Self::Links => "Links",
-            Self::Diagnostics => "Diagnostics",
-        }
-    }
-
-    fn help(self) -> &'static str {
-        match self {
-            Self::Collections => "Create, rename, reorder, assign, and apply desktop collections.",
-            Self::Apps => "Choose which apps belong to each collection.",
-            Self::Links => {
-                "Open links in the browser and the editor of the collection that you are in."
-            }
-            Self::Shortcuts => "Change the keys for the switcher and your collections.",
-            Self::General => {
-                "Start at login, desktops, the look of the switcher, updates and reset."
-            }
-            Self::Activity => "See how often you use each app, or clear these numbers.",
-            Self::Diagnostics => {
-                "Find out why something does not work: displays, desktops and windows."
-            }
-        }
-    }
+/// The picture whose options are open.
+#[derive(Clone, Default, PartialEq, Eq)]
+enum Open {
+    #[default]
+    Nothing,
+    Display(String),
+    App(Place, String),
+    /// The list of all apps.
+    Add(Place),
 }
 
 #[derive(Clone)]
-pub enum FieldTarget {
+enum FieldTarget {
     CollectionName(String),
-    InlineCollectionName(String),
-    AppFilter,
-    AppAlias(String),
+    AppSearch,
+    AppName(String),
     AppMatch(String),
     ShortcutText(String),
-    LinkFilter,
+}
+
+/// Help for the control that has the keyboard focus.
+struct Bubble {
+    target: Bounds<Pixels>,
+    text: SharedString,
 }
 
 pub struct Settings {
@@ -82,26 +87,42 @@ pub struct Settings {
     diagnostics_output: String,
     diagnostics_window: String,
     diagnostics_desktop: String,
+    fixed_width_font: SharedString,
     focus: FocusHandle,
     scroll: ScrollHandle,
-    page: Page,
+    /// The next window starts with the same page.
+    page: Rc<Cell<Page>>,
     notice: String,
+    /// The card that is selected on the page Collections.
     collection: String,
+    /// Whether the next new collection comes from the button here.
+    adding_collection: bool,
     renaming_collection: Option<String>,
-    inspected_app: String,
-    installed_apps: bool,
-    app_filter: String,
-    link_filter: String,
-    highlights: BTreeSet<String>,
-    targets: BTreeSet<String>,
+    renaming_app: Option<String>,
+    open: Open,
+    /// Whether the options that were just opened still have to scroll into view.
+    reveal: Rc<Cell<bool>>,
+    /// What gets the focus back when the options close.
+    opener: Option<FocusHandle>,
+    /// The box with the options. It gets the focus first, so that Tab goes on with its content.
+    options: FocusHandle,
+    app_search: String,
+    /// The line in the list of all apps that Enter chooses.
+    candidate: usize,
+    candidates: UniformListScrollHandle,
+    more_app_options: bool,
     fields: BTreeMap<String, Entity<TextField>>,
-    open_menu: String,
+    menu: Option<Menu>,
+    bubble: Option<Bubble>,
+    /// Whether the pointer still rests where it clicked. Then its help would only be in the way.
+    clicked: bool,
+    effects: Effects,
     recording: String,
     manual_shortcut: String,
     shortcut_feedback: Option<ShortcutResult>,
+    show_direct: bool,
     confirmation: String,
     drag: Option<SliderDrag>,
-    show_direct: bool,
 }
 
 impl Settings {
@@ -110,60 +131,89 @@ impl Settings {
         palette: Palette,
         theme: String,
         setup_available: bool,
+        page: Rc<Cell<Page>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        Self {
+        // A control can go away after it was used. The keys would then reach nothing.
+        cx.on_focus_lost(window, |me, window, cx| {
+            let around = window.focus_lost_restore_target(cx);
+            around.as_ref().unwrap_or(&me.focus).focus(window, cx);
+        })
+        .detach();
+        let mut settings = Self {
             bridge,
             data: Preferences::default(),
             palette,
             theme,
             setup_available,
-            focus,
             setup: Setup::default(),
             diagnostics: Diagnostics::default(),
             diagnostics_output: String::new(),
             diagnostics_window: String::new(),
             diagnostics_desktop: String::new(),
+            fixed_width_font: SharedString::default(),
+            focus,
             scroll: ScrollHandle::new(),
-            page: Page::Collections,
+            page,
             notice: String::new(),
             collection: String::new(),
+            adding_collection: false,
             renaming_collection: None,
-            inspected_app: String::new(),
-            installed_apps: false,
-            app_filter: String::new(),
-            link_filter: String::new(),
-            highlights: BTreeSet::new(),
-            targets: BTreeSet::new(),
+            renaming_app: None,
+            open: Open::Nothing,
+            reveal: Rc::default(),
+            opener: None,
+            options: cx.focus_handle(),
+            app_search: String::new(),
+            candidate: 0,
+            candidates: UniformListScrollHandle::new(),
+            more_app_options: false,
             fields: BTreeMap::new(),
-            open_menu: String::new(),
+            menu: None,
+            bubble: None,
+            clicked: false,
+            effects: Effects::default(),
             recording: String::new(),
             manual_shortcut: String::new(),
             shortcut_feedback: None,
+            show_direct: false,
             confirmation: String::new(),
             drag: None,
-            show_direct: false,
+        };
+        if settings.page.get() == Page::Diagnostics {
+            settings.start_diagnostics(cx);
         }
+        settings
     }
 
-    pub fn update(&mut self, data: Preferences, cx: &mut Context<Self>) {
-        if !data
-            .collections
-            .iter()
-            .any(|entry| entry.id == self.collection)
-        {
-            self.collection = data.active.clone();
+    pub fn update(&mut self, data: Preferences, window: &mut Window, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.data, data);
+        self.notice.clone_from(&self.data.notice);
+        let is_known = |id: &str| old.collections.iter().any(|entry| entry.id == id);
+        let new = self.data.collections.iter().find(|new| !is_known(&new.id));
+        if let Some(new) = new.filter(|_| self.adding_collection) {
+            let id = new.id.clone();
+            self.adding_collection = false;
+            self.select_collection(&id, cx);
+            self.start_collection_rename(id, window, cx);
         }
-        if let Some(renaming) = &self.renaming_collection
-            && !data.collections.iter().any(|entry| entry.id == *renaming)
-        {
-            self.renaming_collection = None;
+        if self.selected_collection().is_none() {
+            let shown = [&self.data.visible, &self.data.active];
+            let shown = shown.into_iter().find(|id| !id.is_empty());
+            let id = shown.cloned().unwrap_or_default();
+            self.select_collection(&id, cx);
         }
-        self.notice.clone_from(&data.notice);
-        self.data = data;
+        let gone = match &self.open {
+            Open::App(_, id) => !self.data.apps.iter().any(|app| app.id == *id),
+            Open::Display(id) => !self.data.outputs.iter().any(|output| output.id == *id),
+            Open::Nothing | Open::Add(_) => false,
+        };
+        if gone {
+            self.close_open(window, cx);
+        }
         cx.notify();
     }
 
@@ -188,351 +238,181 @@ impl Settings {
         cx.notify();
     }
 
-    pub fn set_shortcut_result(
-        &mut self,
-        result: ShortcutResult,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if result.ok {
-            if self.manual_shortcut == result.id {
-                self.manual_shortcut.clear();
-                self.focus.focus(window, cx);
-            }
-            self.shortcut_feedback = None;
-        } else {
-            let keep_open = self.manual_shortcut == result.id;
-            self.shortcut_feedback = Some(result);
-            if keep_open
-                && let Some(field) = self
-                    .fields
-                    .get(&format!("shortcut-text-{}", self.manual_shortcut))
-            {
-                field.update(cx, |field, cx| field.focus_only(window, cx));
-            }
-        }
-        cx.notify();
+    /// The line at the bottom. The page Shortcuts shows a conflict next to its keys already.
+    fn last_line(&self) -> Option<String> {
+        let shown = self.page.get() == Page::Shortcuts
+            && self.data.shortcuts.iter().any(|entry| {
+                !entry.conflict.is_empty() && self.notice.ends_with(entry.conflict.as_str())
+            });
+        (!shown && !self.notice.is_empty()).then(|| self.notice.clone())
     }
 
     fn send(&self, command: UiCommand) {
         self.bridge.send(command);
     }
 
-    /// The key that opens the switcher, or words for it.
-    fn switcher_key(&self) -> &str {
-        let shortcuts = self.data.shortcuts.iter();
-        shortcuts
-            .filter(|shortcut| shortcut.id == "switcher" && !shortcut.key.is_empty())
-            .map(|shortcut| shortcut.key.as_str())
-            .next()
-            .unwrap_or("a shortcut")
+    fn show_page(&mut self, next: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.replace(next) == next {
+            return;
+        }
+        self.scroll.set_offset(point(px(0.0), px(0.0)));
+        self.open = Open::Nothing;
+        self.effects = Effects::default();
+        self.recording.clear();
+        self.manual_shortcut.clear();
+        self.shortcut_feedback = None;
+        self.confirmation.clear();
+        self.renaming_collection = None;
+        self.renaming_app = None;
+        // A key press comes from the list of pages, which keeps the focus.
+        if !window.last_input_was_keyboard() {
+            self.focus.focus(window, cx);
+        }
+        if next == Page::Diagnostics {
+            self.start_diagnostics(cx);
+        }
+        cx.notify();
     }
 
-    fn page(&mut self, next: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page != next {
-            self.page = next;
-            self.scroll.set_offset(point(px(0.0), px(0.0)));
-            self.open_menu.clear();
-            self.recording.clear();
-            self.manual_shortcut.clear();
-            self.shortcut_feedback = None;
-            self.confirmation.clear();
-            self.renaming_collection = None;
-            // A key press comes from the button in the header, which keeps the focus.
-            if !window.last_input_was_keyboard() {
-                self.focus.focus(window, cx);
-            }
-            if next == Page::Diagnostics {
-                self.send(UiCommand::RequestDiagnostics);
-            }
-            cx.notify();
+    /// Opens the options of a picture, or closes them if they are open already.
+    fn toggle_open(&mut self, next: Open, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirmation.clear();
+        self.renaming_app = None;
+        self.more_app_options = false;
+        if self.open == next {
+            self.open = Open::Nothing;
+            return;
+        }
+        self.opener = window.focused(cx);
+        self.reveal.set(true);
+        let search = matches!(next, Open::Add(_));
+        self.open = next;
+        if search {
+            self.start_app_search(window, cx);
+        } else {
+            self.options.focus(window, cx);
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn text_input(
-        &mut self,
-        key: String,
-        target: FieldTarget,
-        initial: &str,
-        caption: &'static str,
-        placeholder: &'static str,
-        tooltip: Option<SharedString>,
-        live: bool,
-        compact: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let p = self.palette;
-        let entity = if let Some(existing) = self.fields.get(&key) {
-            existing.update(cx, |field, _| {
-                field.sync(initial, caption, placeholder, tooltip, p, window);
-            });
-            existing.clone()
-        } else {
-            let created = cx.new(|cx| {
-                let mut field = TextField::new(
-                    initial,
-                    caption,
-                    placeholder,
-                    TextFieldOptions { live, compact },
-                    p,
-                    window,
-                    cx,
-                );
-                field.sync(initial, caption, placeholder, tooltip, p, window);
-                field
-            });
-            let event_target = target.clone();
-            cx.subscribe_in(&created, window, move |me, _, event, window, cx| {
-                me.handle_field_event(event_target.clone(), event, window, cx);
-            })
-            .detach();
-            self.fields.insert(key.clone(), created.clone());
-            created
-        };
+    fn close_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = Open::Nothing;
+        self.renaming_app = None;
+        let opener = self.opener.take();
+        opener.as_ref().unwrap_or(&self.focus).focus(window, cx);
+        cx.notify();
+    }
 
-        let show_save = !live && !compact && entity.read(cx).is_dirty();
-        let save_entity = entity.clone();
-        row()
-            .flex_1()
-            .min_w_0()
-            .child(entity)
-            .when(show_save, move |el| {
-                let save_entity = save_entity.clone();
-                el.child(
-                    button(
-                        format!("save-{key}"),
-                        "Save",
-                        false,
-                        true,
-                        p,
-                        cx,
-                        move |_, _, cx| {
-                            save_entity.update(cx, |field, cx| field.submit_now(cx));
-                        },
-                    )
-                    .tooltip(tooltip_view("Save this field.", p))
-                    .child("Save"),
+    /// A box around the options of a picture. `middle` is the place of the picture above it.
+    fn open_box(&self, name: String, middle: f32, options: Div, cx: &Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let reveal = self.reveal.clone();
+        let me = cx.entity();
+        div()
+            .relative()
+            .w_full()
+            .child(
+                options
+                    .id("options")
+                    .role(Role::Group)
+                    .aria_label(name)
+                    .track_focus(&self.options)
+                    .w_full()
+                    .rounded(px(10.0))
+                    .border_1()
+                    .border_color(p.line)
+                    .focus_visible(move |style| style.border_color(p.blue))
+                    .bg(p.card),
+            )
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        if reveal.replace(false) {
+                            let me = me.clone();
+                            cx.defer(move |cx| me.update(cx, |me, cx| me.scroll_to(bounds, cx)));
+                        }
+                    },
+                    |_, _, _, _| {},
                 )
-            })
+                .absolute()
+                .inset_0(),
+            )
+            .child(widgets::notch(middle, p))
             .into_any_element()
     }
 
-    pub(super) fn manual_shortcut_field(
+    /// The text field with this key. It stays the same as long as the window is open.
+    #[allow(clippy::too_many_arguments)]
+    fn field(
         &mut self,
-        id: &str,
-        current: &str,
+        key: String,
+        target: FieldTarget,
+        text: &str,
+        caption: &'static str,
+        placeholder: &'static str,
+        options: TextFieldOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TextField> {
-        let key = format!("shortcut-text-{id}");
         let p = self.palette;
-        let tip: SharedString =
-            "Type a KDE shortcut such as Meta+Tab or Meta+Ctrl+Up, then press Enter.".into();
         if let Some(existing) = self.fields.get(&key) {
             existing.update(cx, |field, _| {
-                field.set_submit_on_blur(false);
-                field.sync(
-                    current,
-                    "Type shortcut",
-                    "Meta+Tab",
-                    Some(tip.clone()),
-                    p,
-                    window,
-                );
+                field.sync(text, caption, placeholder, p, window);
             });
-            existing.clone()
-        } else {
-            let created = cx.new(|cx| {
-                let mut field = TextField::new(
-                    current,
-                    "Type shortcut",
-                    "Meta+Tab",
-                    TextFieldOptions::default(),
-                    p,
-                    window,
-                    cx,
-                );
-                field.set_submit_on_blur(false);
-                field.sync(
-                    current,
-                    "Type shortcut",
-                    "Meta+Tab",
-                    Some(tip.clone()),
-                    p,
-                    window,
-                );
-                field
-            });
-            let event_target = FieldTarget::ShortcutText(id.to_owned());
-            cx.subscribe_in(&created, window, move |me, _, event, window, cx| {
-                me.handle_field_event(event_target.clone(), event, window, cx);
-            })
-            .detach();
-            self.fields.insert(key, created.clone());
-            created
+            return existing.clone();
         }
-    }
-
-    pub(super) fn toggle_manual_shortcut(
-        &mut self,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.recording.clear();
-        self.shortcut_feedback = None;
-        if self.manual_shortcut == id {
-            self.manual_shortcut.clear();
-            self.focus.focus(window, cx);
-            cx.notify();
-            return;
-        }
-        let current = self
-            .data
-            .shortcuts
-            .iter()
-            .find(|entry| entry.id == id)
-            .map(|entry| entry.key.clone())
-            .unwrap_or_default();
-        self.manual_shortcut.clone_from(&id);
-        let entity = self.manual_shortcut_field(&id, &current, window, cx);
-        entity.update(cx, |field, cx| {
-            field.focus_and_select_all(&current, window, cx);
+        let is_shortcut = matches!(target, FieldTarget::ShortcutText(_));
+        let created = cx.new(|cx| {
+            let mut field = TextField::new(text, caption, placeholder, options, p, window, cx);
+            field.set_submit_on_blur(!is_shortcut);
+            field
         });
-        cx.notify();
-    }
-
-    fn select_collection(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.collection = id.to_owned();
-        if self.renaming_collection.as_deref() != Some(id) {
-            self.renaming_collection = None;
-        }
-        self.open_menu.clear();
-        self.confirmation.clear();
-        cx.notify();
-    }
-
-    fn end_collection_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.renaming_collection = None;
-        // The field also ends when the focus moves on. Then it has to stay where it went.
-        if self
-            .fields
-            .get(&format!("inline-rename-{id}"))
-            .is_some_and(|field| field.focus_handle(cx).is_focused(window))
-        {
-            self.focus.focus(window, cx);
-        }
-        cx.notify();
-    }
-
-    fn start_collection_rename(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self
-            .data
-            .collections
-            .iter()
-            .find(|entry| entry.id == id)
-            .map(|entry| entry.name.clone())
-        else {
-            return;
-        };
-        self.collection.clone_from(&id);
-        self.renaming_collection = Some(id.clone());
-        self.open_menu.clear();
-        self.confirmation.clear();
-        let key = format!("inline-rename-{id}");
-        let p = self.palette;
-        let entity = if let Some(existing) = self.fields.get(&key) {
-            existing.clone()
-        } else {
-            let created = cx.new(|cx| {
-                TextField::new(
-                    &name,
-                    "Rename collection",
-                    "Collection name",
-                    TextFieldOptions {
-                        compact: true,
-                        ..Default::default()
-                    },
-                    p,
-                    window,
-                    cx,
-                )
-            });
-            let event_target = FieldTarget::InlineCollectionName(id.clone());
-            cx.subscribe_in(&created, window, move |me, _, event, window, cx| {
-                me.handle_field_event(event_target.clone(), event, window, cx);
-            })
-            .detach();
-            self.fields.insert(key, created.clone());
-            created
-        };
-        entity.update(cx, |field, cx| {
-            field.focus_and_select_all(&name, window, cx);
-        });
-        cx.notify();
+        cx.subscribe(&created, move |me, _, event, cx| {
+            me.handle_field_event(target.clone(), event, cx);
+        })
+        .detach();
+        self.fields.insert(key, created.clone());
+        created
     }
 
     fn handle_field_event(
         &mut self,
         target: FieldTarget,
         event: &TextFieldEvent,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        cx.notify();
         match (target, event) {
-            (FieldTarget::AppFilter, TextFieldEvent::Change(text)) => {
-                self.app_filter.clone_from(text);
-                cx.notify();
+            (FieldTarget::AppSearch, TextFieldEvent::Change(text)) => {
+                self.app_search.clone_from(text);
+                self.candidate = 0;
+                self.candidates.scroll_to_item(0, gpui::ScrollStrategy::Top);
             }
-            (FieldTarget::LinkFilter, TextFieldEvent::Change(text)) => {
-                self.link_filter.clone_from(text);
-                cx.notify();
-            }
-            (FieldTarget::CollectionName(id), TextFieldEvent::Submit(name)) => {
-                let trimmed = name.trim();
-                if trimmed.is_empty() {
-                    self.notice = "Collection names cannot be empty.".into();
-                } else {
+            (FieldTarget::CollectionName(id), event) => {
+                self.renaming_collection = None;
+                let TextFieldEvent::Submit(name) = event else {
+                    return;
+                };
+                let name = name.trim();
+                let mut collections = self.data.collections.iter();
+                if name.is_empty() {
+                    self.notice = "A collection needs a name.".into();
+                } else if collections.any(|entry| entry.id == id && entry.name != name) {
                     self.send(UiCommand::CollectionEdit {
                         id,
                         field: "name".to_string(),
-                        value: trimmed.to_string(),
+                        value: name.to_string(),
                     });
                 }
-                cx.notify();
             }
-            (FieldTarget::InlineCollectionName(id), TextFieldEvent::Submit(name)) => {
-                self.end_collection_rename(&id, window, cx);
-                let trimmed = name.trim();
-                let current = self
-                    .data
-                    .collections
-                    .iter()
-                    .find(|entry| entry.id == id)
-                    .map(|entry| entry.name.as_str())
-                    .unwrap_or("");
-                if trimmed.is_empty() {
-                    self.notice = "Collection names cannot be empty.".into();
-                } else if trimmed != current {
-                    self.send(UiCommand::CollectionEdit {
+            (FieldTarget::AppName(id), event) => {
+                self.renaming_app = None;
+                if let TextFieldEvent::Submit(name) = event {
+                    self.send(UiCommand::AppEdit {
                         id,
                         field: "name".to_string(),
-                        value: trimmed.to_string(),
+                        value: AppFieldValue::Text(name.trim().to_string()),
                     });
-                    self.notice = "Renamed collection.".into();
                 }
-            }
-            (FieldTarget::InlineCollectionName(id), TextFieldEvent::Cancel) => {
-                self.end_collection_rename(&id, window, cx);
-            }
-            (FieldTarget::AppAlias(id), TextFieldEvent::Submit(value)) => {
-                self.send(UiCommand::AppEdit {
-                    id,
-                    field: "name".to_string(),
-                    value: AppFieldValue::Text(value.clone()),
-                });
             }
             (FieldTarget::AppMatch(id), TextFieldEvent::Submit(value)) => {
                 self.send(UiCommand::AppEdit {
@@ -548,53 +428,22 @@ impl Settings {
                     key: value.clone(),
                     force: false,
                 });
-                cx.notify();
             }
             (FieldTarget::ShortcutText(_), TextFieldEvent::Cancel) => {
                 self.manual_shortcut.clear();
                 self.shortcut_feedback = None;
-                self.focus.focus(window, cx);
-                cx.notify();
             }
             _ => {}
         }
     }
 
-    fn record_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        if self.recording.is_empty() {
-            return;
-        }
-        let key = &event.keystroke;
-        if key.key == "escape" && key.modifiers == gpui::Modifiers::default() {
-            self.recording.clear();
-            self.shortcut_feedback = None;
-        } else if let Some(binding) = preferences::portable_key(key) {
-            let id = std::mem::take(&mut self.recording);
-            self.shortcut_feedback = None;
-            self.send(UiCommand::ChangeShortcut {
-                id,
-                key: binding,
-                force: false,
-            });
-        } else {
-            self.shortcut_feedback = Some(ShortcutResult {
-                ok: false,
-                id: self.recording.clone(),
-                key: String::new(),
-                error:
-                    "Press a key together with Meta, Ctrl, Alt, or Shift. Press Escape to cancel."
-                        .into(),
-                conflict_owner: String::new(),
-                can_reassign: false,
-            });
-        }
-        cx.stop_propagation();
-        cx.notify();
-    }
-
     fn scroll_to(&self, control: Bounds<Pixels>, cx: &mut Context<Self>) {
         let page = self.scroll.bounds();
-        let space = px(20.0);
+        // The list of pages does not scroll.
+        if control.right() <= page.left() {
+            return;
+        }
+        let space = px(18.0);
         let above = page.top() + space - control.top();
         let below = control.bottom() + space - page.bottom();
         let mut offset = self.scroll.offset();
@@ -606,230 +455,152 @@ impl Settings {
         }
     }
 
-    fn navigation(&self, cx: &Context<Self>) -> impl IntoElement {
-        let palette = self.palette;
-        // The most important pages come first.
-        let groups: &[(&str, &[(Page, &str)])] = &[
-            (
-                "WORKSPACE",
-                &[
-                    (Page::Collections, "Collections"),
-                    (Page::Apps, "App Switcher"),
-                    (Page::Links, "Links"),
-                ],
-            ),
-            (
-                "PREFERENCES",
-                &[(Page::Shortcuts, "Shortcuts"), (Page::General, "General")],
-            ),
-            (
-                "ADVANCED",
-                &[
-                    (Page::Activity, "Activity"),
-                    (Page::Diagnostics, "Diagnostics"),
-                ],
-            ),
-        ];
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(px(14.0))
-            .items_end()
-            .px(px(20.0))
-            .pt(px(16.0))
-            .pb(px(10.0))
-            .children(groups.iter().enumerate().map(|(index, (heading, pages))| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .flex_shrink_0()
-                    .when(index > 0, |group| {
-                        group.border_l_1().border_color(palette.line).pl(px(14.0))
-                    })
-                    .child(
-                        div()
-                            .text_size(px(10.0))
-                            .line_height(px(12.0))
-                            .text_color(palette.quiet)
-                            .font_weight(BOLD)
-                            .child(*heading),
-                    )
-                    .child(
-                        row()
-                            .gap(px(3.0))
-                            .children(pages.iter().map(|(page, label)| {
-                                let page = *page;
-                                let selected = self.page == page;
-                                button(
-                                    format!("nav-{label}"),
-                                    *label,
-                                    selected,
-                                    true,
-                                    palette,
-                                    cx,
-                                    move |me, window, cx| me.page(page, window, cx),
-                                )
-                                .bg(if selected {
-                                    palette.accent
-                                } else {
-                                    palette.surface
-                                })
-                                .h(px(30.0))
-                                .px(px(8.0))
-                                .role(gpui::Role::Tab)
-                                .aria_selected(selected)
-                                .tooltip(tooltip_view(page.help(), palette))
-                                .child(navigation::icon(
-                                    page,
-                                    if selected {
-                                        gpui::rgb(0xffffff)
-                                    } else {
-                                        palette.dim
-                                    },
-                                ))
-                                .child(*label)
-                            })),
-                    )
-            }))
-            .child(
-                div().ml_auto().flex().items_center().child(
-                    button(
-                        "nav-quit",
-                        "Quit Desktop Collections",
-                        false,
-                        true,
-                        palette,
-                        cx,
-                        |me, _, cx| crate::quit_app(&me.bridge, cx),
-                    )
-                    .bg(palette.surface)
-                    .border_color(palette.line)
-                    .h(px(30.0))
-                    .px(px(10.0))
-                    .text_color(palette.dim)
-                    .hover(move |style| {
-                        style
-                            .bg(palette.red.alpha(0.16))
-                            .border_color(palette.red.alpha(0.6))
-                            .text_color(palette.red)
-                    })
-                    .tooltip(tooltip_view(
-                        "Quit Desktop Collections completely (Ctrl+Q). Closing the window only hides Settings while keeping the switcher running.",
-                        palette,
-                    ))
-                    .child("⏻  Quit"),
-                ),
-            )
+    fn page_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event.keystroke.key.as_str() {
+            "q" if event.keystroke.modifiers.control => crate::quit_app(&self.bridge, cx),
+            "tab" => {
+                if event.keystroke.modifiers.shift {
+                    window.focus_prev(cx)
+                } else {
+                    window.focus_next(cx)
+                }
+            }
+            key @ ("pageup" | "pagedown" | "home" | "end") => {
+                let offset = self.scroll.offset();
+                let limit = self.scroll.max_offset().y;
+                let page = self.scroll.bounds().size.height * 0.76;
+                let y = match key {
+                    "pageup" => offset.y + page,
+                    "pagedown" => offset.y - page,
+                    "home" => px(0.0),
+                    _ => -limit,
+                };
+                self.scroll
+                    .set_offset(point(offset.x, y.max(-limit).min(px(0.0))));
+                cx.notify();
+            }
+            "escape" if !self.confirmation.is_empty() => {
+                self.confirmation.clear();
+                cx.notify();
+            }
+            "escape" if self.open != Open::Nothing => self.close_open(window, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
     }
 
     fn page_body(&mut self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        match self.page {
-            Page::Collections => self.collections(width, window, cx),
-            Page::Apps => self.apps(window, cx),
-            Page::Activity => self.activity(cx),
-            Page::General => self.general(width, cx),
-            Page::Shortcuts => self.shortcuts(window, cx),
-            Page::Links => self.links(window, cx),
-            Page::Diagnostics => self.diagnostics(cx),
+        match self.page.get() {
+            Page::Collections => self.collections_page(width, window, cx),
+            Page::Switcher => self.switcher_page(width, window, cx),
+            Page::Shortcuts => self.shortcuts_page(window, cx),
+            Page::Links => self.links_page(window, cx),
+            Page::General => self.general_page(cx),
+            Page::Activity => self.activity_page(cx),
+            Page::Diagnostics => self.diagnostics_page(cx),
         }
     }
 }
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = self.palette;
-        let width = f32::from(window.viewport_size().width);
-        let margin = if width > 820.0 { 38.0 } else { 23.0 };
-        let body = self.page_body(width - 2.0 * margin, window, cx);
+        let p = self.palette;
+        let size = window.viewport_size();
+        let side = navigation::width(f32::from(size.width));
+        let page = f32::from(size.width) - side;
+        let margin = if page > 640.0 { 28.0 } else { 20.0 };
+        let width = (page - 2.0 * margin).min(PAGE_WIDTH).floor();
+        let header = (self.page.get() == Page::Switcher).then(|| {
+            // The picture stays in place while the options below it scroll.
+            self.preview(width, f32::from(size.height))
+        });
+        let top = if header.is_some() { 10.0 } else { 20.0 };
+        let body = self.page_body(width, window, cx);
+        let menu = self.menu(window, cx);
+        let bubble = self.bubble.as_ref().map(|bubble| {
+            anchored()
+                .anchor(Anchor::TopLeft)
+                .attach(bubble.target, Anchor::BottomLeft)
+                .offset(point(px(0.0), px(6.0)))
+                .child(tooltip_box(bubble.text.clone(), p))
+        });
+        let centered = |content: AnyElement| {
+            div()
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(div().w(px(width)).child(content))
+        };
         div()
             .id("settings")
             .size_full()
+            .relative()
             .flex()
-            .flex_col()
             .track_focus(&self.focus)
-            .bg(palette.surface)
-            .text_color(palette.text)
+            .bg(p.surface)
+            .text_color(p.text)
             .font_family("Inter")
-            .text_size(px(12.5))
-            .line_height(px(17.0))
-            .capture_key_down(
-                cx.listener(|me, event: &KeyDownEvent, _, cx| me.record_key(event, cx)),
-            )
-            .on_key_down(cx.listener(|me, event: &KeyDownEvent, window, cx| {
-                match event.keystroke.key.as_str() {
-                    "q" if event.keystroke.modifiers.control => {
-                        crate::quit_app(&me.bridge, cx);
-                        cx.stop_propagation();
-                    }
-                    "tab" => {
-                        if event.keystroke.modifiers.shift {
-                            window.focus_prev(cx)
-                        } else {
-                            window.focus_next(cx)
-                        }
-                        cx.stop_propagation();
-                    }
-                    key @ ("pageup" | "pagedown" | "home" | "end") => {
-                        let offset = me.scroll.offset();
-                        let limit = me.scroll.max_offset().y;
-                        let page = me.scroll.bounds().size.height * 0.76;
-                        let y = match key {
-                            "pageup" => offset.y + page,
-                            "pagedown" => offset.y - page,
-                            "home" => px(0.0),
-                            _ => -limit,
-                        };
-                        me.scroll
-                            .set_offset(point(offset.x, y.max(-limit).min(px(0.0))));
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                    "escape" if !me.open_menu.is_empty() || !me.confirmation.is_empty() => {
-                        me.open_menu.clear();
-                        me.confirmation.clear();
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                    _ => {}
+            .text_size(px(13.0))
+            .line_height(px(18.0))
+            .capture_key_down(cx.listener(|me, event: &KeyDownEvent, _, cx| {
+                if me.bubble.take().is_some() | me.effects.leave_focus() {
+                    cx.notify();
+                }
+                me.record_key(event, cx);
+            }))
+            .on_key_down(cx.listener(|me, event, window, cx| me.page_key(event, window, cx)))
+            .on_mouse_move(cx.listener(|me, _, _, cx| {
+                me.clicked = false;
+                if me.bubble.take().is_some() | me.effects.leave_focus() {
+                    cx.notify();
                 }
             }))
-            .child(self.navigation(cx))
+            .child(self.navigation(side, cx))
             .child(
-                div()
-                    .id("settings-page")
+                column()
                     .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
+                    .min_w_0()
+                    .h_full()
+                    .when_some(header, |element, header| {
+                        let scrolled = self.scroll.offset().y < px(0.0);
+                        element.child(
+                            centered(header)
+                                .flex_shrink_0()
+                                .pt(px(20.0))
+                                .pb(px(9.0))
+                                .border_b_1()
+                                .border_color(if scrolled { p.line } else { widgets::clear() }),
+                        )
+                    })
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(11.0))
-                            .px(px(margin))
-                            .pt(px(16.0))
-                            .pb(px(32.0))
-                            .child(
-                                div()
-                                    .font_weight(BOLD)
-                                    .text_size(px(15.0))
-                                    .line_height(px(19.0))
-                                    .child(self.page.title()),
-                            )
-                            .child(body),
-                    ),
+                            .id("page")
+                            .role(Role::TabPanel)
+                            .aria_label(self.page.get().name())
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(centered(body).pt(px(top)).pb(px(32.0))),
+                    )
+                    .when_some(self.last_line(), |element, line| {
+                        element.child(
+                            div()
+                                .id("notice")
+                                .role(Role::Status)
+                                .aria_label(line.clone())
+                                .flex_shrink_0()
+                                .px(px(margin))
+                                .py(px(8.0))
+                                .border_t_1()
+                                .border_color(p.line)
+                                .text_size(px(12.0))
+                                .text_color(p.dim)
+                                .child(line),
+                        )
+                    }),
             )
-            .when(!self.notice.is_empty(), |element| {
-                element.child(
-                    div()
-                        .px(px(margin))
-                        .py(px(8.0))
-                        .border_t_1()
-                        .border_color(palette.line)
-                        .text_color(palette.dim)
-                        .child(self.notice.clone()),
-                )
-            })
+            .children(bubble)
+            .children(menu)
     }
 }

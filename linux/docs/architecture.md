@@ -26,8 +26,8 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | --- | --- |
 | `src/main.rs` | Start, options of the program, opening and closing the two windows |
 | `src/platform.rs` | The messages between window thread and controller |
-| `src/overlay.rs` | The switcher |
-| `src/settings/` | The settings: `workspace.rs` and `preferences.rs` contain the pages |
+| `src/overlay.rs` | The switcher, also the small one in the settings |
+| `src/settings/` | The settings, with one file for each page. `apps.rs` shows apps and their options on several pages, `widgets.rs` has the controls that all pages share. |
 | `src/style.rs` | Colors and icons |
 | `src/backend/controller.rs` | The state and everything that happens to it |
 | `src/backend/model.rs` | Rows, colors, search, and which window belongs to which app. It only calculates. |

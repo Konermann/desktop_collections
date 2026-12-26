@@ -1,5 +1,5 @@
 use gpui::{
-    AnyElement, AnyView, App, AssetSource, BoxShadow, Context, FontWeight, ImgResourceLoader,
+    AnyElement, AnyView, App, AssetSource, BoxShadow, Context, Div, FontWeight, ImgResourceLoader,
     Render, Resource, Rgba, SharedString, StyledImage, Window, div, hsla, img, prelude::*, px, rgb,
     rgba,
 };
@@ -29,6 +29,15 @@ pub struct Palette {
     pub red: Rgba,
     pub green: Rgba,
     pub shared: Rgba,
+    /// The sidebar of the settings, a box on a page and a button.
+    pub side: Rgba,
+    pub card: Rgba,
+    pub control: Rgba,
+    pub control_hover: Rgba,
+    /// A switch that is off.
+    pub track: Rgba,
+    /// The wall behind the small switcher, from the top left to the bottom right.
+    pub wall: [Rgba; 2],
 }
 
 impl Palette {
@@ -51,6 +60,12 @@ impl Palette {
                 red: rgb(0xff6560),
                 green: rgb(0x62dc79),
                 shared: rgb(0x4c9ce7),
+                side: rgb(0x1e1e20),
+                card: rgb(0x2d2d30),
+                control: rgb(0x3b3b3f),
+                control_hover: rgb(0x48484d),
+                track: rgb(0x68686f),
+                wall: [rgb(0x26374f), rgb(0x40314d)],
             }
         } else {
             Self {
@@ -70,6 +85,12 @@ impl Palette {
                 red: rgb(0xa51f23),
                 green: rgb(0x14702c),
                 shared: rgb(0x125ba8),
+                side: rgb(0xebebef),
+                card: rgb(0xffffff),
+                control: rgb(0xe9e9ee),
+                control_hover: rgb(0xdddde3),
+                track: rgb(0x94949d),
+                wall: [rgb(0xb9cde6), rgb(0xd9c6df)],
             }
         }
     }
@@ -85,27 +106,33 @@ struct Tooltip {
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let p = self.palette;
-        div().pt(px(16.0)).pl(px(4.0)).child(
-            div()
-                .max_w(px(330.0))
-                .px(px(9.0))
-                .py(px(6.0))
-                .rounded(px(6.0))
-                .bg(p.well)
-                .border_1()
-                .border_color(p.line)
-                .text_color(p.text)
-                .text_size(px(11.5))
-                .line_height(px(15.5))
-                .font_family("Inter")
-                .shadow(vec![
-                    BoxShadow::new(px(0.0), px(4.0), hsla(0.0, 0.0, 0.0, 0.28))
-                        .blur_radius(px(12.0)),
-                ])
-                .child(self.text.clone()),
-        )
+        div()
+            .pt(px(16.0))
+            .pl(px(4.0))
+            .child(tooltip_box(self.text.clone(), self.palette))
     }
+}
+
+pub fn tooltip_box(text: SharedString, p: Palette) -> Div {
+    div()
+        .max_w(px(330.0))
+        .px(px(9.0))
+        .py(px(6.0))
+        .rounded(px(6.0))
+        .bg(p.well)
+        .border_1()
+        .border_color(p.line)
+        .text_color(p.text)
+        .text_size(px(11.5))
+        .line_height(px(15.5))
+        .font_family("Inter")
+        .shadow(vec![shadow(4.0, 12.0)])
+        .child(text)
+}
+
+/// The shadow of something that floats above the window.
+pub fn shadow(distance: f32, blur: f32) -> BoxShadow {
+    BoxShadow::new(px(0.0), px(distance), hsla(0.0, 0.0, 0.0, 0.28)).blur_radius(px(blur))
 }
 
 pub fn tooltip_view(
@@ -281,11 +308,19 @@ mod tests {
                     palette.surface,
                     palette.well,
                     palette.raised,
+                    palette.side,
+                    palette.card,
+                    palette.control,
+                    palette.control_hover,
                 ] {
                     assert!(contrast(text, background) >= 4.5);
                 }
             }
-            assert!(contrast(palette.quiet, palette.surface) >= 4.5);
+            for background in [palette.surface, palette.side, palette.card] {
+                assert!(contrast(palette.quiet, background) >= 4.5);
+            }
+            assert!(contrast(palette.red, palette.card) >= 4.5);
+            assert!(contrast(palette.track, rgb(0xffffff)) >= 2.9);
         }
     }
 }

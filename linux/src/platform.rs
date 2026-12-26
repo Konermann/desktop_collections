@@ -209,10 +209,6 @@ pub enum UiCommand {
     CollectionApply {
         id: String,
     },
-    CollectionStep {
-        offset: i32,
-    },
-    CollectionRestore,
     CollectionRefreshDisplays,
     CollectionResetAssignments,
     CollectionEqualize,
@@ -227,12 +223,6 @@ pub enum UiCommand {
         app: String,
         collection: String,
         on: bool,
-    },
-    AppAssignMany {
-        apps: Vec<String>,
-        collections: Vec<String>,
-        quick: bool,
-        search_only: bool,
     },
 
     SetOption {
@@ -415,14 +405,28 @@ pub struct Preferences {
     pub links: Vec<Link>,
     pub options: Options,
     pub active: String,
-    /// Tiles in the row of the current collection, and the width of the display that shows them.
-    pub tiles: usize,
+    /// The collection that is on the screen, even if the user got there without this app.
+    pub visible: String,
+    /// What the switcher would show now, and the width of the display that it would open on.
+    pub preview: Preview,
     pub switcher_width: f32,
     pub notice: String,
     pub ready: bool,
     pub independent: bool,
     pub out_of_sync: bool,
     pub usage: Usage,
+}
+
+/// Enough to draw the switcher for the current collection with each way to show Quick Access.
+#[derive(Clone, Default)]
+pub struct Preview {
+    /// The rows if Quick Access has its own. It comes first and is missing if no app is in there.
+    pub rows: Vec<Row>,
+    /// The rows if the apps of Quick Access are part of every collection.
+    pub merged: Vec<Row>,
+    /// Letters that find an app of another collection, and everything they find.
+    pub query: String,
+    pub found: Vec<Tile>,
 }
 
 #[derive(Clone, Default)]
@@ -440,17 +444,25 @@ pub struct Collection {
     pub assignments: BTreeMap<String, String>,
     pub browser: String,
     pub editor: String,
+    /// The names of the apps that open links without a choice, if there is one for all links.
+    pub automatic_browser: String,
+    pub automatic_editor: String,
 }
 
 #[derive(Clone, Default)]
 pub struct Output {
+    /// The name of the connector, for example DP-1.
     pub id: String,
+    /// What people call it: the model, or that it is built in.
     pub name: String,
     pub desktop: String,
     pub scale: f32,
+    pub x: i32,
+    pub y: i32,
     pub width: u32,
     pub height: u32,
     pub primary: bool,
+    pub built_in: bool,
 }
 
 #[derive(Clone, Default)]
@@ -460,7 +472,6 @@ pub struct Application {
     pub icon: String,
     pub running: bool,
     pub launchable: bool,
-    pub configured: bool,
     pub browser: bool,
     pub editor: bool,
     pub rule: Rule,
@@ -504,6 +515,7 @@ pub struct ShortcutResult {
 #[derive(Clone, Default)]
 pub struct Link {
     pub id: String,
+    pub app: String,
     pub name: String,
 }
 

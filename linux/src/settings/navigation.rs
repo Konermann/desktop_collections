@@ -1,156 +1,123 @@
-use super::Page;
-use gpui::{IntoElement, PathBuilder, Pixels, Point, Rgba, Styled, canvas, point, px};
+//! The list of pages at the left side.
+use super::icons::{Symbol, symbol};
+use super::widgets::{Help, clear, column, control, secondary};
+use super::{Page, Settings};
+use crate::style::MEDIUM;
+use gpui::{Context, Div, Role, SharedString, prelude::*, px, rgb};
 
-pub fn icon(page: Page, color: Rgba) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            let origin = bounds.origin;
-            let mut path = PathBuilder::stroke(px(1.15));
-            let p = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
-            match page {
-                Page::Collections => {
-                    for (x, y) in [(2.0, 2.0), (9.0, 2.0), (2.0, 9.0), (9.0, 9.0)] {
-                        rectangle(&mut path, origin, x, y, 4.8, 4.8);
-                    }
-                }
-                Page::Apps => {
-                    rectangle(&mut path, origin, 2.0, 6.0, 12.0, 8.0);
-                    line(&mut path, origin, &[(3.7, 4.0), (12.3, 4.0)]);
-                    line(&mut path, origin, &[(5.0, 2.0), (11.0, 2.0)]);
-                }
-                Page::Activity => {
-                    for (x, y) in [(2.5, 6.0), (6.2, 2.1), (10.0, 4.0), (13.7, 8.5)] {
-                        line(&mut path, origin, &[(x, y), (x, 11.6)]);
-                    }
-                    line(&mut path, origin, &[(1.5, 14.0), (14.5, 14.0)]);
-                }
-                Page::General => {
-                    line(
-                        &mut path,
-                        origin,
-                        &[
-                            (6.4, 1.5),
-                            (9.6, 1.5),
-                            (10.1, 3.8),
-                            (11.3, 4.4),
-                            (13.5, 3.8),
-                            (15.0, 6.4),
-                            (13.4, 8.0),
-                            (13.4, 9.0),
-                            (14.8, 10.6),
-                            (13.4, 13.2),
-                            (11.1, 12.7),
-                            (10.1, 13.2),
-                            (9.6, 15.0),
-                            (6.4, 15.0),
-                            (5.9, 13.2),
-                            (4.9, 12.7),
-                            (2.6, 13.2),
-                            (1.2, 10.6),
-                            (2.6, 9.0),
-                            (2.6, 8.0),
-                            (1.0, 6.4),
-                            (2.5, 3.8),
-                            (4.7, 4.4),
-                            (5.9, 3.8),
-                            (6.4, 1.5),
-                        ],
-                    );
-                    path.move_to(p(10.1, 8.2));
-                    path.cubic_bezier_to(p(5.9, 8.2), p(10.1, 5.3), p(5.9, 5.3));
-                    path.cubic_bezier_to(p(10.1, 8.2), p(5.9, 11.1), p(10.1, 11.1));
-                }
-                Page::Shortcuts => {
-                    rectangle(&mut path, origin, 0.9, 3.7, 14.2, 8.8);
-                    for y in [6.5, 8.8] {
-                        for x in [3.0, 5.4, 7.8, 10.2, 12.6] {
-                            line(&mut path, origin, &[(x, y), (x + 0.8, y)]);
-                        }
-                    }
-                    line(&mut path, origin, &[(5.6, 10.6), (10.4, 10.6)]);
-                }
-                Page::Links => {
-                    path.move_to(p(7.5, 5.2));
-                    line_to(&mut path, origin, &[(10.0, 2.7)]);
-                    path.cubic_bezier_to(p(13.9, 6.4), p(12.6, 0.2), p(16.2, 4.2));
-                    line_to(&mut path, origin, &[(10.7, 9.7)]);
-                    path.cubic_bezier_to(p(7.1, 9.8), p(9.7, 10.7), p(8.2, 10.7));
-                    path.move_to(p(8.5, 10.8));
-                    line_to(&mut path, origin, &[(6.0, 13.3)]);
-                    path.cubic_bezier_to(p(2.1, 9.6), p(3.4, 15.8), p(-0.2, 11.8));
-                    line_to(&mut path, origin, &[(5.3, 6.3)]);
-                    path.cubic_bezier_to(p(8.9, 6.2), p(6.3, 5.3), p(7.8, 5.3));
-                }
-                Page::Diagnostics => {
-                    line(
-                        &mut path,
-                        origin,
-                        &[
-                            (3.5, 2.1),
-                            (6.0, 4.7),
-                            (5.3, 6.1),
-                            (4.1, 6.8),
-                            (1.7, 4.3),
-                            (2.1, 6.9),
-                            (4.4, 8.0),
-                            (6.1, 7.9),
-                            (12.3, 14.4),
-                            (14.3, 12.5),
-                            (7.7, 6.1),
-                            (7.9, 4.2),
-                            (6.4, 2.2),
-                            (3.5, 2.1),
-                        ],
-                    );
-                    line(
-                        &mut path,
-                        origin,
-                        &[(7.1, 9.6), (2.0, 14.2), (1.1, 13.1), (5.9, 8.2)],
-                    );
-                    line(
-                        &mut path,
-                        origin,
-                        &[
-                            (9.3, 6.8),
-                            (12.2, 4.0),
-                            (12.5, 2.8),
-                            (14.4, 1.8),
-                            (15.1, 2.6),
-                            (14.1, 4.6),
-                            (13.0, 4.9),
-                            (10.3, 7.8),
-                        ],
-                    );
-                }
-            }
-            if let Ok(path) = path.build() {
-                window.paint_path(path, color);
-            }
-        },
-    )
-    .size(px(15.0))
-    .flex_shrink_0()
+/// The most important pages come first.
+const PAGES: [(Page, &str); 5] = [
+    (Page::Collections, "Collections"),
+    (Page::Switcher, "Switcher"),
+    (Page::Shortcuts, "Shortcuts"),
+    (Page::Links, "Links"),
+    (Page::General, "General"),
+];
+const ADVANCED: [(Page, &str); 2] = [
+    (Page::Activity, "Activity"),
+    (Page::Diagnostics, "Diagnostics"),
+];
+
+/// A narrow window only has space for the icons.
+pub fn width(window: f32) -> f32 {
+    if window < 780.0 { 54.0 } else { 176.0 }
 }
 
-fn rectangle(path: &mut PathBuilder, origin: Point<Pixels>, x: f32, y: f32, w: f32, h: f32) {
-    line(
-        path,
-        origin,
-        &[(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
-    );
-    path.close();
-}
-
-fn line(path: &mut PathBuilder, origin: Point<Pixels>, points: &[(f32, f32)]) {
-    if let Some(((x, y), rest)) = points.split_first() {
-        path.move_to(point(origin.x + px(*x), origin.y + px(*y)));
-        line_to(path, origin, rest);
+impl Page {
+    pub fn name(self) -> &'static str {
+        PAGES
+            .iter()
+            .chain(&ADVANCED)
+            .find(|(page, _)| *page == self)
+            .map_or("", |(_, name)| name)
     }
 }
 
-fn line_to(path: &mut PathBuilder, origin: Point<Pixels>, points: &[(f32, f32)]) {
-    for &(x, y) in points {
-        path.line_to(point(origin.x + px(x), origin.y + px(y)));
+impl Settings {
+    pub fn navigation(&self, width: f32, cx: &Context<Self>) -> impl IntoElement {
+        let p = self.palette;
+        let names = width > 100.0;
+        let entry = |page: Page, name: &'static str| {
+            let selected = self.page.get() == page;
+            let help = if names {
+                Help::None
+            } else {
+                Help::Text(name.into())
+            };
+            control(
+                SharedString::from(format!("page-{name}")),
+                name,
+                true,
+                help,
+                p,
+                cx,
+                move |me, _, window, cx| me.show_page(page, window, cx),
+            )
+            .role(Role::Tab)
+            .aria_selected(selected)
+            .h(px(32.0))
+            .px(px(9.0))
+            .gap(px(9.0))
+            .rounded(px(7.0))
+            .font_weight(MEDIUM)
+            .when(selected, |entry| {
+                entry
+                    .bg(p.accent)
+                    .text_color(rgb(0xffffff))
+                    .focus_visible(|style| style.border_color(rgb(0xffffff)))
+            })
+            .when(!selected, |entry| {
+                entry.hover(move |style| style.bg(p.control_hover.alpha(0.6)))
+            })
+            .child(symbol(Symbol::Page(page), 16.0))
+            .when(names, |entry| entry.child(name))
+        };
+        let quit = control(
+            "quit",
+            "Quit Desktop Collections",
+            true,
+            "Quits the app, also the switcher (Ctrl+Q).",
+            p,
+            cx,
+            |me, _, _, cx| crate::quit_app(&me.bridge, cx),
+        )
+        .h(px(32.0))
+        .px(px(9.0))
+        .gap(px(9.0))
+        .rounded(px(7.0))
+        .text_color(p.dim)
+        .hover(move |style| style.bg(p.red.alpha(0.14)).text_color(p.red))
+        .child(symbol(Symbol::Power, 16.0))
+        .when(names, |entry| entry.child("Quit"));
+        let list = |pages: &[(Page, &'static str)]| -> Div {
+            column()
+                .gap(px(2.0))
+                .children(pages.iter().map(|(page, name)| entry(*page, name)))
+        };
+        column()
+            .id("pages")
+            .role(Role::TabList)
+            .aria_label("Pages")
+            .w(px(width))
+            .h_full()
+            .flex_shrink_0()
+            .overflow_y_scroll()
+            .px(px(8.0))
+            .py(px(12.0))
+            .bg(p.side)
+            .border_r_1()
+            .border_color(p.line.alpha(0.6))
+            .child(list(&PAGES))
+            .child(if names {
+                secondary("Advanced", p)
+                    .px(px(10.0))
+                    .pt(px(18.0))
+                    .pb(px(5.0))
+            } else {
+                column().my(px(10.0)).mx(px(8.0)).h(px(1.0)).bg(p.line)
+            })
+            .child(list(&ADVANCED))
+            .child(column().flex_1().min_h(px(12.0)).bg(clear()))
+            .child(quit)
     }
 }

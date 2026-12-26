@@ -1,7 +1,8 @@
 use super::controller::typed_text;
 use super::dbus_service::without_markup;
 use super::delivery::{Target, targets};
-use super::links::{Link, route_link};
+use super::kwin::ScreenInfo;
+use super::links::{Link, automatic_app, route_link};
 use super::model::{
     ActivationKind, AppRule, Appearance, Application, Applications, Collection, Desktop, Inventory,
     Preferences, QUICK_ROW, QuickMode, Selection, WindowInfo, Workspace, assigned_classes,
@@ -274,6 +275,86 @@ fn quick_and_search_only_stay_independent_of_membership() {
     prefs.quick_mode = QuickMode::Merged;
     model = build_model(&prefs, &work, &state);
     assert_eq!(model.row("beta").unwrap().items[0].app, WEB_ID);
+}
+
+#[test]
+fn an_app_that_is_only_found_by_searching_is_in_no_other_place() {
+    let mut rule = AppRule {
+        per_collection: true,
+        ..AppRule::default()
+    };
+    rule.assign("alpha", true);
+    rule.set_quick(true);
+    rule.set_search_only(true);
+    assert!(rule.search_only && !rule.quick && rule.collections.is_empty());
+    assert!(rule.per_collection);
+    rule.assign("beta", true);
+    assert!(!rule.search_only);
+    rule.set_search_only(true);
+    rule.set_quick(true);
+    assert!(rule.quick && !rule.search_only);
+
+    // A hidden app keeps its places for later. A new place shows it again.
+    rule.assign("alpha", true);
+    rule.blocked = true;
+    rule.assign("beta", false);
+    assert!(rule.blocked && rule.collections.contains("alpha"));
+    rule.assign("beta", true);
+    assert!(!rule.blocked);
+}
+
+#[test]
+fn the_example_search_finds_only_an_app_of_another_collection() {
+    let mut prefs = sample_preferences();
+    for (app, collection) in [(EDITOR_ID, "beta"), (NOTES_ID, "alpha")] {
+        let mut rule = AppRule::default();
+        rule.assign(collection, true);
+        prefs.apps.insert(app.to_string(), rule);
+    }
+    let work = sample_workspace();
+    // The first letters of the editor also find this window, so the example needs more of them.
+    let mut window = sample_window("a", NOTES_ID, "one");
+    window.title = "Cafe".to_string();
+    let windows = HashMap::from([("a".to_string(), window)]);
+    let state = inventory(&sample_entries(), &windows, &prefs, &work);
+    let model = build_model(&prefs, &work, &state);
+    assert_eq!(model.items("alpha", "alpha", "caf").len(), 2);
+    let (query, found) = model.search_example("alpha").unwrap();
+    assert_eq!(query, "café e");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].app, EDITOR_ID);
+    let (_, found) = model.search_example("beta").unwrap();
+    assert_eq!(found[0].app, NOTES_ID);
+
+    prefs.apps.remove(EDITOR_ID);
+    let model = build_model(&prefs, &work, &state);
+    assert!(model.search_example("alpha").is_none());
+}
+
+#[test]
+fn displays_have_names_that_people_know() {
+    let screens = [
+        ("eDP-1", "0x1234"),
+        ("DP-1", "Example 27"),
+        ("DP-2", "Example 27"),
+        ("HDMI-A-1", "Example 24 "),
+        ("Virtual-1", ""),
+    ];
+    let screens = screens.map(|(name, model)| ScreenInfo {
+        name: name.to_string(),
+        model: model.to_string(),
+        ..ScreenInfo::default()
+    });
+    assert_eq!(
+        screens.each_ref().map(|screen| screen.label(&screens)),
+        [
+            "Built-in Display",
+            "Example 27 (DP-1)",
+            "Example 27 (DP-2)",
+            "Example 24",
+            "Virtual-1"
+        ]
+    );
 }
 
 #[test]
@@ -626,6 +707,35 @@ fn links_belong_to_the_collection_that_is_visible() {
 }
 
 #[test]
+fn automatic_is_the_app_that_opens_all_links_without_a_choice() {
+    let mut prefs = sample_preferences();
+    prefs.collections[0].browser = "org.example.Other.desktop".to_string();
+    let work = sample_workspace();
+    let mut apps = sample_apps();
+    apps[2].schemes = vec!["cursor".to_string()];
+    let state = inventory(&applications(apps), &HashMap::new(), &prefs, &work);
+    let mut previous = HashMap::new();
+    let automatic = |editor: bool, prefs: &Preferences, previous: &HashMap<String, String>| {
+        automatic_app(editor, "alpha", prefs, &work, &state, previous)
+    };
+    assert_eq!(automatic(false, &prefs, &previous), None);
+    previous.insert("https".to_string(), WEB_ID.to_string());
+    assert_eq!(automatic(false, &prefs, &previous).as_deref(), Some(WEB_ID));
+
+    // Every kind of link had its own editor, until one belongs to the collection.
+    previous.insert("vscodium".to_string(), EDITOR_ID.to_string());
+    previous.insert("cursor".to_string(), NOTES_ID.to_string());
+    assert_eq!(automatic(true, &prefs, &previous), None);
+    let mut rule = AppRule::default();
+    rule.assign("alpha", true);
+    prefs.apps.insert(NOTES_ID.to_string(), rule);
+    assert_eq!(
+        automatic(true, &prefs, &previous).as_deref(),
+        Some(NOTES_ID)
+    );
+}
+
+#[test]
 fn a_link_opens_in_the_collection_where_it_was_clicked() {
     let mut prefs = sample_preferences();
     prefs.collections[1].browser = WEB_ID.to_string();
@@ -932,6 +1042,22 @@ fn matches_shared_link_and_search_fixtures() {
             let parsed = url::Url::parse(&routed.payload).unwrap();
             assert_eq!(parsed.scheme(), item["expectedScheme"].as_str().unwrap());
         }
+    }
+    for item in link_json.object["editorTargetCases"].as_array().unwrap() {
+        let schemes = |editor: &str| serde_json::from_value(item[editor].clone()).unwrap();
+        let mut apps = sample_apps();
+        apps[0].schemes = schemes("collectionEditor");
+        apps[2].schemes = schemes("otherEditor");
+        let state = inventory(&applications(apps), &HashMap::new(), &prefs, &work);
+        let url = item["url"].as_str().unwrap();
+        let routed = route(url, &prefs, &work, &state, &HashMap::new());
+        assert_eq!(
+            routed.payload,
+            item["expected"].as_str().unwrap(),
+            "{}: {}",
+            item["name"],
+            routed.error
+        );
     }
     for entry in link_json.object["appLinkCases"].as_array().unwrap() {
         let item = entry.as_object().unwrap();

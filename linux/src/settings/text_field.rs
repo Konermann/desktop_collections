@@ -35,7 +35,6 @@ pub struct TextField {
     baseline: String,
     placeholder: SharedString,
     caption: SharedString,
-    tooltip_text: Option<SharedString>,
     palette: Palette,
     live: bool,
     compact: bool,
@@ -66,7 +65,9 @@ impl Focusable for TextField {
 
 #[derive(Clone, Copy, Default)]
 pub struct TextFieldOptions {
+    /// Reports every change. Enter then belongs to what surrounds the field.
     pub live: bool,
+    /// Takes the place of a name and goes away as soon as it loses the focus.
     pub compact: bool,
 }
 
@@ -107,7 +108,6 @@ impl TextField {
             content: initial,
             placeholder: placeholder.into(),
             caption: caption.into(),
-            tooltip_text: None,
             palette,
             live,
             compact,
@@ -134,13 +134,11 @@ impl TextField {
         initial: &str,
         caption: impl Into<SharedString>,
         placeholder: impl Into<SharedString>,
-        tooltip: Option<SharedString>,
         palette: Palette,
         window: &Window,
     ) {
         self.caption = caption.into();
         self.placeholder = placeholder.into();
-        self.tooltip_text = tooltip;
         self.palette = palette;
         if !self.focus_handle.is_focused(window) && !self.dirty {
             let clean = sanitize_text(initial, MAX_LENGTH);
@@ -187,10 +185,6 @@ impl TextField {
     pub fn focus_only(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_handle.focus(window, cx);
         self.reset_blink(cx);
-    }
-
-    pub fn is_dirty(&self) -> bool {
-        self.dirty && self.content != self.baseline
     }
 
     pub fn submit_now(&mut self, cx: &mut Context<Self>) {
@@ -456,10 +450,8 @@ impl TextField {
                     cx.notify();
                 }
             }
-            "enter" => {
-                if !self.live {
-                    self.submit_now(cx);
-                }
+            "enter" if !self.live => {
+                self.submit_now(cx);
                 cx.stop_propagation();
             }
             "a" if ctrl && !alt && !platform => {
@@ -1017,7 +1009,6 @@ impl Render for TextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
         let focused = self.focus_handle.is_focused(window);
-        let tooltip = self.tooltip_text.clone();
         div()
             .id(("text-field", cx.entity_id().as_u64()))
             .role(Role::TextInput)
@@ -1029,8 +1020,8 @@ impl Render for TextField {
             .tab_index(0)
             .cursor(CursorStyle::IBeam)
             .w_full()
-            .h(px(if self.compact { 23.0 } else { 26.0 }))
-            .rounded(px(5.0))
+            .h(px(if self.compact { 23.0 } else { 28.0 }))
+            .rounded(px(if self.compact { 5.0 } else { 7.0 }))
             .bg(p.well)
             .border_1()
             .border_color(if focused { p.blue } else { p.line })
@@ -1047,9 +1038,6 @@ impl Render for TextField {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .when_some(tooltip, move |el, tip| {
-                el.tooltip(crate::style::tooltip_view(tip, p))
-            })
             .child(TextElement { input: cx.entity() })
     }
 }

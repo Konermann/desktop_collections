@@ -45,8 +45,39 @@ const OUTPUT_DEVICE_REGISTRY_SINCE: u32 = 21;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScreenInfo {
     pub name: String,
+    pub model: String,
     pub geometry: Rect,
     pub scale: f64,
+}
+
+impl ScreenInfo {
+    /// Whether this is the display of a laptop.
+    pub fn is_built_in(&self) -> bool {
+        ["eDP", "LVDS", "DSI"]
+            .iter()
+            .any(|connector| self.name.starts_with(connector))
+    }
+
+    /// What people call this display. The connector tells two of the same model apart.
+    pub fn label(&self, screens: &[Self]) -> String {
+        let model = if self.is_built_in() {
+            "Built-in Display"
+        } else {
+            self.model.trim()
+        };
+        if model.is_empty() || model.starts_with("0x") {
+            return self.name.clone();
+        }
+        let same = |other: &&Self| {
+            other.is_built_in() == self.is_built_in()
+                && (self.is_built_in() || other.model == self.model)
+        };
+        if screens.iter().filter(same).count() > 1 {
+            format!("{model} ({})", self.name)
+        } else {
+            model.to_string()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -367,6 +398,7 @@ struct TrackedOutputDevice {
     /// Only for screens that KWin announces one by one.
     global_name: Option<u32>,
     name: String,
+    model: String,
     scale: f64,
     removed: bool,
 }
@@ -377,6 +409,7 @@ impl TrackedOutputDevice {
             proxy,
             global_name,
             name: String::new(),
+            model: String::new(),
             scale: 1.0,
             removed: false,
         }
@@ -498,24 +531,26 @@ impl WaylandState {
 
     fn ordered_screens(&self) -> Vec<ScreenInfo> {
         let mut by_name: HashMap<String, ScreenInfo> = HashMap::new();
-        let mut scales: HashMap<String, f64> = HashMap::new();
-        for dev in self.output_devices.values() {
-            if !dev.removed && !dev.name.is_empty() && dev.scale > 0.0 {
-                scales.insert(dev.name.clone(), dev.scale);
-            }
-        }
+        let devices: HashMap<&str, &TrackedOutputDevice> = self
+            .output_devices
+            .values()
+            .filter(|device| !device.removed && !device.name.is_empty())
+            .map(|device| (device.name.as_str(), device))
+            .collect();
         for output in self.wl_outputs.values() {
             if output.name.is_empty() {
                 continue;
             }
-            let scale = scales
-                .get(&output.name)
-                .copied()
+            let device = devices.get(output.name.as_str());
+            let scale = device
+                .map(|device| device.scale)
+                .filter(|scale| *scale > 0.0)
                 .unwrap_or_else(|| output.integer_scale.max(1) as f64);
             by_name.insert(
                 output.name.clone(),
                 ScreenInfo {
                     name: output.name.clone(),
+                    model: device.map_or_else(String::new, |device| device.model.clone()),
                     geometry: output.geometry.clone(),
                     scale,
                 },
@@ -1536,6 +1571,9 @@ impl Dispatch<kde_output_device_v2::KdeOutputDeviceV2, ()> for WaylandState {
         match event {
             kde_output_device_v2::Event::Name { name } => {
                 dev.name = name;
+            }
+            kde_output_device_v2::Event::Geometry { model, .. } => {
+                dev.model = model.chars().take(100).collect();
             }
             kde_output_device_v2::Event::Scale { factor } => {
                 dev.scale = factor;

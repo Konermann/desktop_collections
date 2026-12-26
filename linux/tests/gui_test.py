@@ -56,6 +56,10 @@ class Check:
     def expect_desktop(self, name):
         wait_for(lambda: self.desktop.current_desktop() == name, f"the desktop {name}")
 
+    @staticmethod
+    def places(app):
+        return json.loads(SETTINGS.read_text())["apps"][f"{app}.desktop"]["collections"]
+
     def expect_started(self, text):
         wait_for(lambda: STARTED.exists() and text in STARTED.read_text(), f"the start of {text}")
         STARTED.unlink()
@@ -114,9 +118,22 @@ def main():
     check.switch("s", "t", "e")
     check.expect_started("steam")
 
+    step("Add an app to the collection on the screen")
+    check.press("Meta+Ctrl+1")
+    check.expect_desktop("Work")
+    desktop.tell_app("--settings")
+    check.wayland.handle_events(1)
+    # Only the browser, the editor and the button for links come after "Add" on this page.
+    check.press(*["Shift+Tab"] * 4, "Return")
+    check.press(*"steam", "Return", "Escape")
+    wait_for(lambda: check.places("steam") == ["Personal", "Work"], "Steam in two collections")
+    check.press("Alt+F4")
+    check.wayland.wait_for(lambda: check.wayland.focused, "the end of the settings")
+
     step("Change settings with the keyboard")
     desktop.tell_app("--settings")
     check.wayland.handle_events(1)
+    # The seven pages and Quit come first.
     check.press(*["Tab"] * 5, "Return")
     check.press(*["Tab"] * 4, "Space")
     wait_for(AUTOSTART.exists, "the autostart file")
@@ -133,8 +150,8 @@ def main():
     assert not desktop.has_shortcut(META_CTRL_UP), "The app took a shortcut without a question"
     desktop.tell_app("--settings")
     check.wayland.handle_events(1)
-    check.press(*["Tab"] * 4, "Return")
-    check.press(*["Tab"] * 13, "Return")
+    check.press(*["Tab"] * 3, "Return")
+    check.press(*["Tab"] * 19, "Return")
     wait_for(lambda: desktop.has_shortcut(META_CTRL_UP), "the shortcut")
 
     step("Use the shortcuts after each of three restarts")

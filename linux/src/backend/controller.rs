@@ -3,12 +3,14 @@ use super::dbus_service::{self, ServiceEvent};
 use super::delivery::{self, Report, Target};
 use super::desktop_entries::{self, DesktopCatalog};
 use super::kwin::{self, KWinHandle, KWinReports, KWinSnapshot, ScreenInfo};
-use super::links::{self, MAX_WEB_LINK, editor_scheme, is_browser, previous_apps, route_link};
+use super::links::{
+    self, MAX_WEB_LINK, automatic_app, editor_scheme, is_browser, previous_apps, route_link,
+};
 use super::model::{
     self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
     Item, Preferences as ModelPreferences, QUICK_ROW, QuickMode, Selection, SwitcherModel,
-    Workspace, build_model, collection_index, desktop_targets, find_collection, inventory,
-    local_window, matching_collection, plan_desktop_reconciliation,
+    Workspace, build_model, build_model_with, collection_index, desktop_targets, find_collection,
+    inventory, local_window, matching_collection, plan_desktop_reconciliation,
     reset_collection_desktop_assignments, resolve_activation, target_desktop, usage_scale,
     visible_collection,
 };
@@ -19,8 +21,8 @@ use super::shortcuts::{ShortcutEvent, ShortcutsManager, key_to_show};
 use crate::platform::{
     self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
     Count, Diagnostics, DiagnosticsWindow, Event, Link, OptionValue, Options, Output,
-    OverlayUpdate, Preferences as UiPreferences, Row, Rule, Setup, Shortcut, ShortcutResult, Tile,
-    UiCommand, Usage as UiUsage, monotonic_micros,
+    OverlayUpdate, Preferences as UiPreferences, Preview, Row, Rule, Setup, Shortcut,
+    ShortcutResult, Tile, UiCommand, Usage as UiUsage, monotonic_micros,
 };
 use futures_lite::FutureExt;
 use jiff::Timestamp;
@@ -879,8 +881,6 @@ impl Controller {
                 desktop,
             } => self.set_output_desktop(&id, &output, &desktop),
             UiCommand::CollectionApply { id } => self.start_collection(&id, false),
-            UiCommand::CollectionStep { offset } => self.step_collection(offset),
-            UiCommand::CollectionRestore => self.restore_collection(),
             UiCommand::CollectionRefreshDisplays => self.refresh_displays(),
             UiCommand::CollectionResetAssignments => self.reset_desktop_assignments(),
             UiCommand::CollectionEqualize => self.equalize_desktops(),
@@ -890,12 +890,6 @@ impl Controller {
                 collection,
                 on,
             } => self.assign_app(&app, &collection, on),
-            UiCommand::AppAssignMany {
-                apps,
-                collections,
-                quick,
-                search_only,
-            } => self.assign_apps(&apps, &collections, quick, search_only),
             UiCommand::SetOption { key, value } => self.set_option(&key, value),
             UiCommand::ResetOptions => self.reset_options(),
             UiCommand::ChangeShortcut { id, key, force } => {
@@ -2463,64 +2457,29 @@ impl Controller {
         let maximum = self.usage.maximum();
         let output_ids = self.kwin_snapshot.ordered_screen_names();
 
+        let base = &self.selected.base;
         let selection = self
             .selected
             .selected
             .as_ref()
-            .map(|item| self.build_tile(item, maximum, &output_ids))
+            .map(|item| self.build_tile(item, base, maximum, &output_ids))
             .unwrap_or_default();
 
         let (rows, options) = if include_rows {
-            let mut rows_out = Vec::new();
-            for row_id in self
+            let rows = self
                 .model
-                .visible_rows(&self.selected.row, &self.selected.base)
-            {
-                let label = self
-                    .model
-                    .row(&row_id)
-                    .map(|r| r.name.clone())
-                    .unwrap_or_else(|| "Quick Access".to_string());
-                let items = if row_id == self.selected.row {
-                    self.selected.items.clone()
-                } else {
-                    self.model.items(&row_id, &self.selected.base, "")
-                };
-                let tiles = items
-                    .iter()
-                    .map(|item| self.build_tile(item, maximum, &output_ids))
-                    .collect();
-                let mut position = String::new();
-                if let Some(collection) = find_collection(&self.prefs, &row_id) {
-                    let mut shown = HashSet::new();
-                    let mut parts = Vec::new();
-                    for output in &output_ids {
-                        let desktop = target_desktop(collection, &self.work, output);
-                        if !desktop.is_empty()
-                            && shown.insert(desktop.clone())
-                            && let Some(pos) =
-                                self.work.desktops.iter().position(|d| d.id == desktop)
-                        {
-                            parts.push(format!("D{}", pos + 1));
-                        }
-                    }
-                    if let Some(idx) = collection_index(&self.prefs, &row_id) {
-                        position = (idx + 1).to_string();
-                        if !parts.is_empty() {
-                            position.push_str(" – ");
-                            position.push_str(&parts.join(" "));
-                        }
-                    }
-                }
-                rows_out.push(Row {
-                    quick: row_id == QUICK_ROW,
-                    id: row_id,
-                    label,
-                    position,
-                    items: tiles,
-                });
-            }
-            (Some(rows_out), Some(self.ui_options()))
+                .visible_rows(&self.selected.row, base)
+                .into_iter()
+                .map(|row| {
+                    let items = if row == self.selected.row {
+                        self.selected.items.clone()
+                    } else {
+                        self.model.items(&row, base, "")
+                    };
+                    self.build_row(row, &items, base, maximum, &output_ids)
+                })
+                .collect();
+            (Some(rows), Some(self.ui_options()))
         } else {
             (None, None)
         };
@@ -2542,7 +2501,98 @@ impl Controller {
         }
     }
 
-    fn build_tile(&self, item: &Item, maximum: i32, output_ids: &[String]) -> Tile {
+    /// `base` is the collection that the user looks at.
+    fn build_row(
+        &self,
+        id: String,
+        items: &[Item],
+        base: &str,
+        maximum: i32,
+        output_ids: &[String],
+    ) -> Row {
+        let collection = find_collection(&self.prefs, &id);
+        let mut position = String::new();
+        if let Some(collection) = collection {
+            let mut shown = HashSet::new();
+            let mut parts = Vec::new();
+            for output in output_ids {
+                let desktop = target_desktop(collection, &self.work, output);
+                if !desktop.is_empty()
+                    && shown.insert(desktop.clone())
+                    && let Some(pos) = self.work.desktops.iter().position(|d| d.id == desktop)
+                {
+                    parts.push(format!("D{}", pos + 1));
+                }
+            }
+            if let Some(idx) = collection_index(&self.prefs, &id) {
+                position = (idx + 1).to_string();
+                if !parts.is_empty() {
+                    position.push_str(" – ");
+                    position.push_str(&parts.join(" "));
+                }
+            }
+        }
+        Row {
+            quick: id == QUICK_ROW,
+            label: collection.map_or_else(|| "Quick Access".to_string(), |c| c.name.clone()),
+            id,
+            position,
+            items: items
+                .iter()
+                .map(|item| self.build_tile(item, base, maximum, output_ids))
+                .collect(),
+        }
+    }
+
+    /// The rows that the switcher would show now, for the small picture in the settings.
+    fn preview(&self) -> Preview {
+        let base = &self.prefs.active;
+        let maximum = self.usage.maximum();
+        let output_ids = self.kwin_snapshot.ordered_screen_names();
+        // Only merging changes the rows of the collections, so one more model is enough.
+        let is_merged = self.prefs.quick_mode == QuickMode::Merged;
+        let other_mode = if is_merged {
+            QuickMode::Separate
+        } else {
+            QuickMode::Merged
+        };
+        let mut other = build_model_with(other_mode, &self.prefs, &self.work, &self.running);
+        other.search_all = true;
+        let example = other.search_example(base);
+        let (merged, plain) = if is_merged {
+            (&self.model, &other)
+        } else {
+            (&other, &self.model)
+        };
+
+        let row = |model: &SwitcherModel, id: String| {
+            let items = model.items(&id, base, "");
+            self.build_row(id, &items, base, maximum, &output_ids)
+        };
+        let collections = |model: &SwitcherModel| -> Vec<Row> {
+            let ids = model.visible_rows(base, base).into_iter();
+            ids.filter(|id| id != QUICK_ROW)
+                .map(|id| row(model, id))
+                .collect()
+        };
+        let quick = row(plain, QUICK_ROW.to_string());
+        let mut rows = collections(plain);
+        if !quick.items.is_empty() {
+            rows.insert(0, quick);
+        }
+        let (query, found) = example.unwrap_or_default();
+        Preview {
+            rows,
+            merged: collections(merged),
+            query,
+            found: found
+                .iter()
+                .map(|item| self.build_tile(item, base, maximum, &output_ids))
+                .collect(),
+        }
+    }
+
+    fn build_tile(&self, item: &Item, base: &str, maximum: i32, output_ids: &[String]) -> Tile {
         let location = if !item.location.is_empty() {
             item.location.clone()
         } else if item.running {
@@ -2552,7 +2602,8 @@ impl Controller {
         } else {
             "Unavailable".to_string()
         };
-        let scale = if self.prefs.adaptive && self.prefs.track {
+        // The option for larger icons is not checked here, so that the settings can show its effect.
+        let scale = if self.prefs.track {
             usage_scale(
                 self.usage.count(&item.app),
                 maximum,
@@ -2562,7 +2613,7 @@ impl Controller {
         } else {
             1.0
         };
-        let destination = if item.collection != self.selected.base {
+        let destination = if item.collection != base {
             find_collection(&self.prefs, &item.collection)
                 .map(|c| c.name.clone())
                 .unwrap_or_default()
@@ -2612,7 +2663,7 @@ impl Controller {
             can_launch: item.can_launch,
             local: item.local,
             running: item.running,
-            quick: item.quick && self.prefs.connect_duplicates,
+            quick: item.quick,
             per_collection: item.per_collection,
             unexpected,
             scale,
@@ -2660,8 +2711,8 @@ impl Controller {
     }
 
     fn ui_outputs(&self) -> Vec<Output> {
-        self.kwin_snapshot
-            .screens
+        let screens = &self.kwin_snapshot.screens;
+        screens
             .iter()
             .filter_map(|screen| {
                 let desktop_id = self.work.visible_desktops.get(&screen.name)?;
@@ -2676,12 +2727,15 @@ impl Controller {
                     .unwrap_or(screen.scale) as f32;
                 Some(Output {
                     id: screen.name.clone(),
-                    name: screen.name.clone(),
+                    name: screen.label(screens),
                     desktop: self.work.desktop_name(desktop_id),
                     scale,
+                    x: screen.geometry.x,
+                    y: screen.geometry.y,
                     width: screen.geometry.width.max(0) as u32,
                     height: screen.geometry.height.max(0) as u32,
                     primary: screen.name == self.kwin_snapshot.primary_screen,
+                    built_in: screen.is_built_in(),
                 })
             })
             .collect()
@@ -2701,6 +2755,25 @@ impl Controller {
     }
 
     fn settings_state(&self) -> UiPreferences {
+        let app_name = |id: &String| {
+            let own = self.prefs.apps.get(id).map(|rule| &rule.name);
+            own.filter(|name| !name.is_empty())
+                .or_else(|| self.running.apps.get(id).map(|app| &app.name))
+                .cloned()
+                .unwrap_or_default()
+        };
+        let previous = previous_apps(&self.state_dir);
+        let automatic = |editor: bool, collection: &str| {
+            let app = automatic_app(
+                editor,
+                collection,
+                &self.prefs,
+                &self.work,
+                &self.running,
+                &previous,
+            );
+            app.as_ref().map(app_name).unwrap_or_default()
+        };
         let collections: Vec<UiCollection> = self
             .prefs
             .collections
@@ -2717,6 +2790,8 @@ impl Controller {
                     .collect::<BTreeMap<_, _>>(),
                 browser: c.browser.clone(),
                 editor: c.editor.clone(),
+                automatic_browser: automatic(false, &c.id),
+                automatic_editor: automatic(true, &c.id),
             })
             .collect();
 
@@ -2762,7 +2837,6 @@ impl Controller {
                 icon: app.icon.clone(),
                 running: is_running,
                 launchable: app.can_launch,
-                configured,
                 browser: is_browser(app),
                 editor: editor_scheme(app).is_some(),
                 rule: Rule {
@@ -2822,6 +2896,7 @@ impl Controller {
                     .unwrap_or_else(|| app_id.clone());
                 Link {
                     id: id.clone(),
+                    app: app_id.clone(),
                     name,
                 }
             })
@@ -2837,12 +2912,8 @@ impl Controller {
             links,
             options: self.ui_options(),
             active: self.prefs.active.clone(),
-            tiles: self
-                .model
-                .rows
-                .iter()
-                .find(|row| row.id == self.prefs.active)
-                .map_or(0, |row| row.items.len()),
+            visible: self.visible_collection(),
+            preview: self.preview(),
             switcher_width: self
                 .switcher_screen(self.kwin_snapshot.active_window())
                 .map_or(0.0, |screen| screen.geometry.width as f32),
@@ -3015,7 +3086,7 @@ impl Controller {
         added_collection_id: &str,
     ) {
         if self.desktop_reconcile.is_some() {
-            self.set_notice("Virtual desktop reconciliation is already running.");
+            self.set_notice("KWin still changes the virtual desktops.");
             return;
         }
         if !self.kwin_snapshot.ready || self.kwin_snapshot.locked {
@@ -3049,10 +3120,7 @@ impl Controller {
             if reset_assignments {
                 reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
                 self.changed_preferences();
-                self.set_notice(format!(
-                    "Virtual desktops already match {} collection(s). Desktop assignments were reset.",
-                    self.prefs.collections.len()
-                ));
+                self.set_notice("The desktops match the collections.");
             }
             return;
         }
@@ -3153,27 +3221,29 @@ impl Controller {
         self.repair_missing_desktops();
         self.schedule_prefs_save();
 
-        let summary = format!("Added {}, removed {}.", state.added, state.removed);
         if timed_out {
             self.set_notice(format!(
-                "KWin reported {} virtual desktop(s); expected {}. {summary}",
+                "KWin has {} virtual desktops now, but {} are necessary.",
                 self.work.desktops.len(),
                 state.target_count
             ));
             self.rebuild();
-        } else if state.reset_assignments {
-            self.set_notice(format!(
-                "Matched {} virtual desktop(s) to {} collection(s) and reset assignments. {summary}",
-                self.work.desktops.len(),
-                self.prefs.collections.len()
-            ));
-        } else {
-            self.set_notice(format!(
-                "Matched {} virtual desktop(s) to {} collection(s). {summary}",
-                self.work.desktops.len(),
-                self.prefs.collections.len()
-            ));
+            return;
         }
+        let desktops = |count| match count {
+            1 => "1 desktop".to_owned(),
+            count => format!("{count} desktops"),
+        };
+        let summary = match (state.added, state.removed) {
+            (added, 0) => format!("Added {}.", desktops(added)),
+            (0, removed) => format!("Removed {}.", desktops(removed)),
+            (added, removed) => format!("Added {}, removed {removed}.", desktops(added)),
+        };
+        self.set_notice(if state.reset_assignments {
+            format!("The desktops match the collections. {summary}")
+        } else {
+            summary
+        });
     }
 
     fn refresh_displays(&mut self) {
@@ -3209,10 +3279,7 @@ impl Controller {
         let ordered = self.ordered_output_ids();
         reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
         self.changed_preferences();
-        self.set_notice(format!(
-            "Reset desktop assignments for {} collection(s).",
-            self.prefs.collections.len()
-        ));
+        self.set_notice("The desktop numbers of all collections are reset.");
     }
 
     fn equalize_desktops(&mut self) {
@@ -3400,8 +3467,8 @@ impl Controller {
                 }
                 rule.new_window_action = v;
             }
-            ("quick", AppFieldValue::Bool(v)) => rule.quick = v,
-            ("searchOnly", AppFieldValue::Bool(v)) => rule.search_only = v,
+            ("quick", AppFieldValue::Bool(v)) => rule.set_quick(v),
+            ("searchOnly", AppFieldValue::Bool(v)) => rule.set_search_only(v),
             ("blocked", AppFieldValue::Bool(v)) => rule.blocked = v,
             ("perCollection", AppFieldValue::Bool(v)) => rule.per_collection = v,
             ("allDesktops", AppFieldValue::Bool(v)) => rule.all_desktops = v,
@@ -3416,38 +3483,7 @@ impl Controller {
             return;
         }
         let rule = self.prefs.apps.entry(app.to_string()).or_default();
-        if assigned {
-            rule.collections.insert(collection.to_string());
-        } else {
-            rule.collections.remove(collection);
-        }
-        self.changed_preferences();
-    }
-
-    fn assign_apps(
-        &mut self,
-        apps: &[String],
-        collections: &[String],
-        quick: bool,
-        search_only: bool,
-    ) {
-        let valid_cols: Vec<String> = collections
-            .iter()
-            .take(64)
-            .filter(|id| find_collection(&self.prefs, id).is_some())
-            .cloned()
-            .collect();
-        for app in apps.iter().take(2048) {
-            if !self.can_edit_app(app) {
-                continue;
-            }
-            let rule = self.prefs.apps.entry(app.clone()).or_default();
-            rule.quick |= quick;
-            rule.search_only |= search_only;
-            for col in &valid_cols {
-                rule.collections.insert(col.clone());
-            }
-        }
+        rule.assign(collection, assigned);
         self.changed_preferences();
     }
 

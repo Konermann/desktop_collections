@@ -841,7 +841,7 @@ impl ShortcutsManager {
                     ok: false,
                     id: id.to_string(),
                     key: canonical.clone(),
-                    error: format!("{canonical} is currently assigned to {owner}."),
+                    error: format!("{canonical} is used by {owner}"),
                     conflict_owner: owner,
                     can_reassign: true,
                 };
