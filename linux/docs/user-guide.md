@@ -4,7 +4,7 @@
 
 ## Set up
 
-You need KDE Plasma 6 on Wayland. The app is tested on Plasma 6.8. On older versions it should work too, but without a separate desktop for each display.
+You need KDE Plasma 6 on Wayland. The app is tested on Plasma 6.8 and on 6.3, the version of Debian 13. Before Plasma 6.7, KDE itself cannot show a separate desktop on each display, so all displays switch together.
 
 Releases are made for x86-64 processors. On others, [build the app yourself](architecture.md#build-and-test).
 

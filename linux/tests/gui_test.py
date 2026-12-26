@@ -39,9 +39,15 @@ class Check:
             self.wayland.press(*key.split("+"))
             self.wayland.handle_events(0.06)
 
+    def open(self, key="Meta+Tab"):
+        """Open the switcher and wait until it has the keyboard, so no window has it."""
+        self.press(key)
+        self.wayland.wait_for(lambda: self.wayland.focused == "", "the switcher")
+
     def switch(self, *keys):
         """Open the switcher, press keys and choose what is selected then."""
-        self.press("Meta+Tab", *keys, "Return")
+        self.open()
+        self.press(*keys, "Return")
 
     def expect_window(self, title, desktop):
         self.wayland.wait_for(lambda: self.wayland.focused == title, f"the window {title}")
@@ -84,7 +90,8 @@ def main():
     check.expect_window("Sprint board", "Work")
 
     step("Escape returns to the last window")
-    check.press("Meta+Tab", "Right", "Escape")
+    check.open()
+    check.press("Right", "Escape")
     check.expect_window("Sprint board", "Work")
 
     step("Choose another collection")
@@ -94,7 +101,8 @@ def main():
     check.expect_desktop("Work")
 
     step("Move a window to its collection")
-    check.press("Meta+Tab", "3", "Ctrl+m", "Escape")
+    check.open()
+    check.press("3", "Ctrl+m", "Escape")
     check.switch("3")
     check.expect_window("checkout.py", "Work")
 
@@ -146,7 +154,8 @@ def main():
             desktop.stop_app()
             desktop.start_app(shortcuts=False)
             wait_for(lambda: all(map(desktop.has_shortcut, keys)), "the keys from the KDE settings")
-            check.press("F12", "o", "k", "Return")
+            check.open("F12")
+            check.press("o", "k", "Return")
             check.expect_window("Chapter 4.pdf", "Study")
             check.press("Meta+Ctrl+1")
             check.expect_desktop("Work")
@@ -169,6 +178,8 @@ def main():
     check.press(*["Tab"] * 9, "Return")
     check.press(*["Tab"] * 9, "Space")
     wait_for(lambda: desktop.has_shortcut(META_TAB), "the shortcuts")
+    check.press("Alt+F4")
+    check.wayland.wait_for(lambda: check.wayland.focused, "the end of the settings")
     check.switch("o", "k")
     check.expect_window("Chapter 4.pdf", "Study")
 

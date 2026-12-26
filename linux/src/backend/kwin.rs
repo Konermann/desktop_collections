@@ -24,8 +24,8 @@ use std::thread;
 use std::time::Duration;
 use wayland_client::backend::ObjectId;
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
-    wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm,
+    wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
@@ -33,6 +33,9 @@ use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1, zx
 use wayland_protocols_plasma::output_order::v1::client::kde_output_order_v1;
 use wayland_protocols_plasma::primary_output::v1::client::kde_primary_output_v1;
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
+
+/// First version of `kde_output_device_v2` in which KWin lists all screens in one place.
+const OUTPUT_DEVICE_REGISTRY_SINCE: u32 = 21;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScreenInfo {
@@ -362,9 +365,23 @@ struct TrackedWlOutput {
 
 struct TrackedOutputDevice {
     proxy: kde_output_device_v2::KdeOutputDeviceV2,
+    /// Only for screens that KWin announces one by one.
+    global_name: Option<u32>,
     name: String,
     scale: f64,
     removed: bool,
+}
+
+impl TrackedOutputDevice {
+    fn new(proxy: kde_output_device_v2::KdeOutputDeviceV2, global_name: Option<u32>) -> Self {
+        Self {
+            proxy,
+            global_name,
+            name: String::new(),
+            scale: 1.0,
+            removed: false,
+        }
+    }
 }
 
 struct ClickShield {
@@ -572,7 +589,9 @@ impl WaylandState {
         }
         self.output_devices.retain(|_, dev| {
             if dev.removed {
-                dev.proxy.release();
+                if dev.proxy.version() >= OUTPUT_DEVICE_REGISTRY_SINCE {
+                    dev.proxy.release();
+                }
                 false
             } else {
                 true
@@ -1097,18 +1116,31 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                     state.dirty = true;
                 }
                 "kde_output_device_registry_v2"
-                    if version >= 21 && state.output_device_registry.is_none() =>
+                    if version >= OUTPUT_DEVICE_REGISTRY_SINCE
+                        && state.output_device_registry.is_none() =>
                 {
                     let reg = registry
                         .bind::<kde_output_device_registry_v2::KdeOutputDeviceRegistryV2, _, _>(
                             name,
-                            21,
+                            OUTPUT_DEVICE_REGISTRY_SINCE,
                             qh,
                             (),
                         );
                     state.output_device_registry = Some(reg);
                     state.output_device_registry_global = name;
                     state.dirty = true;
+                }
+                // Older versions of Plasma announce every screen on its own.
+                "kde_output_device_v2" if version < OUTPUT_DEVICE_REGISTRY_SINCE => {
+                    let device = registry.bind::<kde_output_device_v2::KdeOutputDeviceV2, _, _>(
+                        name,
+                        version,
+                        qh,
+                        (),
+                    );
+                    state
+                        .output_devices
+                        .insert(device.id(), TrackedOutputDevice::new(device, Some(name)));
                 }
                 "wl_output" => {
                     let bind_ver = version.min(4);
@@ -1175,6 +1207,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                     state.connected = false;
                     state.dirty = true;
                 } else {
+                    for device in state.output_devices.values_mut() {
+                        if device.global_name == Some(name) {
+                            device.removed = true;
+                            state.dirty = true;
+                        }
+                    }
                     state.wl_outputs.retain(|_, o| {
                         if o.global_name == name {
                             if let Some(xdg) = &o.xdg_output {
@@ -1338,7 +1376,7 @@ impl Dispatch<org_kde_plasma_virtual_desktop_management::OrgKdePlasmaVirtualDesk
         manager: &org_kde_plasma_virtual_desktop_management::OrgKdePlasmaVirtualDesktopManagement,
         event: org_kde_plasma_virtual_desktop_management::Event,
         _: &(),
-        _: &Connection,
+        connection: &Connection,
         qh: &QueueHandle<Self>,
     ) {
         match event {
@@ -1351,6 +1389,9 @@ impl Dispatch<org_kde_plasma_virtual_desktop_management::OrgKdePlasmaVirtualDesk
                 } else {
                     let proxy =
                         manager.get_virtual_desktop(desktop_id.clone(), qh, desktop_id.clone());
+                    // Plasma 6.3 describes a desktop without a final event, so ask for an answer
+                    // that can only arrive after the description.
+                    connection.display().sync(qh, desktop_id.clone());
                     state.desktops.insert(
                         desktop_id.clone(),
                         TrackedDesktop {
@@ -1377,6 +1418,22 @@ impl Dispatch<org_kde_plasma_virtual_desktop_management::OrgKdePlasmaVirtualDesk
                 state.dirty = true;
             }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, String> for WaylandState {
+    fn event(
+        state: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        desktop_id: &String,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let Some(desktop) = state.desktops.get_mut(desktop_id) {
+            desktop.initial = true;
+            state.dirty = true;
         }
     }
 }
@@ -1435,16 +1492,9 @@ impl Dispatch<kde_output_device_registry_v2::KdeOutputDeviceRegistryV2, ()> for 
         _: &QueueHandle<Self>,
     ) {
         if let kde_output_device_registry_v2::Event::Output { output } = event {
-            let id = output.id();
-            state.output_devices.insert(
-                id,
-                TrackedOutputDevice {
-                    proxy: output,
-                    name: String::new(),
-                    scale: 1.0,
-                    removed: false,
-                },
-            );
+            state
+                .output_devices
+                .insert(output.id(), TrackedOutputDevice::new(output, None));
         }
     }
 

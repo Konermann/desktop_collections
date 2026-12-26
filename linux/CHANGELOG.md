@@ -16,6 +16,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Fixed
 
+- The app works on older versions of Plasma 6, for example on 6.3 in Debian 13. There it used to start without ever opening the switcher.
+- The switcher also opens the first time without a graphics card, for example in a virtual machine.
 - Links that arrive while the screen is locked open after you unlock it.
 - Links no longer get lost if many arrive at once or while the app starts.
 

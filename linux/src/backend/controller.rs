@@ -41,6 +41,8 @@ const LINK_WINDOW_TIMEOUT: Duration = Duration::from_millis(2500);
 const TOKEN_TIMEOUT: Duration = Duration::from_millis(180);
 const RECONCILE_TIMEOUT: Duration = Duration::from_millis(2500);
 const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
+/// The first picture takes about a second without a graphics card, for example in a virtual machine.
+const FIRST_OVERLAY_TIMEOUT: Duration = Duration::from_millis(4000);
 const WANT_SWITCHER_TIMEOUT: Duration = Duration::from_millis(2000);
 const PREFS_SAVE_DEBOUNCE: Duration = Duration::from_millis(200);
 const USAGE_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -341,6 +343,8 @@ struct Controller {
     want_switcher: bool,
     warmup_pending: bool,
     ready_observed: bool,
+    /// Whether the switcher had the keyboard since the start.
+    had_focus: bool,
     settings_open: bool,
     settings_ready: bool,
     settings_request: i64,
@@ -457,6 +461,7 @@ impl Controller {
             want_switcher: false,
             warmup_pending,
             ready_observed: false,
+            had_focus: false,
             settings_open: false,
             settings_ready: false,
             settings_request: 0,
@@ -1168,8 +1173,12 @@ impl Controller {
         }
 
         self.send_overlay(true);
-        self.focus_watchdog_deadline =
-            Some((Instant::now() + OVERLAY_WATCHDOG_TIMEOUT, self.last_opened));
+        let patience = if self.had_focus {
+            OVERLAY_WATCHDOG_TIMEOUT
+        } else {
+            FIRST_OVERLAY_TIMEOUT
+        };
+        self.focus_watchdog_deadline = Some((Instant::now() + patience, self.last_opened));
     }
 
     fn cancel(&mut self, restore: bool) {
@@ -1291,6 +1300,7 @@ impl Controller {
         }
         if active {
             self.focused = true;
+            self.had_focus = true;
             self.focus_watchdog_deadline = None;
         } else if self.focused
             && !self

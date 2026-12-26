@@ -33,7 +33,8 @@ F12 = 0x0100003B
 KEYS = dict(zip("qwertyuiop", range(16, 26))) | dict(zip("asdfghjkl", range(30, 39)))
 KEYS |= dict(zip("zxcvbnm", range(44, 51))) | dict(zip("1234567890", range(2, 12)))
 KEYS |= {"Escape": 1, "Backspace": 14, "Tab": 15, "Return": 28, "Ctrl": 29, "Shift": 42, "Alt": 56}
-KEYS |= {"Space": 57, "F12": 88, "Up": 103, "Left": 105, "Right": 106, "Down": 108, "Meta": 125}
+KEYS |= {"Space": 57, "F4": 62, "F12": 88}
+KEYS |= {"Up": 103, "Left": 105, "Right": 106, "Down": 108, "Meta": 125}
 
 
 def run_inside(program=PROGRAM, output=None):
