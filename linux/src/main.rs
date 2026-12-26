@@ -98,7 +98,7 @@ Desktop Collections, an app switcher for KDE Plasma on Wayland
   --switcher            Open the switcher or move to the next app
   --daemon              Start in the background
   --quit                Quit the running app
-  --route URL           Open a link in the app of the current collection
+  --route URL           Open a link or a web page in the app of the visible collection
   --enable-shortcuts    Register the global shortcuts
   --disable-shortcuts   Remove the global shortcuts
   --version             Print the version
@@ -109,7 +109,7 @@ For development:
 
 fn main() -> ExitCode {
     let asks_for = |long, short| {
-        std::env::args()
+        std::env::args_os()
             .skip(1)
             .any(|arg| arg == long || arg == short)
     };

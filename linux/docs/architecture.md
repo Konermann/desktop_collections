@@ -87,11 +87,12 @@ toolbox create --distro fedora --release 45 desktop-collections-dev
 | `bash linux/scripts/check_quality.sh` | Everything that GitHub checks: format, licenses, lints, build, unit tests |
 | `linux/scripts/cargo.sh test --manifest-path linux/Cargo.toml --locked` | Only the unit tests |
 | `python3 linux/tests/gui_test.py` | Uses the app with real key presses: switch, search, move a window, open a link, change settings, restart |
+| `python3 linux/tests/links_test.py` | Clicks links and web pages, which KDE hands to the app, and checks where they arrive |
 | `sh linux/scripts/capture_previews.sh` | Takes the pictures of the [guide](user-guide.md) again |
 | `python3 linux/scripts/benchmark.py` | Measures how long the switcher takes |
 | `./linux/rebuild.sh` | Installs the app for your user and restarts it |
 
-Only the last command changes your desktop. The three before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, and Spectacle for the pictures, so run them outside of the container after a build.
+Only the last command changes your desktop. The four before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, and Spectacle for the pictures, so run them outside of the container after a build.
 
 To look at a certain situation, change the invented desktop in `scripts/preview_story.py` and take the pictures.
 

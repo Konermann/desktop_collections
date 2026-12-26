@@ -35,6 +35,9 @@ pub struct Link {
     pub collection: String,
     pub payload: String,
     pub error: String,
+    /// The link asks an editor or one of its extensions to do something. Sign-ins arrive this way, so
+    /// the user decides.
+    pub needs_consent: bool,
 }
 
 fn is_control_or_format(ch: char) -> bool {
@@ -89,15 +92,18 @@ fn hex_digit(byte: u8) -> Option<u8> {
     char::from(byte).to_digit(16).map(|digit| digit as u8)
 }
 
+/// Whether a browser opens this: a website or a page on this computer.
 fn is_web(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
+    matches!(url.scheme(), "http" | "https" | "file")
 }
 
 /// Browsers check web links themselves. This app can be the default browser, so a link refused here
 /// is a dead click: only refuse what is no web address or cannot be passed on.
 fn valid_web_url(value: &str, url: &Url) -> bool {
+    // Files have no host. `localhost` is gone after parsing, and another host is another computer.
+    let has_host = url.host_str().is_some_and(|host| !host.is_empty());
     !value.chars().any(char::is_control)
-        && url.host_str().is_some_and(|host| !host.is_empty())
+        && has_host == (url.scheme() != "file")
         && url.as_str().len() <= MAX_WEB_LINK
 }
 
@@ -241,7 +247,13 @@ fn fallback_target<'a>(
     }
 }
 
-fn explicit_route(raw: &str, url: &Url, preferences: &Preferences, inventory: &Inventory) -> Link {
+fn explicit_route(
+    raw: &str,
+    url: &Url,
+    collection: &str,
+    preferences: &Preferences,
+    inventory: &Inventory,
+) -> Link {
     let encoded_path = raw_encoded_path(raw).unwrap_or("");
     let pieces: Vec<&str> = encoded_path.split('/').collect();
     let route_uuid = if pieces.len() == 2 {
@@ -266,10 +278,8 @@ fn explicit_route(raw: &str, url: &Url, preferences: &Preferences, inventory: &I
 
     let mut link = Link {
         app: app_id.clone(),
-        fallback_app: String::new(),
-        collection: preferences.active.clone(),
-        payload: String::new(),
-        error: String::new(),
+        collection: collection.to_string(),
+        ..Link::default()
     };
     let mut seen = HashSet::new();
     let mut payload: Option<(String, Url)> = None;
@@ -347,8 +357,10 @@ pub fn is_browser(app: &Application) -> bool {
         && !app.id.starts_with("msedge-")
 }
 
+/// Choose the app for a link that was clicked in this collection.
 pub fn route_link(
     input: &str,
+    clicked_in: &str,
     preferences: &Preferences,
     workspace: &Workspace,
     inventory: &Inventory,
@@ -361,18 +373,18 @@ pub fn route_link(
         };
     };
     if url.scheme() == ROUTE_SCHEME {
-        return explicit_route(input, &url, preferences, inventory);
+        return explicit_route(input, &url, clicked_in, preferences, inventory);
     }
     let web = is_web(&url);
     let editor = EDITOR_SCHEMES.contains(&url.scheme());
-    if (!web && !editor) || (editor && preferences.sanitize && !safe_editor_url(input, &url)) {
+    if !web && !editor {
         return Link {
             error: "This link format cannot be routed.".to_string(),
             ..Link::default()
         };
     }
 
-    let collection = find_collection(preferences, &preferences.active);
+    let collection = find_collection(preferences, clicked_in);
     let preferred = collection
         .map(|c| {
             if web {
@@ -489,8 +501,9 @@ pub fn route_link(
     Link {
         app: chosen.id.clone(),
         fallback_app,
-        collection: preferences.active.clone(),
+        collection: clicked_in.to_string(),
         payload: delivery.to_string(),
         error: String::new(),
+        needs_consent: editor && preferences.sanitize && !safe_editor_url(input, &url),
     }
 }

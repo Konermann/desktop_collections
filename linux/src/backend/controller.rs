@@ -9,6 +9,7 @@ use super::model::{
     Workspace, build_model, collection_index, desktop_targets, find_collection, inventory,
     local_window, matching_collection, plan_desktop_reconciliation,
     reset_collection_desktop_assignments, resolve_activation, target_desktop, usage_scale,
+    visible_collection,
 };
 use super::preferences::{
     self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
@@ -45,6 +46,7 @@ const PREFS_SAVE_DEBOUNCE: Duration = Duration::from_millis(200);
 const USAGE_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 const CATCH_UP_DELAY: Duration = Duration::from_millis(250);
 const SETTINGS_EMIT_DEBOUNCE: Duration = Duration::from_millis(24);
+const MAX_WAITING_LINKS: usize = 32;
 
 /// Standalone `--disable-shortcuts` when no primary daemon is running.
 pub fn run_standalone_disable_shortcuts() -> Result<(), String> {
@@ -104,10 +106,12 @@ pub fn spawn_controller(
                 let (catalog_tx, catalogs) = async_channel::bounded(4);
                 let (launch_tx, launches) = async_channel::bounded(16);
                 let (setup_tx, setup_outcomes) = async_channel::bounded(4);
+                let (link_answers_tx, link_answers) = async_channel::bounded(4);
                 let sources = Sources {
                     ui: ui_cmd_rx,
                     shortcuts: shortcut_events,
                     services: dbus_events_rx,
+                    link_answers,
                     shield_clicks,
                     snapshots,
                     launches,
@@ -126,6 +130,7 @@ pub fn spawn_controller(
                     catalog_tx,
                     launch_tx,
                     setup_tx,
+                    link_answers_tx,
                 );
                 ctrl.run(sources).await;
             });
@@ -229,6 +234,7 @@ struct Sources {
     ui: async_channel::Receiver<UiCommand>,
     shortcuts: async_channel::Receiver<ShortcutEvent>,
     services: async_channel::Receiver<ServiceEvent>,
+    link_answers: async_channel::Receiver<ServiceEvent>,
     shield_clicks: async_channel::Receiver<()>,
     snapshots: async_channel::Receiver<Box<KWinSnapshot>>,
     launches: async_channel::Receiver<(u64, Result<u32, String>)>,
@@ -265,6 +271,7 @@ impl Sources {
         // `or` prefers its first argument when both are ready.
         ui.or(from(&self.shortcuts, CtrlMsg::Shortcut))
             .or(from(&self.services, CtrlMsg::Service))
+            .or(from(&self.link_answers, CtrlMsg::Service))
             .or(from(&self.shield_clicks, |()| CtrlMsg::ShieldClicked))
             .or(from(&self.snapshots, CtrlMsg::Snapshot))
             .or(from(&self.launches, |(serial, result)| CtrlMsg::Launched {
@@ -278,6 +285,17 @@ impl Sources {
             .or(timer)
             .await
     }
+}
+
+/// A link that was clicked in another app. It waits while the screen is locked or another link opens.
+struct WaitingLink {
+    url: String,
+    token: String,
+    /// The collection that was visible when the link arrived, if the desktops were known. A link
+    /// before it may lead to another one.
+    collection: Option<String>,
+    /// The user agreed to open it.
+    confirmed: bool,
 }
 
 struct Controller {
@@ -345,7 +363,8 @@ struct Controller {
     message: String,
     settings_error: String,
     usage_error: String,
-    queued_links: VecDeque<(String, String)>,
+    waiting_links: VecDeque<WaitingLink>,
+    link_answers_tx: async_channel::Sender<ServiceEvent>,
     shutting_down: bool,
 
     // Deadlines (all zero-polling via smol::Timer)
@@ -373,6 +392,7 @@ impl Controller {
         catalog_tx: async_channel::Sender<DesktopCatalog>,
         launch_tx: async_channel::Sender<(u64, Result<u32, String>)>,
         setup_tx: async_channel::Sender<SetupOutcome>,
+        link_answers_tx: async_channel::Sender<ServiceEvent>,
     ) -> Self {
         let config_dir = preferences::config_dir();
         let state_dir = preferences::state_dir();
@@ -457,7 +477,8 @@ impl Controller {
             message,
             settings_error,
             usage_error,
-            queued_links: VecDeque::new(),
+            waiting_links: VecDeque::new(),
+            link_answers_tx,
             shutting_down: false,
             operation_deadline: None,
             reconcile_deadline: None,
@@ -488,7 +509,7 @@ impl Controller {
             self.show_switcher();
         }
         if let Some(url) = self.args.route.clone() {
-            self.route(&url, &startup_token);
+            self.receive_link(url, startup_token, false);
         }
 
         if self.args.enable_shortcuts || self.args.disable_shortcuts {
@@ -682,7 +703,7 @@ impl Controller {
             && !self.warmup_pending
             && self.operation.is_none()
             && self.desktop_reconcile.is_none()
-            && self.queued_links.is_empty()
+            && self.waiting_links.is_empty()
             && self.settings_focus_until <= monotonic_micros()
     }
 
@@ -697,7 +718,11 @@ impl Controller {
             ServiceEvent::OpenSwitcher => self.show_switcher(),
             ServiceEvent::OpenSettings(token) => self.show_settings_with_token(&token),
             ServiceEvent::EnableShortcuts(enabled) => self.enable_shortcuts(enabled).await,
-            ServiceEvent::RouteLink { url, token } => self.route(&url, &token),
+            ServiceEvent::RouteLink {
+                url,
+                token,
+                confirmed,
+            } => self.receive_link(url, token, confirmed),
             ServiceEvent::RestoreCollection => self.restore_collection(),
             ServiceEvent::Quit => self.request_quit(),
             ServiceEvent::SystemDarkChanged(dark) => {
@@ -946,9 +971,6 @@ impl Controller {
             }
             self.operation = None;
             self.operation_deadline = None;
-            if self.kwin_snapshot.ready {
-                self.queued_links.clear();
-            }
         }
 
         if self.prefs.collections.is_empty() && !self.work.desktops.is_empty() {
@@ -3594,16 +3616,32 @@ impl Controller {
         }
     }
 
-    fn route(&mut self, url: &str, token: &str) {
+    fn receive_link(&mut self, url: String, token: String, confirmed: bool) {
         if url.len() > MAX_WEB_LINK {
             self.report_link_problem("This link is too long to open.");
-        } else if self.queued_links.len() < 32
-            && !(self.kwin_snapshot.ready && self.kwin_snapshot.locked)
-        {
-            self.queued_links
-                .push_back((url.to_string(), token.chars().take(512).collect()));
+        } else if self.waiting_links.len() >= MAX_WAITING_LINKS {
+            self.report_link_problem("Too many links are waiting. Open this one again later.");
+        } else {
+            let collection = self.ready().then(|| self.visible_collection());
+            self.waiting_links.push_back(WaitingLink {
+                url,
+                token: token.chars().take(512).collect(),
+                collection,
+                confirmed,
+            });
             self.process_links();
         }
+    }
+
+    /// The collection on the screen with the keyboard focus.
+    fn visible_collection(&self) -> String {
+        let screen = self
+            .kwin_snapshot
+            .active_window()
+            .map(|window| window.output.as_str())
+            .filter(|screen| self.work.visible_desktops.contains_key(*screen))
+            .unwrap_or(&self.kwin_snapshot.primary_screen);
+        visible_collection(&self.prefs, &self.work, screen)
     }
 
     /// Links are clicked in other applications, so a notice in this one may stay unseen.
@@ -3620,9 +3658,13 @@ impl Controller {
             && !self.visible
             && self.operation.is_none()
         {
-            let Some((url, caller_token)) = self.queued_links.pop_front() else {
+            let Some(waiting) = self.waiting_links.pop_front() else {
                 break;
             };
+            let collection = waiting
+                .collection
+                .filter(|id| find_collection(&self.prefs, id).is_some())
+                .unwrap_or_else(|| self.visible_collection());
             let state = read_json(&self.state_dir.join("links-state.json"));
             let mut fallbacks = HashMap::new();
             if let Some(prev) = state.object.get("fallbacks").and_then(Value::as_object) {
@@ -3632,9 +3674,20 @@ impl Controller {
                     }
                 }
             }
-            let link = route_link(&url, &self.prefs, &self.work, &self.running, &fallbacks);
+            let link = route_link(
+                &waiting.url,
+                &collection,
+                &self.prefs,
+                &self.work,
+                &self.running,
+                &fallbacks,
+            );
             if !link.error.is_empty() {
                 self.report_link_problem(&link.error);
+                continue;
+            }
+            if link.needs_consent && !waiting.confirmed {
+                dbus_service::ask_about_link(waiting.url, self.link_answers_tx.clone());
                 continue;
             }
             let Some(app) = self.running.apps.get(&link.app) else {
@@ -3653,7 +3706,7 @@ impl Controller {
                 per_collection: rule.per_collection,
                 ..Item::default()
             };
-            self.start_activation(item, link.payload, true, caller_token, link.fallback_app);
+            self.start_activation(item, link.payload, true, waiting.token, link.fallback_app);
             if self.operation.is_some() {
                 break;
             }

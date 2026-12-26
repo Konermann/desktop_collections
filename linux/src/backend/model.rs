@@ -951,6 +951,39 @@ pub fn desktop_targets(collection: &Collection, workspace: &Workspace) -> HashMa
     targets
 }
 
+/// The collection that the user looks at on this screen. After a click in the overview, that is not the
+/// one chosen last in this app.
+pub fn visible_collection(
+    preferences: &Preferences,
+    workspace: &Workspace,
+    screen: &str,
+) -> String {
+    let shows = |collection: &Collection, screen: &str, desktop: &str| {
+        !desktop.is_empty() && target_desktop(collection, workspace, screen) == desktop
+    };
+    let desktop = workspace
+        .visible_desktops
+        .get(screen)
+        .unwrap_or(&workspace.legacy_desktop);
+    let active = find_collection(preferences, &preferences.active);
+    if active.is_some_and(|collection| shows(collection, screen, desktop)) {
+        return preferences.active.clone();
+    }
+    preferences
+        .collections
+        .iter()
+        .rev()
+        .filter(|collection| shows(collection, screen, desktop))
+        .max_by_key(|collection| {
+            workspace
+                .visible_desktops
+                .iter()
+                .filter(|(screen, desktop)| shows(collection, screen, desktop))
+                .count()
+        })
+        .map_or_else(|| preferences.active.clone(), |found| found.id.clone())
+}
+
 pub fn matching_collection(preferences: &Preferences, workspace: &Workspace) -> String {
     for collection in &preferences.collections {
         let targets = desktop_targets(collection, workspace);

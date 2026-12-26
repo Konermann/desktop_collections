@@ -33,6 +33,9 @@ SCHEMES = {
     "editor": ("vscode", "vscodium", "cursor"),
     "application": ("desktop-collections",),
 }
+# Web pages on this computer. They belong to web links if the browser opened them before. Somebody may
+# have chosen an editor for them.
+PAGES = ("text/html", "application/xhtml+xml")
 
 
 def folder_from(variable, default):
@@ -188,15 +191,21 @@ def autostart_file():
     return launcher("Desktop Collections", "--daemon", "OnlyShowIn=KDE;\n")
 
 
-def handler_file(schemes):
-    types = "".join(f"x-scheme-handler/{scheme};" for scheme in schemes)
+def mime_type(link):
+    """The name of a link type in desktop files. The types of web pages are names already."""
+    return link if link in PAGES else "x-scheme-handler/" + link
+
+
+def handler_file(links):
+    types = "".join(f"{mime_type(link)};" for link in links)
     extra = f"NoDisplay=true\nMimeType={types}\n"
     return launcher("Desktop Collections Link Router", "--route %u", extra)
 
 
-def handler_schemes():
+def handled_links():
     found = re.search(r"(?m)^MimeType=(.*)$", read(HANDLER))
-    return re.findall(r"x-scheme-handler/([^;]+)", found[1]) if found else []
+    names = found[1].split(";") if found else []
+    return [name.removeprefix("x-scheme-handler/") for name in names if name]
 
 
 # The running app
@@ -330,7 +339,7 @@ def install(program, restart=None, settings=False):
     if is_ours(AUTOSTART):
         files[AUTOSTART] = autostart_file()
     if is_ours(HANDLER):
-        files[HANDLER] = handler_file(handler_schemes())
+        files[HANDLER] = handler_file(handled_links())
     if is_ours(TIMER):
         files.update(update_units())
     if OLD_LINKS.exists() and not LINKS.exists():
@@ -390,8 +399,14 @@ def run_app(program, option):
 # Links
 
 
-def current_handler(scheme):
-    command = ["xdg-mime", "query", "default", "x-scheme-handler/" + scheme]
+def links_of(groups):
+    """The link types of some groups. The browser comes before the pages, which depend on it."""
+    links = [scheme for group in groups for scheme in SCHEMES[group]]
+    return links + list(PAGES) if "web" in groups else links
+
+
+def current_handler(link):
+    command = ["xdg-mime", "query", "default", mime_type(link)]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
@@ -504,10 +519,10 @@ def links_disable(groups=()):
     text = read(MIME)
     values = mime_values(text)
     edits = {}
-    for scheme in [scheme for group in groups or SCHEMES for scheme in SCHEMES[group]]:
-        key = "x-scheme-handler/" + scheme
-        previous = state["previous"].pop(scheme, without_us(values.get(key)))
-        state["fallbacks"].pop(scheme, None)
+    for link in links_of(groups or SCHEMES):
+        key = mime_type(link)
+        previous = state["previous"].pop(link, without_us(values.get(key)))
+        state["fallbacks"].pop(link, None)
         if opens_with_us(values.get(key)):
             edits[key] = previous
         elif LINK_FILE in apps(values.get(key)):
@@ -523,23 +538,27 @@ def links_enable(groups):
     state = load_links()
     text = read(MIME)
     values = mime_values(text)
-    keys = {scheme: "x-scheme-handler/" + scheme for group in groups for scheme in SCHEMES[group]}
+    keys = {link: mime_type(link) for link in links_of(groups)}
     new = [
-        scheme
-        for scheme, key in keys.items()
-        if scheme not in state["previous"] or not opens_with_us(values.get(key))
+        link
+        for link, key in keys.items()
+        if link not in state["previous"] or not opens_with_us(values.get(key))
     ]
     # Take leftovers of ours out first. Otherwise the system names us as the previous app.
-    for scheme in new:
-        state["previous"].pop(scheme, None)
-        value = values.get(keys[scheme])
+    for link in new:
+        state["previous"].pop(link, None)
+        value = values.get(keys[link])
         if LINK_FILE in apps(value):
-            text = edit_mime(text, {keys[scheme]: without_us(value)})
+            text = edit_mime(text, {keys[link]: without_us(value)})
     save_links(state, text)
     values = mime_values(text)
-    for scheme in new:
-        state["previous"][scheme] = values.get(keys[scheme])
-        state["fallbacks"][scheme] = current_handler(scheme)
+    for link in new:
+        handler = current_handler(link)
+        if link in PAGES and handler != state["fallbacks"].get("https"):
+            del keys[link]
+            continue
+        state["previous"][link] = values.get(keys[link])
+        state["fallbacks"][link] = handler
     save_links(state, edit_mime(text, dict.fromkeys(keys.values(), LINK_FILE + ";")))
 
 
@@ -732,7 +751,7 @@ def status():
     fallbacks = load_links()["fallbacks"]
     values = mime_values(read(MIME))
     result = {
-        group: all(opens_with_us(values.get("x-scheme-handler/" + scheme)) for scheme in schemes)
+        group: all(opens_with_us(values.get(mime_type(scheme))) for scheme in schemes)
         for group, schemes in SCHEMES.items()
     }
     available = read(AVAILABLE)

@@ -4,6 +4,21 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- Web pages on your computer (`.html`) open in the browser of the collection, not only links to websites. If you use link routing already, turn web links off and on again once. An editor that you chose for these files keeps them.
+
+### Changed
+
+- A link belongs to the collection that you see, even if you got there without this app.
+- Links that open together stay together in one browser.
+- A link to an extension of your editor, for example for a sign-in, now asks instead of only failing.
+
+### Fixed
+
+- Links that arrive while the screen is locked open after you unlock it.
+- Links no longer get lost if many arrive at once or while the app starts.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

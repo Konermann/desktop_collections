@@ -351,6 +351,7 @@ class LinksTest(SetupTest):
     def setUp(self):
         super().setUp()
         self.run_setup("install", self.build)
+        self.handler = self.data / "applications" / OURS
 
     def links(self):
         return json.loads((self.state / "links-state.json").read_text())
@@ -377,8 +378,7 @@ class LinksTest(SetupTest):
         status = self.status()
         self.assertTrue(status["application"])
         self.assertFalse(status["web"])
-        handler = (self.data / "applications" / OURS).read_text()
-        self.assertIn("MimeType=x-scheme-handler/desktop-collections;\n", handler)
+        self.assertIn("MimeType=x-scheme-handler/desktop-collections;\n", self.handler.read_text())
         self.run_setup("links-disable")
         self.assertEqual(self.files(), before)
 
@@ -390,10 +390,43 @@ class LinksTest(SetupTest):
             self.run_setup(command, "web")
             if command == "links-enable":
                 # It must not take itself for the browser from before.
-                self.assertEqual(self.links()["previous"], {"http": None, "https": None})
+                self.assertEqual(set(self.links()["previous"].values()), {None})
                 self.assertEqual(self.links()["fallbacks"]["https"], "firefox.desktop")
                 self.run_setup("links-disable")
             self.assertEqual(self.files(), before)
+
+    def test_opens_web_pages_only_if_the_browser_did(self):
+        self.run_setup("links-enable", "web")
+        self.assertIn(f"\ntext/html={OURS};\n", self.mime.read_text())
+        self.assertIn(";text/html;application/xhtml+xml;\n", self.handler.read_text())
+        # An update writes the launcher again and must not lose them.
+        self.run_setup("install", self.build)
+        self.assertIn(";text/html;application/xhtml+xml;\n", self.handler.read_text())
+        self.run_setup("links-disable")
+        self.assertFalse(self.mime.exists())
+
+        original = "[Default Applications]\ntext/html=kate.desktop;\n"
+        self.write(self.mime, original)
+        self.run_setup("links-enable", "web")
+        self.assertIn("text/html=kate.desktop;", self.mime.read_text())
+        self.assertNotIn("text/html", self.handler.read_text())
+        self.assertTrue(self.status()["web"])
+        self.run_setup("links-disable", "web")
+        self.assertEqual(self.mime.read_text(), original)
+
+    def test_adds_web_pages_to_links_from_an_older_version(self):
+        self.run_setup("links-enable", "web")
+        state = self.links()
+        for part in ("previous", "fallbacks"):
+            state[part] = {name: state[part][name] for name in ("http", "https")}
+        self.write(self.state / "links-state.json", json.dumps(state))
+        lines = self.mime.read_text().splitlines(keepends=True)
+        self.mime.write_text("".join(line for line in lines if "html" not in line))
+        self.assertTrue(self.status()["web"])
+        self.run_setup("links-enable", "web")
+        self.assertEqual(self.links()["fallbacks"]["text/html"], "firefox.desktop")
+        self.run_setup("links-disable", "web")
+        self.assertFalse(self.mime.exists())
 
     def test_keeps_a_choice_that_was_made_in_the_meantime(self):
         self.run_setup("links-enable", "web")

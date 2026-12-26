@@ -1,18 +1,22 @@
 use super::controller::typed_text;
-use super::links::route_link;
+use super::dbus_service::without_markup;
+use super::links::{Link, route_link};
 use super::model::{
-    ActivationKind, AppRule, Appearance, Application, Applications, Collection, Desktop,
+    ActivationKind, AppRule, Appearance, Application, Applications, Collection, Desktop, Inventory,
     Preferences, QUICK_ROW, QuickMode, Selection, WindowInfo, Workspace, assigned_classes,
     build_model, desktop_targets, inventory, local_window, matching_collection,
     plan_desktop_reconciliation, reset_collection_desktop_assignments, resolve_activation,
-    resolve_app, search_rank, usage_scale,
+    resolve_app, search_rank, usage_scale, visible_collection,
 };
 use super::preferences::{
     Usage, default_shortcuts, normalize_shortcut_text, parse_preferences, preferences_json,
     read_json, write_json_atomic,
 };
+use crate::platform::link_address;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -82,6 +86,21 @@ fn sample_workspace() -> Workspace {
         activity: "activity".to_string(),
         independent_outputs: false,
     }
+}
+
+/// Choose the app for a link that was clicked in the active collection.
+fn route(
+    url: &str,
+    prefs: &Preferences,
+    work: &Workspace,
+    state: &Inventory,
+    fallbacks: &HashMap<String, String>,
+) -> Link {
+    route_link(url, &prefs.active, prefs, work, state, fallbacks)
+}
+
+fn opens_without_question(link: &Link) -> bool {
+    link.error.is_empty() && !link.needs_consent
 }
 
 fn sample_apps() -> Vec<Application> {
@@ -527,96 +546,115 @@ fn validates_links_and_rewrites_editor_scheme() {
     let mut prefs = sample_preferences();
     prefs.collections[0].editor = EDITOR_ID.to_string();
     prefs.collections[0].browser = WEB_ID.to_string();
-    let route = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
-    prefs.routes.insert(route.to_string(), WEB_ID.to_string());
+    let id = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
+    prefs.routes.insert(id.to_string(), WEB_ID.to_string());
     let work = sample_workspace();
     let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
-    let routed = route_link(
-        "vscode://file/project/test.cpp:5:3",
-        &prefs,
-        &work,
-        &state,
-        &HashMap::new(),
-    );
-    assert!(routed.error.is_empty());
-    assert!(routed.payload.starts_with("vscodium://"));
-    assert!(
-        !route_link(
-            "vscode://file/%2e%2e/test",
-            &prefs,
-            &work,
-            &state,
-            &HashMap::new()
-        )
-        .error
-        .is_empty()
-    );
-    assert!(
-        !route_link(
-            "vscode://vscode-remote/dev-container+test/path",
-            &prefs,
-            &work,
-            &state,
-            &HashMap::new()
-        )
-        .error
-        .is_empty()
-    );
-    assert!(
-        !route_link(
-            "vscode://file/path%0a",
-            &prefs,
-            &work,
-            &state,
-            &HashMap::new()
-        )
-        .error
-        .is_empty()
-    );
-    let base = format!("desktop-collections://open/{route}");
+    let open = |url: &str| route(url, &prefs, &work, &state, &HashMap::new());
+
+    let file = open("vscode://file/project/test.cpp:5:3");
+    assert!(opens_without_question(&file));
+    assert!(file.payload.starts_with("vscodium://"));
+
+    // Sign-ins of extensions arrive this way, so the user decides instead of a dead click.
+    for url in [
+        "vscode://publisher.extension/signed-in?code=1",
+        "vscode://file/%2e%2e/test",
+        "vscode://vscode-remote/dev-container+test/path",
+    ] {
+        let link = open(url);
+        assert!(link.error.is_empty(), "{url}: {}", link.error);
+        assert!(link.needs_consent, "{url}");
+        assert_eq!(link.app, EDITOR_ID);
+    }
+
+    let base = format!("desktop-collections://open/{id}");
+    let page = open(&format!("{base}?url=https%3A%2F%2Fexample.test"));
+    assert!(opens_without_question(&page));
+    assert_eq!(page.app, WEB_ID);
+    for url in [
+        "vscode://file/path%0a".to_string(),
+        format!("{base}?url=file%3A%2F%2F%2Ftmp%2Ftest"),
+        format!("{base}?collection=alpha&collection=beta"),
+        format!("{base}?url=desktop-collections%3A%2F%2Fopen%2Ffoo"),
+    ] {
+        assert!(!open(&url).error.is_empty(), "{url}");
+    }
+}
+
+#[test]
+fn links_belong_to_the_collection_that_is_visible() {
+    let mut prefs = sample_preferences();
+    let mut work = sample_workspace();
+    let show = |work: &mut Workspace, left: &str, right: &str| {
+        work.visible_desktops = HashMap::from([
+            ("DP-1".to_string(), left.to_string()),
+            ("DP-2".to_string(), right.to_string()),
+        ]);
+    };
+    assert_eq!(visible_collection(&prefs, &work, "DP-1"), "alpha");
+    show(&mut work, "two", "two");
+    assert_eq!(visible_collection(&prefs, &work, "DP-1"), "beta");
+    // No collection has this desktop.
+    show(&mut work, "four", "four");
+    assert_eq!(visible_collection(&prefs, &work, "DP-1"), "alpha");
+
+    // With a desktop for each screen, the screen with the keyboard focus counts.
+    work.independent_outputs = true;
+    show(&mut work, "three", "two");
+    assert_eq!(visible_collection(&prefs, &work, "DP-1"), "gamma");
+    assert_eq!(visible_collection(&prefs, &work, "DP-2"), "beta");
+
+    // Two collections share this desktop: the active one wins, then the one that fits all screens.
+    let desktops = |left: &str, right: &str| {
+        HashMap::from([
+            ("DP-1".to_string(), left.to_string()),
+            ("DP-2".to_string(), right.to_string()),
+        ])
+    };
+    prefs.collections[1].desktops_by_output = desktops("three", "one");
+    prefs.collections[2].desktops_by_output = desktops("three", "two");
+    assert_eq!(visible_collection(&prefs, &work, "DP-1"), "gamma");
+    prefs.active = "beta".to_string();
+    assert_eq!(visible_collection(&prefs, &work, "DP-1"), "beta");
+}
+
+#[test]
+fn a_link_opens_in_the_collection_where_it_was_clicked() {
+    let mut prefs = sample_preferences();
+    prefs.collections[1].browser = WEB_ID.to_string();
+    let work = sample_workspace();
+    let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
+    for url in ["https://example.test/", "file:///srv/page.html"] {
+        let link = route_link(url, "beta", &prefs, &work, &state, &HashMap::new());
+        assert_eq!([link.app.as_str(), &link.collection], [WEB_ID, "beta"]);
+        assert_eq!(link.payload, url);
+    }
+}
+
+#[test]
+fn turns_the_path_of_a_web_page_into_an_address() {
+    let address = |bytes: &[u8]| link_address(OsStr::from_bytes(bytes));
     assert_eq!(
-        route_link(
-            &format!("{base}?url=https%3A%2F%2Fexample.test"),
-            &prefs,
-            &work,
-            &state,
-            &HashMap::new()
-        )
-        .app,
-        WEB_ID
+        address("/srv/Übung #1 100%.html".as_bytes()),
+        "file:///srv/%C3%9Cbung%20%231%20100%25.html"
     );
-    assert!(
-        !route_link(
-            &format!("{base}?url=file%3A%2F%2F%2Ftmp%2Ftest"),
-            &prefs,
-            &work,
-            &state,
-            &HashMap::new()
-        )
-        .error
-        .is_empty()
-    );
-    assert!(
-        !route_link(
-            &format!("{base}?collection=alpha&collection=beta"),
-            &prefs,
-            &work,
-            &state,
-            &HashMap::new()
-        )
-        .error
-        .is_empty()
-    );
-    assert!(
-        !route_link(
-            &format!("{base}?url=desktop-collections%3A%2F%2Fopen%2Ffoo"),
-            &prefs,
-            &work,
-            &state,
-            &HashMap::new()
-        )
-        .error
-        .is_empty()
+    // Linux allows names that are no text.
+    assert_eq!(address(b"/srv/\xFF.html"), "file:///srv/%FF.html");
+    for link in [
+        "https://example.test/a b",
+        "file:///srv/a.html",
+        "page.html",
+    ] {
+        assert_eq!(address(link.as_bytes()), link);
+    }
+}
+
+#[test]
+fn a_link_cannot_put_markup_into_a_notification() {
+    assert_eq!(
+        without_markup("vscode://x/?a=<b>1</b>&b"),
+        "vscode://x/?a=&lt;b&gt;1&lt;/b&gt;&amp;b"
     );
 }
 
@@ -812,7 +850,7 @@ fn matches_shared_link_and_search_fixtures() {
     let work = sample_workspace();
     let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
     for item in link_json.object["webCases"].as_array().unwrap() {
-        let routed = route_link(
+        let routed = route(
             item["url"].as_str().unwrap(),
             &prefs,
             &work,
@@ -834,19 +872,22 @@ fn matches_shared_link_and_search_fixtures() {
             .get("sanitize")
             .and_then(Value::as_bool)
             .unwrap_or(true);
-        let routed = route_link(
+        let routed = route(
             item["url"].as_str().unwrap(),
             &prefs,
             &work,
             &state,
             &HashMap::new(),
         );
-        if item["expectValid"].as_bool().unwrap() {
-            assert!(routed.error.is_empty(), "{name}: {}", routed.error);
+        assert_eq!(
+            opens_without_question(&routed),
+            item["expectValid"].as_bool().unwrap(),
+            "{name}: {}",
+            routed.error
+        );
+        if opens_without_question(&routed) {
             let parsed = url::Url::parse(&routed.payload).unwrap();
             assert_eq!(parsed.scheme(), item["expectedScheme"].as_str().unwrap());
-        } else {
-            assert!(!routed.error.is_empty(), "Expected rejection for {name}");
         }
     }
     for entry in link_json.object["appLinkCases"].as_array().unwrap() {
@@ -869,7 +910,7 @@ fn matches_shared_link_and_search_fixtures() {
             "desktop-collections://open/{route_id}{}",
             item["query"].as_str().unwrap()
         );
-        let routed = route_link(&url, &prefs, &work, &state, &HashMap::new());
+        let routed = route(&url, &prefs, &work, &state, &HashMap::new());
         if item["expectValid"].as_bool().unwrap() {
             assert!(routed.error.is_empty(), "{name}: {}", routed.error);
             assert_eq!(routed.app, WEB_ID);
@@ -1223,7 +1264,7 @@ fn reads_icons_of_the_global_theme() {
 fn link_routing_hardening_local_window_priority_and_fallbacks() {
     let mut prefs = sample_preferences();
     let work = sample_workspace();
-    let route = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
+    let id = "11b44bc2-63e3-4996-a6b3-2bffaf3526c9";
     let ff_work = "work-profile.desktop";
     let chrome = "com.google.Chrome.desktop";
     let mut apps = sample_apps();
@@ -1242,7 +1283,7 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
         ..Application::default()
     });
     let apps = applications(apps);
-    prefs.routes.insert(route.to_string(), ff_work.to_string());
+    prefs.routes.insert(id.to_string(), ff_work.to_string());
     prefs.collections[0].editor = EDITOR_ID.to_string();
     prefs.apps.insert(
         ff_work.to_string(),
@@ -1271,7 +1312,7 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
     let state = inventory(&apps, &windows, &prefs, &work);
     let fallbacks = HashMap::from([("https".to_string(), WEB_ID.to_string())]);
 
-    let routed = route_link(
+    let routed = route(
         "https://example.test/docs",
         &prefs,
         &work,
@@ -1285,7 +1326,7 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
     // Browser family matches custom wrapper name ("Work Firefox" -> "firefox")
     prefs.browser_family = "firefox".to_string();
     let empty_state = inventory(&apps, &HashMap::new(), &prefs, &work);
-    let routed_family = route_link(
+    let routed_family = route(
         "https://example.test/family",
         &prefs,
         &work,
@@ -1296,7 +1337,7 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
 
     // Sibling fallback: http:// uses saved https fallback when no browser is in active collection
     prefs.active = "gamma".to_string();
-    let routed_http = route_link(
+    let routed_http = route(
         "http://example.test/plain",
         &prefs,
         &work,
@@ -1309,7 +1350,7 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
     // The browser decides about odd web links. Only what cannot be passed on is refused.
     prefs.active = "alpha".to_string();
     let valid = |url: &str| {
-        route_link(url, &prefs, &work, &state, &fallbacks)
+        route(url, &prefs, &work, &state, &fallbacks)
             .error
             .is_empty()
     };
@@ -1335,8 +1376,8 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
     }
 
     // Case-insensitive OPEN authority and percent-encoded ssh-remote+
-    let upper_route = route_link(
-        &format!("desktop-collections://OPEN/{route}?url=HTTPS%3A%2F%2Fexample.test"),
+    let upper_route = route(
+        &format!("desktop-collections://OPEN/{id}?url=HTTPS%3A%2F%2Fexample.test"),
         &prefs,
         &work,
         &state,
@@ -1345,7 +1386,7 @@ fn link_routing_hardening_local_window_priority_and_fallbacks() {
     assert!(upper_route.error.is_empty(), "{}", upper_route.error);
     assert_eq!(upper_route.app, ff_work);
 
-    let encoded_ssh = route_link(
+    let encoded_ssh = route(
         "vscode://VSCODE-REMOTE/ssh-remote%2Bdev-box/srv/app",
         &prefs,
         &work,

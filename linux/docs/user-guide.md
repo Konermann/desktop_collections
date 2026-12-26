@@ -81,7 +81,7 @@ On the **App Switcher** page you decide where each app appears. Click the apps, 
 
 The **Link Routing** page has three independent parts:
 
-- **Web links** open in the browser of the current collection. Desktop Collections becomes the default browser for this and hands every link on. If you turn it off, your previous browser is the default again.
+- **Web links** and web pages on your computer open in the browser of the collection you see. Desktop Collections becomes the default browser for this and hands everything on. If you turn it off, your previous browser is the default again.
 - **Editor links** (`vscode://`, `vscodium://` and `cursor://`) open in Visual Studio Code, VSCodium or Cursor, depending on the collection.
 - **Application links** let scripts and notes open an app. Only apps on your list are allowed. Copy the link there:
 
@@ -91,7 +91,9 @@ The **Link Routing** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-Links are checked before they are passed on, and they can never run commands. *Validate Editor and Application Link Payloads* also refuses addresses that the target app has not declared. [All rules](../../shared/specs/link-routing.md)
+One browser is enough for all collections: set it to **Window per Collection** (see above), and links open in the window of this collection.
+
+Links are checked before they are passed on, and they can never run commands. With *Validate Editor and Application Link Payloads*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
 ## Activity
 
@@ -141,6 +143,7 @@ This removes all of the files above except settings and activity, and your brows
 | Shortcuts do nothing | Check on the Shortcuts page that they are on and that no key is marked in red. |
 | The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, choose *Match virtual desktops to collections* (⊞) on the Collections page. |
 | A display was added or removed | Choose *Refresh displays* (↻) on the Collections page. |
+| A link opens in the wrong app | Look at the Link Routing page. It says whether routing is active, and you choose the app for each collection there. |
 | A window does not belong to its app | On the App Switcher page, double-click the app and set *Window identity match*. |
 | An update did not arrive | `journalctl --user -u desktop-collections-update` says why. |
 | Anything else | `journalctl --user -t desktop-collections` shows the messages of the app. **Space Diagnostics** shows what it knows about displays, desktops and windows. That includes window titles, so read it before you share it. |

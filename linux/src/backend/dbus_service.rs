@@ -18,7 +18,11 @@ pub enum ServiceEvent {
     OpenSwitcher,
     OpenSettings(String),
     EnableShortcuts(bool),
-    RouteLink { url: String, token: String },
+    RouteLink {
+        url: String,
+        token: String,
+        confirmed: bool,
+    },
     RestoreCollection,
     Quit,
     SystemDarkChanged(bool),
@@ -107,45 +111,120 @@ pub fn has_existing_instance() -> Result<bool, String> {
     })
 }
 
-pub fn send_desktop_notification(body: &str) {
-    let body = body.to_string();
+/// The button in a notification that asks something.
+const OPEN_BUTTON: &str = "open";
+
+async fn notifications(connection: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    zbus::Proxy::new(
+        connection,
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+    )
+    .await
+}
+
+/// Show a notification and return its number. With a button, it stays until the user decides.
+async fn notify(
+    notifications: &zbus::Proxy<'_>,
+    title: &str,
+    body: &str,
+    button: Option<&str>,
+) -> zbus::Result<u32> {
+    let actions = button.map_or_else(Vec::new, |label| vec![OPEN_BUTTON, label]);
+    let hints: HashMap<&str, Variant<'_>> = HashMap::new();
+    let milliseconds = if button.is_some() { 0i32 } else { 5000 };
+    let content = (
+        "Desktop Collections",
+        0u32,
+        "preferences-desktop-virtual",
+        title,
+        without_markup(body),
+        actions,
+        hints,
+        milliseconds,
+    );
+    notifications.call("Notify", &content).await
+}
+
+/// Notifications understand some HTML. Without this, a link could draw something else in its place.
+pub(super) fn without_markup(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn spawn_notification(task: impl Future<Output = zbus::Result<()>> + Send + 'static) {
     thread::Builder::new()
         .name("dc-notify".to_string())
         .spawn(move || {
-            smol::block_on(async move {
-                let Ok(conn) = zbus::Connection::session().await else {
-                    return;
-                };
-                let Ok(proxy) = zbus::Proxy::new(
-                    &conn,
-                    "org.freedesktop.Notifications",
-                    "/org/freedesktop/Notifications",
-                    "org.freedesktop.Notifications",
-                )
-                .await
-                else {
-                    return;
-                };
-                let actions: Vec<String> = Vec::new();
-                let hints: HashMap<String, Variant<'_>> = HashMap::new();
-                let _ = proxy
-                    .call::<_, _, u32>(
-                        "Notify",
-                        &(
-                            "Desktop Collections",
-                            0u32,
-                            "preferences-desktop-virtual",
-                            "Desktop Collections",
-                            body.as_str(),
-                            actions,
-                            hints,
-                            5000i32,
-                        ),
-                    )
-                    .await;
-            });
+            if let Err(error) = smol::block_on(task) {
+                eprintln!("Desktop Collections: could not show a notification: {error}");
+            }
         })
         .ok();
+}
+
+pub fn send_desktop_notification(body: &str) {
+    let body = body.to_string();
+    spawn_notification(async move {
+        let connection = zbus::Connection::session().await?;
+        let notifications = notifications(&connection).await?;
+        notify(&notifications, "Desktop Collections", &body, None).await?;
+        Ok(())
+    });
+}
+
+/// Ask whether an editor may get this link. It comes back confirmed if the user agrees.
+pub fn ask_about_link(url: String, answers: async_channel::Sender<ServiceEvent>) {
+    spawn_notification(async move {
+        let connection = zbus::Connection::session().await?;
+        let notifications = notifications(&connection).await?;
+        // Listen first, so that no answer is missed.
+        let mut signals = notifications.receive_all_signals().await?;
+        let shown: String = url.chars().take(200).collect();
+        let body = format!(
+            "It asks the editor or one of its extensions to do something. \
+             Open it only if you expected it.\n{shown}"
+        );
+        let title = "Open this link in your editor?";
+        let question = notify(&notifications, title, &body, Some("Open")).await?;
+
+        let mut token = String::new();
+        while let Some(signal) = signals.next().await {
+            let content = signal.body();
+            let header = signal.header();
+            let Some(name) = header.member() else {
+                continue;
+            };
+            if name.as_str() == "NotificationClosed" {
+                let closed = content.deserialize::<(u32, u32)>();
+                if closed.is_ok_and(|(id, _reason)| id == question) {
+                    break;
+                }
+                continue;
+            }
+            let Ok((id, text)) = content.deserialize::<(u32, String)>() else {
+                continue;
+            };
+            if id != question {
+                continue;
+            }
+            // The token lets the editor come to the front. It arrives before the click.
+            if name.as_str() == "ActivationToken" {
+                token = text;
+            } else if name.as_str() == "ActionInvoked" && text == OPEN_BUTTON {
+                let link = ServiceEvent::RouteLink {
+                    url,
+                    token,
+                    confirmed: true,
+                };
+                let _ = answers.send(link).await;
+                break;
+            }
+        }
+        Ok(())
+    });
 }
 
 struct DesktopCollectionsIface {
@@ -168,18 +247,17 @@ impl DesktopCollectionsIface {
     }
 
     async fn route_link(&self, url: String) {
-        let _ = self.tx.try_send(ServiceEvent::RouteLink {
-            url,
-            token: String::new(),
-        });
+        self.route_link_with_token(url, String::new()).await;
     }
 
     async fn route_link_with_token(&self, url: String, token: String) {
-        let trimmed: String = token.chars().take(512).collect();
-        let _ = self.tx.try_send(ServiceEvent::RouteLink {
+        // Wait if many links arrive at once instead of losing some.
+        let link = ServiceEvent::RouteLink {
             url,
-            token: trimmed,
-        });
+            token: token.chars().take(512).collect(),
+            confirmed: false,
+        };
+        let _ = self.tx.send(link).await;
     }
 
     async fn quit(&self) {
@@ -466,6 +544,13 @@ pub fn start_session_service(
                     }
                 };
 
+                // Register the object first. Another process may send a link as soon as it sees the name.
+                let main_iface = DesktopCollectionsIface { tx: tx.clone() };
+                if let Err(err) = conn.object_server().at(OBJECT_PATH, main_iface).await {
+                    let _ = ready_tx.send(Err(format!("Failed to register D-Bus object: {err}")));
+                    return;
+                }
+
                 // Try claiming single-instance bus name without replacing existing owner
                 let dbus = match zbus::fdo::DBusProxy::new(&conn).await {
                     Ok(p) => p,
@@ -494,17 +579,12 @@ pub fn start_session_service(
                     }
                 }
 
-                let main_iface = DesktopCollectionsIface { tx: tx.clone() };
                 let sni_iface = StatusNotifierItemIface {
                     tx: tx.clone(),
                     pending_token: Arc::new(Mutex::new(String::new())),
                 };
                 let menu_iface = DBusMenuIface { tx: tx.clone() };
 
-                if let Err(err) = conn.object_server().at(OBJECT_PATH, main_iface).await {
-                    let _ = ready_tx.send(Err(format!("Failed to register D-Bus object: {err}")));
-                    return;
-                }
                 let _ = conn
                     .object_server()
                     .at("/StatusNotifierItem", sni_iface)

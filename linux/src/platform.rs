@@ -1,6 +1,7 @@
 //! Typed in-process CLI arguments, UI commands, and controller events.
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -24,6 +25,12 @@ pub struct Arguments {
     pub metrics: bool,
 }
 
+/// KDE hands over files as paths and everything else as addresses.
+pub fn link_address(link: &OsStr) -> String {
+    url::Url::from_file_path(link)
+        .map_or_else(|()| link.to_string_lossy().into_owned(), String::from)
+}
+
 impl Arguments {
     pub fn parse() -> Result<Self, String> {
         let program = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -39,15 +46,15 @@ impl Arguments {
         let mut route = None;
         let mut metrics = false;
 
-        let mut args = std::env::args().skip(1);
+        let mut args = std::env::args_os().skip(1);
         while let Some(arg) = args.next() {
-            match arg.as_str() {
+            match arg.to_str().unwrap_or_default() {
                 "--setup" | "--setup-program" => {
                     setup = Some(args.next().ok_or("Missing --setup path")?.into());
                     explicit_setup = true;
                 }
                 "--route" => {
-                    route = Some(args.next().ok_or("Missing --route URL")?);
+                    route = Some(link_address(&args.next().ok_or("Missing --route URL")?));
                 }
                 "-d" | "--daemon" => daemon = true,
                 "--settings" => settings_flag = true,
@@ -56,7 +63,7 @@ impl Arguments {
                 "--enable-shortcuts" => enable_shortcuts = true,
                 "--disable-shortcuts" => disable_shortcuts = true,
                 "--metrics" => metrics = true,
-                _ => return Err(format!("Unknown option {arg}")),
+                _ => return Err(format!("Unknown option {}", arg.display())),
             }
         }
 
