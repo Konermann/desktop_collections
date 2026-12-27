@@ -1,8 +1,9 @@
 //! The controls that all pages use. They look like those of macOS.
+use super::bubbles::Color;
 use super::icons::{Symbol, symbol};
 use super::menu::MenuItem;
-use super::preview::Effect;
-use super::{Bubble, Settings};
+use super::preview::Variant;
+use super::{Settings, Tip};
 use crate::platform::{Application, Choice, OptionValue, UiCommand};
 use crate::style::{BOLD, Palette, tooltip_view};
 use gpui::{
@@ -128,10 +129,8 @@ pub enum Help {
     None,
     /// Next to the pointer, or below the control that has the keyboard focus.
     Tip(SharedString),
-    /// In the last line of the options that the control belongs to.
-    Line(SharedString),
     /// The small switcher at the top of the page shows what the option does.
-    Effect(Effect),
+    Variant(Variant),
 }
 
 impl From<&'static str> for Help {
@@ -146,22 +145,9 @@ impl From<String> for Help {
     }
 }
 
-impl From<Effect> for Help {
-    fn from(effect: Effect) -> Self {
-        Self::Effect(effect)
-    }
-}
-
-/// The help in the last line of open options.
-#[derive(Default)]
-pub struct HelpLine {
-    pub pointed: Option<SharedString>,
-    pub focused: Option<SharedString>,
-}
-
-impl HelpLine {
-    pub fn text(&self) -> Option<SharedString> {
-        self.pointed.as_ref().or(self.focused.as_ref()).cloned()
+impl From<Variant> for Help {
+    fn from(variant: Variant) -> Self {
+        Self::Variant(variant)
     }
 }
 
@@ -185,8 +171,8 @@ pub fn follow_focus(
     let (measured, focused) = (place.clone(), place.clone());
     let control = match &help {
         Help::None => control,
-        Help::Tip(text) | Help::Line(text) => control.aria_description(text.clone()),
-        Help::Effect(effect) => control.aria_description(effect.help()),
+        Help::Tip(text) => control.aria_description(text.clone()),
+        Help::Variant(variant) => control.aria_description(variant.help()),
     };
     let control = control
         .child(
@@ -202,20 +188,16 @@ pub fn follow_focus(
             match &help {
                 Help::None => {}
                 Help::Tip(text) => {
-                    me.bubble = Some(Bubble {
+                    me.tip = Some(Tip {
                         target: focused.get(),
                         text: text.clone(),
                     });
                     cx.notify();
                 }
-                Help::Line(text) => {
-                    me.help.focused = Some(text.clone());
-                    cx.notify();
-                }
-                Help::Effect(effect) => {
-                    let effect = *effect;
+                Help::Variant(variant) => {
+                    let variant = *variant;
                     me.preview
-                        .update(cx, |preview, cx| preview.focus(effect, cx));
+                        .update(cx, |preview, cx| preview.focus(variant, cx));
                 }
             }
         }));
@@ -241,18 +223,10 @@ fn follow_pointer(
                 }
             })
         }
-        Help::Line(text) => control.on_hover(cx.listener(move |me, over: &bool, _, cx| {
-            let pointed = over.then(|| text.clone());
-            // The pointer may have reached the next control before it leaves this one.
-            if *over || me.help.pointed.as_ref() == Some(&text) {
-                me.help.pointed = pointed;
-                cx.notify();
-            }
-        })),
-        Help::Effect(effect) => control.on_hover(cx.listener(move |me, over: &bool, _, cx| {
+        Help::Variant(variant) => control.on_hover(cx.listener(move |me, over: &bool, _, cx| {
             let over = *over;
             me.preview
-                .update(cx, |preview, cx| preview.point(effect, over, cx));
+                .update(cx, |preview, cx| preview.point(variant, over, cx));
         })),
     }
 }
@@ -278,7 +252,7 @@ pub fn control(
     let (control, place) = follow_focus(control, help.clone(), cx);
     let control = follow_pointer(control, help, p, cx);
     let act = cx.listener(move |me, _: &(), window, cx| {
-        me.bubble = None;
+        me.tip = None;
         me.clicked = true;
         me.preview.update(cx, |preview, cx| preview.used(cx));
         act(me, place.get(), window, cx);
@@ -399,7 +373,7 @@ pub fn symbol_button(
 ) -> Stateful<Div> {
     let name = name.into();
     let size = match drawing {
-        Symbol::Pencil => 11.0,
+        Symbol::Pencil | Symbol::Close => 11.0,
         _ => 14.0,
     };
     control(id, name.clone(), true, Help::Tip(name), p, cx, act)
@@ -454,6 +428,50 @@ pub fn chip(
             .hover(move |style| style.bg(p.ink(0.12)))
     };
     chip.child(div().max_w(px(260.0)).truncate().child(name))
+}
+
+/// Stands for a bubble outside of the page Collections.
+pub fn dot(color: Color, filled: bool) -> Div {
+    let color = rgb(color.0);
+    div()
+        .size(px(9.0))
+        .flex_shrink_0()
+        .rounded(px(4.5))
+        .border(px(1.5))
+        .border_color(color)
+        .when(filled, |dot| dot.bg(color))
+}
+
+/// The name of a bubble, to turn it on or off.
+pub fn place_chip(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    color: Color,
+    on: bool,
+    me: &Settings,
+    cx: &Context<Settings>,
+    act: impl Fn(&mut Settings, &mut Window, &mut Context<Settings>) + 'static,
+) -> Stateful<Div> {
+    let p = me.palette;
+    let name = name.into();
+    let background = if on {
+        rgb(color.0).alpha(0.24)
+    } else {
+        p.ink(0.06)
+    };
+    let act = move |me: &mut Settings, _, window: &mut Window, cx: &mut Context<Settings>| {
+        act(me, window, cx);
+    };
+    control(id, name.clone(), true, Help::None, p, cx, act)
+        .role(Role::Switch)
+        .aria_toggled(Toggled::from(on))
+        .h(px(27.0))
+        .px(px(11.0))
+        .gap(px(6.0))
+        .rounded(px(13.5))
+        .bg(background)
+        .child(dot(color, on))
+        .child(div().max_w(px(240.0)).truncate().child(name))
 }
 
 /// The switch of a row, which reacts as a whole.

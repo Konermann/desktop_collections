@@ -113,6 +113,20 @@ pub fn icon(
     opacity: f32,
     p: Palette,
 ) -> AnyElement {
+    growing_icon(theme, name, label, length, length, opacity, p)
+}
+
+/// An icon that changes its size. It uses the same picture for all sizes up to the largest one, because
+/// it would otherwise need a new one in every moment.
+pub fn growing_icon(
+    theme: &str,
+    name: &str,
+    label: &str,
+    length: f32,
+    largest: f32,
+    opacity: f32,
+    p: Palette,
+) -> AnyElement {
     let source = AppIcon::new(theme, name);
     let initial = label.chars().next().unwrap_or('·').to_uppercase();
     let initial: SharedString = initial.collect::<String>().into();
@@ -129,7 +143,7 @@ pub fn icon(
             .child(initial.clone())
             .into_any_element()
     };
-    drawing(source, length)
+    drawing(source, length, largest)
         .opacity(opacity)
         .with_fallback(fallback)
         .into_any_element()
@@ -137,12 +151,12 @@ pub fn icon(
 
 /// The icon of this app.
 pub fn own_icon(length: f32) -> AnyElement {
-    drawing(AppIcon::own(), length).into_any_element()
+    drawing(AppIcon::own(), length, length).into_any_element()
 }
 
-fn drawing(icon: AppIcon, length: f32) -> Img {
+fn drawing(icon: AppIcon, length: f32, largest: f32) -> Img {
     img(move |window: &mut Window, cx: &mut App| {
-        let pixels = length * window.scale_factor();
+        let pixels = largest * window.scale_factor();
         picture(&icon.covering(pixels), window, cx)
     })
     .size(px(length))

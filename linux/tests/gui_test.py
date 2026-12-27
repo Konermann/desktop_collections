@@ -58,7 +58,8 @@ class Check:
 
     @staticmethod
     def places(app):
-        return json.loads(SETTINGS.read_text())["apps"][f"{app}.desktop"]["collections"]
+        apps = json.loads(SETTINGS.read_text())["apps"]
+        return apps.get(f"{app}.desktop", {}).get("collections")
 
     def expect_started(self, text):
         wait_for(lambda: STARTED.exists() and text in STARTED.read_text(), f"the start of {text}")
@@ -70,6 +71,36 @@ class Check:
         self.wayland.wait_for(lambda: self.wayland.focused == "", "the settings")
         self.wayland.handle_events(1)
         self.press(*["Down"] * page)
+
+    def drag(self, start, end, *keys):
+        """Drag something in the settings, which get a known place first. Points count inside of them."""
+        left, top = 60, 40
+        self.desktop.script(
+            "const settings = workspace.activeWindow, frame = settings.frameGeometry;\n"
+            "const content = settings.clientGeometry;\n"
+            f"settings.frameGeometry = {{x: {left} + frame.x - content.x, y: {top} + frame.y - content.y,\n"
+            "    width: 980 + frame.width - content.width, height: 740 + frame.height - content.height};\n"
+        )
+        self.wayland.handle_events(1)
+        ways = [[a + (b - a) * part / 8 for a, b in zip(start, end)] for part in range(9)]
+        for number, (x, y) in enumerate(ways):
+            self.wayland.move_pointer(left + int(x), top + int(y))
+            self.wayland.handle_events(0.05)
+            if number == 0:
+                self.wayland.button(True)
+        for key in keys:
+            self.wayland.key(key, True)
+        self.wayland.handle_events(0.1)
+        self.wayland.button(False)
+        self.wayland.handle_events(0.1)
+        for key in keys:
+            self.wayland.key(key, False)
+
+    def click(self, x, y):
+        self.wayland.move_pointer(x, y)
+        self.wayland.handle_events(0.2)
+        self.wayland.click()
+        self.wayland.handle_events(0.1)
 
     def close_window(self):
         self.press("Alt+F4")
@@ -100,7 +131,7 @@ def main():
         print(text, flush=True)
 
     step("Switch to another app of the same collection")
-    check.switch("5")
+    check.switch("4")
     check.expect_window("Inbox", "Work")
     check.switch("Right")
     check.expect_window("Sprint board", "Work")
@@ -122,7 +153,7 @@ def main():
     check.expect_window("Sprint board", "Work")
 
     step("Choose another collection")
-    check.switch("Down", "3")
+    check.switch("Down", "4")
     check.expect_window("Chapter 4.pdf", "Study")
     check.press("Meta+Ctrl+1")
     check.expect_desktop("Work")
@@ -165,50 +196,74 @@ def main():
     check.press("Meta+Ctrl+1")
     check.expect_desktop("Work")
     check.open_settings()
-    # Only the two buttons for links come after "Add" on this page.
-    check.press(*["Shift+Tab"] * 3, "Return")
+    # From the name of the collection over two apps to the plus.
+    check.press("Tab", "Down", "Right", "Down", "Return")
     # Escape clears the search first.
     check.press(*"steam", "Return", "Escape", "Escape")
     wait_for(lambda: check.places("steam") == ["Personal", "Work"], "Steam in two collections")
     check.close_window()
 
+    step("Drag apps between the collections")
+    check.open_settings()
+    okular, personal = (618, 415), (463, 630)
+    check.drag(okular, personal, "Ctrl")
+    wait_for(
+        lambda: check.places("org.kde.okular") == ["Personal", "Study"], "Okular in two collections"
+    )
+    check.close_window()
+
+    step("Sort an app that has no place")
+    desktop.add_application("org.kde.marble", "Marble", "marble")
+    check.wayland.add_window("org.kde.marble", "World map", 500, 400)
+    desktop.place({"World map": ("Study", 300, 200)})
+    # It is the last app beside every collection, and leads to its window.
+    check.switch("Left")
+    check.expect_window("World map", "Study")
+    check.press("Meta+Ctrl+1")
+    check.expect_desktop("Work")
+    # The title of its box opens the settings with its bubble.
+    check.open()
+    check.click(1136, 380)
+    check.wayland.handle_events(1.5)
+    check.press("Tab", "Down", "Menu", "w", "Return")
+    wait_for(lambda: check.places("org.kde.marble") == ["Work"], "Marble in Work")
+    check.close_window()
+
     step("Add a collection with a desktop")
     check.open_settings()
-    # Each of the three cards has a menu, and then comes the card with the plus.
-    check.press(*["Tab"] * 7, "Return")
+    # All bubbles together are one stop.
+    check.press("Tab", "Tab", "Return")
     check.wayland.handle_events(0.5)
     assert desktop.count_desktops() == 3, "The app added a desktop without a question"
     check.press("Return")
     wait_for(lambda: desktop.count_desktops() == 4, "the new desktop")
     check.wayland.handle_events(0.5)
-    check.press("Ctrl+a", *"trip", "Return")
-    check.expect_collections(*COLLECTIONS, "trip")
-    check.close_window()
+    # The new collection waits for its name. The arrow keys do not leave the field.
+    check.press("Down", "Down", *"my", "Space", *"trip", "Return")
+    check.expect_collections(*COLLECTIONS, "my trip")
 
     step("Remove the collection and its desktop")
-    check.open_settings()
-    check.press(*["Tab"] * 8, "Return")
-    # "Remove" is the last entry, below "Move Left".
-    check.press("Down", "Down", "Return")
+    # Its menu starts with "Rename". The next entry with this letter is "Remove".
+    check.press("Menu", "Escape", "Shift+F10", "r", "Return")
     check.expect_collections(*COLLECTIONS)
     check.close_window()
 
     step("Change settings with the keyboard")
-    check.open_settings(4)
+    check.open_settings(5)
     check.press("Tab", "Space")
     wait_for(AUTOSTART.exists, "the autostart file")
     check.wayland.handle_events(0.5)
     check.press("Space")
     wait_for(lambda: not AUTOSTART.exists(), "the end of the autostart file")
     check.wayland.handle_events(0.5)
-    check.press(*["Tab"] * 6, "Return")
+    check.press(*["Tab"] * 4, "Return")
     wait_for(lambda: json.loads(SETTINGS.read_text())["appearance"] == "dark", "the new setting")
     desktop.stop_app()
 
     step("Take a shortcut from KWin")
     desktop.start_app()
     assert not desktop.has_shortcut(META_CTRL_UP), "The app took a shortcut without a question"
-    check.open_settings(2)
+    check.open_settings(3)
     # "Reassign" is the last control of the page, and the way starts at the end again.
     check.press("Shift+Tab", "Return")
     wait_for(lambda: desktop.has_shortcut(META_CTRL_UP), "the shortcut")
@@ -269,7 +324,7 @@ def main():
     check.expect_window("Chapter 4.pdf", "Study")
 
     step("Start all over again")
-    check.open_settings(4)
+    check.open_settings(5)
     # The last button of the page, and then the first answer of the question.
     check.press("Shift+Tab", "Return")
     check.wayland.handle_events(0.5)

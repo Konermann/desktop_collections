@@ -1,21 +1,27 @@
 //! The settings window. Each page has its own file.
 //!
 //! The window itself is quickly drawn: the list of pages, a title, and whatever floats above the page.
-//! The page and the small switcher are views of their own, so that a move of the pointer does not have
-//! to draw everything again.
+//! The page, the small switcher and the bubbles are views of their own, so that a move of the pointer
+//! does not have to draw everything again.
 mod activity;
 mod add_list;
 mod apps;
+mod bubbles;
 mod collections;
+mod desktops;
 mod diagnostics;
 mod dialog;
 mod displays;
 mod general;
+mod geometry;
 mod icons;
 mod links;
 mod menu;
 mod navigation;
+mod pictures;
+mod popup;
 mod preview;
+mod questions;
 mod shortcuts;
 mod slider;
 mod switcher;
@@ -28,16 +34,18 @@ use crate::platform::{
     ShortcutResult, UiCommand, Welcome,
 };
 use crate::style::{FONT, Palette, SEMIBOLD, tooltip_box};
-use add_list::AddList;
-use apps::Place;
+use add_list::{AddList, Goal};
+use bubbles::{Bubbles, Place};
 use dialog::Dialog;
 use gpui::{
-    Anchor, AnyElement, Bounds, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render,
-    Role, ScrollHandle, SharedString, StyleRefinement, Task, WeakEntity, Window, anchored, canvas,
-    div, point, prelude::*, px,
+    Anchor, AnyElement, Bounds, Context, Div, Entity, FocusHandle, Focusable, KeyDownEvent, Pixels,
+    Render, Role, ScrollHandle, SharedString, StyleRefinement, Task, WeakEntity, Window, anchored,
+    canvas, div, point, prelude::*, px,
 };
+use icons::Symbol;
 use menu::Menu;
 use navigation::SIDE;
+use pictures::Picture;
 use preview::Preview;
 use slider::SliderDrag;
 use std::cell::Cell;
@@ -45,7 +53,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 use text_field::{TextField, TextFieldEvent, TextFieldOptions};
-use widgets::{CORNER, HelpLine, column, note, ring};
+use widgets::{CORNER, column, ring, symbol_button};
 
 /// Height of the title above every page.
 const HEADER: f32 = 48.0;
@@ -59,11 +67,19 @@ pub enum Page {
     #[default]
     Collections,
     Switcher,
+    Desktops,
     Shortcuts,
     Links,
     General,
     Activity,
     Diagnostics,
+}
+
+impl Page {
+    /// Whether the small switcher stands above the page.
+    fn has_preview(self) -> bool {
+        matches!(self, Self::Collections | Self::Switcher)
+    }
 }
 
 /// The picture whose options are open.
@@ -72,7 +88,14 @@ enum Open {
     #[default]
     Nothing,
     Display(String),
-    App(Place, String),
+    App(String),
+}
+
+/// What floats above the page and points at something.
+#[derive(Clone, PartialEq, Eq)]
+enum Popup {
+    App(String),
+    Adding(Goal),
 }
 
 #[derive(Clone)]
@@ -85,7 +108,7 @@ enum FieldTarget {
 }
 
 /// Help for the control that has the keyboard focus.
-struct Bubble {
+struct Tip {
     target: Bounds<Pixels>,
     text: SharedString,
 }
@@ -123,9 +146,13 @@ pub struct Settings {
     message: Option<Message>,
     /// The number of the last message from the controller.
     last_notice: u64,
-    /// The card that is selected on the page Collections.
-    collection: String,
-    /// Whether the next new collection comes from the button here.
+    bubbles: Entity<Bubbles>,
+    /// The bubble that the small switcher shows. Choosing one never switches desktops.
+    place: Option<Place>,
+    shows_hidden: bool,
+    /// The collection whose desktops the page Desktops shows. It never switches desktops either.
+    desktops_of: String,
+    /// Whether the next new collection comes from here.
     adding_collection: bool,
     renaming_collection: Option<String>,
     renaming_app: Option<String>,
@@ -137,12 +164,19 @@ pub struct Settings {
     /// The box with the options. It gets the focus first, so that Tab goes on with its content.
     options: FocusHandle,
     more_app_options: bool,
+    /// The height of the options of an app, once they have been drawn.
+    app_options_height: Rc<Cell<Option<f32>>>,
     fields: BTreeMap<String, Entity<TextField>>,
+    /// The pictures of the questions, which remember how far they have played.
+    pictures: BTreeMap<SharedString, Entity<Picture>>,
+    /// The one that plays because the keyboard is on its card.
+    focused_picture: Option<Entity<Picture>>,
     add_list: Option<Entity<AddList>>,
+    /// What the last click has closed, so that the same click does not open it again.
+    closed: Option<Popup>,
     menu: Option<Menu>,
     dialog: Option<Dialog>,
-    bubble: Option<Bubble>,
-    help: HelpLine,
+    tip: Option<Tip>,
     /// Whether the pointer still rests where it clicked. Then its help would only be in the way.
     clicked: bool,
     recording: String,
@@ -219,12 +253,18 @@ impl Settings {
                 settings: me.downgrade(),
             }
         });
+        let preview = cx.new(|cx| Preview::new(palette, theme.clone(), cx));
+        let bubbles = cx.new(|cx| Bubbles::new(&me, preview.clone(), palette, window, cx));
+        cx.subscribe_in(&bubbles, window, |me, _, event, window, cx| {
+            me.bubbles_event(event, window, cx);
+        })
+        .detach();
         let mut settings = Self {
             bridge,
             data: Preferences::default(),
             received: false,
             palette,
-            preview: cx.new(|cx| Preview::new(palette, theme.clone(), cx)),
+            preview,
             theme,
             setup_available,
             setup_received: false,
@@ -240,7 +280,10 @@ impl Settings {
             page,
             message: None,
             last_notice: 0,
-            collection: String::new(),
+            bubbles,
+            place: None,
+            shows_hidden: false,
+            desktops_of: String::new(),
             adding_collection: false,
             renaming_collection: None,
             renaming_app: None,
@@ -249,12 +292,15 @@ impl Settings {
             opener: None,
             options: cx.focus_handle(),
             more_app_options: false,
+            app_options_height: Rc::default(),
             fields: BTreeMap::new(),
+            pictures: BTreeMap::new(),
+            focused_picture: None,
             add_list: None,
+            closed: None,
             menu: None,
             dialog: None,
-            bubble: None,
-            help: HelpLine::default(),
+            tip: None,
             clicked: false,
             recording: String::new(),
             manual_shortcut: String::new(),
@@ -265,9 +311,7 @@ impl Settings {
             welcome: Welcome::default(),
             body,
         };
-        if settings.page.get() == Page::Diagnostics {
-            settings.start_diagnostics(cx);
-        }
+        settings.page_opened(cx);
         settings
     }
 
@@ -278,6 +322,7 @@ impl Settings {
             self.list.focus(window, cx);
         }
         self.keep_drag();
+        cx.set_reduce_motion(!self.data.is_animated);
         let data = &mut self.data;
         self.preview
             .update(cx, |preview, cx| preview.set_data(data, cx));
@@ -285,23 +330,12 @@ impl Settings {
         if self.data.first_start {
             // Also after a factory reset.
             self.page.set(Page::default());
+            self.page_opened(cx);
         }
-        let is_known = |id: &str| old.collections.iter().any(|entry| entry.id == id);
-        let new = self.data.collections.iter().find(|new| !is_known(&new.id));
-        if let Some(new) = new.filter(|_| self.adding_collection) {
-            let id = new.id.clone();
-            self.adding_collection = false;
-            self.select_collection(&id, cx);
-            self.start_collection_rename(id, window, cx);
-        }
-        if self.selected_collection().is_none() {
-            let shown = [&self.data.visible, &self.data.active];
-            let shown = shown.into_iter().find(|id| !id.is_empty());
-            let id = shown.cloned().unwrap_or_default();
-            self.select_collection(&id, cx);
-        }
+        self.follow_collections(&old, window, cx);
         let gone = match &self.open {
-            Open::App(_, id) => !self.data.apps.iter().any(|app| app.id == *id),
+            // For example an app that has just been hidden.
+            Open::App(id) => self.bubbles_state().content.app(id).is_none(),
             Open::Display(id) => !self.data.outputs.iter().any(|output| output.id == *id),
             Open::Nothing => false,
         };
@@ -314,6 +348,7 @@ impl Settings {
     pub fn set_appearance(&mut self, palette: Palette, theme: String, cx: &mut Context<Self>) {
         self.palette = palette;
         self.theme.clone_from(&theme);
+        self.pictures.clear();
         self.preview
             .update(cx, |preview, cx| preview.set_appearance(palette, theme, cx));
         cx.notify();
@@ -378,7 +413,6 @@ impl Settings {
         }
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.open = Open::Nothing;
-        self.help = HelpLine::default();
         self.recording.clear();
         self.manual_shortcut.clear();
         self.shortcut_feedback = None;
@@ -386,21 +420,38 @@ impl Settings {
         self.renaming_collection = None;
         self.renaming_app = None;
         self.list.focus(window, cx);
-        if next == Page::Diagnostics {
-            self.start_diagnostics(cx);
-        }
+        self.page_opened(cx);
         cx.notify();
+    }
+
+    fn page_opened(&mut self, cx: &mut Context<Self>) {
+        let about = match self.page.get() {
+            Page::Collections => {
+                self.bubbles.update(cx, |bubbles, _| bubbles.restart());
+                "Drag apps to where you need them. Hold Ctrl to keep an app in both places."
+            }
+            Page::Diagnostics => {
+                self.start_diagnostics(cx);
+                ""
+            }
+            _ => "This is how it looks now. Point at a picture to see the difference.",
+        };
+        self.preview
+            .update(cx, |preview, cx| preview.restart(about, cx));
+        self.show_place(cx);
     }
 
     /// Opens the options of a picture, or closes them if they are open already.
     fn toggle_open(&mut self, next: Open, window: &mut Window, cx: &mut Context<Self>) {
         self.renaming_app = None;
         self.more_app_options = false;
-        self.help = HelpLine::default();
+        self.app_options_height.set(None);
         if self.open == next {
             self.open = Open::Nothing;
             return;
         }
+        // One that lost its card under the pointer would still play.
+        self.pictures.retain(|id, _| !id.starts_with("app-"));
         self.opener = window.focused(cx);
         self.reveal.set(true);
         self.open = next;
@@ -410,25 +461,16 @@ impl Settings {
     fn close_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = Open::Nothing;
         self.renaming_app = None;
-        self.help = HelpLine::default();
         let opener = self.opener.take();
         opener.as_ref().unwrap_or(&self.focus).focus(window, cx);
         cx.notify();
     }
 
-    /// A box with the options of the picture above it. Its last line explains what the pointer or the
-    /// keyboard is on.
-    fn open_box(
-        &self,
-        name: String,
-        options: Div,
-        standard: Option<String>,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    /// A box with the options of the picture above it.
+    fn open_box(&self, name: String, options: Div, cx: &Context<Self>) -> AnyElement {
         let p = self.palette;
         let reveal = self.reveal.clone();
         let me = cx.entity();
-        let help = standard.map(|standard| self.help.text().unwrap_or(standard.into()));
         let place = canvas(
             move |bounds, _, cx| {
                 if reveal.replace(false) {
@@ -449,7 +491,6 @@ impl Settings {
             .p(px(widgets::INSET))
             .rounded(px(CORNER))
             .bg(p.card)
-            .children(help.map(|help| note(help, p)))
             .child(place.absolute().inset_0())
             .into_any_element()
     }
@@ -481,7 +522,12 @@ impl Settings {
             field.set_submit_on_blur(!is_shortcut);
             field
         });
-        cx.subscribe(&created, move |me, _, event, cx| {
+        cx.subscribe_in(&created, window, move |me, field, event, window, cx| {
+            let is_done = field.read(cx).focus_handle(cx).is_focused(window);
+            if is_done && matches!(target, FieldTarget::CollectionName(_)) {
+                // The arrow keys go on from there.
+                me.bubbles.read(cx).focus.clone().focus(window, cx);
+            }
             me.handle_field_event(target.clone(), event, cx);
         })
         .detach();
@@ -503,10 +549,13 @@ impl Settings {
                     return;
                 };
                 let name = name.trim();
-                let mut collections = self.data.collections.iter();
+                let mut collections = self.data.collections.iter_mut();
+                let renamed = collections.find(|entry| entry.id == id && entry.name != name);
                 if name.is_empty() {
                     self.show_message("A collection needs a name.".to_owned(), true, cx);
-                } else if collections.any(|entry| entry.id == id && entry.name != name) {
+                } else if let Some(renamed) = renamed {
+                    // The old name must not come back until the controller knows about it.
+                    name.clone_into(&mut renamed.name);
                     self.edit_collection(&id, "name", name);
                     self.message = None;
                 }
@@ -595,18 +644,22 @@ impl Settings {
 
     /// Hides the help for the keyboard focus, for example because the pointer is in use again.
     fn leave_focus(&mut self, cx: &mut Context<Self>) {
-        if self.bubble.take().is_some() | self.help.focused.take().is_some() {
+        if self.tip.take().is_some() {
             cx.notify();
         }
         self.preview
             .update(cx, |preview, cx| preview.leave_focus(cx));
+        if let Some(picture) = self.focused_picture.take() {
+            picture.update(cx, |picture, cx| picture.focus(false, cx));
+        }
     }
 
     fn scrolling_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let width = page_width(window);
         let content = match self.page.get() {
-            Page::Collections => self.collections_page(width, window, cx),
+            // It has a view of its own.
+            Page::Collections => div(),
             Page::Switcher => self.switcher_page(window, cx),
+            Page::Desktops => self.desktops_page(window, cx),
             Page::Shortcuts => self.shortcuts_page(window, cx),
             Page::Links => self.links_page(cx),
             Page::General => self.general_page(cx),
@@ -624,8 +677,8 @@ impl Settings {
             .into_any_element()
     }
 
-    /// The last message floats above the end of the page.
-    fn message(&self) -> Option<AnyElement> {
+    /// The last message floats above the end of the page. A problem stays until somebody closes it.
+    fn message(&self, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let p = self.palette;
         let message = self.message.as_ref()?;
         // The page Shortcuts shows a conflict next to its keys already.
@@ -658,11 +711,26 @@ impl Settings {
             .text_size(px(12.0))
             .line_height(px(15.0))
             .child(symbol)
-            .child(div().min_w_0().child(message.text.clone()));
+            .child(div().min_w_0().child(message.text.clone()))
+            .when(message.problem, |line| {
+                let close = |me: &mut Self, _, _: &mut Window, _: &mut Context<Self>| {
+                    me.message = None;
+                };
+                let button = symbol_button("message-close", "Close", Symbol::Close, p, cx, close);
+                line.child(button.my(px(-5.0)).mr(px(-8.0)))
+            });
+        // The page Collections has a button at each side.
+        let (left, right) = if self.page.get() == Page::Collections {
+            let bar = self.bubbles_bar(window);
+            let (new, hidden) = (bar.new.right() as f32, bar.hidden.width as f32);
+            (new + 8.0, INSET + hidden + 8.0)
+        } else {
+            (LEFT, INSET)
+        };
         let place = div()
             .absolute()
-            .left(px(SIDE + LEFT))
-            .right(px(INSET))
+            .left(px(SIDE + left))
+            .right(px(right))
             .bottom(px(16.0))
             .flex()
             .justify_center()
@@ -694,18 +762,25 @@ impl Settings {
             .top_0()
             .bottom_0()
             .child(title)
-            .when(page == Page::Switcher, |area| {
+            .when(page.has_preview(), |area| {
                 // The picture stays in place while the options below it scroll.
-                area.child(self.preview.clone())
+                let height = preview::height(window);
+                area.child(embed(self.preview.clone(), window, |style| {
+                    style.w_full().h(px(height)).flex_shrink_0()
+                }))
             })
-            .child(embed(self.body.clone(), window, |style| {
-                style.w_full().flex_1().min_h_0()
-            }));
+            .child(if page == Page::Collections {
+                self.collections_page(window, cx)
+            } else {
+                embed(self.body.clone(), window, |style| {
+                    style.w_full().flex_1().min_h_0()
+                })
+            });
         div()
             .size_full()
             .child(self.navigation(cx))
             .child(area)
-            .children(self.message())
+            .children(self.message(window, cx))
     }
 }
 
@@ -720,13 +795,14 @@ impl Render for Settings {
         } else {
             self.pages(window, cx)
         };
-        let bubble = self.bubble.as_ref().map(|bubble| {
+        let tip = self.tip.as_ref().map(|tip| {
             anchored()
                 .anchor(Anchor::TopLeft)
-                .attach(bubble.target, Anchor::BottomLeft)
+                .attach(tip.target, Anchor::BottomLeft)
                 .offset(point(px(0.0), px(6.0)))
-                .child(tooltip_box(bubble.text.clone(), p))
+                .child(tooltip_box(tip.text.clone(), p))
         });
+        let app_options = self.app_options(window, cx);
         let menu = self.menu(window, cx);
         let dialog = self.dialog(window, cx);
         div()
@@ -739,7 +815,9 @@ impl Render for Settings {
             .font_family(FONT)
             .text_size(px(13.0))
             .line_height(px(16.0))
+            .capture_any_mouse_down(cx.listener(|me, _, _, _| me.closed = None))
             .capture_key_down(cx.listener(|me, event: &KeyDownEvent, _, cx| {
+                me.closed = None;
                 me.leave_focus(cx);
                 me.record_key(event, cx);
             }))
@@ -749,7 +827,8 @@ impl Render for Settings {
                 me.leave_focus(cx);
             }))
             .child(content)
-            .children(bubble)
+            .children(tip)
+            .children(app_options)
             .children(self.add_list.clone())
             .children(menu)
             .children(dialog)

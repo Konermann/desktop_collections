@@ -175,6 +175,10 @@ pub enum UiCommand {
         session: i64,
         row: String,
     },
+    /// Show the apps without a place in the settings.
+    SortApps {
+        session: i64,
+    },
     ActivationToken {
         serial: u64,
         token: Option<String>,
@@ -188,7 +192,12 @@ pub enum UiCommand {
     },
     Quit,
 
-    CollectionAdd,
+    CollectionAdd {
+        /// Its first app.
+        app: Option<String>,
+        /// Whether this app also stays where it was.
+        keeps: bool,
+    },
     CollectionRemove {
         id: String,
     },
@@ -209,8 +218,7 @@ pub enum UiCommand {
     CollectionApply {
         id: String,
     },
-    CollectionRefreshDisplays,
-    CollectionResetAssignments,
+    /// Make as many desktops as there are collections.
     CollectionEqualize,
     /// KDE keeps the names of the desktops.
     RenameDesktop {
@@ -228,6 +236,13 @@ pub enum UiCommand {
         app: String,
         collection: String,
         on: bool,
+    },
+    /// Put an app into exactly these places. This also shows a hidden app again.
+    AppPlaces {
+        app: String,
+        collections: Vec<String>,
+        quick: bool,
+        search_only: bool,
     },
 
     SetOption {
@@ -334,6 +349,8 @@ pub enum Event {
         request: i64,
         toggle: bool,
         token: Option<String>,
+        /// Whether the user wants to sort the apps without a place.
+        sorts: bool,
     },
     Appearance {
         dark: bool,
@@ -381,6 +398,16 @@ pub struct Row {
     pub desktops: String,
     pub quick: bool,
     pub items: Vec<Tile>,
+    /// How many of them have no place. They come last, in a box of their own. Only the row that is
+    /// selected has some.
+    pub unsorted: usize,
+}
+
+impl Row {
+    /// How many apps belong into the row.
+    pub fn own(&self) -> usize {
+        self.items.len() - self.unsorted
+    }
 }
 
 /// The color of a tile. `shared/specs/switcher-and-search.md` explains them.
@@ -432,7 +459,7 @@ pub struct Options {
     pub apply_while_browsing: bool,
     pub reopen: bool,
     pub connect_duplicates: bool,
-    pub quick_mode: i32,
+    pub quick_mode: QuickMode,
     pub shortcuts_enabled: bool,
     pub browser_family: String,
     pub browser_fallback: bool,
@@ -448,6 +475,37 @@ pub enum Appearance {
     System,
     Light,
     Dark,
+}
+
+/// How the switcher shows Quick Access.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuickMode {
+    /// Only a search finds its apps.
+    Hidden,
+    /// They are part of every collection.
+    Merged,
+    /// They have a row of their own.
+    #[default]
+    Separate,
+}
+
+impl QuickMode {
+    /// The name in the settings file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hidden => "hidden",
+            Self::Merged => "merged",
+            Self::Separate => "separate",
+        }
+    }
+
+    pub fn parse_str(value: &str) -> Self {
+        match value {
+            "hidden" => Self::Hidden,
+            "merged" => Self::Merged,
+            _ => Self::Separate,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -475,16 +533,41 @@ pub struct Preferences {
     pub free_desktop: bool,
     /// How many desktops go if there are only as many as collections.
     pub extra_desktops: usize,
+    /// How many collections have no desktop of their own.
+    pub sharing_collections: usize,
+    /// Whether KDE shows animations.
+    pub is_animated: bool,
 }
 
-/// Enough to draw the switcher for the current collection with each way to show Quick Access.
+/// Enough to draw the switcher for every collection, with each option and with a search.
 #[derive(Clone, Default, PartialEq)]
 pub struct Preview {
-    /// The rows if Quick Access has its own. It comes first and is missing if no app is in there.
-    pub rows: Vec<Row>,
-    /// The rows if the apps of Quick Access are part of every collection.
-    pub merged: Vec<Row>,
-    /// Letters that find an app of another collection, and everything they find.
+    /// In the order of the collections.
+    pub collections: Vec<CollectionPreview>,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct CollectionPreview {
+    /// Its row without and with the apps of Quick Access.
+    pub plain: Row,
+    pub merged: Row,
+    /// The row of Quick Access while this collection is chosen.
+    pub quick: Row,
+    /// The apps without a place beside this collection.
+    pub unsorted: Vec<Tile>,
+    /// The collections that the switcher shows, by their position. This one is among them.
+    pub around: Vec<usize>,
+    /// The same letters in all collections and only in this one.
+    pub everywhere: Search,
+    pub here: Search,
+    /// A search for an app that is only found this way, and one for an app of Quick Access.
+    pub search_only: Search,
+    pub quick_access: Search,
+}
+
+/// The first letters of an app and everything that they find. No letters if there is no such app.
+#[derive(Clone, Default, PartialEq)]
+pub struct Search {
     pub query: String,
     pub found: Vec<Tile>,
 }
@@ -499,6 +582,8 @@ pub struct Choice {
 pub struct Collection {
     pub id: String,
     pub name: String,
+    /// Which color the settings give it.
+    pub color: usize,
     pub desktop: String,
     pub output: String,
     pub assignments: BTreeMap<String, String>,

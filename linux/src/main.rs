@@ -343,7 +343,8 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             request,
             toggle,
             token,
-        } => show_settings(shell, cx, request, toggle, token).await,
+            sorts,
+        } => show_settings(shell, cx, request, toggle, token, sorts).await,
         Event::Appearance { dark, theme } => {
             let (settings, overlay, colors, theme_changed) = {
                 let mut shell = shell.borrow_mut();
@@ -573,6 +574,7 @@ async fn show_settings(
     request: i64,
     toggle: bool,
     token: Option<String>,
+    sorts: bool,
 ) {
     let existing = shell.borrow().settings;
     let (bridge, palette, theme, setup, page, look) = {
@@ -596,10 +598,13 @@ async fn show_settings(
         }
         if cx
             .update(|app| {
-                handle.update(app, |_, window, _| {
+                handle.update(app, |settings, window, cx| {
                     if toggle {
                         window.remove_window();
                     } else {
+                        if sorts {
+                            settings.show_unsorted_apps(window, cx);
+                        }
                         if let Some(ref activation_token) = token {
                             gpui_platform_linux::wayland_activate_toplevel_with_token(
                                 activation_token,
@@ -637,7 +642,14 @@ async fn show_settings(
                 ..Default::default()
             },
             move |window, cx| {
-                cx.new(|cx| Settings::new(settings_bridge, palette, theme, setup, page, window, cx))
+                cx.new(|cx| {
+                    let mut settings =
+                        Settings::new(settings_bridge, palette, theme, setup, page, window, cx);
+                    if sorts {
+                        settings.show_unsorted_apps(window, cx);
+                    }
+                    settings
+                })
             },
         )
     });

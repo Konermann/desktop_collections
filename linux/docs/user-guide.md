@@ -22,23 +22,38 @@ The app stays in the background when you close the settings and has an icon in t
 
 A collection is a named virtual desktop with its apps. Switching to it changes all displays together.
 
-On the first start, each of your desktops becomes a collection. Another collection takes a desktop that no other one uses. If there is none, the app asks whether it may add one. A removed collection then takes its desktop along, and all others keep theirs. You can change this under General.
+On the first start, each of your desktops becomes a collection. Another collection takes a desktop that no other one uses. If there is none, the app asks whether it may add one. A removed collection then takes its desktop along, and all others keep theirs. The **Desktops** page shows all of this.
 
-The **Collections** page shows a card for each collection. Click it to see its desktops, its apps, and the browser and editor for its links. **+** adds a collection, and the menu **⋯** of a card renames, moves or removes it.
+The **Collections** page shows every collection as a bubble with its apps. The small switcher above follows each change.
 
-<p align="center"><img src="previews/settings-collections.png" width="560" alt="The Collections page with Work, Study and Personal. Below them the two displays and the apps of Work, with the options of Firefox."></p>
+<p align="center"><img src="previews/settings-collections.png" width="560" alt="The Collections page: a small switcher, and below it bubbles for Work, Study, Personal, Quick Access and Only in search. LibreOffice Impress is where Work and Study overlap."></p>
 
-**Add** puts apps into the collection. Click an app to decide where it appears:
+| To | Do this |
+| --- | --- |
+| Move an app | Drag it into another bubble. |
+| Use an app in several collections | Hold Ctrl while you drag it, or drop it where bubbles overlap. |
+| Add an app | Click **+** in the bubble. |
+| Take an app out | Drag it out of its bubble. |
+| See the options of an app | Click it. |
+| Add a collection | Click **New Collection**, or drop an app on it. |
+| Rename a collection | Click its name twice. |
+| Change the order | Drag a collection onto another one. |
+| Remove a collection | Choose *Remove* in its menu **⋯**. |
 
-- **A collection:** the app is shown there. Apps without a collection appear in the first one while they run.
-- **Quick Access:** the app is always at hand, in every collection.
-- **Only in search:** the app shows up when you type its name, or where it has a window.
+Some bubbles are not collections:
 
-**Own window in each collection** is on for browsers and file managers: if a collection has no window of the app yet, the app opens one. Turn it on for any other app that you use in several collections.
+| Bubble | Its apps |
+| --- | --- |
+| Quick Access | Always at hand, in every collection. The file manager is there from the start. |
+| Only in search | Show up when you type their name, or where they have a window. The calculator, calendar, notes and System Settings of KDE are there from the start. |
+| Hidden | Never in the switcher. The button at the lower right shows this bubble. |
+| Not sorted yet | Open, but in no collection. This bubble only appears while there are such apps. |
 
-Windows that KDE shows on all desktops are at home in every collection. The switcher recognizes them.
+The options of an app also say how many **windows** it has. With *One in each collection*, the app opens a window if a collection has none yet. Browsers and file managers start with this. *The same everywhere* fits apps like a music player. To see its window on every desktop, click its title bar with the right button and choose Desktops > All Desktops. The switcher recognizes such windows.
 
-*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps. *Forget...* removes the app from all collections, the links and the statistics.
+*Forget...* in the menu **⋯** of these options removes the app from all collections, the links and the statistics.
+
+All of this also works with the keyboard. Tab goes to the bubbles, and the arrow keys go through them. Space is like a click, Return renames a collection, Delete takes an app out, and the menu key or Shift+F10 opens the menu of a collection or an app.
 
 | Shortcut | What it does |
 | --- | --- |
@@ -52,7 +67,7 @@ You can change or remove each of them on the **Shortcuts** page: click the keys 
 
 ### Separate desktops for each display
 
-KDE can also switch the desktops of each display on their own: System Settings > Window Management > Virtual Desktops > *Switch desktops independently for each screen*. A collection then has one desktop on every display. Click a display on the Collections page to choose it. With three collections and two displays:
+KDE can also switch the desktops of each display on their own: System Settings > Window Management > Virtual Desktops > *Switch desktops independently for each screen*. A collection then has one desktop on every display. Click a display on the Desktops page to choose it. With three collections and two displays:
 
 | Collection | First display | Second display |
 | --- | --- | --- |
@@ -75,6 +90,8 @@ KDE can also switch the desktops of each display on their own: System Settings >
 | Ctrl+P | Show the selected window on all desktops |
 | Escape, click outside | Close the switcher |
 
+An app that is open but in no collection appears in a box of its own, **Not sorted yet**, next to the apps of the current collection. Click the title of the box to sort these apps.
+
 The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the second display.
 
 | Color | Meaning |
@@ -85,9 +102,9 @@ The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the
 
 | Search in every collection | Light or dark, like KDE |
 | --- | --- |
-| <img src="previews/overlay-search.png" width="400" alt="Typing fi finds Firefox here and LibreOffice in Study."> | <img src="previews/overlay-light.png" width="400" alt="The same switcher in light colors."> |
+| <img src="previews/overlay-search.png" width="400" alt="Typing fi finds Firefox and LibreOffice Impress here, and LibreOffice Writer in Study."> | <img src="previews/overlay-light.png" width="400" alt="The same switcher in light colors."> |
 
-The **Switcher** page changes how it looks and what it finds. The small switcher at the top has your own apps and shows what an option does when the pointer is on it.
+The **Switcher** page changes how it looks and what it finds. Every option is a question with pictures as answers. Point at one: the picture plays, and the small switcher at the top shows the difference with your own apps.
 
 <p align="center"><img src="previews/settings-switcher.png" width="560" alt="The Switcher page. A small switcher with the apps of Work at the top, below it three ways to show Quick Access."></p>
 
@@ -105,7 +122,7 @@ The **Links** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them, because links open in its window of this collection.
+Each collection uses the browser and the editor that you have put into it. You can choose others on the same page. One browser is enough for all collections, because links open in its window of this collection.
 
 Links are checked before they are passed on, and they can never run commands. With *Check links to editors and apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
@@ -150,10 +167,9 @@ This removes all of the files above except settings and activity. KDE has its ke
 | Problem | Solution |
 | --- | --- |
 | Shortcuts do nothing | Check on the Shortcuts page that they are on and that no key is marked in red. |
-| The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, click the display on the Collections page and choose another desktop. |
-| Two collections share a desktop | Choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. Each collection then has its own. |
-| A display was added or removed | Choose *Refresh Displays* in the same menu. |
-| A link opens in the wrong app | The Links page says whether the app opens these links. The Collections page has the browser and the editor of each collection. |
+| The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, click the display on the Desktops page and choose another desktop. |
+| Two collections share a desktop | Choose *Match Desktops...* on the Desktops page. Each collection then has its own. |
+| A link opens in the wrong app | The Links page says whether the app opens these links, and which browser and editor each collection has. |
 | A window does not belong to its app | Click the app on the Collections page, choose *More Options* in its menu **⋯** and set *Identifier of its windows*. |
 | An update did not arrive | `journalctl --user -u desktop-collections-update` says why. |
 | Anything else | `journalctl --user -t desktop-collections` shows the messages of the app. The **Diagnostics** page shows what it knows about displays, desktops and windows. That includes window titles, so read it before you share it. |

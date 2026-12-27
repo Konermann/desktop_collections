@@ -71,7 +71,6 @@ impl DesktopCatalog {
         let mut seen = HashSet::new();
         let locales = preferred_locales();
         let desktops = current_desktops();
-        let self_id = format!("{DESKTOP_FILE_ID}.desktop");
         let handler_id = format!("{DESKTOP_FILE_ID}.LinkHandler.desktop");
 
         for dir in application_dirs() {
@@ -83,7 +82,7 @@ impl DesktopCatalog {
                 if !seen.insert(id.clone()) {
                     continue;
                 }
-                if id != self_id && id != handler_id {
+                if id != handler_id {
                     entries.extend(parse_desktop_file(&id, &path, &locales, &desktops));
                 }
             }

@@ -1,10 +1,8 @@
-//! The page General: start, desktops, look, updates and reset.
+//! The page General: start, look, updates and reset.
 use super::Settings;
 use super::dialog::Answer;
-use super::switcher::{PictureChoice, picture_choice};
-use super::widgets::{
-    Help, Kind, button, column, command, group, note, option, section, setting, switch,
-};
+use super::pictures::{Card, picture_choice};
+use super::widgets::{Help, Kind, button, column, group, note, option, section, setting, switch};
 use crate::platform::{Appearance, OptionValue, UiCommand};
 use crate::style::Palette;
 use gpui::{AnyElement, Context, Div, Rgba, SharedString, div, prelude::*, px};
@@ -105,10 +103,6 @@ impl Settings {
                 .child(self.start_options(installed, cx))
                 .children(missing),
             )
-            .child(
-                section("Desktops", "Each collection has a desktop of its own.", p)
-                    .child(self.desktop_options(cx)),
-            )
             .child(section("Appearance", looks, p).child(self.appearances(cx)))
             .child(
                 section(
@@ -150,36 +144,6 @@ impl Settings {
         group(rows, self.palette)
     }
 
-    fn desktop_options(&self, cx: &Context<Self>) -> Div {
-        // Nobody has decided anything as long as the app has not asked.
-        let on = self.data.options.auto_manage_desktops == Some(true);
-        let automatic = option(
-            "autoManageDesktops",
-            "Add and remove desktops automatically",
-            on,
-            "A new collection gets a desktop of its own, and a removed one takes it along. Other \
-             desktops stay as they are.",
-            self,
-            cx,
-        );
-        let kde = command(
-            "general-desktops",
-            "Open KDE Virtual Desktops",
-            true,
-            Help::None,
-            UiCommand::OpenKcm {
-                panel: "kcm_kwin_virtualdesktops".to_owned(),
-            },
-            self,
-            cx,
-        );
-        let rows = [
-            automatic.into_any_element(),
-            setting("Number and names of all desktops", kde).into_any_element(),
-        ];
-        group(rows, self.palette)
-    }
-
     fn appearances(&self, cx: &Context<Self>) -> impl IntoElement {
         let looks = [
             (
@@ -191,18 +155,19 @@ impl Settings {
             (Appearance::Light, "light", "Light", "Always light."),
             (Appearance::Dark, "dark", "Dark", "Always dark."),
         ];
-        let looks = looks.map(|(look, value, name, help)| PictureChoice {
+        let looks = looks.map(|(look, value, name, help)| Card {
             id: SharedString::from(format!("appearance-{value}")),
             name,
-            selected: self.data.options.appearance == look,
+            chosen: self.data.options.appearance == look,
             help: help.into(),
-            drawing: appearance_picture(look, self.palette),
+            picture: appearance_picture(look, self.palette),
+            scene: None,
             action: UiCommand::SetOption {
                 key: "appearance".to_owned(),
                 value: OptionValue::Text(value.to_owned()),
             },
         });
-        picture_choice("Appearance", looks, self, cx)
+        picture_choice("Appearance", looks, 12.0, self, cx)
     }
 
     fn updates(&self, installed: bool, cx: &Context<Self>) -> Div {

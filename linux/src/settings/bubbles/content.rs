@@ -1,0 +1,125 @@
+//! What the bubbles contain.
+use std::collections::BTreeSet;
+
+/// Where an app can be. Every place is a bubble on the page "Collections".
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Place {
+    Collection(String),
+    Quick,
+    Search,
+    Hidden,
+    /// For running apps that are nowhere else. The switcher has a box for them beside every collection.
+    Unsorted,
+}
+
+impl Place {
+    pub fn collection(&self) -> Option<&str> {
+        match self {
+            Self::Collection(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+pub type Places = BTreeSet<Place>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bubble {
+    pub place: Place,
+    pub name: String,
+    /// A few words that explain a bubble that is no collection.
+    pub note: &'static str,
+    pub color: Color,
+    /// Whether the displays show the desktops of this collection right now.
+    pub is_visible: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct App {
+    pub id: String,
+    pub name: String,
+    /// The name of its picture.
+    pub icon: String,
+    pub places: Places,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Content {
+    pub bubbles: Vec<Bubble>,
+    pub apps: Vec<App>,
+}
+
+impl Content {
+    pub fn bubble(&self, place: &Place) -> Option<&Bubble> {
+        self.bubbles.iter().find(|bubble| bubble.place == *place)
+    }
+
+    pub fn app(&self, id: &str) -> Option<&App> {
+        self.apps.iter().find(|app| app.id == id)
+    }
+
+    /// The names of some places, in the order of the bubbles.
+    pub fn names(&self, places: &Places) -> Vec<&str> {
+        let bubbles = self.bubbles.iter();
+        bubbles
+            .filter(|bubble| places.contains(&bubble.place))
+            .map(|bubble| bubble.name.as_str())
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Color(pub u32);
+
+impl Color {
+    pub const QUICK: Self = Self(0x0a84ff);
+    pub const SEARCH: Self = Self(0x8e8e93);
+    pub const HIDDEN: Self = Self(0x6e6e74);
+    pub const UNSORTED: Self = Self(0xb0b0b5);
+
+    /// The number belongs to the collection for good, so that it keeps its color when others go. No
+    /// color is red or green, because these have a meaning in the switcher.
+    pub fn of_collection(number: usize) -> Self {
+        const COLORS: [u32; 8] = [
+            0x8b5cf6, 0xf59e0b, 0x14b8a6, 0xec4899, 0x84cc16, 0x6366f1, 0xf97316, 0x06b6d4,
+        ];
+        Self(COLORS[number % COLORS.len()])
+    }
+
+    /// Red, green and blue.
+    pub fn parts(self) -> [f32; 3] {
+        let [_, red, green, blue] = self.0.to_be_bytes();
+        [red, green, blue].map(|part| f32::from(part) / 255.0)
+    }
+}
+
+/// Some names as part of a sentence.
+pub fn listed(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [name] => (*name).to_owned(),
+        [names @ .., last] => format!("{} and {last}", names.join(", ")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_form_a_sentence() {
+        assert_eq!(listed(&["Work"]), "Work");
+        assert_eq!(listed(&["Work", "Study"]), "Work and Study");
+        assert_eq!(
+            listed(&["Work", "Study", "Personal"]),
+            "Work, Study and Personal"
+        );
+    }
+
+    #[test]
+    fn colors_repeat_after_the_last_one() {
+        assert_eq!(Color::of_collection(0), Color::of_collection(8));
+        assert_ne!(Color::of_collection(0), Color::of_collection(1));
+        assert_eq!(Color(0xff0033).parts(), [1.0, 0.0, 0.2]);
+    }
+}

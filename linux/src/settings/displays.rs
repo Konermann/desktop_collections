@@ -1,17 +1,13 @@
 //! The displays as they stand on the desk, and the desktop that a collection shows on each.
-use super::dialog::Answer;
+use super::bubbles::listed;
 use super::icons::problem;
-use super::menu::MenuItem;
 use super::text_field::TextFieldOptions;
-use super::widgets::{
-    Help, Kind, button, chip, choice, chooser, column, control, flow, more_button, note, row,
-    section_with, title,
-};
+use super::widgets::{Help, chip, choice, chooser, column, control, flow, note, row, title};
 use super::{FieldTarget, Open, Settings};
 use crate::overlay::text_width;
 use crate::platform::{Collection, Output, UiCommand};
 use crate::style::MEDIUM;
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
 /// The space for the drawing of all displays.
 const SPACE: (f32, f32) = (580.0, 210.0);
@@ -118,27 +114,18 @@ fn arrange(outputs: &[Output]) -> Vec<Rect> {
         .collect()
 }
 
-/// Some names as part of a sentence.
-fn list(names: &[&str]) -> String {
-    match names {
-        [] => String::new(),
-        [name] => (*name).to_owned(),
-        [names @ .., last] => format!("{} and {last}", names.join(", ")),
-    }
-}
-
 impl Settings {
-    pub fn desktops(
+    /// The displays, and the options of one of them.
+    pub fn displays(
         &mut self,
         collection: &Collection,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let p = self.palette;
-        if self.data.outputs.is_empty() {
-            return None;
-        }
+    ) -> Vec<AnyElement> {
         let outputs = self.data.outputs.clone();
+        if outputs.is_empty() {
+            return Vec::new();
+        }
         let screens = arrange(&outputs);
         let width = largest(screens.iter().map(|screen| screen.right())) + GAP / 2.0;
         let height = largest(screens.iter().map(|screen| screen.bottom())) + FOOT;
@@ -151,84 +138,9 @@ impl Settings {
             div().relative().w(px(width)).h(px(height)).children(
                 places.map(|(output, screen)| self.display(collection, output, screen, cx)),
             );
-        let id = collection.id.clone();
-        let buttons = row()
-            .gap(px(6.0))
-            .child(button(
-                "collection-apply",
-                format!("Switch to {}", collection.name),
-                Kind::Usual,
-                self.data.ready,
-                format!(
-                    "Shows the {} of {} on all displays.",
-                    if self.data.independent {
-                        "desktops"
-                    } else {
-                        "desktop"
-                    },
-                    collection.name
-                ),
-                self,
-                cx,
-                move |me, _, _| me.send(UiCommand::CollectionApply { id: id.clone() }),
-            ))
-            .child(more_button(
-                "desktops-menu",
-                "More for the desktops",
-                p,
-                cx,
-                |me, place, window, cx| {
-                    let ready = me.data.ready;
-                    let action = |name: &'static str, command: UiCommand| {
-                        MenuItem::new(name, move |me, _, _| me.send(command.clone())).enabled(ready)
-                    };
-                    let items = vec![
-                        action("Refresh Displays", UiCommand::CollectionRefreshDisplays),
-                        action(
-                            "Reset Desktop Numbers",
-                            UiCommand::CollectionResetAssignments,
-                        ),
-                        MenuItem::new("Match Desktops to Collections", |me, window, cx| {
-                            me.match_desktops(window, cx);
-                        })
-                        .enabled(ready),
-                        action(
-                            "Open KDE Virtual Desktops",
-                            UiCommand::OpenKcm {
-                                panel: "kcm_kwin_virtualdesktops".to_string(),
-                            },
-                        )
-                        .enabled(true)
-                        .separated(),
-                    ];
-                    let name = "More for the desktops";
-                    me.open_menu("desktops-menu", name, place, items, window, cx);
-                },
-            ));
-        Some(
-            section_with("Desktops", "", buttons, p)
-                .child(desk)
-                .children(options),
-        )
-    }
-
-    /// Makes as many desktops as there are collections. Asks before any go.
-    fn match_desktops(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (count, them, remove) = match self.data.extra_desktops {
-            0 => return self.send(UiCommand::CollectionEqualize),
-            1 => ("one desktop".to_owned(), "it", "Remove Desktop"),
-            count => (format!("{count} desktops"), "them", "Remove Desktops"),
-        };
-        self.ask(
-            format!("Remove {count}?"),
-            format!("No collection uses {them}. The windows on {them} move to other desktops."),
-            vec![
-                Answer::new(remove, |me, _, _| me.send(UiCommand::CollectionEqualize)),
-                Answer::cancel(),
-            ],
-            window,
-            cx,
-        );
+        std::iter::once(desk.into_any_element())
+            .chain(options)
+            .collect()
     }
 
     /// Which of the desktops a collection shows on a display. Nothing if it does not exist anymore.
@@ -370,7 +282,7 @@ impl Settings {
             let help = match users.len() {
                 0 => desktop.name.clone(),
                 1 => format!("{} uses this desktop too", users[0]),
-                _ => format!("{} use this desktop too", list(&users)),
+                _ => format!("{} use this desktop too", listed(&users)),
             };
             let choose = if independent {
                 UiCommand::CollectionOutput {
@@ -480,7 +392,7 @@ impl Settings {
                     p,
                 ))
             });
-        self.open_box(heading, options, None, cx)
+        self.open_box(heading, options, cx)
     }
 }
 
@@ -527,15 +439,5 @@ mod tests {
         assert!(same[0].right() < same[1].x);
         assert!((same[0].bottom() - same[1].bottom()).abs() < 0.01);
         assert!(arrange(&[]).is_empty());
-    }
-
-    #[test]
-    fn names_form_a_sentence() {
-        assert_eq!(list(&["Work"]), "Work");
-        assert_eq!(list(&["Work", "Study"]), "Work and Study");
-        assert_eq!(
-            list(&["Work", "Study", "Personal"]),
-            "Work, Study and Personal"
-        );
     }
 }

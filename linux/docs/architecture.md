@@ -28,7 +28,9 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/platform.rs` | The messages between window thread and controller |
 | `src/overlay.rs` | The switcher, also the small one in the settings |
 | `src/layout.rs` | Sizes and places in the switcher. It only calculates. |
-| `src/settings/` | The settings and the welcome window, with one file for each page. `apps.rs` shows apps and their options on several pages, `widgets.rs` has the controls that all pages share. |
+| `src/settings/` | The settings and the welcome window, with one file for each page. `widgets.rs` has the controls that all pages share. |
+| `src/settings/bubbles/` | The bubbles with the apps of each collection |
+| `src/settings/pictures/` | The moving pictures of the options |
 | `src/style.rs`, `src/icons.rs` | Colors, font and pictures of apps |
 | `src/backend/controller.rs` | The state and everything that happens to it |
 | `src/backend/model.rs` | Rows, colors, search, and which window belongs to which app. It only calculates. |
@@ -39,6 +41,7 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/backend/links.rs` | Checking links and choosing an app for them |
 | `src/backend/delivery.rs` | Starting apps, and the next one if the first cannot open a link |
 | `src/backend/preferences.rs` | Files with settings and activity |
+| `src/backend/starting_apps.rs` | The apps that have a place from the start |
 | `setup.py` | Install, update, remove, start at login, become the default app for links |
 | `assets/fonts/` | The font Inter, with only the characters that the app needs |
 | `vendor/` | Changed copies of two GPUI crates. Their READMEs list the changes. |
@@ -51,7 +54,20 @@ The Linux app shares no code with the Mac app, but it follows the same rules: [w
 
 KWin blurs what is behind the switcher. GPUI can only blur a whole window, so `vendor/gpui_platform_linux` has a function for the rounded panel. If the compositor cannot blur, the panel is less transparent.
 
-The small switcher on the *Switcher* page is a view of its own (`settings/preview.rs`). Most of the work on this page is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them.
+The small switcher above the pages *Collections* and *Switcher* is a view of its own (`settings/preview.rs`). Most of the work on these pages is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them.
+
+## How the bubbles work
+
+[The rules](../../shared/specs/settings.md) are the same in both apps. In `settings/bubbles/`, only `mod.rs` and `drawing.rs` need a window. All others only calculate, so tests can check them:
+
+1. `content.rs` turns the settings into bubbles and apps.
+2. `layout.rs` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `solver.rs` pushes the discs apart until none is where it should not be.
+3. `motion.rs` knows where everything is at any moment of a change.
+4. `cloud.rs` calculates the soft edge around all discs of a bubble, and `painter.rs` draws it into a small picture that the graphics card enlarges.
+
+While the clouds only float, there are 20 pictures per second, and none while the window is not in use or if animations are off in the settings of KDE.
+
+The pictures of the options (`settings/pictures/`) are functions of time as well. So one picture can stand still, play or be tested.
 
 ## Which app is which
 

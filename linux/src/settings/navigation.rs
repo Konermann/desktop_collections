@@ -12,9 +12,10 @@ const WIDTH: f32 = 208.0;
 pub const SIDE: f32 = MARGIN + WIDTH;
 
 /// The most important pages come first.
-const PAGES: [Page; 5] = [
+const PAGES: [Page; 6] = [
     Page::Collections,
     Page::Switcher,
+    Page::Desktops,
     Page::Shortcuts,
     Page::Links,
     Page::General,
@@ -26,6 +27,7 @@ impl Page {
         match self {
             Self::Collections => "Collections",
             Self::Switcher => "Switcher",
+            Self::Desktops => "Desktops",
             Self::Shortcuts => "Shortcuts",
             Self::Links => "Links",
             Self::General => "General",
@@ -36,11 +38,12 @@ impl Page {
 
     fn help(self) -> &'static str {
         match self {
-            Self::Collections => "Your collections with their desktops, apps, browser and editor.",
-            Self::Switcher => "What the switcher shows, and how it looks.",
+            Self::Collections => "Which apps belong to which collection.",
+            Self::Switcher => "How the switcher looks and what it does.",
+            Self::Desktops => "Which desktops belong to which collection.",
             Self::Shortcuts => "The keys for the switcher and your collections.",
-            Self::Links => "Which links open in the app of your collection.",
-            Self::General => "Start, desktops, updates and reset.",
+            Self::Links => "Which browser and editor open your links.",
+            Self::General => "Start, updates and reset.",
             Self::Activity => "How often you open each app.",
             Self::Diagnostics => "Find out why something does not work.",
         }

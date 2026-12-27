@@ -143,7 +143,6 @@ enum KWinCommand {
     RemoveDesktop(String),
     SetClickShields(Vec<String>),
     ClearClickShields,
-    RefreshConfig,
     ActivityChanged(String),
     /// `None` means that nobody could tell.
     LockChanged(Option<bool>),
@@ -199,10 +198,6 @@ impl KWinHandle {
 
     pub fn clear_click_shields(&self) {
         self.send(KWinCommand::ClearClickShields);
-    }
-
-    pub fn refresh_config(&self) {
-        self.send(KWinCommand::RefreshConfig);
     }
 
     pub fn shutdown(&self) {
@@ -908,10 +903,6 @@ impl WaylandState {
             }
             KWinCommand::ClearClickShields => {
                 self.clear_click_shields();
-            }
-            KWinCommand::RefreshConfig => {
-                self.independent_kwinrc = read_kwinrc_per_output_desktops();
-                self.dirty = true;
             }
             KWinCommand::ActivityChanged(activity) => {
                 if self.activity != activity {

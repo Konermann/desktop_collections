@@ -27,15 +27,22 @@ APPS = {
     "org.kde.kate": ("Kate", "kate", ["Work"], 64, {}),
     "org.kde.kmail2": ("KMail", "kmail", ["Work"], 30, {}),
     "org.kde.konsole": ("Konsole", "utilities-terminal", ["Work"], 44, {}),
-    "org.kde.kcalc": ("KCalc", "accessories-calculator", ["Work"], 5, {}),
+    # For meetings and for seminars.
+    "libreoffice-impress": (
+        "LibreOffice Impress", "libreoffice-impress stage", ["Work", "Study"], 5, {}
+    ),
     "libreoffice-writer": ("LibreOffice Writer", "libreoffice-writer words", ["Study"], 38, {}),
     "org.kde.okular": ("Okular", "okular", ["Study"], 40, {}),
     "org.kde.neochat": ("NeoChat", "org.kde.neochat", ["Personal"], 36, {}),
     "org.kde.gwenview": ("Gwenview", "gwenview", ["Personal"], 14, {}),
     "steam": ("Steam", "steam applications-games", ["Personal"], 12, {}),
     "org.kde.dolphin": ("Dolphin", "system-file-manager", [], 52, {"quick": True}),
-    "org.kde.elisa": ("Elisa", "elisa", [], 28, {"quick": True}),
+    "org.kde.elisa": ("Elisa", "elisa", ["Personal"], 28, {"quick": True}),
     "org.kde.korganizer": ("Calendar", "korganizer office-calendar", [], 9, {"quick": True}),
+    "org.kde.kcalc": ("KCalc", "accessories-calculator", [], 3, {"searchOnly": True}),
+    "systemsettings": (
+        "System Settings", "systemsettings preferences-system", [], 2, {"searchOnly": True}
+    ),
 }
 
 # What the desktop files say. Browsers and file managers have a window in each collection.
@@ -268,16 +275,15 @@ def main():
         capture(f"settings-{name}", "--activewindow")
 
     # The list of pages has the focus first, and Tab goes on with the page.
-    press("Down", "Down")
+    press("Down", "Down", "Down")
     capture_settings("shortcuts")
     # KWin has the keys for the settings. "Reassign", the last control of the page, takes them. Then
     # this button is gone, and the way starts with the list again.
     press("Shift+Tab", "Return")
     wayland.handle_events(0.5)
-    press("Tab", "Up")
+    press("Tab", "Up", "Up")
     capture_settings("switcher")
-    # Firefox comes after all collections and displays.
-    press("Up", *["Tab"] * 12, "Return")
+    press("Up")
     capture_settings("collections")
     return desktop.close()
 

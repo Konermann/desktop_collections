@@ -1,4 +1,4 @@
-use crate::platform::Mark;
+use crate::platform::{Mark, QuickMode};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -182,6 +182,8 @@ impl Applications {
 pub struct Collection {
     pub id: String,
     pub name: String,
+    /// Which color the settings give it. Stays the same when other collections come and go.
+    pub color: usize,
     pub desktop: String,
     pub output: String,
     pub desktops_by_output: HashMap<String, String>,
@@ -231,46 +233,15 @@ impl AppRule {
             self.blocked = false;
         }
     }
-}
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum QuickMode {
-    Hidden,
-    Merged,
-    #[default]
-    Separate,
-}
-
-impl QuickMode {
-    pub fn as_i32(self) -> i32 {
-        match self {
-            Self::Hidden => 0,
-            Self::Merged => 1,
-            Self::Separate => 2,
-        }
-    }
-
-    pub fn from_i32(value: i32) -> Self {
-        match value {
-            0 => Self::Hidden,
-            1 => Self::Merged,
-            _ => Self::Separate,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Hidden => "hidden",
-            Self::Merged => "merged",
-            Self::Separate => "separate",
-        }
-    }
-
-    pub fn parse_str(value: &str) -> Self {
-        match value {
-            "hidden" => Self::Hidden,
-            "merged" => Self::Merged,
-            _ => Self::Separate,
+    /// Puts the app into exactly these places.
+    pub fn set_places(&mut self, collections: BTreeSet<String>, quick: bool, search_only: bool) {
+        self.collections = collections;
+        self.quick = quick;
+        self.search_only = false;
+        self.blocked = false;
+        if search_only {
+            self.set_search_only(true);
         }
     }
 }
@@ -366,6 +337,13 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    /// The first color that no collection has.
+    pub fn unused_color(&self) -> usize {
+        let used: HashSet<usize> = self.collections.iter().map(|other| other.color).collect();
+        let mut colors = 0..;
+        colors.find(|color| !used.contains(color)).unwrap_or(0)
+    }
+
     /// Whether an app opens a window of its own in every collection.
     pub fn per_collection(&self, app: &Application) -> bool {
         let decision = self.apps.get(&app.id).and_then(|rule| rule.per_collection);
@@ -396,6 +374,8 @@ pub enum Reason {
     Quick,
     /// It only has a window here.
     Guest,
+    /// It runs, but has no place. The switcher shows it beside every collection.
+    Unsorted,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -407,7 +387,7 @@ pub struct Item {
     pub window: String,
     pub title: String,
     pub collection: String,
-    /// The collection that the window belongs to, if that is another one.
+    /// Where the user can move the window, if that is not `collection`.
     pub move_collection: String,
     pub reason: Reason,
     pub running: bool,
@@ -417,6 +397,13 @@ pub struct Item {
 }
 
 impl Item {
+    /// What somebody types first to find it, if its name starts with letters.
+    pub fn letters(&self, count: usize) -> Option<String> {
+        let letters = self.name.chars().take_while(|c| c.is_alphabetic());
+        let letters = letters.take(count).collect::<String>().to_lowercase();
+        (letters.chars().count() > 1).then_some(letters)
+    }
+
     pub fn token(&self) -> String {
         format!("{}\x1e{}\x1e{}", self.key, self.window, self.collection)
     }
@@ -444,6 +431,8 @@ pub struct SwitcherModel {
     pub rows: Vec<ModelRow>,
     pub quick: HashMap<String, Vec<Item>>,
     pub search_only: HashMap<String, Vec<Item>>,
+    /// Running apps without a place, as every collection shows them.
+    pub unsorted: HashMap<String, Vec<Item>>,
     pub quick_mode: QuickMode,
     pub search_all: bool,
 }
@@ -453,40 +442,42 @@ impl SwitcherModel {
         self.rows.iter().find(|row| row.id == id)
     }
 
-    pub fn items(&self, row_id: &str, base: &str, query: &str) -> Vec<Item> {
-        let mut candidates = if row_id == QUICK_ROW {
-            self.quick.get(base).cloned().unwrap_or_default()
+    /// The apps that belong into a row.
+    pub fn own_items(&self, row_id: &str, base: &str) -> &[Item] {
+        let items = if row_id == QUICK_ROW {
+            self.quick.get(base)
         } else {
-            self.row(row_id)
-                .map(|row| row.items.clone())
-                .unwrap_or_default()
+            self.row(row_id).map(|row| &row.items)
         };
+        items.map_or(&[], Vec::as_slice)
+    }
+
+    /// What the user can choose while a row is selected.
+    pub fn items(&self, row_id: &str, base: &str, query: &str) -> Vec<Item> {
+        self.search(row_id, base, query, self.search_all)
+    }
+
+    /// The apps of a row and those without a place or, with letters, everything that they find.
+    pub fn search(&self, row_id: &str, base: &str, query: &str, everywhere: bool) -> Vec<Item> {
+        let own = self.own_items(row_id, base).iter();
+        let unsorted = self.unsorted.get(base).into_iter().flatten();
         if query.trim().is_empty() {
-            return candidates;
+            // Quick Access is no collection, so nothing is beside it.
+            let unsorted = unsorted.filter(|_| row_id != QUICK_ROW);
+            return own.chain(unsorted).cloned().collect();
         }
-        if row_id == QUICK_ROW
-            && let Some(row) = self.row(base)
-        {
-            candidates.extend(row.items.iter().cloned());
-        }
-        if let Some(items) = self.quick.get(base) {
-            candidates.extend(items.iter().cloned());
-        }
-        if let Some(items) = self.search_only.get(base) {
-            candidates.extend(items.iter().cloned());
-        }
-        if self.search_all {
-            for other in &self.rows {
-                if other.id != base {
-                    candidates.extend(other.items.iter().cloned());
-                }
-            }
-        }
+        let others = self.rows.iter().filter(|row| everywhere && row.id != base);
+        let candidates = own
+            .chain(self.own_items(base, base))
+            .chain(unsorted)
+            .chain(self.quick.get(base).into_iter().flatten())
+            .chain(self.search_only.get(base).into_iter().flatten())
+            .chain(others.flat_map(|row| &row.items));
         let prepared = PreparedQuery::new(query);
-        let mut matches: Vec<(i32, Item)> = Vec::new();
+        let mut matches: Vec<(i32, &Item)> = Vec::new();
         let mut seen = HashSet::new();
         for item in candidates {
-            if !seen.insert(item.key.clone()) {
+            if !seen.insert(&item.key) {
                 continue;
             }
             let mut rank = prepared.rank(&item.name);
@@ -501,7 +492,7 @@ impl SwitcherModel {
             }
         }
         matches.sort_by_key(|(rank, _)| *rank);
-        matches.into_iter().map(|(_, item)| item).collect()
+        matches.into_iter().map(|(_, item)| item.clone()).collect()
     }
 
     pub fn visible_rows(&self, row_id: &str, base: &str) -> Vec<String> {
@@ -531,27 +522,22 @@ impl SwitcherModel {
         ids
     }
 
-    /// The first letters of an app in another collection, and everything that a search for them finds.
-    /// They find nothing here, so the difference to a search in only this collection is easy to see.
-    pub fn search_example(&self, base: &str) -> Option<(String, Vec<Item>)> {
-        let position = self.rows.iter().position(|row| row.id == base)?;
-        let (before, after) = self.rows.split_at(position);
-        after
-            .iter()
-            .skip(1)
-            .chain(before)
-            .flat_map(|row| &row.items)
-            .take(12)
-            .find_map(|item| {
-                let name = item.name.to_lowercase();
-                (3..=name.chars().count().min(6)).find_map(|letters| {
-                    let query: String = name.chars().take(letters).collect();
-                    let found = self.items(base, base, &query);
-                    let elsewhere = found.iter().all(|other| other.collection != base);
-                    let first = found.first()?.key == item.key;
-                    (first && elsewhere).then_some((query, found))
-                })
-            })
+    /// Letters that find an app here and one in another collection. They show best what a wider search is
+    /// good for. Without such apps, they only find one in another collection.
+    pub fn search_example(&self, base: &str) -> Option<String> {
+        let quick = self.quick.get(base).into_iter().flatten();
+        let own: Vec<&Item> = self.row(base)?.items.iter().chain(quick).collect();
+        let others = self.rows.iter().filter(|row| row.id != base);
+        let others = others.flat_map(|row| &row.items);
+        let others: Vec<&Item> = others
+            .filter(|item| own.iter().all(|own| own.key != item.key))
+            .collect();
+        let own: HashSet<String> = own.iter().filter_map(|item| item.letters(2)).collect();
+        let shared = others.iter().filter_map(|item| item.letters(2));
+        shared
+            .into_iter()
+            .find(|letters| own.contains(letters))
+            .or_else(|| others.iter().find_map(|item| item.letters(3)))
     }
 }
 
@@ -1104,6 +1090,7 @@ pub fn build_model_with(
         rows: Vec::new(),
         quick: HashMap::new(),
         search_only: HashMap::new(),
+        unsorted: HashMap::new(),
         quick_mode,
         search_all: preferences.search_all,
     };
@@ -1112,12 +1099,6 @@ pub fn build_model_with(
         .iter()
         .map(|collection| collection.id.as_str())
         .collect();
-    let self_desktop = format!("{DESKTOP_FILE_ID}.desktop");
-    let first_collection_id = preferences
-        .collections
-        .first()
-        .map(|c| c.id.as_str())
-        .unwrap_or("");
 
     let sort_items = |items: &mut Vec<Item>| {
         items.sort_by(|a, b| {
@@ -1140,7 +1121,7 @@ pub fn build_model_with(
             let app = inventory.apps.get(id)?;
             let rule = preferences.apps.get(id).unwrap_or(&default_rule);
             let running = inventory.windows_for_app.contains_key(id);
-            (!rule.blocked && app.id != self_desktop).then_some((app.as_ref(), rule, running))
+            (!rule.blocked).then_some((app.as_ref(), rule, running))
         })
         .collect();
 
@@ -1152,15 +1133,15 @@ pub fn build_model_with(
         };
         let mut quick = Vec::new();
         let mut search = Vec::new();
+        let mut unsorted = Vec::new();
 
         for &(app, rule, running) in &apps {
             let assigned = rule.collections.contains(&collection.id);
-            let has_valid_membership = rule
-                .collections
-                .iter()
-                .any(|id| collection_ids.contains(id.as_str()));
-            let unknown = !rule.quick && !rule.search_only && !has_valid_membership;
-            let keep_unknown = unknown && running && collection.id == first_collection_id;
+            let mut own = rule.collections.iter();
+            let has_place = rule.quick
+                || rule.search_only
+                || own.any(|id| collection_ids.contains(id.as_str()));
+            let per_collection = rule.per_collection.unwrap_or(app.per_collection);
             let collect = |target: &Collection, reason: Reason| {
                 grouped_items(
                     app,
@@ -1173,23 +1154,47 @@ pub fn build_model_with(
                 )
             };
 
+            // An app that belongs to no collection leads to the one with its window, first of all to this one.
+            let free = |reason: Reason| {
+                let all = || std::iter::once(collection).chain(&preferences.collections);
+                let home = |id: &String| {
+                    let window = inventory.windows.get(id)?;
+                    all().find(|other| local_window(window, other, workspace))
+                };
+                let windows = || inventory.windows_for_app.get(&app.id).into_iter().flatten();
+                let nearest =
+                    all().find(|other| windows().filter_map(home).any(|home| home.id == other.id));
+                let mut items = collect(nearest.unwrap_or(collection), reason);
+                for item in &mut items {
+                    let home = home(&item.window).unwrap_or(collection);
+                    item.collection.clone_from(&home.id);
+                }
+                items
+            };
+
+            if !has_place {
+                if running {
+                    let mut items = if per_collection {
+                        collect(collection, Reason::Unsorted)
+                    } else {
+                        free(Reason::Unsorted)
+                    };
+                    for item in &mut items {
+                        if item.collection != collection.id {
+                            item.move_collection.clone_from(&collection.id);
+                        }
+                    }
+                    unsorted.extend(items);
+                }
+                continue;
+            }
             if rule.quick {
                 quick.extend(collect(collection, Reason::Quick));
             }
             if rule.search_only {
-                let mut search_collection = collection;
-                if collect(collection, Reason::Guest).is_empty()
-                    && let Some(remote) = preferences
-                        .collections
-                        .iter()
-                        .find(|other| !collect(other, Reason::Guest).is_empty())
-                {
-                    search_collection = remote;
-                }
-                search.extend(collect(search_collection, Reason::Member));
+                search.extend(free(Reason::Member));
             }
-            let per_collection = rule.per_collection.unwrap_or(app.per_collection);
-            if assigned || keep_unknown {
+            if assigned {
                 row.items.extend(collect(collection, Reason::Member));
             } else if rule.quick && quick_mode == QuickMode::Merged {
                 row.items.extend(collect(collection, Reason::Quick));
@@ -1221,8 +1226,10 @@ pub fn build_model_with(
         sort_items(&mut row.items);
         sort_items(&mut quick);
         sort_items(&mut search);
+        sort_items(&mut unsorted);
         model.quick.insert(collection.id.clone(), quick);
         model.search_only.insert(collection.id.clone(), search);
+        model.unsorted.insert(collection.id.clone(), unsorted);
         model.rows.push(row);
     }
     model
@@ -1278,7 +1285,8 @@ impl Places<'_> {
             .iter()
             .filter_map(|id| self.inventory.windows.get(id))
             .collect();
-        let home = find_collection(self.preferences, &item.collection);
+        let is_unsorted = item.reason == Reason::Unsorted;
+        let mut home = find_collection(self.preferences, &item.collection);
         if let Some(home) = home
             && searched.is_some_and(|base| base != home.id)
         {
@@ -1287,6 +1295,10 @@ impl Places<'_> {
                 detail.push_str(&format!(" On {}.", self.exact(&windows)));
             }
             return note(&format!("Switch to {}", home.name), Mark::Red, detail);
+        }
+        if is_unsorted && searched.is_none() {
+            // It is beside every collection, also if its window is in another one.
+            home = find_collection(self.preferences, row);
         }
         if windows.is_empty() {
             let text = match (item.can_launch, item.reason) {
@@ -1314,18 +1326,17 @@ impl Places<'_> {
                 return note("Running", Mark::None, on);
             }
             let detail = self.with_move(on, item, home);
-            return note(&self.elsewhere(&windows), Mark::Red, detail);
+            // Without a place, no place is wrong.
+            let mark = if is_unsorted { Mark::None } else { Mark::Red };
+            return note(&self.elsewhere(&windows), mark, detail);
         }
         let at_home = |window: &&WindowInfo| {
             window.sticky || self.own(item).any(|home| self.is_in(window, home))
         };
         if item.reason == Reason::Guest && !here.iter().any(at_home) {
             let own: Vec<&str> = self.own(item).map(|home| home.name.as_str()).collect();
-            let text = match names(&own) {
-                Some(own) => format!("From {own}"),
-                None if self.is_search_only(item) => "Only in search".to_string(),
-                None => "Unassigned".to_string(),
-            };
+            let text = names(&own)
+                .map_or_else(|| "Only in search".to_string(), |own| format!("From {own}"));
             let target = find_collection(self.preferences, &item.move_collection);
             return note(&text, Mark::Green, self.with_move(on, item, target));
         }
@@ -1334,11 +1345,6 @@ impl Places<'_> {
 
     fn is_in(&self, window: &WindowInfo, collection: &Collection) -> bool {
         local_window(window, collection, self.workspace)
-    }
-
-    fn is_search_only(&self, item: &Item) -> bool {
-        let rule = self.preferences.apps.get(&item.app);
-        rule.is_some_and(|rule| rule.search_only)
     }
 
     /// The collections that an app belongs to.
@@ -1770,26 +1776,26 @@ pub fn sharing_collections(preferences: &Preferences, workspace: &Workspace) -> 
     sharing
 }
 
-pub fn reset_collection_desktop_assignments(
-    preferences: &mut Preferences,
-    workspace: &Workspace,
-    ordered_outputs: &[String],
-) {
-    if workspace.desktops.is_empty() || preferences.collections.is_empty() {
-        return;
+/// Gives another desktop to the collections that lost theirs, for example because somebody removed it in
+/// the settings of KDE. Returns whether there were any.
+pub fn replace_missing_desktops(preferences: &mut Preferences, workspace: &Workspace) -> bool {
+    let count = workspace.desktops.len();
+    if count == 0 {
+        return false;
     }
-    let collections = preferences.collections.len();
-    let desktops = workspace.desktops.len();
-    for (i, collection) in preferences.collections.iter_mut().enumerate() {
-        collection.desktop = workspace.desktops[i % desktops].id.clone();
-        collection.desktops_by_output.clear();
-        if workspace.independent_outputs && ordered_outputs.len() > 1 {
-            for (m, output) in ordered_outputs.iter().enumerate() {
-                let slot = (m * collections + i) % desktops;
-                collection
-                    .desktops_by_output
-                    .insert(output.clone(), workspace.desktops[slot].id.clone());
-            }
+    let mut changed = false;
+    for index in 0..preferences.collections.len() {
+        let collection = &mut preferences.collections[index];
+        let chosen = &mut collection.desktops_by_output;
+        let before = chosen.len();
+        chosen.retain(|_, desktop| workspace.has_desktop(desktop));
+        changed |= chosen.len() != before;
+        if !workspace.has_desktop(&collection.desktop) {
+            let shared = || workspace.desktops[index % count].id.clone();
+            let next = free_desktop(preferences, workspace).unwrap_or_else(shared);
+            preferences.collections[index].desktop = next;
+            changed = true;
         }
     }
+    changed
 }

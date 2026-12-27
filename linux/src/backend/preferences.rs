@@ -1,6 +1,7 @@
 use super::model::{
-    AppRule, Appearance, Collection, FIT_RANGE, Preferences, QuickMode, USAGE_RANGE,
+    AppRule, Appearance, Collection, DESKTOP_FILE_ID, FIT_RANGE, Preferences, USAGE_RANGE,
 };
+use crate::platform::QuickMode;
 use jiff::Zoned;
 use jiff::civil::Date;
 use serde_json::{Map, Value, json};
@@ -331,6 +332,7 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
     }
 
     let mut ids = std::collections::HashSet::new();
+    let mut without_color = Vec::new();
     if let Some(collections) = object.get("collections").and_then(Value::as_array) {
         for value in collections {
             if result.collections.len() >= 64 {
@@ -344,6 +346,11 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
                 continue;
             }
             let name = text_field(item, "name", 80).trim().to_string();
+            let color = item.get("color").and_then(Value::as_u64);
+            let color = color.and_then(|color| u16::try_from(color).ok());
+            if color.is_none() {
+                without_color.push(result.collections.len());
+            }
             result.collections.push(Collection {
                 id,
                 name: if name.is_empty() {
@@ -351,6 +358,7 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
                 } else {
                     name
                 },
+                color: color.map_or(usize::MAX, usize::from),
                 desktop: text_field(item, "desktop", 255),
                 output: text_field(item, "output", 255),
                 desktops_by_output: strings_map(item.get("outputs"), 64),
@@ -358,6 +366,11 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
                 editor: text_field(item, "editor", 255),
             });
         }
+    }
+
+    // Files of older versions have no colors.
+    for index in without_color {
+        result.collections[index].color = result.unused_color();
     }
 
     if let Some(apps) = object.get("apps").and_then(Value::as_object) {
@@ -397,6 +410,11 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
             result.apps.insert(key.clone(), rule);
         }
     }
+    if is_old {
+        // Older versions never showed themselves in the switcher, whatever the file said.
+        let own = format!("{DESKTOP_FILE_ID}.desktop");
+        result.apps.entry(own).or_default().blocked = true;
+    }
 
     let routes = strings_map(object.get("routes"), 256);
     for (key, value) in routes {
@@ -418,6 +436,7 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
             json!({
                 "id": collection.id,
                 "name": collection.name,
+                "color": collection.color,
                 "desktop": collection.desktop,
                 "output": collection.output,
                 "outputs": map_to_json(&collection.desktops_by_output),

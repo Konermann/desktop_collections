@@ -63,7 +63,7 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.bubble = None;
+        self.tip = None;
         let focus = cx.focus_handle();
         self.dialog = Some(Dialog {
             title: title.into(),

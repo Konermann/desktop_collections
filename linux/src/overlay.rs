@@ -1,7 +1,9 @@
 //! The switcher: a window over the whole display with a panel in the middle. The settings draw a small
 //! one with the same code.
 use crate::icons::icon;
-use crate::layout::{EDGE, LINE, Layout, Space, TileParts, icon_scales, line_height, title_height};
+use crate::layout::{
+    EDGE, LINE, Layout, Space, TileParts, UnsortedBox, icon_scales, line_height, title_height,
+};
 use crate::platform::{
     Connection, Mark, Options, OverlayUpdate, Row, Tile, UiCommand, monotonic_micros,
 };
@@ -185,6 +187,24 @@ impl Overlay {
             .into_any_element()
     }
 
+    /// A click on the title of the box leads to the page where the user sorts these apps.
+    fn live_box(&self, element: Stateful<Div>) -> AnyElement {
+        let (session, bridge) = (self.session, self.bridge.clone());
+        let sort = Rc::new(move || bridge.send(UiCommand::SortApps { session }));
+        let (click, accessible) = (sort.clone(), sort);
+        element
+            .role(Role::Button)
+            .aria_label(UNSORTED)
+            .tooltip(tooltip_view(
+                "Open, but in no collection. Click to sort them.".to_owned(),
+                self.palette,
+            ))
+            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+            .on_click(move |_, _, _| click())
+            .on_a11y_action(AccessibleAction::Click, move |_, _, _| accessible())
+            .into_any_element()
+    }
+
     /// Lets the pointer and screen readers use the title of another row.
     fn live_title(&self, element: Stateful<Div>, row: &Row) -> AnyElement {
         if row.id == self.state.selected_row {
@@ -260,6 +280,7 @@ impl Render for Overlay {
                 &geometry,
                 |element, row, index| self.live_tile(element, row, index, cx),
                 |element, row| self.live_title(element, row),
+                |element| self.live_box(element),
             )
             .absolute()
             .left(place.origin.x)
@@ -338,7 +359,7 @@ pub fn text_width(window: &Window, text: &str, size: f32, weight: FontWeight) ->
     line.width().into()
 }
 
-fn text_run(len: usize, weight: FontWeight, color: Rgba) -> TextRun {
+pub fn text_run(len: usize, weight: FontWeight, color: Rgba) -> TextRun {
     TextRun {
         len,
         font: Font {
@@ -360,6 +381,14 @@ const TILE_CORNER: f32 = 12.0;
 const TILE_INSET: f32 = 3.0;
 /// How visible the rows are that are not selected.
 const DIMMED: f32 = 0.36;
+/// The name of the box with the running apps that have no place, and of the bubble in the settings.
+pub const UNSORTED: &str = "Not sorted yet";
+/// The border of the box is this far above and below its content, so that nothing touches it.
+const BOX_EDGE: f32 = 4.0;
+/// How large its title is compared to the one of the row.
+const BOX_TITLE: f32 = 0.8;
+/// How far letters stand below the upper edge of their line, for a font size of 1.
+const BASELINE: f32 = 0.96;
 /// Space for a message or the title of a window.
 const LAST_LINE: f32 = 22.0;
 
@@ -430,8 +459,9 @@ struct Title {
 impl Picture<'_> {
     /// `measure` tells how wide a text is with a font size and weight.
     pub fn geometry(&self, measure: impl Fn(&str, f32, FontWeight) -> f32) -> Geometry {
-        let apps: Vec<usize> = self.rows.iter().map(|row| row.items.len()).collect();
+        let apps: Vec<usize> = self.rows.iter().map(Row::own).collect();
         let current = self.rows.iter().position(|row| self.is_current(row));
+        let unsorted = current.map_or(0, |row| self.rows[row].unsorted);
         let last_line = if self.last_line().is_some() {
             LAST_LINE
         } else {
@@ -439,7 +469,7 @@ impl Picture<'_> {
         };
         let height = self.state.height - last_line;
         let space = Space::new(self.state.width, height, self.options);
-        let layout = Layout::new(&space, &apps, current, |row, style| {
+        let layout = Layout::new(&space, &apps, unsorted, current, |row, style| {
             let row = &self.rows[row];
             let title = self.title_text(row);
             measure(&title.text, style.title, self.title_weight(row))
@@ -466,12 +496,14 @@ impl Picture<'_> {
         }
     }
 
-    /// Draws everything. `live_tile` and `live_title` add what the pointer can do with a part.
+    /// Draws everything. The others add what the pointer can do with a tile, the title of a row and the
+    /// title of the box.
     pub fn panel(
         &self,
         geometry: &Geometry,
         live_tile: impl Fn(Stateful<Div>, &Row, usize) -> AnyElement,
         live_title: impl Fn(Stateful<Div>, &Row) -> AnyElement,
+        live_box: impl Fn(Stateful<Div>) -> AnyElement,
     ) -> Stateful<Div> {
         let p = if self.bare {
             self.palette
@@ -485,8 +517,13 @@ impl Picture<'_> {
             .filter(|&row| selected < self.rows[row].items.len())
             .map_or(0.0, |row| layout.scroll(row, selected));
         let mut parts: Vec<AnyElement> = Vec::new();
+        if let Some(unsorted) = &layout.unsorted {
+            let title = self.box_title(unsorted, layout.current.title, hidden, p);
+            parts.push(self.unsorted_box(unsorted, hidden, p));
+            parts.push(live_box(title.id("switcher-unsorted")));
+        }
         for (number, row) in self.rows.iter().enumerate() {
-            if row.items.is_empty() {
+            if row.own() == 0 {
                 parts.push(self.empty(number, row, geometry, hidden, p));
             }
             for index in 0..row.items.len() {
@@ -502,12 +539,21 @@ impl Picture<'_> {
         }
         for (number, row) in self.rows.iter().enumerate() {
             let size = layout.style(number).title;
+            // The title is in the middle of the panel, unless something is beside its apps. Text needs a
+            // bit more space if it is drawn small.
+            let is_beside = layout.unsorted.is_some_and(|unsorted| unsorted.is_beside);
+            let (left, width) = if is_beside && self.is_current(row) {
+                let icons = layout.icons(number);
+                (icons.left - 4.0, icons.width + 8.0)
+            } else {
+                (CORNER, geometry.width - 2.0 * CORNER)
+            };
             let title = self
                 .title(row, size, p)
                 .id(("switcher-title", number))
                 .absolute()
-                .left(self.length(CORNER))
-                .right(self.length(CORNER))
+                .left(self.length(left))
+                .w(self.length(width))
                 .top(self.length(layout.title_top(number) - hidden))
                 .h(self.length(title_height(size)));
             parts.push(live_title(title, row));
@@ -620,6 +666,41 @@ impl Picture<'_> {
             .child(text)
     }
 
+    /// The box around the apps without a place.
+    fn unsorted_box(&self, place: &UnsortedBox, hidden: f32, p: Palette) -> AnyElement {
+        div()
+            .absolute()
+            .left(self.length(place.left))
+            .top(self.length(place.top - BOX_EDGE - hidden))
+            .w(self.length(place.width))
+            .h(self.length(place.height + 2.0 * BOX_EDGE))
+            .rounded(self.length(CORNER))
+            .border_1()
+            .border_color(p.ink(0.1))
+            .bg(p.ink(0.05))
+            .into_any_element()
+    }
+
+    /// Its title, on the same line as the one of the row.
+    fn box_title(&self, place: &UnsortedBox, title: f32, hidden: f32, p: Palette) -> Div {
+        let size = title * BOX_TITLE;
+        let parts = [(UNSORTED, p.secondary), (" ›", p.tertiary)];
+        let runs = parts.map(|(text, color)| text_run(text.len(), MEDIUM, color));
+        let text = StyledText::new(parts.map(|(text, _)| text).concat()).with_runs(runs.to_vec());
+        let lower = (title - size) * BASELINE;
+        div()
+            .absolute()
+            .left(self.length(place.left))
+            .top(self.length(place.top + lower - hidden))
+            .w(self.length(place.width))
+            .h(self.length(title_height(title) - lower))
+            .truncate()
+            .text_center()
+            .text_size(self.length(size))
+            .line_height(self.length(LINE * size))
+            .child(text)
+    }
+
     /// The words in a row without apps.
     fn empty(
         &self,
@@ -632,11 +713,12 @@ impl Picture<'_> {
         let layout = &geometry.layout;
         let height = layout.style(number).tile.1;
         let current = self.is_current(row);
+        let space = layout.icons(number);
         div()
             .absolute()
-            .left_0()
-            .right_0()
-            .top(self.length(layout.icons_top(number) - hidden))
+            .left(self.length(space.left))
+            .w(self.length(space.width))
+            .top(self.length(space.top - hidden))
             .h(self.length(height))
             .line_height(self.length(height))
             .text_center()
@@ -877,6 +959,7 @@ mod tests {
             desktops: "D1 D4".to_owned(),
             quick: number == 0,
             items,
+            unsorted: 0,
         };
         vec![
             row(
@@ -1014,7 +1097,7 @@ mod tests {
             start.map(|start| text.split_at(start))
         }
         assert_eq!(lines("M1 D2"), None);
-        assert_eq!(lines("Unassigned"), None);
+        assert_eq!(lines("In Travels"), None);
         assert_eq!(lines("Switch to Study"), Some(("Switch to ", "Study")));
         assert_eq!(
             lines("In Study, International Projects"),

@@ -14,14 +14,18 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Changed
 
 - The app looks like the one for the Mac, with the same switcher and the same settings.
-- New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
-- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it. It reacts at once.
+- The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Ctrl to keep it in both. Bubbles overlap where they share apps. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
+- Open apps that are in no collection no longer land in the first one. The switcher shows them in a box of their own, *Not sorted yet*, until you sort them. Click its title to do that.
+- The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps.
+- A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
 - The switcher knows which windows are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
 - Icons are as large as on the Mac. Sizes that you changed stay.
+- If you start for the first time, the file manager is in Quick Access. The calculator, the calendar, notes and System Settings are only in search.
+- New displays and removed desktops need no button anymore. A collection whose desktop is gone takes another one.
 - **Reset Settings** also sets the shortcuts back.
-- You choose the browser and the editor for links together with the apps of a collection.
+- Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - A link belongs to the collection that you see, even if you got there without this app.
 - Links that open together stay together in one browser.
@@ -31,7 +35,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 - The app works on older versions of Plasma 6, for example on 6.3 in Debian 13. There it used to start without ever opening the switcher.
 - A removed collection takes along its own desktop and no other one. All others keep theirs.
-- *Match Desktops to Collections* never removes a desktop that a collection uses on one of the displays.
+- *Match Desktops* never removes a desktop that a collection uses on one of the displays, and only appears if there is something to do.
 - If Chrome or Chromium has a window only in other collections, a link opens in one new window here, without an empty one next to it.
 - A search that starts in Quick Access also finds the apps of the collection.
 - If you moved the active window away with Ctrl+M, Escape stays on the desktop that you see.
