@@ -68,6 +68,12 @@ A letter or two narrows it down. Red results say which collection they take you 
 
 <p align="center"><img src="docs/images/search.jpg" width="520" alt="Typing fi shows Finder here, Firefox in Study and Safari in Personal."></p>
 
+### Sort your apps by dragging them
+
+Every collection is a bubble. Drag an app into another one to move it, or hold <kbd>Command</kbd> (<kbd>Ctrl</kbd> on Linux) to keep it in both. Where bubbles overlap, they share an app. The small switcher at the top shows right away what you get. Open apps that you have not sorted yet wait in a box of their own.
+
+<img src="docs/images/settings-collections.jpg" alt="The settings: a small switcher, and below it bubbles for Work, Study, Personal, Quick Access and Only in search. Zoom is where Work and Study overlap.">
+
 ## Same keys on Mac and Linux
 
 It is the same switcher on both systems. The keys have other names, but the same place on the keyboard, so you learn them once.
