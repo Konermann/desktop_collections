@@ -1,4 +1,6 @@
-use super::model::{AppRule, Appearance, Collection, Preferences, QuickMode};
+use super::model::{
+    AppRule, Appearance, Collection, FIT_RANGE, Preferences, QuickMode, USAGE_RANGE,
+};
 use jiff::Zoned;
 use jiff::civil::Date;
 use serde_json::{Map, Value, json};
@@ -14,11 +16,16 @@ use uuid::Uuid;
 
 pub const FILE_LIMIT: usize = 1024 * 1024;
 const MAX_USAGE: usize = 256;
+/// Since version 2, the settings contain only real decisions about windows in every collection and
+/// about desktops that come and go with the collections. Sizes are relative since then.
+const SETTINGS_VERSION: i32 = 2;
 
 #[derive(Clone, Debug, Default)]
 pub struct ReadJson {
     pub object: Map<String, Value>,
     pub error: String,
+    /// There is no such file yet.
+    pub missing: bool,
 }
 
 fn take_chars(value: &str, max_chars: usize) -> String {
@@ -37,9 +44,24 @@ fn bool_field(object: &Map<String, Value>, name: &str, default: bool) -> bool {
     object.get(name).and_then(Value::as_bool).unwrap_or(default)
 }
 
-fn f64_field(object: &Map<String, Value>, name: &str, default: f64) -> f64 {
-    object.get(name).and_then(Value::as_f64).unwrap_or(default)
+/// The smallest and the largest size of icons, compared to usual ones.
+fn range(
+    object: &Map<String, Value>,
+    [low, high]: [&str; 2],
+    default: [f64; 2],
+    limits: [f64; 2],
+) -> [f64; 2] {
+    let number = |name: &str| object.get(name).and_then(Value::as_f64);
+    let step = |value: f64| (value * 20.0).round() / 20.0;
+    [
+        number(low).map_or(default[0], |value| step(value).clamp(limits[0], 1.0)),
+        number(high).map_or(default[1], |value| step(value).clamp(1.0, limits[1])),
+    ]
 }
+
+/// Smallest and largest size that the user can choose.
+pub const USAGE_LIMITS: [f64; 2] = [0.1, 3.0];
+pub const FIT_LIMITS: [f64; 2] = [0.5, 3.0];
 
 fn i32_field(object: &Map<String, Value>, name: &str, default: i32) -> i32 {
     object
@@ -215,49 +237,44 @@ pub fn default_shortcuts() -> HashMap<String, String> {
 pub fn read_json(path: &Path) -> ReadJson {
     // A link whose folder is missing is a problem. No file at all is just the first start.
     if !path.exists() && !path.is_symlink() {
-        return ReadJson::default();
+        return ReadJson {
+            missing: true,
+            ..ReadJson::default()
+        };
     }
     let file_name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
+    let failed = |error: String| ReadJson {
+        error,
+        ..ReadJson::default()
+    };
     let Ok(meta) = fs::metadata(path) else {
-        return ReadJson {
-            object: Map::new(),
-            error: format!("Could not read {file_name}."),
-        };
+        return failed(format!("Could not read {file_name}."));
     };
     if meta.len() as usize > FILE_LIMIT {
-        return ReadJson {
-            object: Map::new(),
-            error: format!("Could not read {file_name}."),
-        };
+        return failed(format!("Could not read {file_name}."));
     }
     let Ok(bytes) = fs::read(path) else {
-        return ReadJson {
-            object: Map::new(),
-            error: format!("Could not read {file_name}."),
-        };
+        return failed(format!("Could not read {file_name}."));
     };
     if bytes.len() > FILE_LIMIT {
-        return ReadJson {
-            object: Map::new(),
-            error: format!("Could not read {file_name}."),
-        };
+        return failed(format!("Could not read {file_name}."));
     }
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(Value::Object(object)) => ReadJson {
             object,
-            error: String::new(),
+            ..ReadJson::default()
         },
-        _ => ReadJson {
-            object: Map::new(),
-            error: format!("{file_name} is invalid. The existing file is preserved."),
-        },
+        _ => failed(format!(
+            "{file_name} is invalid. The existing file is preserved."
+        )),
     }
 }
 
 pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
+    let is_old = i32_field(object, "version", 1) < SETTINGS_VERSION;
     let mut result = Preferences {
         shortcuts: default_shortcuts(),
         ..Preferences::default()
@@ -293,12 +310,25 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
     result.shortcuts_enabled = bool_field(object, "shortcutsEnabled", false);
     result.browser_fallback = bool_field(object, "browserFallback", true);
     result.sanitize = bool_field(object, "sanitize", true);
-    result.auto_manage_desktops = bool_field(object, "autoManageDesktops", true);
+    result.auto_manage_desktops = object.get("autoManageDesktops").and_then(Value::as_bool);
     result.keep_running_in_background = bool_field(object, "keepRunningInBackground", true);
-    result.usage_min = f64_field(object, "usageMin", 0.8).clamp(0.55, 1.0);
-    result.usage_max = f64_field(object, "usageMax", 1.25).clamp(1.0, 1.5);
-    result.icon_min = i32_field(object, "iconMin", 32).clamp(20, 64);
-    result.icon_max = i32_field(object, "iconMax", 56).clamp(result.icon_min, 80);
+    let usage = ["usageMin", "usageMax"];
+    result.usage_range = range(object, usage, USAGE_RANGE, USAGE_LIMITS);
+    result.fit_range = range(object, ["fitMin", "fitMax"], FIT_RANGE, FIT_LIMITS);
+    if is_old {
+        // The sizes that nobody changed become the new usual ones.
+        if range(object, usage, [0.8, 1.25], USAGE_LIMITS) == [0.8, 1.25] {
+            result.usage_range = USAGE_RANGE;
+        }
+        let points = [("iconMin", 32), ("iconMax", 56)];
+        let points = points.map(|(name, default)| i32_field(object, name, default));
+        if points != [32, 56] {
+            let [low, high] = points.map(|points| f64::from(points) / 64.0);
+            let sizes = json!({ "low": low, "high": high });
+            let sizes = sizes.as_object().cloned().unwrap_or_default();
+            result.fit_range = range(&sizes, ["low", "high"], FIT_RANGE, FIT_LIMITS);
+        }
+    }
 
     let mut ids = std::collections::HashSet::new();
     if let Some(collections) = object.get("collections").and_then(Value::as_array) {
@@ -349,8 +379,11 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
                 quick: bool_field(item, "quick", false),
                 search_only: bool_field(item, "searchOnly", false),
                 blocked: bool_field(item, "blocked", false),
-                per_collection: bool_field(item, "perCollection", false),
-                all_desktops: bool_field(item, "allDesktops", false),
+                // Old files contain `false` for every app, also if nobody chose that.
+                per_collection: item
+                    .get("perCollection")
+                    .and_then(Value::as_bool)
+                    .filter(|&on| on || !is_old),
             };
             if let Some(cols) = item.get("collections").and_then(Value::as_array) {
                 for id in cols {
@@ -402,24 +435,23 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
             .iter()
             .map(|id| Value::String(id.clone()))
             .collect();
-        apps.insert(
-            key.clone(),
-            json!({
-                "collections": ids,
-                "name": rule.name,
-                "match": rule.r#match,
-                "newWindowAction": rule.new_window_action,
-                "quick": rule.quick,
-                "searchOnly": rule.search_only,
-                "blocked": rule.blocked,
-                "perCollection": rule.per_collection,
-                "allDesktops": rule.all_desktops,
-            }),
-        );
+        let mut saved = json!({
+            "collections": ids,
+            "name": rule.name,
+            "match": rule.r#match,
+            "newWindowAction": rule.new_window_action,
+            "quick": rule.quick,
+            "searchOnly": rule.search_only,
+            "blocked": rule.blocked,
+        });
+        if let Some(on) = rule.per_collection {
+            saved["perCollection"] = Value::Bool(on);
+        }
+        apps.insert(key.clone(), saved);
     }
 
-    let value = json!({
-        "version": 1,
+    let mut value = json!({
+        "version": SETTINGS_VERSION,
         "collections": collections,
         "active": settings.active,
         "apps": apps,
@@ -437,15 +469,17 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
         "browserFamily": settings.browser_family,
         "browserFallback": settings.browser_fallback,
         "sanitize": settings.sanitize,
-        "autoManageDesktops": settings.auto_manage_desktops,
         "keepRunningInBackground": settings.keep_running_in_background,
-        "usageMin": settings.usage_min,
-        "usageMax": settings.usage_max,
-        "iconMin": settings.icon_min,
-        "iconMax": settings.icon_max,
+        "usageMin": settings.usage_range[0],
+        "usageMax": settings.usage_range[1],
+        "fitMin": settings.fit_range[0],
+        "fitMax": settings.fit_range[1],
         "shortcuts": map_to_json(&settings.shortcuts),
         "routes": map_to_json(&settings.routes),
     });
+    if let Some(on) = settings.auto_manage_desktops {
+        value["autoManageDesktops"] = Value::Bool(on);
+    }
     value.as_object().cloned().unwrap_or_default()
 }
 
@@ -484,18 +518,35 @@ pub fn write_json_atomic(path: &Path, object: &Map<String, Value>) -> Result<(),
     write_private(&target, &bytes).map_err(|_| failed())
 }
 
+fn remove_file(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            Err(format!("Could not delete {name}."))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A file and its new content, or nothing if the file has to go.
+type Request = (PathBuf, Option<Map<String, Value>>);
+
 /// Saves files on a thread of its own, in the order of the requests.
 pub struct LocalFiles {
-    sender: Option<Sender<(PathBuf, Map<String, Value>)>>,
+    sender: Option<Sender<Request>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl LocalFiles {
     pub fn new(on_error: async_channel::Sender<String>) -> Self {
-        let (sender, requests) = mpsc::channel::<(PathBuf, Map<String, Value>)>();
+        let (sender, requests) = mpsc::channel::<Request>();
         let worker = thread::spawn(move || {
             while let Ok((path, object)) = requests.recv() {
-                if let Err(message) = write_json_atomic(&path, &object) {
+                let result = match &object {
+                    Some(object) => write_json_atomic(&path, object),
+                    None => remove_file(&path),
+                };
+                if let Err(message) = result {
                     let _ = on_error.try_send(message);
                 }
             }
@@ -507,6 +558,14 @@ impl LocalFiles {
     }
 
     pub fn save(&self, path: PathBuf, object: Map<String, Value>) {
+        self.request(path, Some(object));
+    }
+
+    pub fn remove(&self, path: PathBuf) {
+        self.request(path, None);
+    }
+
+    fn request(&self, path: PathBuf, object: Option<Map<String, Value>>) {
         if let Some(sender) = &self.sender {
             let _ = sender.send((path, object));
         }
@@ -654,8 +713,9 @@ impl Usage {
         hex
     }
 
-    pub fn count(&self, app: &str) -> i32 {
-        self.counts.get(&self.key(app)).copied().unwrap_or(0)
+    pub fn count(&self, app: &str) -> u32 {
+        let count = self.counts.get(&self.key(app)).copied();
+        count.unwrap_or(0).unsigned_abs()
     }
 
     pub fn last_used(&self, app: &str) -> i64 {
@@ -672,10 +732,6 @@ impl Usage {
 
     pub fn tracked(&self) -> usize {
         self.counts.len()
-    }
-
-    pub fn maximum(&self) -> i32 {
-        self.counts.values().copied().max().unwrap_or(0)
     }
 
     pub fn activity(&self, date: Date) -> i32 {
@@ -733,9 +789,9 @@ impl Usage {
     }
 
     pub fn remove(&mut self, app: &str) {
-        let k = self.key(app);
-        self.counts.remove(&k);
-        self.timestamps.remove(&k);
+        let key = self.key(app);
+        self.counts.remove(&key);
+        self.timestamps.remove(&key);
     }
 }
 

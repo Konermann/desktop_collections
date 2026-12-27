@@ -1,44 +1,36 @@
-//! The page Shortcuts: each one as key caps. A click on them records new keys.
+//! The page Shortcuts: each one as the keys of a keyboard. A click on them records new keys.
 use super::icons::Symbol;
 use super::text_field::{TextField, TextFieldOptions};
 use super::widgets::{
-    Help, button, clear, column, command, control, group, icon_button, label, row, secondary,
-    setting, switch,
+    Help, INSET, Kind, button, column, command, control, group, row, section, section_with,
+    setting, switch, symbol_button,
 };
 use super::{FieldTarget, Settings};
 use crate::platform::{Shortcut, ShortcutResult, UiCommand};
 use crate::style::{MEDIUM, Palette};
 use gpui::{
-    AnyElement, Context, Div, Entity, KeyDownEvent, Keystroke, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, Context, Div, Entity, KeyDownEvent, Keystroke, Modifiers, SharedString, Stateful,
+    Window, div, prelude::*, px,
 };
 
+/// Height of a line with keys.
+const LINE: f32 = 50.0;
+
 /// The keys while the switcher is open. They cannot be changed.
-const FIXED: [(&str, &[&str]); 9] = [
-    ("Select an app", &["Tab", "←", "→"]),
-    ("Look into another collection", &["↑", "↓"]),
-    ("Jump to Quick Access", &["Alt"]),
-    ("Search", &["Any Letter"]),
-    ("Open the app", &["Return"]),
-    ("Select app 1 to 10", &["1", "…", "0"]),
-    ("Move the window to its desktop", &["Ctrl", "M"]),
-    ("Show the window on all desktops", &["Ctrl", "P"]),
-    ("Close", &["Esc"]),
+const FIXED: [(&str, &[&[&str]], &str); 9] = [
+    ("Select an app", &[&["Tab"], &["←"], &["→"]], ""),
+    ("Look into another collection", &[&["↑"], &["↓"]], ""),
+    ("Jump to Quick Access", &[&["Alt"]], ""),
+    ("Search", &[&["Any letter"]], ""),
+    ("Open the app", &[&["Return"]], ""),
+    ("Select app 1 to 10", &[&["1"], &["0"]], "to"),
+    ("Move the window to its desktop", &[&["Ctrl", "M"]], ""),
+    ("Show the window on all desktops", &[&["Ctrl", "P"]], ""),
+    ("Close", &[&["Esc"]], ""),
 ];
 
-/// The names here are shorter than the ones that KDE shows in its own settings.
-fn name(entry: &Shortcut) -> String {
-    match entry.id.as_str() {
-        "switcher" => "Open the switcher".to_owned(),
-        "next" => "Next collection".to_owned(),
-        "previous" => "Previous collection".to_owned(),
-        "restore" => "Show the desktops of this collection again".to_owned(),
-        "settings" => "Open the settings".to_owned(),
-        id => match id.strip_prefix("collection-") {
-            Some(number) => format!("Collection {number}"),
-            None => entry.label.clone(),
-        },
-    }
+fn is_direct(entry: &Shortcut) -> bool {
+    entry.id.starts_with("collection-")
 }
 
 /// Splits a shortcut such as Meta+Ctrl+Up into its keys.
@@ -61,29 +53,49 @@ fn caps(shortcut: &str) -> Vec<String> {
         .collect()
 }
 
+/// A key as on a keyboard. Its lower edge is a bit darker.
 fn cap(name: impl Into<SharedString>, p: Palette) -> Div {
-    div()
-        .min_w(px(30.0))
+    let face = div()
+        .min_w(px(34.0))
         .h(px(27.0))
         .px(px(8.0))
         .flex()
         .items_center()
         .justify_center()
-        .flex_shrink_0()
-        .rounded(px(6.0))
+        .rounded(px(7.0))
         .border_1()
-        .border_b_3()
-        .border_color(p.track.alpha(0.75))
-        .bg(p.control)
-        .text_size(px(12.0))
+        .border_color(p.ink(0.18))
+        .bg(p.window)
+        .text_color(p.label)
         .font_weight(MEDIUM)
-        .child(name.into())
+        .child(name.into());
+    div()
+        .flex_shrink_0()
+        .pb(px(2.5))
+        .rounded(px(7.0))
+        .bg(p.ink(0.22))
+        .child(face)
 }
 
-fn keys(names: impl IntoIterator<Item = String>, p: Palette) -> Div {
-    row()
-        .gap(px(4.0))
-        .children(names.into_iter().map(|name| cap(name, p)))
+fn keys<T: Into<SharedString>>(names: impl IntoIterator<Item = T>, p: Palette) -> Div {
+    let caps = names.into_iter().map(|name| cap(name, p));
+    row().gap(px(5.0)).children(caps)
+}
+
+/// Several keys next to each other, with a word between them if they are a range.
+fn alternatives<T: Into<SharedString>>(
+    shortcuts: impl IntoIterator<Item = Vec<T>>,
+    word: &'static str,
+    p: Palette,
+) -> Div {
+    let mut list = row().gap(px(12.0));
+    for (index, names) in shortcuts.into_iter().enumerate() {
+        if index > 0 && !word.is_empty() {
+            list = list.child(div().text_color(p.secondary).child(word));
+        }
+        list = list.child(keys(names, p));
+    }
+    list
 }
 
 impl Settings {
@@ -114,26 +126,34 @@ impl Settings {
             return;
         }
         let key = &event.keystroke;
-        if key.key == "escape" && key.modifiers == gpui::Modifiers::default() {
-            self.recording.clear();
-            self.shortcut_feedback = None;
-        } else if let Some(binding) = portable_key(key) {
+        let alone = key.modifiers == Modifiers::default();
+        let recorded = match key.key.as_str() {
+            "escape" if alone => {
+                self.stop_editing_shortcuts();
+                None
+            }
+            "backspace" | "delete" if alone => Some(String::new()),
+            _ => portable_key(key).or_else(|| {
+                self.shortcut_feedback = Some(ShortcutResult {
+                    id: self.recording.clone(),
+                    error: "Press a key together with Meta, Ctrl, Alt or Shift.".to_owned(),
+                    ..ShortcutResult::default()
+                });
+                None
+            }),
+        };
+        if let Some(keys) = recorded {
             let id = std::mem::take(&mut self.recording);
             self.shortcut_feedback = None;
-            self.send(UiCommand::ChangeShortcut {
-                id,
-                key: binding,
-                force: false,
-            });
-        } else {
-            self.shortcut_feedback = Some(ShortcutResult {
-                id: self.recording.clone(),
-                error: "Press a key together with Meta, Ctrl, Alt or Shift. Esc cancels.".into(),
-                ..ShortcutResult::default()
-            });
+            self.change_shortcut(id, keys, false);
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// Without keys the shortcut is off. `force` takes them away from another app.
+    fn change_shortcut(&self, id: String, key: String, force: bool) {
+        self.send(UiCommand::ChangeShortcut { id, key, force });
     }
 
     fn stop_editing_shortcuts(&mut self) {
@@ -160,76 +180,72 @@ impl Settings {
         )
     }
 
-    pub fn shortcuts_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn shortcuts_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let enabled = self.data.options.shortcuts_enabled;
         let shortcuts = self.data.shortcuts.clone();
         let find = |id: &str| shortcuts.iter().find(|entry| entry.id == id);
-        let mut rows = Vec::new();
+        let mut rows = vec![
+            switch(
+                "shortcuts-enabled",
+                "Use shortcuts and the app switcher",
+                enabled,
+                self.data.ready,
+                "While this is off, KDE has its keys back.",
+                self,
+                cx,
+                move |me, _, _| me.send(UiCommand::EnableShortcuts { on: !enabled }),
+            )
+            .into_any_element(),
+        ];
         for id in ["switcher", "next", "previous"] {
-            if let Some(entry) = find(id) {
-                rows.push(self.shortcut(entry, window, cx));
+            rows.extend(find(id).map(|entry| self.shortcut(entry, window, cx)));
+        }
+        let direct: Vec<_> = shortcuts.iter().filter(|entry| is_direct(entry)).collect();
+        // One line is enough as long as all of them are as usual.
+        let usual = direct.iter().all(|entry| {
+            let feedback = self.shortcut_feedback.as_ref();
+            entry.key == entry.default
+                && entry.conflict.is_empty()
+                && (entry.assigned || !enabled)
+                && feedback.is_none_or(|refused| refused.id != entry.id)
+        });
+        if usual && !self.each_direct_shortcut {
+            if let (Some(first), Some(last)) = (direct.first(), direct.last()) {
+                rows.push(self.direct_shortcuts(first, last, cx));
             }
-        }
-        if let Some(first) = find("collection-1") {
-            rows.push(self.direct_shortcuts(first, cx));
-        }
-        if self.show_direct {
-            let direct = shortcuts.iter();
-            for entry in direct.filter(|entry| entry.id.starts_with("collection-")) {
+        } else {
+            for entry in direct {
                 rows.push(self.shortcut(entry, window, cx));
             }
         }
         for id in ["restore", "settings"] {
-            if let Some(entry) = find(id) {
-                rows.push(self.shortcut(entry, window, cx));
-            }
+            rows.extend(find(id).map(|entry| self.shortcut(entry, window, cx)));
         }
-        let power = switch(
-            "shortcuts-enabled",
-            "Enable shortcuts",
-            enabled,
-            self.data.ready,
-            "Takes the keys of this page from KDE, or gives them back.",
+        let all = command(
+            "shortcuts-open-kcm",
+            "Open KDE Shortcuts",
+            true,
+            "Shows which keys KDE and other apps use.",
+            UiCommand::OpenKcm {
+                panel: "kcm_keys".to_owned(),
+            },
             self,
             cx,
-            move |me| me.send(UiCommand::EnableShortcuts { on: !enabled }),
         );
-        let fixed = FIXED.into_iter().map(|(name, names)| {
-            let names = names.iter().map(ToString::to_string);
-            setting(name, keys(names, p)).into_any_element()
+        let fixed = FIXED.into_iter().map(|(name, shortcuts, word)| {
+            let shortcuts = shortcuts.iter().map(|names| names.to_vec());
+            setting(name, alternatives(shortcuts, word, p))
+                .min_h(px(LINE))
+                .into_any_element()
         });
+        let about = "Click a shortcut to change it.";
         column()
-            .gap(px(24.0))
-            .child(group([power], p))
+            .child(section_with("Everywhere", about, all, p).child(group(rows, p)))
             .child(
-                column()
-                    .gap(px(8.0))
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(label("Click the keys to change them", p))
-                            .child(command(
-                                "shortcuts-open-kcm",
-                                "Open KDE Shortcuts",
-                                true,
-                                "Shows which keys KDE uses.",
-                                UiCommand::OpenKcm {
-                                    panel: "kcm_keys".to_string(),
-                                },
-                                self,
-                                cx,
-                            )),
-                    )
-                    .child(group(rows, p)),
-            )
-            .child(
-                column()
-                    .gap(px(8.0))
-                    .child(label("In the switcher", p))
+                section("In the switcher", "These keys are always the same.", p)
                     .child(group(fixed, p)),
             )
-            .into_any_element()
     }
 
     /// Why a shortcut does not work, and what to do.
@@ -251,27 +267,23 @@ impl Settings {
             return None;
         };
         let take = key.filter(|key| !key.is_empty()).map(|key| {
-            let force = UiCommand::ChangeShortcut {
-                id: entry.id.clone(),
-                key: key.to_owned(),
-                force: true,
-            };
+            let (id, taken) = (entry.id.clone(), key.to_owned());
             let help = match owner {
-                _ if !enabled => "KDE keeps the keys until you enable the shortcuts.".to_owned(),
+                _ if !enabled => "KDE keeps the keys until you turn on the shortcuts.".to_owned(),
                 "" => format!("Uses {key} here and not for the other action."),
                 owner => format!("Takes {key} away from {owner}."),
             };
             button(
                 SharedString::from(format!("reassign-{}", entry.id)),
                 if enabled { "Reassign" } else { "Save Anyway" },
-                false,
+                Kind::Usual,
                 true,
                 help,
                 self,
                 cx,
                 move |me, _, _| {
                     me.stop_editing_shortcuts();
-                    me.send(force.clone());
+                    me.change_shortcut(id.clone(), taken.clone(), true);
                 },
             )
         });
@@ -281,28 +293,29 @@ impl Settings {
             button(
                 "shortcut-dismiss",
                 "Cancel",
-                false,
+                Kind::Usual,
                 true,
                 "Keeps the old keys.",
                 self,
                 cx,
                 |me, _, _| {
                     me.stop_editing_shortcuts();
-                    me.notice.clear();
+                    me.message = None;
                 },
             )
         });
         Some(
             row()
-                .flex_wrap()
-                .px(px(10.0))
-                .pb(px(8.0))
+                .gap(px(8.0))
+                .px(px(INSET))
+                .pb(px(12.0))
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(220.0))
-                        .text_color(p.red)
+                        .min_w_0()
+                        .text_color(p.red_text)
                         .text_size(px(12.0))
+                        .line_height(px(15.0))
                         .child(problem.to_owned()),
                 )
                 .children(take)
@@ -310,38 +323,29 @@ impl Settings {
         )
     }
 
-    /// One line for the ten shortcuts that go to a certain collection.
-    fn direct_shortcuts(&self, first: &Shortcut, cx: &Context<Self>) -> AnyElement {
+    /// One line for the ten shortcuts that go to a certain collection. A click shows all of them.
+    fn direct_shortcuts(
+        &self,
+        first: &Shortcut,
+        last: &Shortcut,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let p = self.palette;
-        let open = self.show_direct;
-        let names = caps(&first.key);
-        control(
-            "show-direct",
+        let shortcuts = [&first.key, &last.key].map(|key| caps(key));
+        let show = control(
+            "each-direct-shortcut",
             "Collection 1 to 10",
             true,
-            Help::None,
+            "Shows a line for each of them.",
             p,
             cx,
-            |me, _, _, _| me.show_direct = !me.show_direct,
+            |me, _, _, _| me.each_direct_shortcut = true,
         )
-        .aria_expanded(open)
-        .w_full()
-        .min_h(px(40.0))
-        .px(px(9.0))
-        .py(px(5.0))
-        .gap(px(14.0))
-        .justify_between()
         .rounded(px(7.0))
-        .hover(move |style| style.bg(p.accent.alpha(0.10)))
-        .child("Collection 1 to 10")
-        .child(if open {
-            secondary("Show Less", p)
-        } else if names.is_empty() {
-            secondary("Not set", p)
-        } else {
-            keys(names, p).child(secondary("to 0", p).pl(px(3.0)))
-        })
-        .into_any_element()
+        .child(alternatives(shortcuts, "to", p));
+        setting("Collection 1 to 10", show)
+            .min_h(px(LINE))
+            .into_any_element()
     }
 
     fn shortcut(
@@ -352,56 +356,45 @@ impl Settings {
     ) -> AnyElement {
         let p = self.palette;
         let id = entry.id.clone();
-        let name = name(entry);
+        let name = entry.label.clone();
         let recording = self.recording == id;
         let editor = (self.manual_shortcut == id).then(|| self.shortcut_editor(entry, window, cx));
-        let area = SharedString::from(format!("shortcut-{id}"));
-        let change = |id: String, key: String| {
-            move |me: &mut Self| {
-                me.stop_editing_shortcuts();
-                me.send(UiCommand::ChangeShortcut {
-                    id: id.clone(),
-                    key: key.clone(),
-                    force: false,
-                });
-            }
+        let change = |action: &str, title: String, drawing: Symbol, key: &str| {
+            let (id, key) = (id.clone(), key.to_owned());
+            symbol_button(
+                SharedString::from(format!("{action}-{id}")),
+                title,
+                drawing,
+                p,
+                cx,
+                move |me, _, _, _| {
+                    me.stop_editing_shortcuts();
+                    me.message = None;
+                    me.change_shortcut(id.clone(), key.clone(), false);
+                },
+            )
         };
         let reset = (entry.key != entry.default && !recording).then(|| {
-            let default = if entry.default.is_empty() {
-                "Reset".to_owned()
-            } else {
-                format!("Reset to {}", entry.default)
+            let title = match entry.default.as_str() {
+                "" => "Reset".to_owned(),
+                keys => format!("Reset to {keys}"),
             };
-            let act = change(id.clone(), entry.default.clone());
-            icon_button(
-                SharedString::from(format!("reset-{id}")),
-                default,
-                Symbol::Reset,
-                p,
-                cx,
-                move |me, _, _, _| act(me),
-            )
+            change("reset", title, Symbol::Reset, &entry.default)
         });
         let remove = (!entry.key.is_empty() && !recording).then(|| {
-            let act = change(id.clone(), String::new());
-            icon_button(
-                SharedString::from(format!("clear-{id}")),
-                format!("Remove {}", entry.key),
-                Symbol::Close,
-                p,
-                cx,
-                move |me, _, _, _| act(me),
+            change(
+                "clear",
+                "Remove the shortcut".to_owned(),
+                Symbol::Remove,
+                "",
             )
-            .opacity(0.0)
-            .group_hover(area.clone(), |style| style.opacity(1.0))
-            .focus_visible(move |style| style.opacity(1.0).border_color(p.blue))
         });
         let typed = recording.then(|| {
             let entry = entry.clone();
             button(
                 SharedString::from(format!("type-{id}")),
                 "Type Instead",
-                false,
+                Kind::Usual,
                 true,
                 "For keys that KDE does not let through.",
                 self,
@@ -416,63 +409,61 @@ impl Settings {
                 },
             )
         });
-        let recorder = id.clone();
-        let record = control(
-            SharedString::from(format!("record-{id}")),
-            if entry.key.is_empty() {
-                format!("{name}, not set")
-            } else {
-                format!("{name}, {}", entry.key)
-            },
-            true,
-            Help::None,
-            p,
-            cx,
-            move |me, _, _, _| {
-                let again = me.recording == recorder;
-                me.stop_editing_shortcuts();
-                me.notice.clear();
-                if !again {
-                    me.recording.clone_from(&recorder);
-                }
-            },
-        )
-        .aria_description("Records new keys.")
-        .px(px(4.0))
-        .py(px(2.0))
-        .rounded(px(9.0))
-        .hover(move |style| style.bg(p.accent.alpha(0.16)))
-        .when(recording, |caps| {
-            caps.border_color(p.blue).px(px(10.0)).h(px(33.0))
-        })
-        .child(if recording {
-            div().text_color(p.blue).child("Press the new keys…")
-        } else if entry.key.is_empty() {
-            secondary("Not set", p).px(px(6.0)).py(px(5.0))
-        } else {
-            keys(caps(&entry.key), p)
-        });
+        let symbols = row().gap(px(5.0)).children(reset).children(remove);
+        let line = row()
+            .flex_shrink_0()
+            .gap(px(8.5))
+            .child(symbols)
+            .children(typed)
+            .child(self.shortcut_keys(entry, &name, recording, cx));
         column()
-            .id(area.clone())
-            .group(area)
-            .bg(clear())
-            .child(
-                setting(
-                    name,
-                    row()
-                        .flex_shrink_0()
-                        .gap(px(4.0))
-                        .children(remove)
-                        .children(reset)
-                        .children(typed)
-                        .child(record),
-                )
-                .py(px(3.0))
-                .pr(px(5.0)),
-            )
+            .child(setting(name, line).min_h(px(LINE)))
             .children(editor)
             .children(self.shortcut_problem(entry, cx))
             .into_any_element()
+    }
+
+    /// The keys. A click on them waits for new ones.
+    fn shortcut_keys(
+        &self,
+        entry: &Shortcut,
+        name: &str,
+        recording: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let p = self.palette;
+        let id = entry.id.clone();
+        let shown = if recording {
+            row()
+                .h(px(30.0))
+                .text_color(p.accent)
+                .child("Press the new keys")
+        } else if entry.key.is_empty() {
+            cap("None", p).opacity(0.5)
+        } else {
+            keys(caps(&entry.key), p)
+        };
+        control(
+            SharedString::from(format!("record-{id}")),
+            match entry.key.as_str() {
+                "" => format!("{name}, no shortcut"),
+                keys => format!("{name}, {keys}"),
+            },
+            true,
+            "Click, then press the new keys. Esc keeps the old ones.",
+            p,
+            cx,
+            move |me, _, _, _| {
+                let again = me.recording == id;
+                me.stop_editing_shortcuts();
+                me.message = None;
+                if !again {
+                    me.recording.clone_from(&id);
+                }
+            },
+        )
+        .rounded(px(7.0))
+        .child(shown)
     }
 
     /// Lets the user write the keys, for example if KDE reacts to them itself.
@@ -486,13 +477,14 @@ impl Settings {
         let typed = field.clone();
         row()
             .justify_end()
-            .px(px(10.0))
-            .pb(px(8.0))
+            .gap(px(8.0))
+            .px(px(INSET))
+            .pb(px(12.0))
             .child(div().w(px(200.0)).child(field))
             .child(button(
                 "shortcut-apply",
-                "Apply",
-                true,
+                "Save",
+                Kind::Main,
                 true,
                 Help::None,
                 self,
@@ -502,7 +494,7 @@ impl Settings {
             .child(button(
                 "shortcut-cancel",
                 "Cancel",
-                false,
+                Kind::Usual,
                 true,
                 Help::None,
                 self,

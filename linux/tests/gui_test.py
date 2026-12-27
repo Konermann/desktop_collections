@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from preview_story import prepare
+from preview_story import COLLECTIONS, prepare
 from virtual_desktop import (
     APP_ID,
     F12,
@@ -64,6 +64,29 @@ class Check:
         wait_for(lambda: STARTED.exists() and text in STARTED.read_text(), f"the start of {text}")
         STARTED.unlink()
 
+    def open_settings(self, page=0):
+        """Open the settings. The list of pages has the focus, and Tab goes on with the page."""
+        self.desktop.tell_app("--settings")
+        self.wayland.wait_for(lambda: self.wayland.focused == "", "the settings")
+        self.wayland.handle_events(1)
+        self.press(*["Down"] * page)
+
+    def close_window(self):
+        self.press("Alt+F4")
+        self.wayland.wait_for(lambda: self.wayland.focused, "a window of another app")
+
+    def expect_collections(self, *names):
+        """Wait until there are these collections, each with a desktop of its own."""
+
+        def fits():
+            collections = json.loads(SETTINGS.read_text())["collections"]
+            desktops = {collection["desktop"] for collection in collections}
+            return [collection["name"] for collection in collections] == list(names) and len(
+                desktops
+            ) == len(names) == self.desktop.count_desktops()
+
+        wait_for(fits, f"the collections {names}")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -110,6 +133,13 @@ def main():
     check.switch("3")
     check.expect_window("checkout.py", "Work")
 
+    step("Stay on the desktop after its window has moved away")
+    check.switch("7")
+    check.expect_window("Climbing group", "Work")
+    check.open()
+    check.press("7", "Ctrl+m", "Escape")
+    check.expect_window("checkout.py", "Work")
+
     step("Open a link in the browser of the collection")
     desktop.tell_app("--route", "https://example.org/a?b=c%20d")
     check.expect_started("org.mozilla.firefox https://example.org/a?b=c%20d")
@@ -118,40 +148,69 @@ def main():
     check.switch("s", "t", "e")
     check.expect_started("steam")
 
+    step("Open a window of the file manager in this collection, and only one")
+    check.press("Meta+Ctrl+2")
+    check.expect_desktop("Study")
+    check.switch("d", "o", "l")
+    check.expect_started("org.kde.dolphin")
+    check.wayland.add_window("org.kde.dolphin", "Slides", 600, 400)
+    check.expect_window("Slides", "Study")
+    check.switch("o", "k")
+    check.expect_window("Chapter 4.pdf", "Study")
+    check.switch("d", "o", "l")
+    check.expect_window("Slides", "Study")
+    assert not STARTED.exists(), f"Unexpected start of {STARTED.read_text()}"
+
     step("Add an app to the collection on the screen")
     check.press("Meta+Ctrl+1")
     check.expect_desktop("Work")
-    desktop.tell_app("--settings")
-    check.wayland.handle_events(1)
-    # Only the browser, the editor and the button for links come after "Add" on this page.
-    check.press(*["Shift+Tab"] * 4, "Return")
-    check.press(*"steam", "Return", "Escape")
+    check.open_settings()
+    # Only the two buttons for links come after "Add" on this page.
+    check.press(*["Shift+Tab"] * 3, "Return")
+    # Escape clears the search first.
+    check.press(*"steam", "Return", "Escape", "Escape")
     wait_for(lambda: check.places("steam") == ["Personal", "Work"], "Steam in two collections")
-    check.press("Alt+F4")
-    check.wayland.wait_for(lambda: check.wayland.focused, "the end of the settings")
+    check.close_window()
+
+    step("Add a collection with a desktop")
+    check.open_settings()
+    # Each of the three cards has a menu, and then comes the card with the plus.
+    check.press(*["Tab"] * 7, "Return")
+    check.wayland.handle_events(0.5)
+    assert desktop.count_desktops() == 3, "The app added a desktop without a question"
+    check.press("Return")
+    wait_for(lambda: desktop.count_desktops() == 4, "the new desktop")
+    check.wayland.handle_events(0.5)
+    check.press("Ctrl+a", *"trip", "Return")
+    check.expect_collections(*COLLECTIONS, "trip")
+    check.close_window()
+
+    step("Remove the collection and its desktop")
+    check.open_settings()
+    check.press(*["Tab"] * 8, "Return")
+    # "Remove" is the last entry, below "Move Left".
+    check.press("Down", "Down", "Return")
+    check.expect_collections(*COLLECTIONS)
+    check.close_window()
 
     step("Change settings with the keyboard")
-    desktop.tell_app("--settings")
-    check.wayland.handle_events(1)
-    # The seven pages and Quit come first.
-    check.press(*["Tab"] * 5, "Return")
-    check.press(*["Tab"] * 4, "Space")
+    check.open_settings(4)
+    check.press("Tab", "Space")
     wait_for(AUTOSTART.exists, "the autostart file")
     check.wayland.handle_events(0.5)
     check.press("Space")
     wait_for(lambda: not AUTOSTART.exists(), "the end of the autostart file")
     check.wayland.handle_events(0.5)
-    check.press(*["Tab"] * 4, "Return")
+    check.press(*["Tab"] * 6, "Return")
     wait_for(lambda: json.loads(SETTINGS.read_text())["appearance"] == "dark", "the new setting")
     desktop.stop_app()
 
     step("Take a shortcut from KWin")
     desktop.start_app()
     assert not desktop.has_shortcut(META_CTRL_UP), "The app took a shortcut without a question"
-    desktop.tell_app("--settings")
-    check.wayland.handle_events(1)
-    check.press(*["Tab"] * 3, "Return")
-    check.press(*["Tab"] * 19, "Return")
+    check.open_settings(2)
+    # "Reassign" is the last control of the page, and the way starts at the end again.
+    check.press("Shift+Tab", "Return")
     wait_for(lambda: desktop.has_shortcut(META_CTRL_UP), "the shortcut")
 
     step("Use the shortcuts after each of three restarts")
@@ -184,21 +243,43 @@ def main():
     check.switch("o", "k")
     check.expect_window("Chapter 4.pdf", "Study")
 
-    step("Set up the app like a new user")
+    step("Leave the welcome window without a change")
     desktop.tell_app("--disable-shortcuts")
     desktop.stop_app()
     SETTINGS.unlink()
     desktop.show_desktop("Work")
     desktop.start_app("--settings", shortcuts=False)
-    assert not desktop.has_shortcut(META_TAB), "The app took a shortcut without a question"
-    # The hint on the first page leads to the page with the shortcuts.
-    check.press(*["Tab"] * 9, "Return")
-    check.press(*["Tab"] * 9, "Space")
-    wait_for(lambda: desktop.has_shortcut(META_TAB), "the shortcuts")
     check.press("Alt+F4")
-    check.wayland.wait_for(lambda: check.wayland.focused, "the end of the settings")
+    desktop.app.wait(10)
+    assert not SETTINGS.exists(), "The app saved settings before anybody chose something"
+
+    step("Set up the app like a new user")
+    desktop.start_app("--settings", shortcuts=False)
+    assert not desktop.has_shortcut(META_TAB), "The app took a shortcut without a question"
+    # The second choice is "Start at login".
+    check.press("Tab", "Tab", "Space")
+    # The last control is "Continue", and the way starts at the end again.
+    check.press("Shift+Tab", "Shift+Tab", "Return")
+    wait_for(lambda: desktop.has_shortcut(META_TAB), "the shortcuts")
+    check.expect_collections(*COLLECTIONS)
+    wait_for(lambda: desktop.setup_status()["editor"], "the links")
+    assert not AUTOSTART.exists(), "The app does not respect the choices"
+    check.close_window()
     check.switch("o", "k")
     check.expect_window("Chapter 4.pdf", "Study")
+
+    step("Start all over again")
+    check.open_settings(4)
+    # The last button of the page, and then the first answer of the question.
+    check.press("Shift+Tab", "Return")
+    check.wayland.handle_events(0.5)
+    check.press("Return")
+    wait_for(lambda: not SETTINGS.exists(), "the reset")
+    wait_for(lambda: not desktop.has_shortcut(META_TAB), "the end of the shortcuts")
+    check.wayland.handle_events(1)
+    check.press("Return")
+    wait_for(lambda: desktop.has_shortcut(META_TAB), "the shortcuts")
+    wait_for(AUTOSTART.exists, "the autostart file")
 
     desktop.close()
     print("Everything works.")

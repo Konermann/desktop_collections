@@ -1,10 +1,11 @@
 //! The page Diagnostics: what the app gets to know from KWin, as text to copy into a bug report.
 use super::Settings;
 use super::widgets::{
-    Help, button, choice, chooser, column, command, group, label, row, secondary,
+    CORNER, Help, Kind, button, choice, chooser, column, command, group, row, section,
+    section_with, setting,
 };
 use crate::platform::{Diagnostics, UiCommand};
-use gpui::{AnyElement, App, ClipboardItem, Context, div, prelude::*, px};
+use gpui::{App, ClipboardItem, Context, Div, div, prelude::*, px};
 use std::fmt::Write as _;
 
 /// Common fonts with letters of the same width. GPUI does not know which one the system prefers.
@@ -29,9 +30,95 @@ impl Settings {
         }
     }
 
-    pub fn diagnostics_page(&self, cx: &Context<Self>) -> AnyElement {
+    pub fn diagnostics_page(&self, cx: &Context<Self>) -> Div {
+        let p = self.palette;
+        let folder = command(
+            "diagnostics-folder",
+            "Open Folder",
+            true,
+            Help::None,
+            UiCommand::OpenConfig,
+            self,
+            cx,
+        );
+        let text = report(
+            &self.diagnostics,
+            &self.diagnostics_output,
+            &self.diagnostics_desktop,
+            &self.diagnostics_window,
+        );
+        let copied = text.clone();
+        let copy = button(
+            "diagnostics-copy",
+            "Copy Output",
+            Kind::Usual,
+            true,
+            Help::None,
+            self,
+            cx,
+            move |me, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                me.say("Copied the output.", cx);
+            },
+        );
+        let output = div()
+            .id("diagnostics-output-text")
+            .w_full()
+            .h(px(260.0))
+            .overflow_y_scroll()
+            .overflow_x_hidden()
+            .rounded(px(CORNER))
+            .bg(p.card)
+            .px(px(14.0))
+            .py(px(10.0))
+            .font_family(self.fixed_width_font.clone())
+            .text_size(px(11.0))
+            .line_height(px(14.0))
+            .child(text);
+        let about = "Shows what KWin reports about windows and desktops. You need this only to track \
+                     down a problem.";
+        let private = "Read the text before you share it. It contains the titles of your windows.";
+        column()
+            .child(
+                section("Files", "", p)
+                    .child(group([setting("Settings", folder).into_any_element()], p)),
+            )
+            .child(section("KWin", about, p).child(self.diagnostics_filters(cx)))
+            .child(section_with("Output", private, copy, p).child(output))
+    }
+
+    fn diagnostics_filters(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let data = &self.diagnostics;
+        let state = row()
+            .gap(px(7.0))
+            .child(
+                div()
+                    .size(px(8.0))
+                    .flex_shrink_0()
+                    .rounded(px(4.0))
+                    .bg(if data.ready { p.green } else { p.red }),
+            )
+            .child(match (data.ready, data.independent) {
+                (false, _) => "Waiting for Plasma",
+                (true, true) => "Connected. Each display has its own desktops.",
+                (true, false) => "Connected. All displays share their desktops.",
+            });
+        let refresh = command(
+            "diagnostics-refresh",
+            "Refresh",
+            true,
+            Help::None,
+            UiCommand::RequestDiagnostics,
+            self,
+            cx,
+        );
+        let connection = row()
+            .justify_between()
+            .min_h(px(40.0))
+            .px(px(14.0))
+            .child(state)
+            .child(refresh);
         let all = |name: &'static str| std::iter::once(choice("", name));
         let outputs = data.outputs.iter();
         let outputs = all("All Displays")
@@ -47,149 +134,46 @@ impl Settings {
                 choice(window.id.clone(), name)
             }))
             .collect();
-        let text = report(
-            data,
+        let display = chooser(
+            "diagnostics-output",
+            "Display",
             &self.diagnostics_output,
-            &self.diagnostics_desktop,
-            &self.diagnostics_window,
+            outputs,
+            true,
+            Help::None,
+            self,
+            cx,
+            |me, id| id.clone_into(&mut me.diagnostics_output),
         );
-        let copied = text.clone();
-        let filters = [
-            chooser(
-                "diagnostics-output",
-                "Display",
-                &self.diagnostics_output,
-                outputs,
-                Help::None,
-                self,
-                cx,
-                |me, id| id.clone_into(&mut me.diagnostics_output),
-            ),
-            chooser(
-                "diagnostics-desktop",
-                "Desktop",
-                &self.diagnostics_desktop,
-                desktops,
-                Help::None,
-                self,
-                cx,
-                |me, id| id.clone_into(&mut me.diagnostics_desktop),
-            ),
-            chooser(
-                "diagnostics-window",
-                "Window",
-                &self.diagnostics_window,
-                windows,
-                Help::None,
-                self,
-                cx,
-                |me, id| id.clone_into(&mut me.diagnostics_window),
-            ),
+        let desktop = chooser(
+            "diagnostics-desktop",
+            "Desktop",
+            &self.diagnostics_desktop,
+            desktops,
+            true,
+            Help::None,
+            self,
+            cx,
+            |me, id| id.clone_into(&mut me.diagnostics_desktop),
+        );
+        let window = chooser(
+            "diagnostics-window",
+            "Window",
+            &self.diagnostics_window,
+            windows,
+            true,
+            Help::None,
+            self,
+            cx,
+            |me, id| id.clone_into(&mut me.diagnostics_window),
+        );
+        let rows = [
+            connection.into_any_element(),
+            setting("Display", display).into_any_element(),
+            setting("Desktop", desktop).into_any_element(),
+            setting("Window", window).into_any_element(),
         ];
-        let state = row()
-            .flex_1()
-            .child(
-                div()
-                    .size(px(8.0))
-                    .flex_shrink_0()
-                    .rounded(px(4.0))
-                    .bg(if data.ready { p.green } else { p.red }),
-            )
-            .child(if data.ready {
-                "Connected to Plasma"
-            } else {
-                "Waiting for Plasma"
-            })
-            .child(secondary(
-                if data.independent {
-                    "Each display has its own desktops."
-                } else {
-                    "All displays share their desktops."
-                },
-                p,
-            ));
-        column()
-            .gap(px(24.0))
-            .child(group(
-                [row()
-                    .flex_wrap()
-                    .min_h(px(40.0))
-                    .px(px(10.0))
-                    .py(px(5.0))
-                    .child(state)
-                    .child(command(
-                        "diagnostics-refresh",
-                        "Refresh",
-                        true,
-                        Help::None,
-                        UiCommand::RequestDiagnostics,
-                        self,
-                        cx,
-                    ))
-                    .child(button(
-                        "diagnostics-copy",
-                        "Copy Output",
-                        true,
-                        true,
-                        "Look through the text before you share it. It contains the titles of your windows.",
-                        self,
-                        cx,
-                        move |me, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                            me.set_notice("Output copied.".into(), cx);
-                        },
-                    ))
-                    .into_any_element()],
-                p,
-            ))
-            .child(
-                column()
-                    .gap(px(8.0))
-                    .child(label("Output", p))
-                    .child(row().children(filters.map(|filter| filter.flex_1())))
-                    .child(
-                        div()
-                            .id("diagnostics-output-text")
-                            .w_full()
-                            .h(px(380.0))
-                            .overflow_y_scroll()
-                            .overflow_x_hidden()
-                            .rounded(px(10.0))
-                            .border_1()
-                            .border_color(p.line)
-                            .bg(p.well)
-                            .p(px(12.0))
-                            .font_family(self.fixed_width_font.clone())
-                            .text_size(px(11.0))
-                            .line_height(px(15.0))
-                            .child(text),
-                    ),
-            )
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(command(
-                        "diagnostics-desktops",
-                        "Open KDE Virtual Desktops",
-                        true,
-                        Help::None,
-                        UiCommand::OpenKcm {
-                            panel: "kcm_kwin_virtualdesktops".to_string(),
-                        },
-                        self,
-                        cx,
-                    ))
-                    .child(command(
-                        "diagnostics-folder",
-                        "Open Settings Folder",
-                        true,
-                        "Opens the folder with your settings file.",
-                        UiCommand::OpenConfig,
-                        self,
-                        cx,
-                    )),
-            )
-            .into_any_element()
+        group(rows, p)
     }
 }
 

@@ -1,7 +1,11 @@
 use super::model::{DESKTOP_FILE_ID, Preferences};
-use super::preferences::{default_shortcuts, normalize_shortcut_text};
+use super::preferences::{
+    default_shortcuts, normalize_shortcut_text, read_json, state_dir, write_json_atomic,
+};
 use futures_lite::StreamExt;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use zbus::OwnedObjectPath;
@@ -29,7 +33,7 @@ pub struct ShortcutSpec {
 pub const SHORTCUT_SPECS: [ShortcutSpec; 15] = [
     ShortcutSpec {
         id: "switcher",
-        label: "Open or advance switcher",
+        label: "Open the switcher",
     },
     ShortcutSpec {
         id: "previous",
@@ -41,51 +45,51 @@ pub const SHORTCUT_SPECS: [ShortcutSpec; 15] = [
     },
     ShortcutSpec {
         id: "restore",
-        label: "Restore collection",
+        label: "Show the desktops of this collection again",
     },
     ShortcutSpec {
         id: "settings",
-        label: "Open settings",
+        label: "Open the settings",
     },
     ShortcutSpec {
         id: "collection-1",
-        label: "Select collection 1",
+        label: "Collection 1",
     },
     ShortcutSpec {
         id: "collection-2",
-        label: "Select collection 2",
+        label: "Collection 2",
     },
     ShortcutSpec {
         id: "collection-3",
-        label: "Select collection 3",
+        label: "Collection 3",
     },
     ShortcutSpec {
         id: "collection-4",
-        label: "Select collection 4",
+        label: "Collection 4",
     },
     ShortcutSpec {
         id: "collection-5",
-        label: "Select collection 5",
+        label: "Collection 5",
     },
     ShortcutSpec {
         id: "collection-6",
-        label: "Select collection 6",
+        label: "Collection 6",
     },
     ShortcutSpec {
         id: "collection-7",
-        label: "Select collection 7",
+        label: "Collection 7",
     },
     ShortcutSpec {
         id: "collection-8",
-        label: "Select collection 8",
+        label: "Collection 8",
     },
     ShortcutSpec {
         id: "collection-9",
-        label: "Select collection 9",
+        label: "Collection 9",
     },
     ShortcutSpec {
         id: "collection-10",
-        label: "Select collection 10",
+        label: "Collection 10",
     },
 ];
 
@@ -146,6 +150,55 @@ fn to_wire_seq(combo: i32) -> KeySeqWire {
 
 fn from_wire_seq(seq: &KeySeqWire) -> Option<i32> {
     seq.0.first().copied().filter(|&v| v != 0)
+}
+
+/// Which keys the actions get when the shortcuts are turned on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keys {
+    /// KDE remembers the keys of an application, and its settings can change them. These stay, and the
+    /// preferences only count for actions without a key.
+    Kept,
+    /// Those from the preferences, unless another action has them.
+    Free,
+    /// Also those that KDE itself uses by default. The user agreed to that.
+    TakenFromKde,
+}
+
+/// A key that another action had before. It gets it back when the shortcuts are turned off.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakenKey {
+    pub action: Vec<String>,
+    pub key: i32,
+    /// All keys that the action had.
+    pub before: Vec<i32>,
+}
+
+impl TakenKey {
+    /// The keys of the action once it has this one back. `held` are those that it has now.
+    pub fn given_back(&self, held: &[i32]) -> Vec<i32> {
+        let before = self.before.iter().copied();
+        let mut keys: Vec<i32> = before
+            .filter(|key| *key == self.key || held.contains(key))
+            .collect();
+        for key in held {
+            if !keys.contains(key) {
+                keys.push(*key);
+            }
+        }
+        keys
+    }
+}
+
+/// Whether an action belongs to the desktop itself and has a key only because that is the default.
+pub fn is_default_of_kde(entry: &ShortcutInfoWire, combo: i32) -> bool {
+    let (_, _, component, .., default_keys) = entry;
+    let is_kde = component.starts_with("org.kde.")
+        || component.starts_with("org_kde_")
+        || matches!(
+            component.as_str(),
+            "kwin" | "plasmashell" | "ActivityManager" | "ksmserver" | "kaccess" | "kmix"
+        );
+    is_kde && default_keys.contains(&combo)
 }
 
 /// Who has a key.
@@ -348,6 +401,26 @@ fn qt_name_from_key(code: i32) -> Option<String> {
         return Some(ch.to_string());
     }
     None
+}
+
+fn taken_keys_file() -> PathBuf {
+    state_dir().join("shortcuts-state.json")
+}
+
+fn taken_keys() -> Vec<TakenKey> {
+    let mut state = read_json(&taken_keys_file()).object;
+    let taken = state.remove("taken").unwrap_or_default();
+    serde_json::from_value(taken).unwrap_or_default()
+}
+
+fn save_taken_keys(taken: &[TakenKey]) {
+    let path = taken_keys_file();
+    if taken.is_empty() {
+        let _ = std::fs::remove_file(path);
+    } else if let Ok(taken) = serde_json::to_value(taken) {
+        let state = serde_json::Map::from_iter([("taken".to_string(), taken)]);
+        let _ = write_json_atomic(&path, &state);
+    }
 }
 
 struct ShortcutsInner {
@@ -570,12 +643,9 @@ impl ShortcutsManager {
     }
 
     /// Register the shortcuts. Afterwards `last_error` tells what is wrong.
-    ///
-    /// KDE remembers the keys of an application, and its settings can change them. With `keep_keys`
-    /// these stay, and the preferences only count for actions without a key.
-    pub async fn enable_async(&self, preferences: &Preferences, keep_keys: bool) {
+    pub async fn enable_async(&self, preferences: &Preferences, keys: Keys) {
         let _turn = self.turn.lock().await;
-        if let Err(problem) = self.register(preferences, keep_keys).await
+        if let Err(problem) = self.register(preferences, keys).await
             && let Ok(mut inner) = self.inner.lock()
         {
             inner.last_error = problem.to_string();
@@ -583,11 +653,7 @@ impl ShortcutsManager {
         let _ = self.events_tx.try_send(ShortcutEvent::Changed);
     }
 
-    async fn register(
-        &self,
-        preferences: &Preferences,
-        keep_keys: bool,
-    ) -> Result<(), &'static str> {
+    async fn register(&self, preferences: &Preferences, keys: Keys) -> Result<(), &'static str> {
         let conn = self
             .ensure_connection()
             .await
@@ -633,7 +699,7 @@ impl ShortcutsManager {
                 .await
                 .unwrap_or_default();
             let held: Vec<i32> = held.iter().filter_map(from_wire_seq).collect();
-            if keep_keys && !held.is_empty() {
+            if keys == Keys::Kept && !held.is_empty() {
                 kept.insert(spec.id, held);
             } else if held.iter().any(|&combo| Some(combo) != requested(spec.id)) {
                 // Another action may want these keys now.
@@ -662,6 +728,15 @@ impl ShortcutsManager {
             let mut wanted = requested(spec.id);
             if let Some(combo) = wanted {
                 let key = format_qt_shortcut(combo);
+                if keys == Keys::TakenFromKde {
+                    let entries = self.entries(&proxy, combo).await;
+                    let others = entries.iter().filter(|entry| entry.2 != COMPONENT_ID);
+                    if others.clone().count() > 0
+                        && others.clone().all(|entry| is_default_of_kde(entry, combo))
+                    {
+                        self.take_from_others(&proxy, entries, combo).await;
+                    }
+                }
                 let problem = if assigned.contains(&combo) {
                     Some(format!("{key} is already assigned"))
                 } else if let KeyOwner::Other(owner) = self.owner(&proxy, spec.id, combo).await {
@@ -728,6 +803,7 @@ impl ShortcutsManager {
                     .call::<_, _, bool>("unregister", &(COMPONENT_ID, spec.id))
                     .await;
             }
+            self.give_back(&proxy).await;
         }
         if let Ok(mut inner) = self.inner.lock() {
             inner.enabled = false;
@@ -847,7 +923,8 @@ impl ShortcutsManager {
                 };
             }
             if self.is_enabled() {
-                self.steal_shortcut_systemwide(proxy, combo).await;
+                let entries = self.entries(proxy, combo).await;
+                self.take_from_others(proxy, entries, combo).await;
             }
         }
 
@@ -904,48 +981,82 @@ impl ShortcutsManager {
         }
     }
 
-    async fn owner(&self, proxy: &zbus::Proxy<'_>, action_id: &str, combo: i32) -> KeyOwner {
-        let seq = to_wire_seq(combo);
-        let match_eq: MatchTypeWire = (0,);
-        let entries = proxy
-            .call("globalShortcutsByKey", &(&seq, &match_eq))
+    /// All actions that have a key.
+    async fn entries(&self, proxy: &zbus::Proxy<'_>, combo: i32) -> Vec<ShortcutInfoWire> {
+        let match_equal: MatchTypeWire = (0,);
+        proxy
+            .call("globalShortcutsByKey", &(&to_wire_seq(combo), &match_equal))
             .await
-            .unwrap_or_default();
-        let owner = key_owner(entries, action_id);
+            .unwrap_or_default()
+    }
+
+    async fn is_free(&self, proxy: &zbus::Proxy<'_>, combo: i32) -> bool {
+        proxy
+            .call::<_, _, bool>(
+                "globalShortcutAvailable",
+                &(&to_wire_seq(combo), COMPONENT_ID),
+            )
+            .await
+            .unwrap_or(true)
+    }
+
+    async fn owner(&self, proxy: &zbus::Proxy<'_>, action_id: &str, combo: i32) -> KeyOwner {
+        let owner = key_owner(self.entries(proxy, combo).await, action_id);
         // KDE reserves some keys without an entry. It also calls a key taken that this action has.
-        if owner == KeyOwner::Nobody
-            && let Ok(false) = proxy
-                .call::<_, _, bool>("globalShortcutAvailable", &(&seq, COMPONENT_ID))
-                .await
-        {
+        if owner == KeyOwner::Nobody && !self.is_free(proxy, combo).await {
             return KeyOwner::Other("KDE Plasma".to_string());
         }
         owner
     }
 
-    async fn steal_shortcut_systemwide(&self, proxy: &zbus::Proxy<'_>, combo: i32) {
-        let seq = to_wire_seq(combo);
-        let match_eq: MatchTypeWire = (0,);
-        let Ok(infos) = proxy
-            .call::<_, _, Vec<ShortcutInfoWire>>("globalShortcutsByKey", &(&seq, &match_eq))
-            .await
-        else {
-            return;
-        };
-        for (unique_act, friendly_act, comp_unique, comp_friendly, _, _, keys, _) in infos {
-            if comp_unique == COMPONENT_ID {
+    /// Take a key away from all other actions and remember them.
+    async fn take_from_others(
+        &self,
+        proxy: &zbus::Proxy<'_>,
+        entries: Vec<ShortcutInfoWire>,
+        combo: i32,
+    ) {
+        let mut taken = taken_keys();
+        for (action, action_name, component, component_name, _, _, keys, _) in entries {
+            if component == COMPONENT_ID {
                 continue;
             }
-            let foreign_id = vec![comp_unique, unique_act, comp_friendly, friendly_act];
-            let remaining: Vec<KeySeqWire> = keys
-                .into_iter()
-                .filter(|&k| k != 0 && k != combo)
-                .map(to_wire_seq)
-                .collect();
+            let new = TakenKey {
+                action: vec![component, action, component_name, action_name],
+                key: combo,
+                before: keys.into_iter().filter(|&key| key != 0).collect(),
+            };
+            let remaining = new.before.iter().filter(|&&key| key != combo);
+            let remaining: Vec<KeySeqWire> = remaining.copied().map(to_wire_seq).collect();
+            let done = proxy
+                .call::<_, _, ()>("setForeignShortcutKeys", &(&new.action, &remaining))
+                .await;
+            if done.is_ok() {
+                taken.retain(|old| old.action != new.action || old.key != combo);
+                taken.push(new);
+            }
+        }
+        save_taken_keys(&taken);
+    }
+
+    /// Give the keys back that other actions had before, unless somebody else uses them now.
+    async fn give_back(&self, proxy: &zbus::Proxy<'_>) {
+        for taken in taken_keys().into_iter().rev() {
+            if taken.action.len() != 4 || !self.is_free(proxy, taken.key).await {
+                continue;
+            }
+            let held: Vec<KeySeqWire> = proxy
+                .call("shortcutKeys", &(&taken.action,))
+                .await
+                .unwrap_or_default();
+            let held: Vec<i32> = held.iter().filter_map(from_wire_seq).collect();
+            let keys = taken.given_back(&held).into_iter();
+            let keys: Vec<KeySeqWire> = keys.map(to_wire_seq).collect();
             let _ = proxy
-                .call::<_, _, ()>("setForeignShortcutKeys", &(&foreign_id, &remaining))
+                .call::<_, _, ()>("setForeignShortcutKeys", &(&taken.action, &keys))
                 .await;
         }
+        save_taken_keys(&[]);
     }
 
     pub fn view_entries(&self, preferences: &Preferences) -> Vec<ShortcutViewEntry> {

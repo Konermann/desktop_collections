@@ -1,5 +1,5 @@
 // Desktop Collections modification under Apache-2.0.
-// Export the Wayland activation and shortcut inhibition helpers.
+// Export the Wayland helpers for activation, shortcut inhibition and blur.
 
 mod dispatcher;
 mod display_connection;
@@ -31,7 +31,7 @@ pub(crate) use wayland::*;
 #[cfg(feature = "wayland")]
 pub use wayland::{
     wayland_activate_toplevel_with_token, wayland_request_activation_token,
-    wayland_shortcuts_inhibited,
+    wayland_set_blur_area, wayland_shortcuts_inhibited,
 };
 #[cfg(feature = "x11")]
 pub(crate) use x11::*;

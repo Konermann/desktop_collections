@@ -1,6 +1,8 @@
 //! The menu that floats above the page: the choices of a button, or actions that are rarely needed.
 use super::Settings;
 use super::icons::{Symbol, symbol};
+use super::widgets::app_icon;
+use crate::platform::Application;
 use crate::style::shadow;
 use gpui::{
     Anchor, AnyElement, Bounds, Context, FocusHandle, KeyDownEvent, Pixels, Role, ScrollHandle,
@@ -8,15 +10,15 @@ use gpui::{
 };
 use std::rc::Rc;
 
-type Action = Rc<dyn Fn(&mut Settings, &mut Window, &mut Context<Settings>)>;
+pub type Action = Rc<dyn Fn(&mut Settings, &mut Window, &mut Context<Settings>)>;
 
 pub struct MenuItem {
     label: SharedString,
+    /// Its picture stands before the label.
+    app: Option<Application>,
     enabled: bool,
     /// Whether it is the current choice. Without a value the menu offers actions.
     checked: Option<bool>,
-    /// What the item says before it does something that cannot be undone.
-    question: Option<SharedString>,
     /// A line above the item.
     separated: bool,
     act: Action,
@@ -29,12 +31,16 @@ impl MenuItem {
     ) -> Self {
         Self {
             label: label.into(),
+            app: None,
             enabled: true,
             checked: None,
-            question: None,
             separated: false,
             act: Rc::new(act),
         }
+    }
+
+    pub fn with_app(self, app: Option<Application>) -> Self {
+        Self { app, ..self }
     }
 
     pub fn enabled(self, enabled: bool) -> Self {
@@ -44,13 +50,6 @@ impl MenuItem {
     pub fn checked(self, on: bool) -> Self {
         Self {
             checked: Some(on),
-            ..self
-        }
-    }
-
-    pub fn asks(self, question: &'static str) -> Self {
-        Self {
-            question: Some(question.into()),
             ..self
         }
     }
@@ -70,7 +69,6 @@ pub struct Menu {
     target: Bounds<Pixels>,
     items: Vec<MenuItem>,
     current: Option<usize>,
-    asking: Option<usize>,
     focus: FocusHandle,
     /// What gets the focus back.
     opener: Option<FocusHandle>,
@@ -90,7 +88,6 @@ impl Settings {
         cx: &mut Context<Self>,
     ) {
         self.bubble = None;
-        self.confirmation.clear();
         let focus = cx.focus_handle();
         let current = items
             .iter()
@@ -111,7 +108,6 @@ impl Settings {
             target,
             items,
             current,
-            asking: None,
             focus: focus.clone(),
             opener: window.focused(cx),
             scroll,
@@ -136,16 +132,10 @@ impl Settings {
     }
 
     fn choose_item(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = &mut self.menu else { return };
+        let Some(menu) = &self.menu else { return };
         let Some(item) = menu.items.get(index).filter(|item| item.enabled) else {
             return;
         };
-        if item.question.is_some() && menu.asking != Some(index) {
-            menu.asking = Some(index);
-            menu.current = Some(index);
-            cx.notify();
-            return;
-        }
         let act = item.act.clone();
         self.close_menu(window, cx);
         act(self, window, cx);
@@ -187,7 +177,6 @@ impl Settings {
         };
         if let Some(next) = next {
             menu.current = Some(next);
-            menu.asking = None;
             menu.scroll.scroll_to_item(next);
             cx.notify();
         }
@@ -204,7 +193,7 @@ impl Settings {
         let menu = self.menu.as_ref()?;
         let p = self.palette;
         let choices = menu.items.iter().any(|item| item.checked.is_some());
-        let height = (menu.viewport.height - px(24.0)).min(px(330.0));
+        let height = (menu.viewport.height - px(24.0)).min(px(360.0));
         let list = div()
             .id("menu")
             .role(if choices { Role::ListBox } else { Role::Menu })
@@ -212,7 +201,7 @@ impl Settings {
             .track_focus(&menu.focus)
             .on_key_down(cx.listener(|me, event, window, cx| me.menu_key(event, window, cx)))
             .occlude()
-            .min_w(menu.target.size.width.max(px(150.0)))
+            .min_w(menu.target.size.width.max(px(140.0)))
             .max_w(px(380.0))
             .max_h(height)
             .overflow_y_scroll()
@@ -220,19 +209,12 @@ impl Settings {
             .flex()
             .flex_col()
             .p(px(5.0))
-            .rounded(px(9.0))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.card)
-            .shadow(vec![shadow(6.0, 20.0)])
+            .rounded(px(11.0))
+            .bg(p.menu)
+            .shadow(vec![shadow(8.0, 24.0), shadow(0.0, 1.5)])
             .children(menu.items.iter().enumerate().map(|(index, item)| {
                 let current = menu.current == Some(index) && item.enabled;
-                let asking = menu.asking == Some(index);
-                let label = item
-                    .question
-                    .clone()
-                    .filter(|_| asking)
-                    .unwrap_or_else(|| item.label.clone());
+                let label = item.label.clone();
                 let row = div()
                     .id(("menu-item", index))
                     .role(if choices {
@@ -246,15 +228,12 @@ impl Settings {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
-                    .h(px(28.0))
-                    .px(px(9.0))
-                    .rounded(px(5.0))
-                    .when(!item.enabled, |row| row.opacity(0.45))
-                    .when(current, |row| {
-                        row.bg(if asking { p.red } else { p.accent })
-                            .text_color(if asking { p.card } else { rgb(0xffffff) })
-                    })
+                    .gap(px(6.0))
+                    .h(px(24.0))
+                    .px(px(if choices { 7.0 } else { 11.0 }))
+                    .rounded(px(6.0))
+                    .when(!item.enabled, |row| row.opacity(0.4))
+                    .when(current, |row| row.bg(p.accent).text_color(rgb(0xffffff)))
                     .when(item.enabled, |row| {
                         row.cursor_pointer()
                             .on_mouse_move(cx.listener(move |me, _, _, cx| {
@@ -262,7 +241,6 @@ impl Settings {
                                     && menu.current != Some(index)
                                 {
                                     menu.current = Some(index);
-                                    menu.asking = None;
                                     cx.notify();
                                 }
                             }))
@@ -276,21 +254,18 @@ impl Settings {
                                 .w(px(12.0))
                                 .flex_shrink_0()
                                 .when(item.checked == Some(true), |place| {
-                                    place.child(symbol(Symbol::Check, 12.0))
+                                    place.child(symbol(Symbol::Check, 11.0))
                                 }),
                         )
                     })
+                    .children(item.app.as_ref().map(|app| app_icon(self, app, 18.0)))
                     .child(div().min_w_0().truncate().child(label));
                 div()
                     .flex()
                     .flex_col()
                     .flex_shrink_0()
                     .when(item.separated, |element| {
-                        element
-                            .border_t_1()
-                            .border_color(p.line)
-                            .mt(px(4.0))
-                            .pt(px(4.0))
+                        element.child(div().h(px(1.0)).mx(px(11.0)).my(px(5.0)).bg(p.line))
                     })
                     .child(row)
             }));

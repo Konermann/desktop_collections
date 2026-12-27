@@ -13,7 +13,7 @@
 - A removed collection takes its desktop along, unless another collection uses it. The windows on it move to another desktop.
 - All other desktops stay as they are, and every collection keeps the desktops it had, also those that the user chose by hand.
 - The app asks before it adds or removes a desktop for the first time and remembers the answer. The user can change it in the settings. Without this, a new collection shares the desktops of another one.
-- *Match Desktops to Collections* makes as many desktops as there are collections. It asks before it removes any.
+- *Match Desktops to Collections* makes as many desktops as there are collections. It asks before it removes any, and a desktop that a collection uses stays.
 
 ## Settings file
 

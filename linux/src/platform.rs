@@ -212,6 +212,11 @@ pub enum UiCommand {
     CollectionRefreshDisplays,
     CollectionResetAssignments,
     CollectionEqualize,
+    /// KDE keeps the names of the desktops.
+    RenameDesktop {
+        id: String,
+        name: String,
+    },
 
     RefreshApps,
     AppEdit {
@@ -238,7 +243,9 @@ pub enum UiCommand {
     EnableShortcuts {
         on: bool,
     },
-    ClearUsage {
+    ClearUsage,
+    /// Remove everything that is saved about an app.
+    ForgetApp {
         app: String,
     },
     RefreshUsage,
@@ -260,6 +267,32 @@ pub enum UiCommand {
     Update {
         install: bool,
     },
+    /// The end of the welcome window. Until then, the app changes nothing.
+    FinishWelcome(Welcome),
+    /// Forget everything and start with the welcome window again.
+    FactoryReset,
+}
+
+/// What the app may do, chosen on the first start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Welcome {
+    pub shortcuts: bool,
+    pub autostart: bool,
+    pub links: bool,
+    pub track: bool,
+    pub updates: bool,
+}
+
+impl Default for Welcome {
+    fn default() -> Self {
+        Self {
+            shortcuts: true,
+            autostart: true,
+            links: true,
+            track: true,
+            updates: false,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -284,6 +317,7 @@ pub enum Event {
         theme: String,
         dark: bool,
         setup: bool,
+        first_start: bool,
     },
     Warmup {
         icons: Vec<String>,
@@ -308,10 +342,17 @@ pub enum Event {
     Settings(Box<Preferences>),
     Diagnostics(Diagnostics),
     Setup(Setup),
-    Notice {
-        text: String,
-    },
+    Notice(Notice),
     ShortcutResult(ShortcutResult),
+}
+
+/// The last thing that happened.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notice {
+    /// Every message has another number.
+    pub number: u64,
+    pub text: String,
+    pub problem: bool,
 }
 
 #[derive(Default, PartialEq)]
@@ -321,7 +362,6 @@ pub struct OverlayUpdate {
     pub screen: String,
     pub width: f32,
     pub height: f32,
-    pub selection: Tile,
     pub selected_row: String,
     pub selected_index: i32,
     pub query: String,
@@ -335,9 +375,25 @@ pub struct OverlayUpdate {
 pub struct Row {
     pub id: String,
     pub label: String,
-    pub position: String,
+    /// The place among the collections, starting with 1.
+    pub number: usize,
+    /// The desktops of the collection, for example "D1 D4".
+    pub desktops: String,
     pub quick: bool,
     pub items: Vec<Tile>,
+}
+
+/// The color of a tile. `shared/specs/switcher-and-search.md` explains them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    #[default]
+    None,
+    /// The app belongs here, but its window is in another collection.
+    Red,
+    /// The window is here, but the app belongs to another collection.
+    Green,
+    /// An app of Quick Access with an open window.
+    Blue,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -345,22 +401,20 @@ pub struct Tile {
     pub token: String,
     pub app: String,
     pub name: String,
+    /// The title of the window that opens.
     pub title: String,
     pub icon: String,
-    pub window: String,
-    pub location: String,
-    pub compact_location: String,
-    pub collection: String,
-    pub suggested: String,
-    pub compact_suggested: String,
-    pub destination: String,
-    pub can_launch: bool,
-    pub local: bool,
+    /// The text below the name.
+    pub note: String,
+    pub mark: Mark,
+    /// Where exactly the windows are. Appears when the pointer rests on the tile.
+    pub detail: String,
     pub running: bool,
     pub quick: bool,
+    /// The app opens a window of its own in every collection.
     pub per_collection: bool,
-    pub unexpected: bool,
-    pub scale: f32,
+    /// How often the user opened the app.
+    pub uses: u32,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -368,10 +422,10 @@ pub struct Options {
     pub appearance: Appearance,
     pub fit: bool,
     pub adaptive: bool,
-    pub usage_min: f32,
-    pub usage_max: f32,
-    pub icon_min: f32,
-    pub icon_max: f32,
+    /// Size of rarely and often used icons compared to usual ones.
+    pub usage_range: [f32; 2],
+    /// How small and large icons get to fill the display.
+    pub fit_range: [f32; 2],
     pub track: bool,
     pub group_windows: bool,
     pub search_all: bool,
@@ -383,7 +437,8 @@ pub struct Options {
     pub browser_family: String,
     pub browser_fallback: bool,
     pub sanitize: bool,
-    pub auto_manage_desktops: bool,
+    /// Nothing before the user has decided.
+    pub auto_manage_desktops: Option<bool>,
     pub keep_running_in_background: bool,
 }
 
@@ -407,18 +462,23 @@ pub struct Preferences {
     pub active: String,
     /// The collection that is on the screen, even if the user got there without this app.
     pub visible: String,
-    /// What the switcher would show now, and the width of the display that it would open on.
+    /// What the switcher would show now, and the size of the display that it would open on.
     pub preview: Preview,
-    pub switcher_width: f32,
-    pub notice: String,
+    pub switcher_size: (f32, f32),
+    pub notice: Notice,
     pub ready: bool,
     pub independent: bool,
-    pub out_of_sync: bool,
     pub usage: Usage,
+    /// The user has not decided yet what the app may do.
+    pub first_start: bool,
+    /// Whether a new collection finds a desktop that no other one uses.
+    pub free_desktop: bool,
+    /// How many desktops go if there are only as many as collections.
+    pub extra_desktops: usize,
 }
 
 /// Enough to draw the switcher for the current collection with each way to show Quick Access.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Preview {
     /// The rows if Quick Access has its own. It comes first and is missing if no app is in there.
     pub rows: Vec<Row>,
@@ -447,6 +507,8 @@ pub struct Collection {
     /// The names of the apps that open links without a choice, if there is one for all links.
     pub automatic_browser: String,
     pub automatic_editor: String,
+    /// How many desktops would go together with it.
+    pub own_desktops: usize,
 }
 
 #[derive(Clone, Default)]
@@ -473,19 +535,19 @@ pub struct Application {
     pub running: bool,
     pub launchable: bool,
     pub browser: bool,
+    /// The kind of browser, for example "firefox".
+    pub family: &'static str,
     pub editor: bool,
     pub rule: Rule,
 }
 
 #[derive(Clone, Default)]
 pub struct Rule {
-    pub name: String,
     pub identity_match: String,
     pub quick: bool,
     pub search_only: bool,
     pub blocked: bool,
     pub per_collection: bool,
-    pub all_desktops: bool,
     pub new_window_action: String,
     pub actions: Vec<Choice>,
     pub collections: Vec<String>,
@@ -523,7 +585,9 @@ pub struct Link {
 pub struct Usage {
     pub total: u32,
     pub tracked: u32,
+    /// When an app was opened for the last time, as people say it, and the exact time.
     pub last: String,
+    pub last_date: String,
     pub apps: Vec<Count>,
     pub recent: Vec<Count>,
 }

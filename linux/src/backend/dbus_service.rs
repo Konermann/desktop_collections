@@ -178,6 +178,28 @@ pub fn send_desktop_notification(body: &str) {
     spawn_notification(async move { show_message(&body).await });
 }
 
+/// KWin has no other way to change the name of a desktop. It reports the new name by itself.
+pub fn rename_desktop(id: String, name: String) {
+    let rename = async move {
+        let connection = zbus::Connection::session().await?;
+        let desktops = zbus::Proxy::new(
+            &connection,
+            "org.kde.KWin",
+            "/VirtualDesktopManager",
+            "org.kde.KWin.VirtualDesktopManager",
+        )
+        .await?;
+        desktops
+            .call::<_, _, ()>("setDesktopName", &(id, name))
+            .await
+    };
+    thread::spawn(move || {
+        if let Err(error) = smol::block_on(rename) {
+            eprintln!("Desktop Collections: could not rename a desktop ({error})");
+        }
+    });
+}
+
 /// Show a message before this process ends.
 pub fn show_last_message(body: &str) {
     let limit = async {
@@ -434,7 +456,7 @@ impl DBusMenuIface {
         let children: Vec<OwnedVariant> = [
             child_menu_value(1, menu_props("Open switcher")),
             child_menu_value(2, menu_props("Settings")),
-            child_menu_value(3, menu_props("Restore collection")),
+            child_menu_value(3, menu_props("Show the desktops of this collection again")),
             child_menu_value(4, separator_props()),
             child_menu_value(5, menu_props("Quit")),
         ]
@@ -454,7 +476,7 @@ impl DBusMenuIface {
                 let props = match id {
                     1 => menu_props("Open switcher"),
                     2 => menu_props("Settings"),
-                    3 => menu_props("Restore collection"),
+                    3 => menu_props("Show the desktops of this collection again"),
                     4 => separator_props(),
                     5 => menu_props("Quit"),
                     _ => return None,
@@ -468,7 +490,7 @@ impl DBusMenuIface {
         let props = match id {
             1 => menu_props("Open switcher"),
             2 => menu_props("Settings"),
-            3 => menu_props("Restore collection"),
+            3 => menu_props("Show the desktops of this collection again"),
             4 => separator_props(),
             5 => menu_props("Quit"),
             _ => HashMap::new(),

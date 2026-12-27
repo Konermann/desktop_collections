@@ -1,5 +1,5 @@
 // Desktop Collections modification under Apache-2.0.
-// Export the Wayland activation and shortcut inhibition helpers.
+// Export the Wayland helpers for activation, shortcut inhibition and blur.
 
 mod client;
 mod clipboard;
@@ -15,7 +15,7 @@ pub mod layer_shell;
 pub(crate) use client::*;
 pub use client::{
     wayland_activate_toplevel_with_token, wayland_request_activation_token,
-    wayland_shortcuts_inhibited,
+    wayland_set_blur_area, wayland_shortcuts_inhibited,
 };
 
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;

@@ -1,74 +1,96 @@
-//! Small drawings for buttons and pages. They have the color of the text around them.
+//! Small drawings for buttons and pages, in the style of the symbols of macOS. They have the color of
+//! the text around them.
 use super::Page;
-use gpui::{IntoElement, PathBuilder, Pixels, Point, Styled, canvas, point, px};
+use gpui::{
+    IntoElement, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, StrokeOptions,
+    Styled, canvas, point, px, rgb,
+};
+use std::f32::consts::TAU;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Symbol {
     Page(Page),
     Plus,
-    Dots,
+    /// In a circle, for a menu with more to do.
+    More,
+    /// In a circle, to take something out.
+    Remove,
+    /// In a circle, to add something.
+    Add,
     Pencil,
-    Close,
     Reset,
     Choose,
     Check,
-    Search,
-    Power,
 }
 
 /// Draws on a grid of 16 by 16 points.
 struct Pen {
-    path: PathBuilder,
+    lines: PathBuilder,
+    dots: PathBuilder,
     origin: Point<Pixels>,
     scale: f32,
 }
 
+type Place = (f32, f32);
+
 impl Pen {
-    fn at(&self, (x, y): (f32, f32)) -> Point<Pixels> {
+    fn at(&self, (x, y): Place) -> Point<Pixels> {
         point(
             self.origin.x + px(x * self.scale),
             self.origin.y + px(y * self.scale),
         )
     }
 
-    fn line(&mut self, points: &[(f32, f32)]) {
+    fn line(&mut self, points: &[Place]) {
         if let Some((first, rest)) = points.split_first() {
             let first = self.at(*first);
-            self.path.move_to(first);
+            self.lines.move_to(first);
             for next in rest {
                 let next = self.at(*next);
-                self.path.line_to(next);
+                self.lines.line_to(next);
             }
         }
     }
 
-    fn shape(&mut self, points: &[(f32, f32)]) {
+    fn shape(&mut self, points: &[Place]) {
         self.line(points);
-        self.path.close();
+        self.lines.close();
+    }
+
+    /// Goes on from the last point. Every curve has its end and two points that pull it.
+    fn curves(&mut self, curves: &[(Place, Place, Place)]) {
+        for &(to, first, second) in curves {
+            let (to, first, second) = (self.at(to), self.at(first), self.at(second));
+            self.lines.cubic_bezier_to(to, first, second);
+        }
     }
 
     /// Goes from one point to the other, clockwise on a circle.
-    fn arc(&mut self, from: (f32, f32), to: (f32, f32), radius: f32, large: bool) {
+    fn arc(&mut self, from: Place, to: Place, radius: f32, large: bool) {
         let (from, to) = (self.at(from), self.at(to));
         let radius = px(radius * self.scale);
-        self.path.move_to(from);
-        self.path
+        self.lines.move_to(from);
+        self.lines
             .arc_to(point(radius, radius), px(0.0), large, true, to);
     }
 
-    fn circle(&mut self, (x, y): (f32, f32), radius: f32) {
+    fn circle(&mut self, middle: Place, radius: f32) {
+        let (from, to, radius) = self.half_circle(middle, radius);
+        circle(&mut self.lines, from, to, radius);
+    }
+
+    fn dot(&mut self, middle: Place, radius: f32) {
+        let (from, to, radius) = self.half_circle(middle, radius);
+        circle(&mut self.dots, from, to, radius);
+    }
+
+    fn half_circle(&self, (x, y): Place, radius: f32) -> (Point<Pixels>, Point<Pixels>, Pixels) {
         let (left, right) = ((x - radius, y), (x + radius, y));
-        self.arc(left, right, radius, false);
-        let left = self.at(left);
-        let radius = px(radius * self.scale);
-        self.path
-            .arc_to(point(radius, radius), px(0.0), false, true, left);
-        self.path.close();
+        (self.at(left), self.at(right), px(radius * self.scale))
     }
 
     /// A rectangle with round corners.
-    fn plate(&mut self, x: f32, y: f32, width: f32, height: f32) {
-        let radius = 1.1;
+    fn plate(&mut self, (x, y): Place, (width, height): Place, radius: f32) {
         let (right, bottom) = (x + width, y + height);
         let corners = [
             ((right - radius, y), (right, y + radius)),
@@ -78,139 +100,261 @@ impl Pen {
         ];
         let start = self.at((x + radius, y));
         let round = px(radius * self.scale);
-        self.path.move_to(start);
+        self.lines.move_to(start);
         for (from, to) in corners {
             let (from, to) = (self.at(from), self.at(to));
-            self.path.line_to(from);
-            self.path
+            self.lines.line_to(from);
+            self.lines
                 .arc_to(point(round, round), px(0.0), false, true, to);
         }
-        self.path.close();
+        self.lines.close();
     }
 
     fn page(&mut self, page: Page) {
         match page {
             Page::Collections => {
-                self.plate(1.6, 6.4, 12.8, 7.6);
-                self.line(&[(3.4, 4.1), (12.6, 4.1)]);
-                self.line(&[(5.0, 1.9), (11.0, 1.9)]);
+                self.shape(&[(8.0, 1.5), (14.1, 4.8), (8.0, 8.1), (1.9, 4.8)]);
+                self.line(&[(1.9, 7.9), (8.0, 11.2), (14.1, 7.9)]);
+                self.line(&[(1.9, 11.0), (8.0, 14.3), (14.1, 11.0)]);
             }
             Page::Switcher => {
-                for (x, y) in [(1.9, 1.9), (9.1, 1.9), (1.9, 9.1), (9.1, 9.1)] {
-                    self.plate(x, y, 5.0, 5.0);
+                for x in [2.6, 9.1] {
+                    for y in [2.6, 9.1] {
+                        self.plate((x, y), (4.3, 4.3), 1.0);
+                    }
                 }
             }
             Page::Shortcuts => {
-                self.plate(0.9, 3.4, 14.2, 9.2);
-                for y in [6.1, 8.4] {
-                    for x in [3.1, 5.5, 7.9, 10.3, 12.5] {
-                        self.line(&[(x, y), (x + 0.8, y)]);
+                self.plate((0.6, 3.6), (14.8, 8.9), 1.6);
+                for y in [6.0, 8.0] {
+                    for column in 0..6 {
+                        self.dot((2.9 + column as f32 * 2.04, y), 0.55);
                     }
                 }
-                self.line(&[(5.4, 10.6), (10.6, 10.6)]);
+                self.dot((2.9, 10.0), 0.55);
+                self.line(&[(5.2, 10.0), (10.8, 10.0)]);
+                self.dot((13.1, 10.0), 0.55);
             }
             Page::Links => {
-                let curve = |pen: &mut Self, to, first, second| {
-                    let (to, first, second) = (pen.at(to), pen.at(first), pen.at(second));
-                    pen.path.cubic_bezier_to(to, first, second);
-                };
                 self.line(&[(7.5, 5.2), (10.0, 2.7)]);
-                curve(self, (13.9, 6.4), (12.6, 0.2), (16.2, 4.2));
+                self.curves(&[((13.9, 6.4), (12.6, 0.2), (16.2, 4.2))]);
                 let end = self.at((10.7, 9.7));
-                self.path.line_to(end);
-                curve(self, (7.1, 9.8), (9.7, 10.7), (8.2, 10.7));
+                self.lines.line_to(end);
+                self.curves(&[((7.1, 9.8), (9.7, 10.7), (8.2, 10.7))]);
                 self.line(&[(8.5, 10.8), (6.0, 13.3)]);
-                curve(self, (2.1, 9.6), (3.4, 15.8), (-0.2, 11.8));
+                self.curves(&[((2.1, 9.6), (3.4, 15.8), (-0.2, 11.8))]);
                 let end = self.at((5.3, 6.3));
-                self.path.line_to(end);
-                curve(self, (8.9, 6.2), (6.3, 5.3), (7.8, 5.3));
+                self.lines.line_to(end);
+                self.curves(&[((8.9, 6.2), (6.3, 5.3), (7.8, 5.3))]);
             }
             Page::General => {
-                self.line(&[(1.6, 4.6), (7.6, 4.6)]);
-                self.line(&[(11.6, 4.6), (14.4, 4.6)]);
-                self.circle((9.6, 4.6), 1.9);
-                self.line(&[(1.6, 11.4), (4.4, 11.4)]);
-                self.line(&[(8.4, 11.4), (14.4, 11.4)]);
-                self.circle((6.4, 11.4), 1.9);
+                // A gear with 8 round teeth.
+                let points: Vec<Place> = (0..128)
+                    .map(|step| step as f32 * TAU / 128.0)
+                    .map(|angle| {
+                        let tooth = libm::tanhf(2.6 * (8.0 * angle).cos());
+                        let radius = 5.5 + 0.72 * tooth;
+                        (8.0 + radius * angle.sin(), 8.0 - radius * angle.cos())
+                    })
+                    .collect();
+                self.shape(&points);
+                self.circle((8.0, 8.0), 1.8);
             }
             Page::Activity => {
-                for (x, y) in [(3.0, 8.4), (6.4, 4.2), (9.8, 6.4), (13.2, 2.2)] {
-                    self.line(&[(x, y), (x, 11.6)]);
+                for (x, y) in [(0.6, 6.4), (6.2, 4.5), (11.8, 2.6)] {
+                    self.plate((x, y), (3.6, 13.4 - y), 0.9);
                 }
-                self.line(&[(1.6, 14.0), (14.4, 14.0)]);
             }
             Page::Diagnostics => {
-                self.line(&[
-                    (1.2, 8.4),
-                    (4.4, 8.4),
-                    (6.4, 3.0),
-                    (9.4, 13.2),
-                    (11.4, 8.4),
-                    (14.8, 8.4),
+                self.line(&[(2.9, 2.0), (2.0, 2.0)]);
+                self.curves(&[
+                    ((0.6, 3.6), (1.1, 2.0), (0.6, 2.6)),
+                    ((4.75, 9.6), (0.6, 6.8), (2.9, 9.6)),
+                    ((8.9, 3.6), (6.6, 9.6), (8.9, 6.8)),
+                    ((7.5, 2.0), (8.9, 2.6), (8.4, 2.0)),
                 ]);
+                let end = self.at((6.6, 2.0));
+                self.lines.line_to(end);
+                self.line(&[(4.75, 9.6)]);
+                self.curves(&[
+                    ((7.2, 14.2), (4.75, 12.4), (5.4, 14.2)),
+                    ((10.3, 9.4), (9.6, 14.2), (9.8, 12.0)),
+                    ((12.6, 6.5), (10.6, 7.6), (11.4, 6.5)),
+                    ((15.0, 10.5), (14.2, 6.5), (15.0, 8.2)),
+                ]);
+                self.circle((15.0, 12.0), 1.4);
+                self.dot((3.1, 2.0), 0.8);
+                self.dot((6.4, 2.0), 0.8);
             }
+        }
+    }
+
+    fn draw(&mut self, symbol: Symbol) {
+        match symbol {
+            Symbol::Page(page) => self.page(page),
+            Symbol::Plus => {
+                self.line(&[(8.0, 1.8), (8.0, 14.2)]);
+                self.line(&[(1.8, 8.0), (14.2, 8.0)]);
+            }
+            Symbol::More => {
+                self.circle((8.0, 8.0), 7.2);
+                for x in [4.7, 8.0, 11.3] {
+                    self.dot((x, 8.0), 0.95);
+                }
+            }
+            Symbol::Remove => {
+                self.circle((8.0, 8.0), 7.2);
+                self.line(&[(5.5, 5.5), (10.5, 10.5)]);
+                self.line(&[(10.5, 5.5), (5.5, 10.5)]);
+            }
+            Symbol::Add => {
+                self.circle((8.0, 8.0), 7.2);
+                self.line(&[(8.0, 4.6), (8.0, 11.4)]);
+                self.line(&[(4.6, 8.0), (11.4, 8.0)]);
+            }
+            Symbol::Pencil => {
+                self.shape(&[
+                    (2.1, 13.9),
+                    (2.8, 11.4),
+                    (12.2, 2.0),
+                    (14.0, 3.8),
+                    (4.6, 13.2),
+                ]);
+                self.line(&[(10.7, 3.5), (12.5, 5.3)]);
+            }
+            Symbol::Reset => {
+                self.arc((3.6, 4.0), (2.3, 8.6), 6.0, true);
+                self.line(&[(3.4, 0.9), (3.4, 4.4), (6.9, 4.4)]);
+            }
+            Symbol::Choose => {
+                self.line(&[(4.6, 6.0), (8.0, 2.6), (11.4, 6.0)]);
+                self.line(&[(4.6, 10.0), (8.0, 13.4), (11.4, 10.0)]);
+            }
+            Symbol::Check => self.line(&[(3.2, 8.6), (6.6, 12.0), (12.8, 3.8)]),
         }
     }
 }
 
+fn circle(path: &mut PathBuilder, from: Point<Pixels>, to: Point<Pixels>, radius: Pixels) {
+    path.move_to(from);
+    for end in [to, from] {
+        path.arc_to(point(radius, radius), px(0.0), false, true, end);
+    }
+    path.close();
+}
+
+fn stroke(width: f32) -> PathBuilder {
+    PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
+        line_width: width,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..StrokeOptions::default()
+    }))
+}
+
 pub fn symbol(symbol: Symbol, size: f32) -> impl IntoElement {
+    let width = match symbol {
+        Symbol::Check | Symbol::Choose => 1.5,
+        Symbol::Page(_) => 1.1,
+        _ => 1.2,
+    };
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let mut pen = Pen {
+                lines: stroke(width),
+                dots: PathBuilder::fill(),
+                origin: bounds.origin,
+                scale: size / 16.0,
+            };
+            pen.draw(symbol);
+            for path in [pen.lines, pen.dots] {
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, window.text_style().color);
+                }
+            }
+        },
+    )
+    .size(px(size))
+    .flex_shrink_0()
+}
+
+/// A dashed line along the edge of the element around it, for something that is not there yet.
+pub fn dashed_edge(radius: f32, color: Rgba) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let mut pen = Pen {
+                lines: PathBuilder::stroke(px(1.0)).dash_array(&[px(4.0), px(3.0)]),
+                dots: PathBuilder::fill(),
+                origin: bounds.origin,
+                scale: 1.0,
+            };
+            let length = |side: Pixels| f32::from(side) - 1.0;
+            let size = (length(bounds.size.width), length(bounds.size.height));
+            pen.plate((0.5, 0.5), size, radius - 0.5);
+            if let Ok(path) = pen.lines.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// A colored circle with a check mark.
+pub fn done(color: Rgba, size: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let mut pen = Pen {
+                lines: stroke(1.4),
+                dots: PathBuilder::fill(),
+                origin: bounds.origin,
+                scale: size / 16.0,
+            };
+            pen.dot((8.0, 8.0), 7.8);
+            pen.line(&[(4.9, 8.4), (7.1, 10.7), (11.0, 5.4)]);
+            if let Ok(path) = pen.dots.build() {
+                window.paint_path(path, color);
+            }
+            if let Ok(path) = pen.lines.build() {
+                window.paint_path(path, rgb(0xffffff));
+            }
+        },
+    )
+    .size(px(size))
+    .flex_shrink_0()
+}
+
+/// A colored triangle with an exclamation mark.
+pub fn problem(color: Rgba, size: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
             let scale = size / 16.0;
-            let mut pen = Pen {
-                path: match symbol {
-                    Symbol::Dots => PathBuilder::fill(),
-                    _ => PathBuilder::stroke(px(1.3 * scale.max(0.9))),
-                },
+            let pen = |lines: PathBuilder| Pen {
+                lines,
+                dots: PathBuilder::fill(),
                 origin: bounds.origin,
                 scale,
             };
-            match symbol {
-                Symbol::Page(page) => pen.page(page),
-                Symbol::Plus => {
-                    pen.line(&[(8.0, 2.8), (8.0, 13.2)]);
-                    pen.line(&[(2.8, 8.0), (13.2, 8.0)]);
-                }
-                Symbol::Dots => {
-                    for x in [3.2, 8.0, 12.8] {
-                        pen.circle((x, 8.0), 1.35);
-                    }
-                }
-                Symbol::Pencil => {
-                    pen.shape(&[
-                        (2.7, 13.3),
-                        (3.4, 10.3),
-                        (10.7, 3.0),
-                        (13.0, 5.3),
-                        (5.7, 12.6),
-                    ]);
-                    pen.line(&[(9.0, 4.7), (11.3, 7.0)]);
-                }
-                Symbol::Close => {
-                    pen.line(&[(4.2, 4.2), (11.8, 11.8)]);
-                    pen.line(&[(11.8, 4.2), (4.2, 11.8)]);
-                }
-                Symbol::Reset => {
-                    pen.arc((3.4, 6.2), (3.8, 11.0), 5.1, true);
-                    pen.line(&[(3.0, 2.7), (3.0, 6.4), (6.7, 6.4)]);
-                }
-                Symbol::Choose => {
-                    pen.line(&[(5.2, 6.3), (8.0, 3.5), (10.8, 6.3)]);
-                    pen.line(&[(5.2, 9.7), (8.0, 12.5), (10.8, 9.7)]);
-                }
-                Symbol::Check => pen.line(&[(3.2, 8.4), (6.5, 11.7), (12.8, 4.6)]),
-                Symbol::Search => {
-                    pen.circle((6.9, 6.9), 4.3);
-                    pen.line(&[(10.1, 10.1), (13.6, 13.6)]);
-                }
-                Symbol::Power => {
-                    pen.arc((11.4, 4.6), (4.6, 4.6), 5.4, true);
-                    pen.line(&[(8.0, 1.8), (8.0, 7.4)]);
+            let corners = [(8.0, 2.4), (14.4, 13.4), (1.6, 13.4)];
+            // The wide line makes the corners round.
+            for path in [PathBuilder::fill(), stroke(2.4 * scale)] {
+                let mut triangle = pen(path);
+                triangle.shape(&corners);
+                if let Ok(path) = triangle.lines.build() {
+                    window.paint_path(path, color);
                 }
             }
-            if let Ok(path) = pen.path.build() {
-                window.paint_path(path, window.text_style().color);
+            let mut mark = pen(stroke(1.5 * scale));
+            mark.line(&[(8.0, 5.7), (8.0, 9.2)]);
+            mark.dot((8.0, 11.8), 0.95);
+            for path in [mark.lines, mark.dots] {
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(0xffffff));
+                }
             }
         },
     )

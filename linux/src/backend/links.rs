@@ -208,7 +208,12 @@ fn safe_payload(raw: &str, url: &Url, app: &Application) -> bool {
     declares(app, scheme) && (!is_editor_scheme(scheme) || safe_editor_url(raw, url))
 }
 
-fn browser_family(app: &Application) -> &'static str {
+/// Whether this browser is based on Chrome. All of them understand the same options.
+pub fn opens_like_chrome(app: &Application) -> bool {
+    is_browser(app) && !matches!(browser_family(app), "firefox" | "other")
+}
+
+pub fn browser_family(app: &Application) -> &'static str {
     for candidate in [&app.id, &app.name, &app.startup_class] {
         if candidate.is_empty() {
             continue;
@@ -398,21 +403,26 @@ pub fn is_browser(app: &Application) -> bool {
         && !app.id.starts_with("msedge-")
 }
 
+/// The preferences as they would be if the user had not chosen a browser or an editor anywhere.
+pub fn without_link_choices(preferences: &Preferences) -> Preferences {
+    let mut undecided = preferences.clone();
+    for entry in &mut undecided.collections {
+        entry.browser.clear();
+        entry.editor.clear();
+    }
+    undecided
+}
+
 /// The app that opens web links or editor links in a collection without a choice. Nothing if the kinds
 /// of links go to different apps.
 pub fn automatic_app(
     editor: bool,
     collection: &str,
-    preferences: &Preferences,
+    undecided: &Preferences,
     workspace: &Workspace,
     inventory: &Inventory,
     fallbacks: &HashMap<String, String>,
 ) -> Option<String> {
-    let mut preferences = preferences.clone();
-    for entry in &mut preferences.collections {
-        entry.browser.clear();
-        entry.editor.clear();
-    }
     let links = if editor {
         EDITOR_SCHEMES
             .map(|scheme| format!("{scheme}://file/a"))
@@ -420,17 +430,9 @@ pub fn automatic_app(
     } else {
         vec!["https://localhost".to_string()]
     };
-    let mut apps = links.iter().map(|link| {
-        route_link(
-            link,
-            collection,
-            &preferences,
-            workspace,
-            inventory,
-            fallbacks,
-        )
-        .app
-    });
+    let mut apps = links
+        .iter()
+        .map(|link| route_link(link, collection, undecided, workspace, inventory, fallbacks).app);
     let app = apps.next().filter(|app| !app.is_empty())?;
     apps.all(|other| other == app).then_some(app)
 }

@@ -16,9 +16,8 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from virtual_desktop import PROGRAM, STARTED, Desktop, run_inside, wait_for
+from virtual_desktop import PROGRAM, SETUP, STARTED, Desktop, run_inside, wait_for
 
-SETUP = Path.home() / ".local/bin/desktop-collections-setup"
 BROWSER = "MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n"
 NEW_WINDOW = """Actions=new-window;
 

@@ -1050,6 +1050,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gpui_platform_linux",
+ "image",
  "jiff 0.2.46",
  "libc",
  "libm",

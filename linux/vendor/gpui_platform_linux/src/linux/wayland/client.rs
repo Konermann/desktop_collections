@@ -1,7 +1,7 @@
 // Desktop Collections modification under Apache-2.0.
 // Retain one pooled layer-shell surface/renderer across short-lived overlay opens,
 // inhibit compositor global shortcuts while an exclusive layer-shell overlay is open,
-// guard stale events for reused Wayland surfaces, and expose Wayland activation helpers.
+// guard stale events for reused Wayland surfaces, and expose Wayland helpers for activation and blur.
 
 use std::{
     cell::{RefCell, RefMut},
@@ -1809,6 +1809,53 @@ pub fn wayland_activate_toplevel_with_token(token: &str) -> bool {
     false
 }
 
+static BLUR_SUPPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Blurs the desktop behind a part of the open layer surface. Returns whether the compositor can do
+/// that.
+pub fn wayland_set_blur_area(area: Bounds<Pixels>, radius: Pixels) -> bool {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let Some(client) = pointer.and_then(|pointer| pointer.try_get_client()) else {
+        return false;
+    };
+    let state = client.borrow();
+    let window = state
+        .windows
+        .values()
+        .find(|window| window.layer_surface().is_some())
+        .cloned();
+    // Older versions of KWin only offer the second protocol, and only if blur is on.
+    let supported = if state.globals.background_effects_manager.is_some() {
+        BLUR_SUPPORTED.load(std::sync::atomic::Ordering::Relaxed)
+    } else {
+        state.globals.kde_blur_manager.is_some()
+    };
+    drop(state);
+    if let Some(window) = window {
+        window.set_blur_area(area, radius);
+    }
+    supported
+}
+
+impl Dispatch<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, ()>
+    for WaylandClientStatePtr
+{
+    fn event(
+        _: &mut Self,
+        _: &ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
+        event: ext_background_effect_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let ext_background_effect_manager_v1::Event::Capabilities { flags } = event {
+            let blur = ext_background_effect_manager_v1::Capability::Blur;
+            let supported = flags.into_result().is_ok_and(|flags| flags.contains(blur));
+            BLUR_SUPPORTED.store(supported, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
 impl Dispatch<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1, ObjectId>
     for WaylandClientStatePtr
 {
@@ -1845,7 +1892,6 @@ impl Dispatch<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitor
 }
 delegate_noop!(WaylandClientStatePtr: ignore xdg_positioner::XdgPositioner);
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur_manager::OrgKdeKwinBlurManager);
-delegate_noop!(WaylandClientStatePtr: ignore ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1);
 delegate_noop!(WaylandClientStatePtr: ignore zwp_text_input_manager_v3::ZwpTextInputManagerV3);
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur::OrgKdeKwinBlur);

@@ -8,18 +8,21 @@ You need KDE Plasma 6 on Wayland. The app is tested on Plasma 6.8 and on 6.3, th
 
 Releases are made for x86-64 processors. On others, [build the app yourself](architecture.md#build-and-test).
 
-After the [installation](../../README.md#install) the settings open, and every virtual desktop you have is a collection already. Two steps are left:
+After the [installation](../../README.md#install), a welcome window asks what the app may do. Nothing changes before you choose **Continue**. You can change everything later in the settings.
 
-1. **Turn on the shortcuts.** On the **Shortcuts** page, choose *Enable shortcuts*.
-2. **Take over keys that KDE uses.** Plasma often has its own action for Meta+Tab and Meta+Ctrl+Up. The page then names this action in red, and **Reassign** next to it gives the key to Desktop Collections.
+The shortcuts take over Meta+Tab and Meta+Ctrl+Up, which KDE uses itself. Alt+Tab stays as it is. If you turn the shortcuts off or remove the app, KDE has its keys back.
+
+If a key belongs to something else, the **Shortcuts** page says so in red. **Reassign** next to it gives the key to Desktop Collections.
 
 <p align="center"><img src="previews/settings-shortcuts.png" width="560" alt="The Shortcuts page with the keys of each action. One key is used by KWin, with the button Reassign next to it."></p>
 
-If you want the app to be there after every login, turn on **General > Start at login**. It stays in the background when you close the settings and has an icon in the system tray.
+The app stays in the background when you close the settings and has an icon in the system tray.
 
 ## Collections
 
-A collection is a named virtual desktop with its apps. Switching to it changes all displays together. The app adds and removes virtual desktops so that each collection has its own. You can turn this off under General.
+A collection is a named virtual desktop with its apps. Switching to it changes all displays together.
+
+On the first start, each of your desktops becomes a collection. Another collection takes a desktop that no other one uses. If there is none, the app asks whether it may add one. A removed collection then takes its desktop along, and all others keep theirs. You can change this under General.
 
 The **Collections** page shows a card for each collection. Click it to see its desktops, its apps, and the browser and editor for its links. **+** adds a collection, and the menu **⋯** of a card renames, moves or removes it.
 
@@ -31,12 +34,11 @@ The **Collections** page shows a card for each collection. Click it to see its d
 - **Quick Access:** the app is always at hand, in every collection.
 - **Only in search:** the app shows up when you type its name, or where it has a window.
 
-Two options are about its windows:
+**Own window in each collection** is on for browsers and file managers: if a collection has no window of the app yet, the app opens one. Turn it on for any other app that you use in several collections.
 
-- **Own window in each collection:** for a browser or the file manager. If a collection has no window yet, the app opens one.
-- **On all desktops:** its windows never count as misplaced.
+Windows that KDE shows on all desktops are at home in every collection. The switcher recognizes them.
 
-*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps.
+*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps. *Forget...* removes the app from all collections, the links and the statistics.
 
 | Shortcut | What it does |
 | --- | --- |
@@ -77,8 +79,8 @@ The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the
 
 | Color | Meaning |
 | --- | --- |
-| Red | The app belongs to this collection, but its window is on another desktop. The arrow shows where the window should be. In search results: the app is in another collection. |
-| Green | The window is here, but the app belongs to another collection. |
+| Red | The app belongs to this collection, but its window is in another one: *In Study*. In search results, the app belongs to another collection: *Switch to Study*. |
+| Green | The window is here, but the app belongs to another collection: *From Personal*. |
 | Blue | A Quick Access app that is running. |
 
 | Search in every collection | Light or dark, like KDE |
@@ -103,13 +105,13 @@ The **Links** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them: turn on **Own window in each collection**, and links open in the window of this collection.
+You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them, because links open in its window of this collection.
 
 Links are checked before they are passed on, and they can never run commands. With *Check links to editors and apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
 ## Activity
 
-Counts how often Desktop Collections opened each app, and uses the counts to size the icons. You can turn it off, remove single apps or clear everything.
+Counts how often Desktop Collections opened each app, and uses the counts to size the icons. You can turn it off or clear everything.
 
 ## Updates
 
@@ -133,7 +135,7 @@ Everything belongs to your user and works without root.
 
 There is also an entry in the application menu with its icon and, if you turn them on, entries for the start at login, links and updates. If you have set `XDG_CONFIG_HOME`, `XDG_STATE_HOME` or `XDG_DATA_HOME`, the app uses these folders.
 
-**Reset Settings** under General keeps your collections, apps and shortcuts.
+Under General, **Reset Settings** keeps your collections and apps. **Factory Reset** deletes everything the app has stored.
 
 ## Remove the app
 
@@ -141,20 +143,18 @@ There is also an entry in the application menu with its icon and, if you turn th
 ~/.local/bin/desktop-collections-setup uninstall
 ```
 
-This removes all of the files above except settings and activity, and your browser and editor open links again. Two things are left for you:
-
-- Delete the two folders with settings and activity if you do not need them anymore.
-- Give keys that you took over with *Reassign* back to KDE in System Settings > Keyboard > Shortcuts.
+This removes all of the files above except settings and activity. KDE has its keys back, and your browser and editor open links again. If you do not need the settings and the activity anymore, delete these two folders.
 
 ## If something does not work
 
 | Problem | Solution |
 | --- | --- |
 | Shortcuts do nothing | Check on the Shortcuts page that they are on and that no key is marked in red. |
-| The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. |
+| The wrong desktop appears | Press Meta+Ctrl+Home. If it stays wrong, click the display on the Collections page and choose another desktop. |
+| Two collections share a desktop | Choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. Each collection then has its own. |
 | A display was added or removed | Choose *Refresh Displays* in the same menu. |
 | A link opens in the wrong app | The Links page says whether the app opens these links. The Collections page has the browser and the editor of each collection. |
-| A window does not belong to its app | Click the app on the Collections page, choose *More Options* in its menu **⋯** and set *Window identity match*. |
+| A window does not belong to its app | Click the app on the Collections page, choose *More Options* in its menu **⋯** and set *Identifier of its windows*. |
 | An update did not arrive | `journalctl --user -u desktop-collections-update` says why. |
 | Anything else | `journalctl --user -t desktop-collections` shows the messages of the app. The **Diagnostics** page shows what it knows about displays, desktops and windows. That includes window titles, so read it before you share it. |
 

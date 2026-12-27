@@ -47,7 +47,7 @@ run_test() {
 
 failed=0
 declare -A tests
-for name in gui_test links_test; do
+for name in gui_test links_test chrome_test; do
     run_test "$name" &
     tests[$name]=$!
 done

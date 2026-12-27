@@ -103,10 +103,6 @@ impl KWinSnapshot {
     pub fn screen(&self, name: &str) -> Option<&ScreenInfo> {
         self.screens.iter().find(|s| s.name == name)
     }
-
-    pub fn ordered_screen_names(&self) -> Vec<String> {
-        self.screens.iter().map(|s| s.name.clone()).collect()
-    }
 }
 
 /// The desktop that each connected screen shows. KWin reports this per screen since version 4 of its

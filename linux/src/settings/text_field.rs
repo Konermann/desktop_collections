@@ -1,3 +1,4 @@
+use super::widgets::ring;
 use crate::style::Palette;
 use gpui::{
     App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, DispatchPhase, Element,
@@ -82,7 +83,7 @@ impl TextField {
         cx: &mut Context<Self>,
     ) -> Self {
         let TextFieldOptions { live, compact } = options;
-        let focus_handle = cx.focus_handle();
+        let focus_handle = cx.focus_handle().tab_stop(true);
         let focus_sub = cx.on_focus(&focus_handle, window, |this, _, cx| {
             this.reset_blink(cx);
         });
@@ -840,9 +841,9 @@ impl Element for TextElement {
         let font_size = style.font_size.to_pixels(window.rem_size());
 
         let (display_text, text_color) = if is_empty {
-            (input.placeholder.clone(), p.quiet)
+            (input.placeholder.clone(), p.secondary)
         } else {
-            (SharedString::from(input.content.clone()), p.text)
+            (SharedString::from(input.content.clone()), p.label)
         };
 
         let run = TextRun {
@@ -914,7 +915,7 @@ impl Element for TextElement {
                         point(bounds.left() + cursor_x, bounds.top() + px(1.0)),
                         size(px(1.5), (bounds.size.height - px(2.0)).max(px(10.0))),
                     ),
-                    p.blue,
+                    p.accent,
                 )
             });
             (None, caret)
@@ -927,7 +928,7 @@ impl Element for TextElement {
                         point(bounds.left() + start_x, bounds.top()),
                         point(bounds.left() + end_x, bounds.bottom()),
                     ),
-                    p.select,
+                    p.accent.alpha(0.28),
                 )),
                 None,
             )
@@ -1020,13 +1021,13 @@ impl Render for TextField {
             .tab_index(0)
             .cursor(CursorStyle::IBeam)
             .w_full()
-            .h(px(if self.compact { 23.0 } else { 28.0 }))
-            .rounded(px(if self.compact { 5.0 } else { 7.0 }))
-            .bg(p.well)
+            .h(px(if self.compact { 22.0 } else { 26.0 }))
+            .rounded(px(6.0))
+            .bg(p.window)
             .border_1()
-            .border_color(if focused { p.blue } else { p.line })
-            .when(!focused, move |el| {
-                el.hover(move |style| style.border_color(p.quiet))
+            .border_color(if focused { p.accent } else { p.ink(0.16) })
+            .when(focused, |field| {
+                field.shadow(ring(p.accent.alpha(0.45), 2.0))
             })
             .px(px(7.0))
             .flex()

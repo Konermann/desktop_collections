@@ -1,22 +1,23 @@
-use super::controller::typed_text;
+use super::controller::{setup_steps, time_ago, typed_text};
 use super::dbus_service::without_markup;
 use super::delivery::{Target, targets};
 use super::kwin::ScreenInfo;
-use super::links::{Link, automatic_app, route_link};
+use super::links::{Link, automatic_app, route_link, without_link_choices};
 use super::model::{
     ActivationKind, AppRule, Appearance, Application, Applications, Collection, Desktop, Inventory,
-    Preferences, QUICK_ROW, QuickMode, Selection, WindowInfo, Workspace, assigned_classes,
-    build_model, desktop_targets, inventory, local_window, matching_collection,
-    plan_desktop_reconciliation, reset_collection_desktop_assignments, resolve_activation,
-    resolve_app, search_rank, usage_scale, visible_collection,
+    Places, Preferences, QUICK_ROW, QuickMode, Selection, SwitcherModel, WindowInfo, Workspace,
+    assigned_classes, build_model, desktop_targets, extra_desktops, free_desktop, inventory,
+    local_window, matching_collection, own_desktops, reset_collection_desktop_assignments,
+    resolve_activation, resolve_app, search_rank, sharing_collections, spread_collections,
+    visible_collection,
 };
 use super::preferences::{
     Usage, default_shortcuts, normalize_shortcut_text, parse_preferences, preferences_json,
     read_json, write_json_atomic,
 };
-use crate::platform::link_address;
+use crate::platform::{Mark, Setup, Welcome, link_address};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -280,14 +281,14 @@ fn quick_and_search_only_stay_independent_of_membership() {
 #[test]
 fn an_app_that_is_only_found_by_searching_is_in_no_other_place() {
     let mut rule = AppRule {
-        per_collection: true,
+        per_collection: Some(true),
         ..AppRule::default()
     };
     rule.assign("alpha", true);
     rule.set_quick(true);
     rule.set_search_only(true);
     assert!(rule.search_only && !rule.quick && rule.collections.is_empty());
-    assert!(rule.per_collection);
+    assert_eq!(rule.per_collection, Some(true));
     rule.assign("beta", true);
     assert!(!rule.search_only);
     rule.set_search_only(true);
@@ -329,6 +330,35 @@ fn the_example_search_finds_only_an_app_of_another_collection() {
     prefs.apps.remove(EDITOR_ID);
     let model = build_model(&prefs, &work, &state);
     assert!(model.search_example("alpha").is_none());
+}
+
+#[test]
+fn a_search_in_quick_access_finds_the_apps_of_the_collection_too() {
+    let mut prefs = sample_preferences();
+    let quick = AppRule {
+        quick: true,
+        ..AppRule::default()
+    };
+    prefs.apps.insert(WEB_ID.to_string(), quick);
+    for (app, collection) in [(EDITOR_ID, "alpha"), (NOTES_ID, "beta")] {
+        let mut rule = AppRule::default();
+        rule.assign(collection, true);
+        prefs.apps.insert(app.to_string(), rule);
+    }
+    let work = sample_workspace();
+    let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
+    let mut model = build_model(&prefs, &work, &state);
+    let find = |model: &SwitcherModel, name: &str| {
+        let items = model.items(QUICK_ROW, "alpha", name);
+        items.into_iter().map(|item| item.app).collect::<Vec<_>>()
+    };
+    let name = |app: &str| state.apps[app].name.clone();
+    for app in [WEB_ID, EDITOR_ID, NOTES_ID] {
+        assert_eq!(find(&model, &name(app)), [app]);
+    }
+    model.search_all = false;
+    assert_eq!(find(&model, &name(EDITOR_ID)), [EDITOR_ID]);
+    assert!(find(&model, &name(NOTES_ID)).is_empty());
 }
 
 #[test]
@@ -443,7 +473,7 @@ fn uses_newly_mapped_window_instead_of_launching_again() {
         NOTES_ID.to_string(),
         AppRule {
             collections: BTreeSet::from(["alpha".to_string()]),
-            per_collection: true,
+            per_collection: Some(true),
             ..AppRule::default()
         },
     );
@@ -523,30 +553,231 @@ fn detects_actual_desktop_and_activity_membership() {
     assert!(local_window(&local, &third_collection(), &work));
 }
 
+/// What the switcher shows below an app: its text, its color and the exact places.
+struct Notes {
+    prefs: Preferences,
+    work: Workspace,
+    windows: HashMap<String, WindowInfo>,
+}
+
+impl Notes {
+    fn new() -> Self {
+        let mut prefs = sample_preferences();
+        for (id, name, desktop) in [("delta", "Travel", "four"), ("epsilon", "Music", "five")] {
+            prefs.collections.push(Collection {
+                id: id.to_string(),
+                name: name.to_string(),
+                desktop: desktop.to_string(),
+                ..Collection::default()
+            });
+        }
+        let mut work = sample_workspace();
+        for (id, number) in [("four", 4), ("five", 5), ("six", 6), ("seven", 7)] {
+            work.desktops.push(Desktop {
+                id: id.to_string(),
+                name: format!("Desktop {number}"),
+                position: number - 1,
+            });
+        }
+        Self {
+            prefs,
+            work,
+            windows: HashMap::new(),
+        }
+    }
+
+    fn assign(&mut self, app: &str, collections: &[&str]) -> &mut AppRule {
+        let rule = self.prefs.apps.entry(app.to_string()).or_default();
+        for collection in collections {
+            rule.assign(collection, true);
+        }
+        rule
+    }
+
+    fn open(&mut self, app: &str, output: &str, desktops: &[&str]) -> &mut WindowInfo {
+        let id = format!("w{}", self.windows.len());
+        let mut window = sample_window(&id, app, "");
+        window.output = output.to_string();
+        window.desktops = desktops.iter().map(ToString::to_string).collect();
+        self.windows.entry(id).or_insert(window)
+    }
+
+    /// The first app that a search finds in a row, or its first app at all.
+    fn note(&self, row: &str, query: &str) -> (String, Mark, String) {
+        let state = inventory(&sample_entries(), &self.windows, &self.prefs, &self.work);
+        let model = build_model(&self.prefs, &self.work, &state);
+        let base = if row == QUICK_ROW { "alpha" } else { row };
+        let displays = [("DP-1", "Example 27"), ("DP-2", "Built-in Display")];
+        let displays = displays.map(|(id, name)| (id.to_string(), name.to_string()));
+        let places = Places {
+            preferences: &self.prefs,
+            workspace: &self.work,
+            inventory: &state,
+            displays: &displays,
+        };
+        let item = &model.items(row, base, query)[0];
+        let note = places.note(item, row, (!query.is_empty()).then_some(base));
+        (note.text, note.mark, note.detail)
+    }
+
+    fn label(&self, row: &str) -> (String, Mark) {
+        let (text, mark, _) = self.note(row, "");
+        (text, mark)
+    }
+}
+
+fn label(text: &str, mark: Mark) -> (String, Mark) {
+    (text.to_string(), mark)
+}
+
 #[test]
-fn suggests_assigned_placement_for_an_unexpected_window() {
+fn an_app_says_where_its_window_is() {
+    let mut notes = Notes::new();
+    notes.assign(NOTES_ID, &["alpha"]);
+    assert_eq!(notes.label("alpha"), label("Not running", Mark::None));
+    notes.open(NOTES_ID, "DP-2", &["one"]);
+    assert_eq!(notes.label("alpha"), label("M2 D1", Mark::None));
+    let (_, _, detail) = notes.note("alpha", "");
+    assert_eq!(detail, "On Desktop 1 · Built-in Display.");
+    notes.open(NOTES_ID, "DP-1", &["one"]);
+    notes.open(NOTES_ID, "DP-1", &["one"]);
+    assert_eq!(notes.label("alpha"), label("M1 D1, M2 D1", Mark::None));
+    notes.open(NOTES_ID, "", &["one"]);
+    assert_eq!(notes.label("alpha"), label("D1, M1 D1 +1", Mark::None));
+
+    // The window is here, so the one in another collection does not matter.
+    notes.windows.clear();
+    notes.open(NOTES_ID, "DP-1", &["one"]);
+    notes.open(NOTES_ID, "DP-1", &["two"]);
+    assert_eq!(notes.label("alpha"), label("M1 D1", Mark::None));
+    assert_eq!(notes.label("beta"), label("From Studio", Mark::Green));
+
+    // The system knows which windows are on all desktops. They are never in the wrong place.
+    notes.windows.clear();
+    notes.open(NOTES_ID, "DP-1", &[]).sticky = true;
+    assert_eq!(notes.label("alpha"), label("All desktops", Mark::None));
+    assert_eq!(notes.label("beta"), label("All desktops", Mark::None));
+    let (_, _, detail) = notes.note("beta", "");
+    assert_eq!(detail, "On all desktops · Example 27.");
+}
+
+#[test]
+fn an_app_with_its_window_elsewhere_names_the_collection() {
+    let mut notes = Notes::new();
+    notes.assign(NOTES_ID, &["alpha"]);
+    notes.open(NOTES_ID, "DP-1", &["two"]);
+    assert_eq!(
+        notes.note("alpha", ""),
+        (
+            "In Research".to_string(),
+            Mark::Red,
+            "On Desktop 2 · Example 27. Ctrl+M moves it to Studio.".to_string()
+        )
+    );
+    notes.open(NOTES_ID, "DP-1", &["three"]).movable = false;
+    assert_eq!(
+        notes.label("alpha"),
+        label("In Research, Review", Mark::Red)
+    );
+    notes.open(NOTES_ID, "DP-1", &["four"]);
+    assert_eq!(notes.label("alpha"), label("In 3 collections", Mark::Red));
+
+    // No collection uses these desktops.
+    notes.windows.clear();
+    notes.open(NOTES_ID, "DP-1", &["six"]);
+    assert_eq!(notes.label("alpha"), label("On desktop 6", Mark::Red));
+    notes.open(NOTES_ID, "DP-1", &["seven"]);
+    assert_eq!(notes.label("alpha"), label("On desktops 6, 7", Mark::Red));
+}
+
+#[test]
+fn a_window_that_belongs_elsewhere_names_its_collection() {
+    let mut notes = Notes::new();
+    notes.assign(NOTES_ID, &["beta"]);
+    notes.open(NOTES_ID, "DP-1", &["one"]);
+    assert_eq!(
+        notes.note("alpha", ""),
+        (
+            "From Research".to_string(),
+            Mark::Green,
+            "On Desktop 1 · Example 27. Ctrl+M moves it to Research.".to_string()
+        )
+    );
+    let state = inventory(&sample_entries(), &notes.windows, &notes.prefs, &notes.work);
+    let model = build_model(&notes.prefs, &notes.work, &state);
+    assert_eq!(model.row("alpha").unwrap().items[0].move_collection, "beta");
+
+    notes.assign(NOTES_ID, &["gamma"]);
+    let two = label("From Research, Review", Mark::Green);
+    assert_eq!(notes.label("alpha"), two);
+    notes.assign(NOTES_ID, &["delta"]);
+    let three = label("From 3 collections", Mark::Green);
+    assert_eq!(notes.label("alpha"), three);
+
+    notes.assign(NOTES_ID, &[]).set_search_only(true);
+    assert_eq!(notes.label("alpha"), label("Only in search", Mark::Green));
+    // The first collection takes in apps that have none, but this window is in another one.
+    notes.assign(NOTES_ID, &[]).set_search_only(false);
+    notes.windows.clear();
+    notes.open(NOTES_ID, "DP-1", &["two"]);
+    assert_eq!(notes.label("beta"), label("Unassigned", Mark::Green));
+    assert_eq!(notes.label("alpha"), label("In Research", Mark::Red));
+}
+
+#[test]
+fn quick_access_and_search_results_have_their_own_labels() {
+    let mut notes = Notes::new();
+    notes.assign(WEB_ID, &[]).set_quick(true);
+    let label = |text: &str, mark: Mark| (text.to_string(), mark);
+    assert_eq!(notes.label(QUICK_ROW), label("Quick Access", Mark::None));
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    assert_eq!(notes.label(QUICK_ROW), label("Running", Mark::Blue));
+    notes.prefs.quick_mode = QuickMode::Merged;
+    assert_eq!(notes.label("alpha"), label("Running", Mark::Blue));
+
+    // With a window in each collection, the app is at home in all of them.
+    notes.prefs.quick_mode = QuickMode::Separate;
+    notes.assign(WEB_ID, &[]).per_collection = Some(true);
+    let (text, mark, detail) = notes.note(QUICK_ROW, "");
+    assert_eq!((text.as_str(), mark), ("Running", Mark::Blue));
+    assert!(detail.ends_with(". Choosing it opens a window here."));
+    assert_eq!(notes.label("beta"), label("M1 D2", Mark::None));
+
+    notes.assign(EDITOR_ID, &["beta"]).per_collection = Some(true);
+    notes.open(EDITOR_ID, "DP-1", &["three"]);
+    assert_eq!(notes.label("beta"), label("Running", Mark::None));
+    let (text, mark, detail) = notes.note("alpha", "cafe");
+    assert_eq!((text.as_str(), mark), ("Switch to Research", Mark::Red));
+    assert_eq!(detail, "In Research. On Desktop 3 · Example 27.");
+}
+
+#[test]
+fn browsers_and_file_managers_open_a_window_in_each_collection() {
+    use super::desktop_entries::parse_desktop_text;
+    let read = |categories: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName=A\nExec=a\n{categories}\n");
+        let path = PathBuf::from("/usr/share/applications/a.desktop");
+        let entry = parse_desktop_text("a.desktop", &path, &text, &[], &[]).unwrap();
+        entry.app
+    };
+    let browser = read("Categories=GNOME;GTK;Network;WebBrowser;");
+    let files = read("Categories=Qt;KDE;System;FileTools;FileManager;");
+    for app in [&browser, &files] {
+        assert!(app.per_collection);
+    }
+    for categories in ["Categories=FileTools;Network;", "Comment=WebBrowser;", ""] {
+        assert!(!read(categories).per_collection, "{categories}");
+    }
+
     let mut prefs = sample_preferences();
-    prefs.apps.insert(
-        EDITOR_ID.to_string(),
-        AppRule {
-            collections: BTreeSet::from(["beta".to_string()]),
-            ..AppRule::default()
-        },
-    );
-    let work = sample_workspace();
-    let misplaced = sample_window("misplaced", EDITOR_ID, "one");
-    let state = inventory(
-        &sample_entries(),
-        &HashMap::from([(misplaced.id.clone(), misplaced)]),
-        &prefs,
-        &work,
-    );
-    let model = build_model(&prefs, &work, &state);
-    let item = &model.row("alpha").unwrap().items[0];
-    assert_eq!(item.collection, "alpha");
-    assert_eq!(item.move_collection, "beta");
-    assert_eq!(item.suggested, "Desktop 2");
-    assert!(item.can_move);
+    assert!(prefs.per_collection(&browser));
+    let mut rule = AppRule::default();
+    rule.assign("alpha", true);
+    prefs.apps.insert(browser.id.clone(), rule.clone());
+    assert!(prefs.per_collection(&browser));
+    rule.per_collection = Some(false);
+    prefs.apps.insert(browser.id.clone(), rule);
+    assert!(!prefs.per_collection(&browser));
 }
 
 #[test]
@@ -716,7 +947,8 @@ fn automatic_is_the_app_that_opens_all_links_without_a_choice() {
     let state = inventory(&applications(apps), &HashMap::new(), &prefs, &work);
     let mut previous = HashMap::new();
     let automatic = |editor: bool, prefs: &Preferences, previous: &HashMap<String, String>| {
-        automatic_app(editor, "alpha", prefs, &work, &state, previous)
+        let undecided = without_link_choices(prefs);
+        automatic_app(editor, "alpha", &undecided, &work, &state, previous)
     };
     assert_eq!(automatic(false, &prefs, &previous), None);
     previous.insert("https".to_string(), WEB_ID.to_string());
@@ -829,9 +1061,96 @@ fn keeps_usage_local_and_bounded() {
             .unwrap()
             .contains(EDITOR_ID)
     );
+}
+
+#[test]
+fn a_forgotten_app_leaves_nothing_behind() {
+    let mut preferences = sample_preferences();
+    let before = preferences.clone();
+    for app in [EDITOR_ID, WEB_ID] {
+        preferences
+            .apps
+            .entry(app.into())
+            .or_default()
+            .set_quick(true);
+        preferences.routes.insert(format!("link-{app}"), app.into());
+    }
+    preferences.collections[0].editor = EDITOR_ID.into();
+    preferences.collections[0].browser = WEB_ID.into();
+
+    preferences.forget(EDITOR_ID);
+    assert!(!preferences.apps.contains_key(EDITOR_ID));
+    assert!(!preferences.routes.values().any(|app| app == EDITOR_ID));
+    assert_eq!(preferences.collections[0].editor, "");
+    // Other apps keep everything.
+    assert!(preferences.apps[WEB_ID].quick);
+    assert!(preferences.routes.values().any(|app| app == WEB_ID));
+    assert_eq!(preferences.collections[0].browser, WEB_ID);
+    assert_eq!(preferences.collections.len(), before.collections.len());
+
+    let mut usage = Usage::default();
+    usage.load(&Map::new());
+    usage.record(EDITOR_ID);
+    usage.record(WEB_ID);
     usage.remove(EDITOR_ID);
-    assert_eq!(usage.count(EDITOR_ID), 0);
-    assert_eq!(usage_scale(0, 0, 0.8, 1.25), 1.0);
+    assert_eq!((usage.count(EDITOR_ID), usage.count(WEB_ID)), (0, 1));
+}
+
+#[test]
+fn the_welcome_window_sets_up_only_what_is_chosen() {
+    let chosen = Welcome::default();
+    let nothing = Welcome {
+        shortcuts: false,
+        autostart: false,
+        links: false,
+        track: false,
+        updates: false,
+    };
+    let new = Setup::default();
+    let links_on = &["links-enable", "web", "editor", "application"][..];
+    assert_eq!(
+        setup_steps(chosen, &new),
+        [&["autostart", "on"][..], links_on]
+    );
+    assert!(setup_steps(nothing, &new).is_empty());
+
+    // After a factory reset, all of it can still be on.
+    let used = Setup {
+        autostart: true,
+        updates: true,
+        web: true,
+        editor: true,
+        ..Setup::default()
+    };
+    assert_eq!(
+        setup_steps(chosen, &used),
+        [links_on, &["updates", "off"][..]]
+    );
+    assert_eq!(
+        setup_steps(nothing, &used),
+        [
+            &["autostart", "off"][..],
+            &["links-disable"][..],
+            &["updates", "off"][..]
+        ]
+    );
+}
+
+#[test]
+fn times_are_said_as_people_say_them() {
+    let now = 1_766_800_000_000;
+    let ago = |minutes: i64| time_ago(now - minutes * 60_000, now);
+    assert_eq!(ago(0), "Now");
+    assert_eq!(ago(1), "1 minute ago");
+    assert_eq!(ago(59), "59 minutes ago");
+    assert_eq!(ago(60), "1 hour ago");
+    assert_eq!(ago(23 * 60 + 59), "23 hours ago");
+    assert_eq!(ago(24 * 60), "Yesterday");
+    assert_eq!(ago(3 * 24 * 60), "3 days ago");
+    assert!(ago(30 * 24 * 60).ends_with("2025"));
+    // Nothing was counted yet, and clocks can go back.
+    assert_eq!(time_ago(0, now), "");
+    assert_eq!(ago(-5), "Now");
 }
 
 #[test]
@@ -910,7 +1229,7 @@ fn round_trips_collection_assignments_and_shortcuts() {
 }
 
 #[test]
-fn uses_updated_shortcut_defaults_and_auto_manage_options() {
+fn uses_updated_shortcut_defaults() {
     let defaults = default_shortcuts();
     assert_eq!(defaults["switcher"], "Meta+Tab");
     assert_eq!(defaults["settings"], "Meta+Ctrl+Up");
@@ -926,14 +1245,10 @@ fn uses_updated_shortcut_defaults_and_auto_manage_options() {
     assert_eq!(normalize_shortcut_text("win+enter"), "Meta+Return");
     assert_eq!(normalize_shortcut_text(""), "");
 
-    let empty = parse_preferences(&Map::new());
-    assert!(empty.auto_manage_desktops);
-    assert!(empty.keep_running_in_background);
-    let mut modified = empty;
-    modified.auto_manage_desktops = false;
-    modified.keep_running_in_background = false;
-    let restored = parse_preferences(&preferences_json(&modified));
-    assert!(!restored.auto_manage_desktops);
+    let mut settings = parse_preferences(&Map::new());
+    assert!(settings.keep_running_in_background);
+    settings.keep_running_in_background = false;
+    let restored = parse_preferences(&preferences_json(&settings));
     assert!(!restored.keep_running_in_background);
 
     let legacy_map = json!({ "shortcuts": { "settings": "Ctrl+Meta+Up" } })
@@ -944,25 +1259,163 @@ fn uses_updated_shortcut_defaults_and_auto_manage_options() {
     assert_eq!(legacy_order.shortcuts["settings"], "Meta+Ctrl+Up");
 }
 
+fn read_settings(text: &str) -> Preferences {
+    parse_preferences(
+        serde_json::from_str::<Value>(text)
+            .unwrap()
+            .as_object()
+            .unwrap(),
+    )
+}
+
 #[test]
-fn plans_desktop_reconciliation_and_resets_assignments() {
-    let mut work = sample_workspace();
-    let add_plan = plan_desktop_reconciliation(&work, 5, 2, "", &HashSet::new());
-    assert_eq!(add_plan.target_count, 5);
-    assert_eq!(add_plan.additions, 2);
-    assert!(add_plan.removals.is_empty());
-
-    let remove_plan = plan_desktop_reconciliation(
-        &work,
-        2,
-        2,
-        "two",
-        &HashSet::from(["one".to_string(), "three".to_string()]),
+fn settings_contain_only_decisions_of_the_user() {
+    // Version 1 wrote `false` for every app, although nobody had decided that.
+    let old = read_settings(
+        r#"{"version": 1, "apps": {
+            "a.desktop": {"perCollection": false, "allDesktops": true},
+            "b.desktop": {"perCollection": true}
+        }}"#,
     );
-    assert_eq!(remove_plan.target_count, 2);
-    assert_eq!(remove_plan.additions, 0);
-    assert_eq!(remove_plan.removals, vec!["two".to_string()]);
+    let decisions = |settings: &Preferences| {
+        ["a.desktop", "b.desktop"].map(|app| settings.apps[app].per_collection)
+    };
+    assert_eq!(decisions(&old), [None, Some(true)]);
+    assert_eq!(old.auto_manage_desktops, None);
 
+    let saved = preferences_json(&old);
+    assert_eq!(saved["version"], 2);
+    assert!(saved["apps"]["a.desktop"].get("perCollection").is_none());
+    assert!(saved["apps"]["a.desktop"].get("allDesktops").is_none());
+    assert!(saved.get("autoManageDesktops").is_none());
+    assert_eq!(decisions(&parse_preferences(&saved)), [None, Some(true)]);
+
+    let new = read_settings(
+        r#"{"version": 2, "apps": {
+            "a.desktop": {"perCollection": false}, "b.desktop": {}
+        }}"#,
+    );
+    assert_eq!(decisions(&new), [Some(false), None]);
+    let saved = parse_preferences(&preferences_json(&new));
+    assert_eq!(decisions(&saved), [Some(false), None]);
+
+    // The user could see and change this option, so both values count.
+    for decision in [true, false] {
+        let text = format!(r#"{{"version": 1, "autoManageDesktops": {decision}}}"#);
+        let settings = parse_preferences(&preferences_json(&read_settings(&text)));
+        assert_eq!(settings.auto_manage_desktops, Some(decision));
+    }
+}
+
+#[test]
+fn old_sizes_become_relative() {
+    let sizes = |text: &str| {
+        let settings = read_settings(text);
+        (settings.usage_range, settings.fit_range)
+    };
+    let usual = ([0.7, 1.3], [1.0, 2.0]);
+    assert_eq!(sizes("{}"), usual);
+    assert_eq!(
+        sizes(r#"{"version": 1, "usageMin": 0.8, "usageMax": 1.25, "iconMin": 32, "iconMax": 56}"#),
+        usual
+    );
+    assert_eq!(
+        sizes(r#"{"version": 1, "usageMin": 0.6, "usageMax": 1.4, "iconMin": 45, "iconMax": 80}"#),
+        ([0.6, 1.4], [0.7, 1.25])
+    );
+    assert_eq!(
+        sizes(r#"{"version": 1, "iconMin": 20, "iconMax": 40}"#),
+        ([0.7, 1.3], [0.5, 1.0])
+    );
+    assert_eq!(
+        sizes(r#"{"version": 2, "usageMin": 0.8, "usageMax": 1.25, "fitMin": 0.62, "fitMax": 9}"#),
+        ([0.8, 1.25], [0.6, 3.0])
+    );
+    let mut settings = parse_preferences(&Map::new());
+    settings.usage_range = [0.15, 2.95];
+    settings.fit_range = [0.55, 1.05];
+    let saved = parse_preferences(&preferences_json(&settings));
+    assert_eq!(saved.usage_range, settings.usage_range);
+    assert_eq!(saved.fit_range, settings.fit_range);
+}
+
+#[test]
+fn an_unused_desktop_comes_before_a_new_one() {
+    let mut prefs = sample_preferences();
+    let mut work = sample_workspace();
+    assert_eq!(free_desktop(&prefs, &work), None);
+    prefs.collections.pop();
+    assert_eq!(free_desktop(&prefs, &work).as_deref(), Some("three"));
+    // The user chose it for one display.
+    let output = "DP-2".to_string();
+    let chosen = &mut prefs.collections[0].desktops_by_output;
+    chosen.insert(output.clone(), "three".to_string());
+    assert_eq!(free_desktop(&prefs, &work), None);
+    work.desktops.clear();
+    assert_eq!(free_desktop(&prefs, &work), None);
+}
+
+#[test]
+fn a_collection_takes_only_its_own_desktops_along() {
+    let mut prefs = sample_preferences();
+    let mut work = sample_workspace();
+    work.desktops.push(Desktop {
+        id: "spare".to_string(),
+        name: "Mine".to_string(),
+        position: 3,
+    });
+    assert_eq!(own_desktops(&prefs, &work, "beta"), ["two"]);
+    assert_eq!(own_desktops(&prefs, &work, "unknown"), [""; 0]);
+
+    // Another collection uses this desktop on one display.
+    let output = "DP-2".to_string();
+    let chosen = &mut prefs.collections[0].desktops_by_output;
+    chosen.insert(output, "two".to_string());
+    assert_eq!(own_desktops(&prefs, &work, "beta"), [""; 0]);
+    assert_eq!(own_desktops(&prefs, &work, "alpha"), ["one"]);
+
+    // One desktop always stays.
+    work.desktops.truncate(1);
+    assert_eq!(own_desktops(&prefs, &work, "alpha"), [""; 0]);
+}
+
+#[test]
+fn matching_makes_as_many_desktops_as_collections() {
+    let mut prefs = sample_preferences();
+    let mut work = sample_workspace();
+    let desktops = |prefs: &Preferences| -> Vec<String> {
+        let collections = prefs.collections.iter();
+        collections
+            .map(|collection| collection.desktop.clone())
+            .collect()
+    };
+    for (position, id) in [(3, "four"), (4, "five")] {
+        work.desktops.push(Desktop {
+            id: id.to_string(),
+            name: format!("Desktop {}", position + 1),
+            position,
+        });
+    }
+    // Desktops that nobody uses go first, whatever their place.
+    prefs.collections[1].desktop = "five".to_string();
+    assert_eq!(extra_desktops(&prefs, &work), ["two", "four"]);
+    spread_collections(&mut prefs, &work);
+    assert_eq!(desktops(&prefs), ["one", "five", "three"]);
+    assert_eq!(sharing_collections(&prefs, &work), [""; 0]);
+
+    // Collections that share a desktop get one of their own, and the first one keeps it.
+    prefs.collections[1].desktop = "one".to_string();
+    prefs.collections[2].desktop = "gone".to_string();
+    work.desktops.truncate(2);
+    assert_eq!(extra_desktops(&prefs, &work), [""; 0]);
+    spread_collections(&mut prefs, &work);
+    assert_eq!(desktops(&prefs), ["one", "two", "gone"]);
+    assert_eq!(sharing_collections(&prefs, &work), ["Review"]);
+}
+
+#[test]
+fn resets_the_desktops_of_all_displays() {
+    let mut work = sample_workspace();
     work.independent_outputs = true;
     work.desktops = (1..=6)
         .map(|i| Desktop {
@@ -971,11 +1424,6 @@ fn plans_desktop_reconciliation_and_resets_assignments() {
             position: i - 1,
         })
         .collect();
-    let indie_plan = plan_desktop_reconciliation(&work, 3, 2, "", &HashSet::new());
-    assert_eq!(indie_plan.target_count, 6);
-    assert_eq!(indie_plan.additions, 0);
-    assert!(indie_plan.removals.is_empty());
-
     let mut prefs = sample_preferences();
     reset_collection_desktop_assignments(
         &mut prefs,
@@ -983,12 +1431,25 @@ fn plans_desktop_reconciliation_and_resets_assignments() {
         &["DP-1".to_string(), "DP-2".to_string()],
     );
     assert_eq!(prefs.collections[0].desktop, "d1");
-    assert_eq!(prefs.collections[0].desktops_by_output["DP-1"], "d1");
-    assert_eq!(prefs.collections[0].desktops_by_output["DP-2"], "d4");
-    assert_eq!(prefs.collections[1].desktops_by_output["DP-1"], "d2");
-    assert_eq!(prefs.collections[1].desktops_by_output["DP-2"], "d5");
-    assert_eq!(prefs.collections[2].desktops_by_output["DP-1"], "d3");
-    assert_eq!(prefs.collections[2].desktops_by_output["DP-2"], "d6");
+    for (index, desktops) in [["d1", "d4"], ["d2", "d5"], ["d3", "d6"]]
+        .iter()
+        .enumerate()
+    {
+        let assigned = &prefs.collections[index].desktops_by_output;
+        assert_eq!([&assigned["DP-1"], &assigned["DP-2"]], *desktops);
+    }
+
+    // As many desktops as collections must not cost the second display its own.
+    assert_eq!(extra_desktops(&prefs, &work), [""; 0]);
+    work.desktops.push(Desktop {
+        id: "d7".to_string(),
+        name: "D7".to_string(),
+        position: 6,
+    });
+    assert_eq!(extra_desktops(&prefs, &work), ["d7"]);
+    // Unless all displays show the same desktop.
+    work.independent_outputs = false;
+    assert_eq!(extra_desktops(&prefs, &work), ["d4", "d5", "d6", "d7"]);
 }
 
 #[test]
@@ -1242,7 +1703,7 @@ fn recognizes_its_own_shortcuts() {
         };
     let ours = entry(
         "switcher",
-        "Open or advance switcher",
+        "Open the switcher",
         COMPONENT_ID,
         COMPONENT_NAME,
     );
@@ -1255,11 +1716,53 @@ fn recognizes_its_own_shortcuts() {
     );
     assert_eq!(
         key_owner(vec![ours.clone()], "settings"),
-        KeyOwner::Other("Desktop Collections (Open or advance switcher)".to_string())
+        KeyOwner::Other("Desktop Collections (Open the switcher)".to_string())
     );
     assert_eq!(
         key_owner(vec![ours, foreign], "switcher"),
         KeyOwner::Other("KWin (Overview)".to_string())
+    );
+}
+
+#[test]
+fn takes_only_keys_that_kde_has_by_default() {
+    use super::shortcuts::{ShortcutInfoWire, TakenKey, is_default_of_kde};
+    let entry = |component: &str, keys: &[i32], defaults: &[i32]| -> ShortcutInfoWire {
+        let text = |text: &str| text.to_string();
+        (
+            text("Walk Through Windows"),
+            text("Walk Through Windows"),
+            text(component),
+            text(component),
+            text("default"),
+            text("Default Context"),
+            keys.to_vec(),
+            defaults.to_vec(),
+        )
+    };
+    let (meta_tab, alt_tab, other) = (0x1100_0001, 0x0900_0001, 0x1000_0020);
+    let usual = [meta_tab, alt_tab];
+    assert!(is_default_of_kde(&entry("kwin", &usual, &usual), meta_tab));
+    let spectacle = "org.kde.spectacle.desktop";
+    assert!(is_default_of_kde(
+        &entry(spectacle, &usual, &usual),
+        alt_tab
+    ));
+    // The user gave this key to KWin, or an app has it.
+    assert!(!is_default_of_kde(&entry("kwin", &[other], &usual), other));
+    let app = "org.example.Notes.desktop";
+    assert!(!is_default_of_kde(&entry(app, &usual, &usual), meta_tab));
+
+    let taken = TakenKey {
+        action: Vec::new(),
+        key: meta_tab,
+        before: usual.to_vec(),
+    };
+    assert_eq!(taken.given_back(&[alt_tab]), usual);
+    assert_eq!(taken.given_back(&[]), [meta_tab]);
+    assert_eq!(
+        taken.given_back(&[other, alt_tab]),
+        [meta_tab, alt_tab, other]
     );
 }
 
@@ -1629,6 +2132,121 @@ Exec=/usr/bin/custom-browser --ProfileManager
 }
 
 #[test]
+fn browsers_like_chrome_get_a_link_in_a_new_window() {
+    use super::desktop_entries::{DesktopCatalog, parse_desktop_text};
+    let entry = |id: &str, exec: &str, link: &str, action: &str, types: &str| {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName=Browser\nExec={exec} {link}\n\
+             MimeType={types}\nCategories=Network;WebBrowser;\nActions=new-window;private;\n\n\
+             [Desktop Action new-window]\nName=New Window\nExec={exec}{action}\n\n\
+             [Desktop Action private]\nName=New Incognito Window\nExec={exec} --incognito\n"
+        );
+        let path = PathBuf::from("/usr/share/applications").join(id);
+        parse_desktop_text(id, &path, &text, &[], &[]).unwrap()
+    };
+    let web = "text/html;x-scheme-handler/http;x-scheme-handler/https;";
+    let url = "https://example.test/a";
+    let flatpak =
+        "/usr/bin/flatpak run --command=/app/bin/chrome --file-forwarding com.google.Chrome";
+    for (id, exec, link, action) in [
+        (
+            "google-chrome.desktop",
+            "/usr/bin/google-chrome-stable",
+            "%U",
+            "",
+        ),
+        (
+            "chromium-browser.desktop",
+            "/usr/bin/chromium-browser",
+            "%U",
+            "",
+        ),
+        ("com.google.Chrome.desktop", flatpak, "@@u %U @@", ""),
+        (
+            "org.chromium.Chromium.desktop",
+            "/usr/bin/chromium",
+            "%U",
+            "",
+        ),
+        (
+            "vivaldi-stable.desktop",
+            "/usr/bin/vivaldi-stable",
+            "%U",
+            " --new-window",
+        ),
+    ] {
+        let entry = entry(id, exec, link, action, web);
+        let line = |action: &str, url: &str| entry.command_line(action, url).join(" ");
+        assert_eq!(
+            line("new-window", url),
+            format!("{exec} --new-window {url}")
+        );
+        assert_eq!(line("new-window", ""), format!("{exec}{action}"));
+        let private = format!("{exec} --incognito --new-window {url}");
+        assert_eq!(line("private", url), private);
+        assert_eq!(line("", url), format!("{exec} {}", link.replace("%U", url)));
+        let catalog = DesktopCatalog::new([entry]);
+        assert_eq!(catalog.new_window_action(id, ""), "new-window");
+        assert!(catalog.new_window_action_accepts_url(id, "new-window"));
+    }
+
+    // Other apps would not understand the option.
+    let other = entry("org.example.Web.desktop", "/usr/bin/web", "%U", "", web);
+    assert_eq!(other.command_line("new-window", url), ["/usr/bin/web", url]);
+    let id = "chrome-abcdefgh-Default.desktop";
+    let app = entry(
+        id,
+        "/opt/google/chrome/google-chrome",
+        "",
+        " --app-id=abcdefgh",
+        "",
+    );
+    let catalog = DesktopCatalog::new([app]);
+    assert!(!catalog.new_window_action_accepts_url(id, "new-window"));
+}
+
+#[test]
+fn chrome_is_one_app_and_its_web_apps_are_others() {
+    let entry = |id: &str, class: &str, listed: bool| Application {
+        id: id.to_string(),
+        name: "Google Chrome".to_string(),
+        startup_class: class.to_string(),
+        can_launch: true,
+        listed,
+        ..Application::default()
+    };
+    // The package of Google has a second, hidden entry for the dialogs of the desktop.
+    let (chrome, hidden) = ("google-chrome.desktop", "com.google.Chrome.desktop");
+    let web_app = "chrome-abcdefgh-Default.desktop";
+    let entries = applications(vec![
+        entry(chrome, "Google-chrome", true),
+        entry(hidden, "Google-chrome", false),
+        entry(web_app, "crx_abcdefgh", true),
+    ]);
+    let mut prefs = sample_preferences();
+    let work = sample_workspace();
+    let app = |prefs: &Preferences, name: &str| {
+        let window = sample_window("w", name, "one");
+        let windows = HashMap::from([("w".to_string(), window)]);
+        inventory(&entries, &windows, prefs, &work).app_for_window["w"].clone()
+    };
+    for name in ["google-chrome", "Google-chrome", "com.google.Chrome"] {
+        assert_eq!(app(&prefs, name), chrome, "{name}");
+    }
+    for name in ["chrome-abcdefgh-Default", "crx_abcdefgh"] {
+        assert_eq!(app(&prefs, name), web_app, "{name}");
+    }
+    assert_eq!(
+        app(&prefs, "chrome-other-Default"),
+        "kwin:chrome-other-default"
+    );
+
+    // Whoever has set up the hidden entry before keeps it.
+    prefs.apps.insert(hidden.to_string(), AppRule::default());
+    assert_eq!(app(&prefs, "com.google.Chrome"), hidden);
+}
+
+#[test]
 fn quick_access_window_per_collection_is_not_flagged_unexpected() {
     let mut prefs = sample_preferences();
     prefs.apps.insert(
@@ -1636,7 +2254,7 @@ fn quick_access_window_per_collection_is_not_flagged_unexpected() {
         AppRule {
             collections: BTreeSet::from(["alpha".to_string()]),
             quick: true,
-            per_collection: true,
+            per_collection: Some(true),
             ..AppRule::default()
         },
     );
@@ -1652,7 +2270,6 @@ fn quick_access_window_per_collection_is_not_flagged_unexpected() {
     let beta_items = &model.row("beta").unwrap().items;
     assert_eq!(beta_items.len(), 1);
     assert_eq!(beta_items[0].window, "w-beta");
-    assert!(beta_items[0].suggested.is_empty());
     assert!(beta_items[0].move_collection.is_empty());
 }
 
