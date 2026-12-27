@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 func testSwitcherTileContentStaysInsideTile() throws {
-    let notes = ["", "Running", "M1 D2", "M1 D2\n→ M1 D1"]
+    let notes = ["", "Running", "M1 D2", "Switch to International Projects"]
     for (isCurrent, scale) in [(true, 0.5), (true, 1), (true, 2), (false, 1)] {
         let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent, scale: scale)
         for iconScale in [0.7, 1, 1.3] {
@@ -25,6 +25,35 @@ func testSwitcherTileContentStaysInsideTile() throws {
     }
 }
 
+func testLongNotesContinueOnASecondLine() throws {
+    for isCurrent in [true, false] {
+        let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent)
+        let lineHeight = SwitcherRowAppearance.lineHeight(.systemFont(ofSize: appearance.placementFontSize, weight: .semibold))
+        for (note, lineCount) in [
+            ("In Study", 1), ("From Personal", 1), ("M1 D2, M2 D4", 1),
+            ("Switch to Personal", isCurrent ? 1 : 2), ("In International Projects, Study", 2),
+            // A single word cannot continue anywhere.
+            ("Unternehmenskommunikation", 1)
+        ] {
+            let label = try require(
+                makeTile(appearance: appearance, iconScale: 1, note: note).subviews
+                    .compactMap { $0 as? NSTextField }.first { $0.stringValue == note },
+                "the tile should show \(note)"
+            )
+            try expect(
+                Int((label.frame.height / lineHeight).rounded()) == lineCount,
+                "\(note) should need \(lineCount) lines, but has \(label.frame.height) points: current=\(isCurrent)"
+            )
+            if lineCount > 1 {
+                let needed = try require(label.cell, "a label has a cell").cellSize(forBounds: NSRect(
+                    x: 0, y: 0, width: label.frame.width, height: 1000
+                ))
+                try expect(needed.height <= label.frame.height, "both lines of \(note) should be visible")
+            }
+        }
+    }
+}
+
 func testSwitcherTileShowsNoteThatArrivesLater() throws {
     let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
     let tile = makeTile(appearance: appearance, iconScale: 1, note: "")
@@ -39,11 +68,14 @@ func testSwitcherTileShowsNoteThatArrivesLater() throws {
 }
 
 func testSwitcherTileShowsTheIconOfItsApp() throws {
-    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true, scale: 3)
     let tile = makeTile(appearance: appearance, iconScale: 1, note: "")
     try expect(tile.imageLayer.contents == nil, "a tile without an icon should stay empty")
 
-    var pictures: [ObjectIdentifier] = []
+    func picture() throws -> CGImage {
+        try require(tile.imageLayer.contents as AnyObject?, "nobody should have to wait for a picture") as! CGImage
+    }
+    var pictures: [CGImage] = []
     for color in [NSColor.red, .blue] {
         let icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
             color.setFill()
@@ -53,14 +85,16 @@ func testSwitcherTileShowsTheIconOfItsApp() throws {
         // Tiles are reused for other apps.
         tile.configure(tileConfiguration(appearance: appearance, iconScale: 1, note: "", image: icon))
         tile.applyLayoutIfNeeded()
-        let picture = try require(tile.imageLayer.contents as AnyObject?, "expected a picture") as! CGImage
-        try expect(
-            CGFloat(picture.width) == tile.imageLayer.frame.width * tile.imageLayer.contentsScale,
-            "the icon should be drawn for the resolution of the display"
-        )
-        pictures.append(ObjectIdentifier(picture))
+        let pixels = tile.imageLayer.frame.width * 2
+        try expect(try CGFloat(picture().width) < pixels, "a large icon takes too long to wait for it")
+        let deadline = Date().addingTimeInterval(3)
+        while try CGFloat(picture().width) < pixels, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        try expect(try CGFloat(picture().width) >= pixels, "the icon should soon have enough pixels for the display")
+        pictures.append(try picture())
     }
-    try expect(pictures[0] != pictures[1], "a reused tile should show the icon of its new app")
+    try expect(pictures[0] !== pictures[1], "a reused tile should show the icon of its new app")
 }
 
 func testIconSizePreviewIsAsLargeAsTheSwitcher() throws {
@@ -110,19 +144,15 @@ private func tileConfiguration(
         image: image,
         imageAlpha: 1,
         imageSize: appearance.imageSize * iconScale,
-        placementNote: note,
-        placementFont: .systemFont(ofSize: appearance.placementFontSize, weight: .semibold),
-        placementColor: .systemRed,
-        placementMaxLines: note.contains("\n") ? 2 : 1,
+        note: note,
+        noteFont: .systemFont(ofSize: appearance.placementFontSize, weight: .semibold),
+        mark: .red,
         badgeText: "1",
         badgeFont: .monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
         tileAlpha: 1,
         isSelected: false,
-        isMisplaced: note.contains("\n"),
-        showsGreenAccent: false,
-        showsEverywhereOpenWindowAccent: false,
-        toolTip: "",
-        accessibilityLabel: "Browser",
+        toolTip: { "" },
+        accessibilityLabel: { "Browser" },
         appearance: appearance,
         onClick: nil,
         onHover: nil,

@@ -1,6 +1,6 @@
 import AppKit
 
-// Opens real links with the app's own code and checks what arrives in test apps. Run it with
+// Opens real links and apps with the app's own code and checks what arrives in test apps. Run it with
 // macos/scripts/check_links.sh.
 
 struct TestFailure: Error, CustomStringConvertible {
@@ -12,6 +12,8 @@ let executable = URL(fileURLWithPath: CommandLine.arguments[1])
 let folder = URL(fileURLWithPath: String(cString: realpath(CommandLine.arguments[2], nil)), isDirectory: true)
 AppPaths.overrideDirectory = folder.appendingPathComponent("settings", isDirectory: true)
 NSApplication.shared.setActivationPolicy(.prohibited)
+// So that a crash does not take the results with it.
+setvbuf(stdout, nil, _IOLBF, 0)
 
 let app = AppCoordinator()
 let web = ["http", "https"]
@@ -22,7 +24,7 @@ let otherEditor = try InstalledTestApp(name: "Other Editor", schemes: ["cursor"]
 let secondBrowser = try InstalledTestApp(
     secondInstallationOf: workBrowser, name: "Second Browser", schemes: web, executable: executable, folder: folder
 )
-/// Never run themselves. Only their copies do.
+/// Apps that were copied with Parall.
 let originals = [
     try InstalledTestApp(name: "Original Browser", schemes: web, executable: executable, folder: folder),
     try InstalledTestApp(name: "Original Editor", schemes: ["vscode"], executable: executable, folder: folder)
@@ -33,7 +35,13 @@ let browserCopy = try InstalledTestApp(
 let editorCopy = try InstalledTestApp(
     parallCopyOf: originals[1], name: "Editor Copy", executable: executable, folder: folder
 )
-let testApps = [workBrowser, studyBrowser, editor, otherEditor, secondBrowser, browserCopy, editorCopy] + originals
+let passwordManager = try InstalledTestApp(
+    name: "Password Manager", schemes: ["vault"], hidesInMenuBar: true, executable: executable, folder: folder
+)
+let webAppBrowser = try InstalledTestApp(name: "Web App Browser", schemes: web, executable: executable, folder: folder)
+let testApps = [
+    workBrowser, studyBrowser, editor, otherEditor, secondBrowser, browserCopy, editorCopy, passwordManager, webAppBrowser
+] + originals
 
 /// Two collections with their own browser. Work has the desktop that is visible now.
 func setUp() throws {
@@ -123,6 +131,16 @@ func expectArrival(of expected: [String], in target: InstalledTestApp) throws {
         let received = testApps.filter { !$0.received.isEmpty }.map { "\($0.name): \($0.received)" }
         throw TestFailure(description: "\(target.name) should get \(expected), but this arrived: \(received)")
     }
+}
+
+/// Chooses the app in the switcher.
+func choose(_ testApp: InstalledTestApp) {
+    let switcher = app.switcherCoordinator
+    switcher.discoveryController.runningApplications.refresh()
+    switcher.transitionController.cancel()
+    switcher.activationController.activateSwitcherItem(SwitcherItem(
+        id: testApp.appURL.path, name: testApp.name, application: nil, launchURL: testApp.appURL, iconPath: nil
+    ))
 }
 
 func expect(_ condition: Bool, _ message: String) throws {
@@ -272,10 +290,68 @@ let steps: [(String, () throws -> Void)] = [
             try open([link("https://example.invalid/copy/running"), try page("copy.html")], in: browserCopy)
         }
     }),
+    ("a browser and its copy made with Parall get their own links while both are open", {
+        for (browser, name) in [(originals[0], "original"), (browserCopy, "copy")] {
+            try with({ $0.configurations[0].preferredBrowser = reference(to: browser) }) {
+                try open([link("https://example.invalid/\(name)/first")], in: browser)
+                try open([link("https://example.invalid/\(name)/second"), try page("\(name).html")], in: browser)
+            }
+        }
+        try expect(originals[0].processes.count == 2, "each of them should run only once")
+    }),
     ("an editor copy made with Parall gets the link that starts it", {
         try with({ $0.configurations[0].preferredCodeEditor = reference(to: editorCopy) }) {
             try open([link("vscode://file/project/Copy.swift:3")], in: editorCopy)
         }
+    }),
+    ("an app that starts hidden in the menu bar shows its window, and choosing it again starts no second one", {
+        let entry = SwitcherKnownApp(id: passwordManager.appURL.path, name: passwordManager.name)
+        try with({ $0.switcherCollectionApps = [AppCoordinator.switcherQuickAccessKey: [entry]] }) {
+            testApps.forEach { $0.forget() }
+            choose(passwordManager)
+            try expectArrival(of: ["started", "opened again"], in: passwordManager)
+            wait(2.5)
+            testApps.forEach { $0.forget() }
+            choose(passwordManager)
+            try expectArrival(of: ["opened again"], in: passwordManager)
+            try expect(passwordManager.processes.count == 1, "it should run only once")
+        }
+    }),
+    ("a browser that runs without a window for its web apps gets the link, and starts no second time", {
+        try with({ $0.configurations[0].preferredBrowser = reference(to: webAppBrowser) }) {
+            try webAppBrowser.runWithoutWindow()
+            try open([link("https://example.invalid/without-window")], in: webAppBrowser)
+            try expect(webAppBrowser.processes.count == 1, "it should run only once")
+        }
+    }),
+    ("an invisible copy that a tool controls gets no link, whether the browser runs or not", {
+        try with({ $0.configurations[0].preferredBrowser = reference(to: webAppBrowser) }) {
+            for state in ["running", "without-window", "not-running"] {
+                if state != "running" {
+                    // Test apps do not confirm the web page from before, and the app waits a moment for it.
+                    wait(0.5)
+                    webAppBrowser.quit()
+                    wait(0.5)
+                }
+                if state == "without-window" {
+                    try webAppBrowser.runWithoutWindow()
+                }
+                try webAppBrowser.runWithoutWindow(isControlledByTool: true)
+                try open([link("https://example.invalid/not-for-the-tool/\(state)"), try page("tool.html")], in: webAppBrowser)
+                try expect(webAppBrowser.processes.count == 2, "the browser itself should run once: \(state)")
+            }
+        }
+    }),
+    ("an app starts although a tool controls an invisible copy of it", {
+        webAppBrowser.quit()
+        wait(0.5)
+        try webAppBrowser.runWithoutWindow(isControlledByTool: true)
+        choose(webAppBrowser)
+        let deadline = Date().addingTimeInterval(10)
+        while webAppBrowser.processes.count < 2, Date() < deadline {
+            wait(0.1)
+        }
+        try expect(webAppBrowser.processes.contains { $0.activationPolicy == .regular }, "the app itself should run")
     }),
     ("a browser that is gone is replaced", {
         workBrowser.remove()

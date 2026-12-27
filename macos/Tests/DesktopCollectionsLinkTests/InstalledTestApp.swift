@@ -8,12 +8,14 @@ struct InstalledTestApp {
     private let logURL: URL
 
     /// - Parameter executable: The compiled `macos/Tests/TestApp`.
-    init(name: String, schemes: [String], executable: URL, folder: URL) throws {
-        // With a second copy from another test, the app would have to ask for a permission.
+    init(name: String, schemes: [String], hidesInMenuBar: Bool = false, executable: URL, folder: URL) throws {
+        var info: [String: Any] = ["CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]]
+        info["HidesInMenuBar"] = hidesInMenuBar ? true : nil
+        // An identifier of its own, so that an app from an earlier test cannot take its place.
         try self.init(
             name: name,
             bundleIdentifier: "example.link-test-\(UUID().uuidString)",
-            info: ["CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]],
+            info: info,
             executable: executable,
             folder: folder
         )
@@ -67,6 +69,13 @@ struct InstalledTestApp {
         LSRegisterURL(appURL as CFURL, true)
     }
 
+    /// macOS writes the same place in two ways, depending on who has started the app.
+    var processes: [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter {
+            $0.bundleURL?.standardizedFileURL.path == appURL.standardizedFileURL.path
+        }
+    }
+
     /// Every address that arrived, in this order.
     var received: [String] {
         ((try? String(contentsOf: logURL, encoding: .utf8)) ?? "")
@@ -78,11 +87,30 @@ struct InstalledTestApp {
         try? FileManager.default.removeItem(at: logURL)
     }
 
+    /// Runs it without a Dock icon, as Chrome does for its web apps.
+    /// - Parameter isControlledByTool: It has other data then, so it must not get the links of the user.
+    func runWithoutWindow(isControlledByTool: Bool = false) throws {
+        let process = Process()
+        process.executableURL = appURL.appendingPathComponent("Contents/MacOS/TestApp")
+        process.arguments = ["--without-window"] + (isControlledByTool ? ["--headless", "--user-data-dir=/data"] : [])
+        if isControlledByTool {
+            process.environment = ["TEST_APP_LOG": logURL.path + ".tool"]
+        }
+        let others = processes.count
+        try process.run()
+        let deadline = Date().addingTimeInterval(5)
+        while processes.count == others, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    func quit() {
+        processes.forEach { $0.forceTerminate() }
+    }
+
     /// Ends the app and removes it from the ones that macOS offers for links.
     func remove() {
-        for application in NSWorkspace.shared.runningApplications where application.bundleURL?.path == appURL.path {
-            application.forceTerminate()
-        }
+        quit()
         try? Self.run(
             "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
             ["-u", appURL.path]

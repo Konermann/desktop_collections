@@ -5,13 +5,14 @@ enum DesktopCollectionsProfiler {
     static func measure<T>(
         _ name: String,
         thresholdMs: Double = 0,
-        metadata: String = "",
+        metadata: @autoclosure () -> String = "",
         _ work: () throws -> T
     ) rethrows -> T {
         let startTime = now
         defer {
             let durationMs = milliseconds(from: startTime, to: now)
             if durationMs >= thresholdMs {
+                let metadata = metadata()
                 let metadataSuffix = metadata.isEmpty ? "" : " \(metadata)"
                 desktopCollectionsDebugLog(
                     "slow name=\(name) durationMs=\(format(durationMs)) thresholdMs=\(format(thresholdMs))\(metadataSuffix)",

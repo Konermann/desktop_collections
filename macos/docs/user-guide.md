@@ -5,7 +5,7 @@
 You need a Mac with Apple silicon and macOS 13 or newer. The welcome window helps with these steps:
 
 1. **Let macOS switch to your desktops.** In System Settings > Keyboard > Keyboard Shortcuts > Mission Control, turn on every *Switch to Desktop* entry. Use Control+1 to Control+0 for desktops 1 to 10 and Control+Option+1 to Control+Option+0 for desktops 11 to 20. An entry appears once its desktop exists.
-2. **Check two options** in System Settings > Desktop & Dock > Mission Control. *Displays have separate Spaces* must be on. *Automatically rearrange Spaces based on most recent use* should be off, so that desktops keep their numbers.
+2. **Check two options** in System Settings > Desktop & Dock > Mission Control. *Displays have separate Spaces* must be on. *Automatically rearrange Spaces based on most recent use* should be off, so that your desktops stay in order.
 3. **Allow Accessibility** when macOS asks. Shortcuts and the switcher need it.
 
 If macOS refuses to open the app because it cannot check it, choose System Settings > Privacy & Security > Open Anyway. This can happen if you downloaded the ZIP file yourself or used Homebrew.
@@ -20,7 +20,7 @@ A collection has one desktop on every display. With three collections and two di
 | Study | Desktop 2 | Desktop 5 |
 | Personal | Desktop 3 | Desktop 6 |
 
-The app adds and removes desktops in Mission Control so that each collection has its own. You can turn this off under General.
+On the first start, each of your desktops becomes a collection. When you add another collection, the app asks whether it may add a desktop for it. A removed collection then takes its desktop along, and all others keep theirs. You can change this under General.
 
 The **Collections** page shows a card for each collection. Click it to see its desktops, its apps, and the browser and editor for its links. **+** adds a collection, and the menu **⋯** of a card renames, moves or removes it. Click a display to choose another desktop on it.
 
@@ -32,10 +32,9 @@ The **Collections** page shows a card for each collection. Click it to see its d
 - **Quick Access:** the app is always at hand, in every collection.
 - **Only in search:** the app shows up when you type its name, or where it has a window.
 
-Two options are about its windows:
+**Own window in each collection** is on for browsers and the Finder: if a collection has no window of the app yet, the app opens one. Turn it on for any other app that you use in several collections.
 
-- **Own window in each collection:** for a browser or the Finder. If a collection has no window yet, the app opens one.
-- **On all desktops:** its windows never count as misplaced.
+Apps that you assign to all desktops in the Dock are at home in every collection. The switcher recognizes them.
 
 *Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps.
 
@@ -68,8 +67,8 @@ The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the
 
 | Color | Meaning |
 | --- | --- |
-| Red | The app belongs to this collection, but its window is on another desktop. The arrow shows where the window should be. In search results: the app is in another collection. |
-| Green | The window is here, but the app belongs to another collection. |
+| Red | The app belongs to this collection, but its window is in another one: *In Study*. In search results, the app belongs to another collection: *Switch to Study*. |
+| Green | The window is here, but the app belongs to another collection: *From Personal*. |
 | Blue | A Quick Access app that is running. |
 
 The **Switcher** page changes how it looks and what it finds. The small switcher at the top has your own apps and shows what an option does when the pointer is on it.
@@ -90,7 +89,7 @@ The **Links** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them: turn on **Own window in each collection**, and links open in the window of this collection.
+You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them, because links open in its window of this collection.
 
 Links are checked before they are passed on, and they can never run commands. With *Check links to editors and apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
@@ -125,8 +124,9 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 | --- | --- |
 | Shortcuts do nothing | Check the Accessibility permission. If it is on, turn it off and on again. |
 | Some displays do not switch | Check the *Switch to Desktop* shortcuts from the setup. Every desktop needs one. |
-| The wrong desktop appears | Press Control+Option+Down. If it stays wrong, choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. |
-| A display was added or removed | Choose *Refresh Displays* in the same menu. |
+| The wrong desktop appears | Press Control+Option+Down. If it stays wrong, click the display on the Collections page and choose another desktop. |
+| Two collections share a desktop | Choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. Each collection then has its own. |
+| A new display is missing | Choose *Refresh Displays* in the same menu. |
 | A link opens in the wrong app | The Links page says whether the app opens these links. The Collections page has the browser and the editor of each collection. |
 | Anything else | Copy the log on the **Diagnostics** page. It can contain app and collection names, so read it before you share it. |
 

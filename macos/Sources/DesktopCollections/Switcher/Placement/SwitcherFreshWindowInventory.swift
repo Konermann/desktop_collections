@@ -80,26 +80,4 @@ extension SwitcherPlacementService {
             context: context
         )
     }
-
-    func refreshedKnownWindowIDs(
-        for application: NSRunningApplication,
-        context: SwitcherPlacementContext
-    ) -> Set<WindowID> {
-        refreshedKnownWindows(for: application, context: context).ids
-    }
-
-    func refreshedKnownWindowIDs(
-        for application: NSRunningApplication,
-        in configuration: DesktopConfiguration,
-        context: SwitcherPlacementContext
-    ) -> Set<WindowID> {
-        let expectedSpaceIDs = targetSpaceIDs(for: configuration, context: context)
-        guard !expectedSpaceIDs.isEmpty else {
-            return []
-        }
-        return SwitcherFreshWindowInventory.windowIDs(
-            in: refreshedKnownWindows(for: application, context: context),
-            intersecting: expectedSpaceIDs
-        )
-    }
 }

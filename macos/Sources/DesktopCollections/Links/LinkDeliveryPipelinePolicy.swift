@@ -22,9 +22,9 @@ struct LinkWindowSnapshot: Equatable {
 /// How an app that does not run yet gets its links.
 enum LinkLaunchStrategy: Equatable {
     /// macOS starts the app and hands it the links.
-    case openLinks(createsNewInstance: Bool)
+    case openLinks
     /// A copy made with Parall declares no link types, so macOS does not hand it any. Browsers read them
-    /// from their arguments.
+    /// from their arguments, and pass them on if they already run.
     case arguments
     /// Other copies get their links once they run.
     case startThenDeliver
@@ -49,22 +49,6 @@ enum AppleEventDeliveryDecision: Equatable {
     case failed(OSStatus)
 }
 
-enum AutomationPermission: Equatable {
-    case granted
-    case denied
-    /// macOS would show a dialog now.
-    case undecided
-}
-
-enum LinkTransport: Equatable {
-    /// Reaches one exact process and reports whether the link arrived.
-    case appleEvent
-    /// Needs no permission, but macOS finds the process by its app.
-    case workspace
-    case askForPermission
-    case unavailable
-}
-
 enum CollectionNewWindowMatchScope: Equatable {
     /// Strict collection-space match (used by App Switcher after switching Spaces).
     case collectionOnly
@@ -80,6 +64,8 @@ enum NewWindowCommandMethod: String, Equatable {
 
 enum LinkDeliveryPipelinePolicy {
     static let appleEventPerAttemptTimeout: TimeInterval = 2.5
+    /// Many apps open a file without confirming it, and the next link would have to wait.
+    static let fileConfirmationTimeout: TimeInterval = 0.5
     static let appleEventDeliveryBudget: TimeInterval = 6.0
     static let launchReadinessTimeout: TimeInterval = 8.0
     /// For an app that macOS cannot keep the link for. Even a slow one should not lose it.
@@ -92,16 +78,9 @@ enum LinkDeliveryPipelinePolicy {
     static let newWindowEscalationDelay: TimeInterval = 2
     static let anyNewWindowGraceDelay: TimeInterval = 0.35
 
-    /// - Parameter hasRunningCopy: Whether a copy made with Parall uses the same bundle. macOS would hand the
-    ///   link to it instead of starting this app.
-    static func launchStrategy(
-        isParallShortcut: Bool,
-        isBrowser: Bool,
-        hasRunningCopy: Bool,
-        requiresExactInstance: Bool
-    ) -> LinkLaunchStrategy {
+    static func launchStrategy(isParallShortcut: Bool, isBrowser: Bool) -> LinkLaunchStrategy {
         guard isParallShortcut else {
-            return .openLinks(createsNewInstance: hasRunningCopy || requiresExactInstance)
+            return .openLinks
         }
         return isBrowser ? .arguments : .startThenDeliver
     }
@@ -156,22 +135,6 @@ enum LinkDeliveryPipelinePolicy {
             case .reuseWindow, .launchApplication, .standardApplication:
                 return .deliver
             }
-        }
-    }
-
-    /// A link must not wait for a permission dialog. So macOS only asks if nothing else leads to the right
-    /// copy of an app.
-    ///
-    /// - Parameter canUseWorkspace: Whether macOS can tell the process by its app alone. A link that ends up
-    ///   in the wrong copy, and so in the wrong profile, is worse than one that opens in the previous browser.
-    static func transport(permission: AutomationPermission, canUseWorkspace: Bool) -> LinkTransport {
-        switch permission {
-        case .granted:
-            return .appleEvent
-        case .denied:
-            return canUseWorkspace ? .workspace : .unavailable
-        case .undecided:
-            return canUseWorkspace ? .workspace : .askForPermission
         }
     }
 
@@ -263,77 +226,5 @@ enum LinkDeliveryPipelinePolicy {
         primaryMethod == .accessibilityMenuBar &&
             !hasEscalated &&
             elapsed >= newWindowEscalationDelay
-    }
-}
-
-enum ApplicationMenuCommandPolicy {
-    // Carbon HIToolbox Menus.h modifier bit flags used by AXMenuItemCmdModifiers.
-    static let menuNoModifiers = 0
-    static let menuShiftModifier = 1 << 0
-    static let menuOptionModifier = 1 << 1
-    static let menuControlModifier = 1 << 2
-    static let menuNoCommandModifier = 1 << 3
-
-    private static let exactNewWindowTitles: Set<String> = [
-        "new window",
-        "new browser window",
-        "new finder window",
-        "neues fenster",
-        "neues browser-fenster",
-        "neues finder-fenster",
-        "nouvelle fenêtre",
-        "nueva ventana",
-        "nuova finestra",
-        "新規ウインドウ",
-        "新規ウィンドウ"
-    ]
-
-    private static let excludedTitleTokens: [String] = [
-        "private",
-        "incognito",
-        "inprivate",
-        "privat",
-        "guest",
-        "tor",
-        "profile",
-        "container",
-        "プライベート",
-        "シークレット"
-    ]
-
-    static func isNewWindowMenuItem(
-        title: String?,
-        commandChar: String?,
-        commandModifiers: Int?,
-        enabled: Bool?,
-        expectedShortcut: CollectionWindowShortcut
-    ) -> Bool {
-        if enabled == false {
-            return false
-        }
-
-        let normalizedTitle = (title ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .replacingOccurrences(of: "…", with: "")
-            .replacingOccurrences(of: "...", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if excludedTitleTokens.contains(where: { normalizedTitle.contains($0) }) {
-            return false
-        }
-
-        if let commandChar,
-           commandChar.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "N" {
-            let modifiers = commandModifiers ?? menuNoModifiers
-            let expectedModifiers = expectedShortcut == .commandShiftN
-                ? menuShiftModifier
-                : menuNoModifiers
-            if modifiers == expectedModifiers {
-                return true
-            }
-        }
-
-        return exactNewWindowTitles.contains(normalizedTitle)
     }
 }

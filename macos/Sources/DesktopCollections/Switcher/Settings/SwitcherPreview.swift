@@ -16,18 +16,19 @@ struct SwitcherPreview: NSViewRepresentable {
     }
 }
 
+/// Holds the views of the switcher, drawn by the graphics card, so that nothing has to wait for a picture.
 final class SwitcherPreviewView: NSView {
     private let renderer: SwitcherPreviewRenderer
-    private let picture = CALayer()
     private var variant: SwitcherPreviewRenderer.Variant?
     private var revision = 0
-    private var drawnSize: NSSize?
+    private var filledSize: NSSize?
+    private var lastChange: TimeInterval = 0
 
     init(renderer: SwitcherPreviewRenderer) {
         self.renderer = renderer
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.addSublayer(picture)
+        addSubview(renderer.overlayView)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("Live preview of the switcher")
@@ -43,51 +44,48 @@ final class SwitcherPreviewView: NSView {
         }
         self.variant = variant
         self.revision = revision
-        drawAgain()
+        if filledSize != nil {
+            fadeUnlessChangesFollowQuickly()
+        }
+        filledSize = nil
+        needsLayout = true
     }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        drawAgain()
+    /// A slider that is being dragged should be followed at once.
+    private func fadeUnlessChangesFollowQuickly() {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { lastChange = now }
+        guard now - lastChange > 0.2 else {
+            return
+        }
+        let fade = CATransition()
+        fade.duration = 0.15
+        renderer.overlayView.layer?.add(fade, forKey: kCATransition)
     }
 
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        drawAgain()
-    }
-
-    private func drawAgain() {
-        drawnSize = nil
+    /// The first layout can come before that, without knowing the screen.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        guard drawnSize != bounds.size, window != nil, bounds.width > 0, bounds.height > 0 else {
+        guard filledSize != bounds.size, let window, bounds.width > 0, bounds.height > 0 else {
             return
         }
-        guard let image = renderer.picture(of: variant, fitting: bounds.size, for: self) else {
-            return
-        }
-        // A new picture fades in, but it never moves.
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        picture.frame = NSRect(
-            x: ((bounds.width - image.size.width) / 2).rounded(),
-            y: ((bounds.height - image.size.height) / 2).rounded(),
-            width: image.size.width,
-            height: image.size.height
-        )
-        CATransaction.commit()
-        if drawnSize == nil, picture.contents != nil {
-            let fade = CATransition()
-            fade.duration = 0.15
-            picture.add(fade, forKey: "contents")
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        picture.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        CATransaction.commit()
-        drawnSize = bounds.size
+        filledSize = bounds.size
+        renderer.overlayView.frame = bounds
+        renderer.show(variant, on: window.screen)
+    }
+
+    // The apps in the preview can neither be clicked nor read out one by one.
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        []
     }
 }

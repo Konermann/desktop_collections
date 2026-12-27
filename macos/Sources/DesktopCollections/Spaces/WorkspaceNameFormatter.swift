@@ -37,4 +37,9 @@ enum WorkspaceNameFormatter {
         }
         return "D\(number) - \(customName)"
     }
+
+    /// For whole sentences, for example "Desktop 2" or "Desktop 2 (Coding)".
+    static func desktopName(number: Int, customName: String?) -> String {
+        normalizedName(customName).map { "Desktop \(number) (\($0))" } ?? "Desktop \(number)"
+    }
 }

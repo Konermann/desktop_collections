@@ -18,6 +18,8 @@ final class SwitcherPanel: NSPanel {
 
 final class SwitcherOverlayView: NSView {
     weak var switcherContentView: NSView?
+    /// Shows everything smaller if it does not fit, for the preview in the settings.
+    var shrinksToFit = false
     var panelSize = NSSize(width: 560, height: 124) {
         didSet {
             if panelSize != oldValue {
@@ -37,6 +39,13 @@ final class SwitcherOverlayView: NSView {
         super.layout()
         guard let switcherContentView else {
             return
+        }
+        if shrinksToFit {
+            let scale = min(frame.width / panelSize.width, frame.height / panelSize.height, 1)
+            let size = NSSize(width: frame.width / scale, height: frame.height / scale)
+            if scale > 0, bounds.size != size {
+                setBoundsSize(size)
+            }
         }
         let targetFrame = NSRect(
             x: floor((bounds.width - panelSize.width) / 2),
@@ -172,7 +181,7 @@ final class SwitcherOverlayView: NSView {
 /// Evens out whatever shines through the panel, so labels stay readable over bright windows.
 final class SwitcherBackdropTintView: NSView {
     static let tintColor = NSColor(name: "switcherBackdropTint") { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+        appearance.isDark ?
             NSColor(white: 0.08, alpha: 0.5) :
             NSColor(white: 1, alpha: 0.5)
     }

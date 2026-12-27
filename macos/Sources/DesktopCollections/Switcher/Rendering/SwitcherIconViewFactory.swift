@@ -3,7 +3,7 @@ import Foundation
 
 final class SwitcherIconViewFactory {
     private unowned let app: AppCoordinator
-    private var placementFontCache: [Int: NSFont] = [:]
+    private var noteFontCache: [Int: NSFont] = [:]
     private var badgeFontCache: [Int: NSFont] = [:]
 
     init(app: AppCoordinator) {
@@ -16,11 +16,9 @@ final class SwitcherIconViewFactory {
         index: Int,
         rowIndex: Int,
         rowConfigurationID: UUID,
-        placementStatus: SwitcherAppPlacementStatus,
-        showsGreenAccent: Bool,
+        status: SwitcherAppPlacementStatus,
         isQuickAccessRow: Bool,
         isCurrentRow: Bool,
-        showsOpenWindowAccent: Bool,
         iconScale: CGFloat,
         appearance: SwitcherRowAppearance
     ) {
@@ -28,22 +26,11 @@ final class SwitcherIconViewFactory {
             index == app.switcherCoordinator.selectedIndex
         let tileAlpha: CGFloat
         if isQuickAccessRow {
-            tileAlpha = showsOpenWindowAccent ? 1 : (item.isRunning ? 0.76 : 0.48)
+            tileAlpha = status.mark == .blue ? 1 : (item.isRunning ? 0.76 : 0.48)
         } else if !isCurrentRow {
             tileAlpha = 0.36
         } else {
             tileAlpha = 1
-        }
-
-        let placementColor: NSColor
-        if placementStatus.isMisplaced {
-            placementColor = .systemRed
-        } else if showsGreenAccent {
-            placementColor = .systemGreen
-        } else if showsOpenWindowAccent {
-            placementColor = SwitcherIconView.everywhereOpenWindowColor
-        } else {
-            placementColor = .secondaryLabelColor
         }
 
         let clickTarget = SwitcherIconClickTarget(
@@ -54,23 +41,17 @@ final class SwitcherIconViewFactory {
         tile.configure(SwitcherIconTileConfiguration(
             name: item.name,
             image: app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: item),
-            imageAlpha: showsOpenWindowAccent || item.isRunning ? 1 : 0.55,
+            imageAlpha: status.mark == .blue || item.isRunning ? 1 : 0.55,
             imageSize: appearance.imageSize * iconScale,
-            placementNote: placementStatus.note,
-            placementFont: placementFont(size: appearance.placementFontSize, isBold: placementStatus.isMisplaced),
-            placementColor: placementColor,
-            placementMaxLines: placementStatus.isMisplaced || showsGreenAccent ? 2 : 1,
+            note: status.note,
+            noteFont: noteFont(size: appearance.placementFontSize, isBold: status.mark == .red),
+            mark: status.mark,
             badgeText: (isCurrentRow && index < 10) ? String((index + 1) % 10) : nil,
             badgeFont: badgeFont(size: max(8, appearance.placementFontSize - 0.5)),
             tileAlpha: tileAlpha,
             isSelected: isSelected,
-            isMisplaced: placementStatus.isMisplaced,
-            showsGreenAccent: showsGreenAccent,
-            showsEverywhereOpenWindowAccent: showsOpenWindowAccent,
-            toolTip: "\(item.name)\n\(placementStatus.detail)",
-            accessibilityLabel: placementStatus.note.isEmpty ?
-                item.name :
-                "\(item.name), \(placementStatus.accessibilityNote)",
+            toolTip: { [item.name, status.detail].filter { !$0.isEmpty }.joined(separator: "\n") },
+            accessibilityLabel: { [item.name, status.note].filter { !$0.isEmpty }.joined(separator: ", ") },
             appearance: appearance,
             onClick: { [weak self, clickTarget] in
                 self?.app.switcherCoordinator.activationController.activateSwitcherItem(
@@ -94,13 +75,13 @@ final class SwitcherIconViewFactory {
         ))
     }
 
-    private func placementFont(size: CGFloat, isBold: Bool) -> NSFont {
+    private func noteFont(size: CGFloat, isBold: Bool) -> NSFont {
         let key = Int((size * 10).rounded()) * 2 + (isBold ? 1 : 0)
-        if let cached = placementFontCache[key] {
+        if let cached = noteFontCache[key] {
             return cached
         }
         let font = NSFont.systemFont(ofSize: size, weight: isBold ? .semibold : .medium)
-        placementFontCache[key] = font
+        noteFontCache[key] = font
         return font
     }
 

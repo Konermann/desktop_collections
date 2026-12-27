@@ -19,14 +19,14 @@ struct SwitcherSpaceTransitionPlan: Equatable {
 
 enum SwitcherSpaceTransitionPolicy {
     static func transitionOrder(
-        isAssignedToAllDesktops: Bool,
+        hasWindowOnAllDesktops: Bool,
         isEverywhereApp: Bool,
         hasTargetFullscreenSpace: Bool = false
     ) -> SwitcherSpaceTransitionOrder {
         if hasTargetFullscreenSpace {
             return .activateThenRepairDisplays
         }
-        return (isAssignedToAllDesktops || isEverywhereApp)
+        return (hasWindowOnAllDesktops || isEverywhereApp)
             ? .switchCollectionThenActivate
             : .activateThenRepairDisplays
     }
@@ -76,7 +76,6 @@ enum SwitcherSpaceTransitionPolicy {
         selectedWindowSpaceIDs: Set<SpaceID>,
         focusedWindowDisplayID: String?,
         focusedWindowSpaceIDs: Set<SpaceID>? = nil,
-        treatsWindowAsPresentOnAllDesktops: Bool = false,
         targetFullscreenSpaceIDByDisplayID: [String: SpaceID] = [:]
     ) -> SwitcherSpaceTransitionPlan {
         let mismatchedDisplayIDs = mismatchedDisplayIDs(
@@ -110,8 +109,7 @@ enum SwitcherSpaceTransitionPolicy {
             focusedWindowAlreadyOnExpectedSpace = false
         }
         var selectedWindowDisplayIDs = Set<String>()
-        if !treatsWindowAsPresentOnAllDesktops,
-           !focusedWindowAlreadyOnExpectedSpace,
+        if !focusedWindowAlreadyOnExpectedSpace,
            let focusedWindowDisplayID,
            mismatchedDisplayIDs.contains(focusedWindowDisplayID) {
             selectedWindowDisplayIDs.insert(focusedWindowDisplayID)
@@ -123,10 +121,10 @@ enum SwitcherSpaceTransitionPolicy {
             selectedWindowDisplayIDs.insert(target.displayID)
         }
 
-        if !treatsWindowAsPresentOnAllDesktops && selectedWindowDisplayIDs.isEmpty && focusedWindowDisplayID == nil {
+        if selectedWindowDisplayIDs.isEmpty && focusedWindowDisplayID == nil {
             selectedWindowDisplayIDs = mismatchedDisplayIDs.intersection(movedDisplayIDs)
         }
-        if !treatsWindowAsPresentOnAllDesktops && selectedWindowDisplayIDs.isEmpty && focusedWindowDisplayID == nil {
+        if selectedWindowDisplayIDs.isEmpty && focusedWindowDisplayID == nil {
             selectedWindowDisplayIDs = displaysShowingSelectedWindows
         }
 

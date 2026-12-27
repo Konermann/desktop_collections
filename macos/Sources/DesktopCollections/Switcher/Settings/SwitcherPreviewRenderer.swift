@@ -1,41 +1,38 @@
 import AppKit
 
-/// Draws the switcher into a picture, with its real code and the real apps, without opening it.
+/// Fills the preview in the settings with the real code and the real apps, but in views of its own.
 final class SwitcherPreviewRenderer {
-    /// What the picture shows differently from the settings.
+    /// What the preview shows differently from the settings.
     enum Variant: Equatable {
         case option(SwitcherOption)
         case quickAccess(SwitcherEverywhereAppsDisplayMode)
     }
 
     private unowned let app: AppCoordinator
+    private let views = SwitcherRenderer()
+    let overlayView: SwitcherOverlayView
+    /// The rows for each way to show Quick Access. No other option changes them.
+    private var preparedContent: [SwitcherEverywhereAppsDisplayMode: SwitcherCoordinator.Content] = [:]
 
     init(app: AppCoordinator) {
         self.app = app
+        overlayView = views.buildOverlay(around: NSView())
+        overlayView.shrinksToFit = true
     }
 
-    /// - Returns: Nothing while the switcher itself is open, because both use the same views.
-    func picture(of variant: Variant?, fitting area: NSSize, for view: NSView) -> NSImage? {
-        withPreparedSwitcher(showing: variant, on: view.window?.screen) {
-            let renderer = app.switcherCoordinator.renderer
-            app.switcherCoordinator.renderingController.renderSwitcherItems()
-            renderer.overlayView?.layoutSubtreeIfNeeded()
-            guard let size = renderer.effectView?.bounds.size, size.width > 0, size.height > 0 else {
-                return nil
-            }
-            let scale = min(area.width / size.width, area.height / size.height, 1)
-            let picture = renderer.contentImage(
-                scale: scale * (view.window?.backingScaleFactor ?? 2),
-                appearance: view.effectiveAppearance
-            )
-            return picture.map {
-                NSImage(cgImage: $0, size: NSSize(width: size.width * scale, height: size.height * scale))
-            }
+    /// For changes of the apps, their windows or the collections.
+    func forgetRows() {
+        preparedContent.removeAll()
+    }
+
+    func show(_ variant: Variant?, on screen: NSScreen?) {
+        withPreparedSwitcher(showing: variant, on: screen) {
+            app.switcherCoordinator.renderingController.renderSwitcherItems(into: views)
         }
     }
 
     /// Measures the switcher like a real opening, so the sizes are the real ones.
-    func iconSizes(on screen: NSScreen?) -> SwitcherIconSizePreview? {
+    func iconSizes(on screen: NSScreen?) -> SwitcherIconSizePreview {
         withPreparedSwitcher(showing: nil, on: screen) {
             let switcher = app.switcherCoordinator
             let options = switcher.optionsController
@@ -54,19 +51,14 @@ final class SwitcherPreviewRenderer {
         }
     }
 
-    /// Fills the hidden switcher and brings back everything afterwards.
+    /// Lends the rows and the settings of the switcher, and brings back everything afterwards.
     private func withPreparedSwitcher<Result>(
         showing variant: Variant?,
         on screen: NSScreen?,
-        _ body: () -> Result?
-    ) -> Result? {
+        _ body: () -> Result
+    ) -> Result {
         let switcher = app.switcherCoordinator
         let rendering = switcher.renderingController
-        rendering.buildSwitcherPanelIfNeeded()
-        guard switcher.renderer.panel?.isVisible != true else {
-            return nil
-        }
-
         let settings = app.settings
         let content = switcher.content
         let visibleFrame = rendering.visibleFrameOverride
@@ -74,7 +66,6 @@ final class SwitcherPreviewRenderer {
             app.settings = settings
             switcher.content = content
             rendering.visibleFrameOverride = visibleFrame
-            switcher.renderer.clearRenderedState()
         }
 
         switch variant {
@@ -83,14 +74,25 @@ final class SwitcherPreviewRenderer {
         case nil: break
         }
         rendering.visibleFrameOverride = visibleFrame ?? screen?.visibleFrame
-        switcher.searchQuery = ""
-        switcher.selectedIndexByCollectionID = [:]
-        switcher.shouldDeferMissingPlacementStatus = !switcher.prepareRows()
+        prepareRows()
         if variant == .option(.searchesAllCollections), let search = searchExample {
             switcher.searchQuery = search
             switcher.inputSelectionController.refreshSelectedSwitcherItems()
         }
         return body()
+    }
+
+    private func prepareRows() {
+        let switcher = app.switcherCoordinator
+        let mode = switcher.optionsController.currentEverywhereAppsDisplayMode
+        if let content = preparedContent[mode] {
+            switcher.content = content
+            return
+        }
+        switcher.searchQuery = ""
+        switcher.selectedIndexByCollectionID = [:]
+        switcher.shouldDeferMissingPlacementStatus = !switcher.prepareRows()
+        preparedContent[mode] = switcher.content
     }
 
     /// The first letters of an app that only another collection has.
@@ -107,36 +109,5 @@ final class SwitcherPreviewRenderer {
             .filter { !ownKeys.contains($0.dedupeKey) }
             .map { $0.name.prefix(while: \.isLetter).prefix(3).lowercased() }
             .first { $0.count > 1 }
-    }
-}
-
-extension SwitcherRenderer {
-    /// Draws everything inside the panel, also while the panel is hidden. The blurred background
-    /// belongs to the window server and is missing.
-    func contentImage(scale: CGFloat, appearance: NSAppearance) -> CGImage? {
-        let layers: [NSView] = [connectionView, rowsCanvas, titleOverlayView].compactMap { $0 }
-        guard let size = effectView?.bounds.size,
-              let bitmap = NSBitmapImageRep(
-                  bitmapDataPlanes: nil,
-                  pixelsWide: Int(size.width * scale),
-                  pixelsHigh: Int(size.height * scale),
-                  bitsPerSample: 8,
-                  samplesPerPixel: 4,
-                  hasAlpha: true,
-                  isPlanar: false,
-                  colorSpaceName: .deviceRGB,
-                  bytesPerRow: 0,
-                  bitsPerPixel: 0
-              ) else {
-            return nil
-        }
-        bitmap.size = size
-        for layer in layers {
-            // Vibrant text only looks right when the window server blends it with the backdrop.
-            layer.appearance = appearance
-            layer.cacheDisplay(in: layer.bounds, to: bitmap)
-            layer.appearance = nil
-        }
-        return bitmap.cgImage
     }
 }

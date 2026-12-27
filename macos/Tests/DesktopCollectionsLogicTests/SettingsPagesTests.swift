@@ -109,11 +109,21 @@ func testSwitcherPreviewLeavesNoTrace() throws {
         app.settings.switcherCollectionApps = nil
     }
 
-    let renderer = SwitcherPreviewRenderer(app: app)
-    let view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 300))
+    let preview = SwitcherPreviewView(renderer: SwitcherPreviewRenderer(app: app))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: .borderless, backing: .buffered, defer: true
+    )
+    window.isReleasedWhenClosed = false
+    window.contentView = preview
+    var revision = 0
     func picture(_ variant: SwitcherPreviewRenderer.Variant?) throws -> Data {
-        let image = renderer.picture(of: variant, fitting: view.bounds.size, for: view)
-        return try require(image?.tiffRepresentation, "expected a picture of \(String(describing: variant))")
+        revision += 1
+        preview.show(variant, revision: revision)
+        window.layoutIfNeeded()
+        let bitmap = preview.bitmapImageRepForCachingDisplay(in: preview.bounds)
+        let picture = try require(bitmap, "expected a picture of \(String(describing: variant))")
+        preview.cacheDisplay(in: preview.bounds, to: picture)
+        return try require(picture.tiffRepresentation, "expected a picture of \(String(describing: variant))")
     }
     let settings = try JSONEncoder().encode(app.settings).count
     let now = try picture(nil)
@@ -129,6 +139,7 @@ func testSwitcherPreviewLeavesNoTrace() throws {
     try expect(try picture(.quickAccess(.hidden)) == now, "the preview of the chosen mode looks like now")
     try expect(try picture(.quickAccess(.separateTopRow)) != now, "Quick Access should appear while the pointer is on it")
     try expect(try picture(.option(.searchesAllCollections)) != now, "the preview should show a search")
+    try expect(switcher.renderer.panel == nil && !window.isVisible, "the preview does not need the real switcher")
 }
 
 func testShortcutRecorder() throws {

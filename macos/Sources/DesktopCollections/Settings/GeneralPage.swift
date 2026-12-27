@@ -38,7 +38,7 @@ struct GeneralPage: View {
                     isOn: system.managesDesktops,
                     change: system.setManagesDesktops
                 )
-                .help("Keeps as many desktops on every display as you have collections. Full-screen apps do not count.")
+                .help("A new collection gets a desktop of its own, and a removed one takes it along. Other desktops stay as they are.")
                 SettingsDivider()
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Needed once: \(DesktopKeys.instruction)")

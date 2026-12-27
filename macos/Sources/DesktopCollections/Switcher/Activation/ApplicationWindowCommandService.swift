@@ -68,29 +68,33 @@ final class ApplicationWindowCommandService {
         }
 
         // Skip index 0 (Apple menu) and search File / early menus first for low latency.
-        let orderedTopLevel = prioritizedMenuBarItems(topLevelItems)
-        for topItem in orderedTopLevel {
-            guard let submenus = topItem.elements(kAXChildrenAttribute) else {
-                continue
-            }
-            for submenu in submenus {
-                guard let items = submenu.elements(kAXChildrenAttribute) else {
-                    continue
-                }
-                if let match = items.first(where: { item in
-                    ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-                        title: item.string(kAXTitleAttribute),
-                        commandChar: item.string(kAXMenuItemCmdCharAttribute),
-                        commandModifiers: item.integer(kAXMenuItemCmdModifiersAttribute),
-                        enabled: item.boolean(kAXEnabledAttribute),
-                        expectedShortcut: expectedShortcut
-                    )
-                }) {
-                    return match.perform(kAXPressAction)
-                }
+        for topItem in prioritizedMenuBarItems(topLevelItems) {
+            if let match = ApplicationMenuCommandPolicy.newWindowItem(
+                in: submenu(of: topItem) ?? [],
+                shortcut: expectedShortcut,
+                describe: describe,
+                submenu: submenu
+            ) {
+                return match.perform(kAXPressAction)
             }
         }
         return false
+    }
+
+    private func describe(_ item: AXUIElement) -> MenuEntry {
+        MenuEntry(
+            title: item.string(kAXTitleAttribute),
+            commandChar: item.string(kAXMenuItemCmdCharAttribute),
+            commandModifiers: item.integer(kAXMenuItemCmdModifiersAttribute),
+            isEnabled: item.boolean(kAXEnabledAttribute)
+        )
+    }
+
+    private func submenu(of item: AXUIElement) -> [AXUIElement]? {
+        guard let menus = item.elements(kAXChildrenAttribute), !menus.isEmpty else {
+            return nil
+        }
+        return menus.flatMap { $0.elements(kAXChildrenAttribute) ?? [] }
     }
 
     private func prioritizedMenuBarItems(_ items: [AXUIElement]) -> [AXUIElement] {

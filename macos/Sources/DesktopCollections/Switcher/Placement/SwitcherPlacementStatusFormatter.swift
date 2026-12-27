@@ -1,54 +1,16 @@
 import Foundation
 
-struct SwitcherAppPlacementStatus {
-    static let targetArrow = "→"
+/// What a tile says about its app. The table is in `shared/specs/switcher-and-search.md`.
+struct SwitcherAppPlacementStatus: Equatable {
+    enum Mark {
+        case none, red, green, blue
+    }
 
-    var isMisplaced: Bool
-    /// Short text on the tile. At most two lines.
     var note: String
-    /// Full sentence for the tooltip.
-    var detail: String
-
-    /// The tile note as a single line that reads well when spoken.
-    var accessibilityNote: String {
-        note.replacingOccurrences(of: "\n\(Self.targetArrow) ", with: ", belongs on ")
-            .replacingOccurrences(of: "\n", with: " ")
-    }
-}
-
-struct SwitcherWindowPlacementSummary {
-    var windowID: WindowID
-    var spaceIDs: [SpaceID]
-    var expectedSpaceIDs: [SpaceID]
-    var suggestedTargetSpaceID: SpaceID?
-
-    var isInExpectedCollection: Bool {
-        !expectedSpaceIDs.isEmpty
-    }
-}
-
-struct SwitcherSpaceLocation: Equatable {
-    var displayIndex: Int
-    var desktopNumber: Int
-    var spaceID: SpaceID
-    /// Short code for the tile, for example "M1 D2".
-    var label: String
-    /// Full monitor and desktop names for the tooltip.
-    var detailLabel: String
-
-    init(
-        displayIndex: Int,
-        desktopNumber: Int,
-        spaceID: SpaceID,
-        label: String,
-        detailLabel: String? = nil
-    ) {
-        self.displayIndex = displayIndex
-        self.desktopNumber = desktopNumber
-        self.spaceID = spaceID
-        self.label = label
-        self.detailLabel = detailLabel ?? label
-    }
+    var mark = Mark.none
+    var isOnAllDesktops = false
+    /// Sentences for the text that appears when the pointer rests on the tile.
+    var detail = ""
 }
 
 enum SwitcherCollectionWindowPresence: Equatable {
@@ -79,96 +41,125 @@ enum SwitcherWindowPresenceResolver {
     }
 }
 
-struct SwitcherPlacementStatusFormatter {
-    var locationForSpaceID: (SpaceID) -> SwitcherSpaceLocation?
-
-    func status(
-        appName: String,
-        placements: [SwitcherWindowPlacementSummary],
-        expectedSpaceIDs: Set<SpaceID>
-    ) -> SwitcherAppPlacementStatus {
-        let managedWindowCount = placements.count
-        let correctPlacements = placements.filter(\.isInExpectedCollection)
-        let knownSpaceIDs = Set(placements.flatMap(\.spaceIDs))
-        let correctSpaceIDs = Set(correctPlacements.flatMap(\.expectedSpaceIDs))
-        let displayedSpaceIDs = correctSpaceIDs.isEmpty ? knownSpaceIDs : correctSpaceIDs
-        let locations = formattedSpaceLocations(knownSpaceIDs, as: \.detailLabel)
-        let displayedLocations = formattedSpaceLocations(displayedSpaceIDs, as: \.label)
-        let expectedLocations = formattedSpaceLocations(expectedSpaceIDs, as: \.detailLabel)
-        let suggestedTargetSpaceID = placements
-            .filter { !$0.isInExpectedCollection }
-            .compactMap(\.suggestedTargetSpaceID)
-            .first
-        let suggestedTargetLocation = suggestedTargetSpaceID.flatMap(locationForSpaceID)
-
-        let note: String
-        if displayedLocations.isEmpty {
-            note = "Desktop unknown"
-        } else if managedWindowCount > 0 && correctPlacements.isEmpty {
-            let currentNote = summarizedSpaceLocations(displayedLocations)
-            if let suggestedTargetLocation {
-                note = "\(currentNote)\n\(SwitcherAppPlacementStatus.targetArrow) \(suggestedTargetLocation.label)"
-            } else {
-                note = currentNote
-            }
-        } else {
-            note = summarizedSpaceLocations(displayedLocations)
-        }
-
-        let isMisplaced = managedWindowCount > 0 && correctPlacements.isEmpty
-        let detail: String
-        if locations.isEmpty {
-            detail = "\(appName): no Space-managed windows reported. Expected \(expectedLocations.joined(separator: ", "))."
-        } else if isMisplaced {
-            let suggestion = suggestedTargetLocation.map {
-                " Move a window to \($0.detailLabel) on the same monitor for this collection."
-            } ?? ""
-            detail = "\(appName) is on \(locations.joined(separator: ", ")); expected \(expectedLocations.joined(separator: ", ")).\(suggestion)"
-        } else if !correctSpaceIDs.isEmpty && correctSpaceIDs != knownSpaceIDs {
-            let correctLocations = formattedSpaceLocations(correctSpaceIDs, as: \.detailLabel)
-            let otherLocations = formattedSpaceLocations(
-                knownSpaceIDs.subtracting(correctSpaceIDs),
-                as: \.detailLabel
-            )
-            detail = "\(appName) has a window in the selected collection on \(correctLocations.joined(separator: ", ")). Other windows are on \(otherLocations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
-        } else {
-            detail = "\(appName) is on \(locations.joined(separator: ", ")). Expected \(expectedLocations.joined(separator: ", "))."
-        }
-
-        return SwitcherAppPlacementStatus(
-            isMisplaced: isMisplaced,
-            note: note,
-            detail: detail
-        )
+/// Says where the windows of an app are, as seen from a collection.
+struct SwitcherPlacementStatusFormatter: Equatable {
+    struct Display: Equatable {
+        var name: String
+        /// The desktops by their number.
+        var spaceIDs: [Int: SpaceID]
     }
 
-    private func formattedSpaceLocations(
-        _ spaceIDs: Set<SpaceID>,
-        as label: KeyPath<SwitcherSpaceLocation, String>
-    ) -> [String] {
-        spaceIDs
-            .compactMap(locationForSpaceID)
-            .sorted { lhs, rhs in
-                if lhs.displayIndex != rhs.displayIndex {
-                    return lhs.displayIndex < rhs.displayIndex
-                }
-                if lhs.desktopNumber != rhs.desktopNumber {
-                    return lhs.desktopNumber < rhs.desktopNumber
-                }
-                return lhs.spaceID < rhs.spaceID
-            }
-            .map { $0[keyPath: label] }
-            .reduce(into: [String]()) { result, label in
-                if !result.contains(label) {
-                    result.append(label)
-                }
-            }
+    struct Collection: Equatable {
+        var id: UUID
+        var name: String
+        var spaceIDs: Set<SpaceID>
     }
 
-    private func summarizedSpaceLocations(_ locations: [String]) -> String {
-        if locations.count <= 2 {
-            return locations.joined(separator: ", ")
+    var displays: [Display] = []
+    var collections: [Collection] = []
+    var desktopNames: [String: String] = [:]
+
+    /// - Parameters:
+    ///   - windows: The desktops of each window.
+    ///   - isComplete: False if macOS did not say where all windows are.
+    func status(windows: [Set<SpaceID>], isComplete: Bool, in collectionID: UUID) -> SwitcherAppPlacementStatus {
+        guard displays.contains(where: { !$0.spaceIDs.isEmpty }), isComplete || !windows.isEmpty else {
+            return SwitcherAppPlacementStatus(note: "Desktop unknown")
         }
-        return "\(locations.prefix(2).joined(separator: ", ")) +\(locations.count - 2)"
+        guard !windows.isEmpty else {
+            return SwitcherAppPlacementStatus(note: "No window")
+        }
+
+        var status = SwitcherAppPlacementStatus(note: "", detail: detail(windows))
+        let spaceIDs = windows.reduce(into: Set<SpaceID>()) { $0.formUnion($1) }
+        let here = collections.first { $0.id == collectionID }?.spaceIDs.intersection(spaceIDs) ?? []
+        if windows.contains(where: isOnAllDesktops) {
+            status.isOnAllDesktops = true
+            status.note = "All desktops"
+        } else if !here.isEmpty {
+            status.note = Self.shortened(places(of: here).map(\.code))
+        } else {
+            status.note = noteForOtherPlaces(spaceIDs)
+            status.mark = .red
+        }
+        return status
+    }
+
+    /// With *Assign To: All Desktops* in the Dock, a window is on every desktop of its display. Some apps also do
+    /// this themselves.
+    func isOnAllDesktops(_ window: Set<SpaceID>) -> Bool {
+        displays.contains { Self.isOnAllDesktops(window, of: $0) }
+    }
+
+    private static func isOnAllDesktops(_ window: Set<SpaceID>, of display: Display) -> Bool {
+        display.spaceIDs.count > 1 && window.isSuperset(of: display.spaceIDs.values)
+    }
+
+    /// One or two names, or how many there are.
+    static func summary(ofCollections names: [String]) -> String? {
+        switch names.count {
+        case 0: nil
+        case 1, 2: names.joined(separator: ", ")
+        default: "\(names.count) collections"
+        }
+    }
+
+    private func noteForOtherPlaces(_ spaceIDs: Set<SpaceID>) -> String {
+        let names = collections.filter { !$0.spaceIDs.isDisjoint(with: spaceIDs) }.map(\.name)
+        if let names = Self.summary(ofCollections: names) {
+            return "In \(names)"
+        }
+        let numbers = Set(places(of: spaceIDs).map(\.desktop)).sorted().map(String.init)
+        switch numbers.count {
+        // An app in full screen is on a desktop without a number.
+        case 0: return "On another desktop"
+        case 1: return "On desktop \(numbers[0])"
+        default: return "On desktops \(numbers.joined(separator: ", "))"
+        }
+    }
+
+    private struct Place: Hashable {
+        var display: Int
+        var desktop: Int
+
+        /// Fits on every tile, for example "M1 D2".
+        var code: String {
+            WorkspaceNameFormatter.locationCode(displayIndex: display, desktopNumber: desktop)
+        }
+    }
+
+    private func places(of spaceIDs: Set<SpaceID>) -> [Place] {
+        displays.enumerated().flatMap { index, display in
+            display.spaceIDs
+                .filter { spaceIDs.contains($0.value) }
+                .map { Place(display: index, desktop: $0.key) }
+                .sorted { $0.desktop < $1.desktop }
+        }
+    }
+
+    private static func shortened(_ codes: [String]) -> String {
+        let first = codes.prefix(2).joined(separator: ", ")
+        return codes.count > 2 ? "\(first) +\(codes.count - 2)" : first
+    }
+
+    /// For example "On Desktop 2 · Built-in Display."
+    private func detail(_ windows: [Set<SpaceID>]) -> String {
+        let spaceIDs = windows.reduce(into: Set<SpaceID>()) { $0.formUnion($1) }
+        var names: [String] = []
+        for (index, display) in displays.enumerated() {
+            let desktops = windows.contains { Self.isOnAllDesktops($0, of: display) } ? ["all desktops"] :
+                places(of: spaceIDs).filter { $0.display == index }.map { place in
+                    WorkspaceNameFormatter.desktopName(
+                        number: place.desktop,
+                        customName: desktopNames[String(place.desktop)]
+                    )
+                }
+            names += desktops.map { displays.count > 1 ? "\($0) · \(display.name)" : $0 }
+        }
+        guard !names.isEmpty else {
+            return "On another desktop."
+        }
+        let more = names.count > 3 ? " and \(names.count - 3) more" : ""
+        return "On \(names.prefix(3).joined(separator: ", "))\(more)."
     }
 }

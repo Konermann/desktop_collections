@@ -8,88 +8,88 @@ final class SwitcherPlacementController {
         self.app = app
     }
 
-    func switcherPlacementStatus(
-        for application: NSRunningApplication,
-        configuration: DesktopConfiguration
+    /// What the tile of an app says. Most of the time this is already known.
+    func status(
+        for item: SwitcherItem,
+        in row: SwitcherCollectionRow,
+        opensWindowPerCollection: Bool
     ) -> SwitcherAppPlacementStatus {
-        DesktopCollectionsProfiler.measure(
+        let searchTarget = item.searchTargetConfigurationID.flatMap { id in
+            app.settings.configurations.first { $0.id == id }
+        }
+        // Quick Access belongs to no collection, so its apps are seen from the current one.
+        let currentID = row.isEverywhereRow ? app.settings.selectedConfigurationID : nil
+        let collectionID = searchTarget?.id ?? currentID ?? row.configuration.id
+        return SwitcherTileStatus.status(
+            for: item,
+            in: row,
+            windows: item.application.map { windowStatus(of: $0, in: collectionID) },
+            searchTarget: searchTarget?.name,
+            opensWindowPerCollection: opensWindowPerCollection
+        )
+    }
+
+    private func windowStatus(
+        of application: NSRunningApplication,
+        in collectionID: UUID
+    ) -> SwitcherAppPlacementStatus {
+        let placementService = app.switcherCoordinator.placementService
+        if app.switcherCoordinator.shouldDeferMissingPlacementStatus {
+            // Asking macOS would delay the switcher. The windows follow as soon as they are known.
+            return placementService.cachedStatus(for: application, in: collectionID) ??
+                SwitcherAppPlacementStatus(note: "")
+        }
+        return DesktopCollectionsProfiler.measure(
             "Switcher.placementStatus",
             thresholdMs: 4,
-            metadata: "pid=\(application.processIdentifier) app=\"\(app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application))\" collection=\"\(configuration.name)\""
+            metadata: "pid=\(application.facts.processID)"
         ) {
             if app.desktopSpaceIDByDisplayID.isEmpty || app.managedDisplayIDByDisplayID.isEmpty {
                 app.refreshDesktopSpaceCache()
+                updateNames()
             }
-
-            return app.switcherCoordinator.placementService.status(
+            return placementService.status(
                 for: application,
-                appName: app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application),
-                configuration: configuration,
+                in: collectionID,
                 context: switcherPlacementContext()
             )
         }
     }
 
-    func switcherPlacementStatusForRendering(
-        item: SwitcherItem,
-        configuration: DesktopConfiguration
-    ) -> SwitcherAppPlacementStatus {
-        guard let application = item.application else {
-            let detail: String
-            if let launchURL = item.launchURL {
-                detail = "\(item.name) is not running. Activate it to launch \(launchURL.path)."
-            } else {
-                detail = "\(item.name) is not running and Desktop Collections could not resolve a launch target."
-            }
-            return SwitcherAppPlacementStatus(
-                isMisplaced: false,
-                note: "Not running",
-                detail: detail
-            )
-        }
+    /// Displays, desktops and collections can change between two drawings.
+    func updateNames() {
+        app.switcherCoordinator.placementService.formatter = statusFormatter()
+    }
 
-        let status = switcherPlacementStatusForRendering(
-            application: application,
-            configuration: configuration
-        )
-        return placementStatusForWindowPerCollectionApp(
-            status,
-            item: item,
-            configuration: configuration
+    private func statusFormatter() -> SwitcherPlacementStatusFormatter {
+        let context = switcherPlacementContext()
+        return SwitcherPlacementStatusFormatter(
+            displays: app.displays.map { display in
+                SwitcherPlacementStatusFormatter.Display(
+                    name: app.workspaceNaming.displayName(display),
+                    spaceIDs: app.desktopSpaceIDByDisplayID[display.id] ?? [:]
+                )
+            },
+            collections: app.settings.configurations.map { configuration in
+                SwitcherPlacementStatusFormatter.Collection(
+                    id: configuration.id,
+                    name: configuration.name,
+                    spaceIDs: app.switcherCoordinator.placementService.targetSpaceIDs(
+                        for: configuration,
+                        context: context
+                    )
+                )
+            },
+            desktopNames: app.settings.desktopNames ?? [:]
         )
     }
 
-    func switcherPlacementStatusForRendering(
-        application: NSRunningApplication,
-        configuration: DesktopConfiguration
-    ) -> SwitcherAppPlacementStatus {
-        if app.switcherCoordinator.shouldDeferMissingPlacementStatus {
-            return cachedSwitcherPlacementStatus(for: application, configuration: configuration) ??
-                pendingSwitcherPlacementStatus(for: application, configuration: configuration)
-        }
-
-        return switcherPlacementStatus(for: application, configuration: configuration)
-    }
-
-    func cachedSwitcherPlacementStatus(
-        for application: NSRunningApplication,
-        configuration: DesktopConfiguration
-    ) -> SwitcherAppPlacementStatus? {
-        app.switcherCoordinator.placementService.cachedStatus(
+    func hasWindowOnAllDesktops(_ application: NSRunningApplication) -> Bool {
+        let windows = app.switcherCoordinator.placementService.knownWindows(
             for: application,
-            configuration: configuration
+            context: switcherPlacementContext()
         )
-    }
-
-    func pendingSwitcherPlacementStatus(
-        for application: NSRunningApplication,
-        configuration: DesktopConfiguration
-    ) -> SwitcherAppPlacementStatus {
-        SwitcherAppPlacementStatus(
-            isMisplaced: false,
-            note: "",
-            detail: "\(app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application)): desktop placement is still being checked."
-        )
+        return windows.spaceIDsByWindowID.values.contains(where: statusFormatter().isOnAllDesktops)
     }
 
     func switcherWindowPresence(
@@ -118,45 +118,9 @@ final class SwitcherPlacementController {
         }
     }
 
-    func hasMissingDisplayedPlacementStatus() -> Bool {
-        for displayedRow in app.switcherCoordinator.renderingController.displayedSwitcherRows() {
-            guard !displayedRow.row.isEverywhereRow else {
-                continue
-            }
-            for item in displayedRow.row.items {
-                guard let application = item.application else {
-                    continue
-                }
-                if cachedSwitcherPlacementStatus(
-                    for: application,
-                    configuration: displayedRow.row.configuration
-                ) == nil {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
     func finishVisiblePlacementRefresh() {
         guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
-        }
-
-        let displayedRows = app.switcherCoordinator.renderingController.displayedSwitcherRows()
-        for displayedRow in displayedRows {
-            guard !displayedRow.row.isEverywhereRow else {
-                continue
-            }
-            for item in displayedRow.row.items {
-                guard let application = item.application else {
-                    continue
-                }
-                _ = switcherPlacementStatus(
-                    for: application,
-                    configuration: displayedRow.row.configuration
-                )
-            }
         }
         app.switcherCoordinator.renderingController.renderSwitcherItems()
         app.switcherCoordinator.renderingController.showSwitcherPanel()
@@ -167,13 +131,6 @@ final class SwitcherPlacementController {
             spacesAPI: app.spacesAPI,
             displays: app.displays,
             desktopSpaceIDByDisplayID: app.desktopSpaceIDByDisplayID,
-            managedDisplayIDByDisplayID: app.managedDisplayIDByDisplayID,
-            monitorLabelForDisplayIndex: { index in
-                self.app.workspaceNaming.monitorLabel(forDisplayAt: index)
-            },
-            desktopLabelForNumber: { desktopNumber in
-                self.app.workspaceNaming.desktopLabel(desktopNumber)
-            },
             resolveWindowSpaces: { windowID, rawSpaceIDs in
                 self.app.spaceService.fullscreenSpaceStore.resolveWindowSpaces(
                     windowID: windowID,
@@ -183,23 +140,6 @@ final class SwitcherPlacementController {
             observeManagedDisplays: { managedDisplays in
                 self.app.spaceService.observeManagedDisplays(managedDisplays)
             }
-        )
-    }
-
-    private func placementStatusForWindowPerCollectionApp(
-        _ status: SwitcherAppPlacementStatus,
-        item: SwitcherItem,
-        configuration: DesktopConfiguration
-    ) -> SwitcherAppPlacementStatus {
-        guard status.isMisplaced,
-              app.collectionWindowController.usesWindowPerCollectionBehavior(item) else {
-            return status
-        }
-
-        return CollectionWindowPolicy.placementStatus(
-            from: status,
-            appName: item.name,
-            collectionName: configuration.name
         )
     }
 }

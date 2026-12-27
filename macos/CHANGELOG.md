@@ -6,6 +6,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Added
 
+- Browsers and the Finder have a window of their own in each collection. You can turn it off for each app.
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
 - Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.
 
@@ -13,16 +14,25 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 - New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
 - The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it.
+- Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
+- The switcher knows which apps are on all desktops. You no longer have to set this.
+- The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
+- The welcome window offers links to websites as well as links to your editor. Both are on unless you change it.
+- The switcher opens faster, and the app does much less in the background. The *Switcher* page reacts at once.
 - You choose the browser and the editor for links together with the apps of a collection.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - The welcome window shows the shortcuts and the one step that macOS leaves to you.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
 - Links that open together stay together in one browser.
-- Links and *reopen* no longer need the permission to control other apps. The app asks for it only if two copies of an app are open. If you refuse, links open in your previous browser.
+- Links and *reopen* no longer need the permission to control other apps, not even if two copies of an app are open.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing, and opens in the editor that it was made for.
 
 ### Fixed
 
+- Apps that live in the menu bar, for example Bitwarden, show their window when you choose them. Before, each try started one more hidden copy.
+- A removed collection takes along its own desktop and no other one. All others keep theirs, also if you add, remove or move desktops in Mission Control.
+- Links and starts reach your Chrome, even if a web app or a tool keeps a second one running without a window.
+- New windows of Safari open if you use several profiles.
 - Links no longer get lost: a message says why one did not open, and lets you copy it. A link that hangs does not hold up the next one, and several messages appear one after the other.
 - A link opens in the window of its collection, even if you see another collection by then or on a second display.
 - Links reach the right copy of an app that you installed twice or copied with Parall, also if this copy has to start first.

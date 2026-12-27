@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opens real links and web pages with the app's own code in test apps and checks what arrives.
+# Opens real links, web pages and apps with the app's own code and checks what arrives in test apps.
 #
 # Your browser, your settings and your link handlers are not touched. The test apps appear in the Dock
 # and take the focus for about half a minute.

@@ -157,7 +157,6 @@ final class BenchmarkSetup {
             everywhereMode: .separateTopRow,
             quickAccessKey: AppCoordinator.switcherQuickAccessKey,
             searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
-            allDesktopsAppIDs: [],
             everywhereConfiguration: DesktopConfiguration(
                 id: AppCoordinator.switcherEverywhereRowID,
                 name: "Quick Access",

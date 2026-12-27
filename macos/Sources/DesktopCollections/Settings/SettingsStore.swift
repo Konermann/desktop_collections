@@ -27,7 +27,8 @@ final class SettingsStore {
         self.url = url ?? Self.defaultURL()
     }
 
-    func load(displays: [DisplayInfo]) -> AppSettings {
+    /// - Parameter desktops: The desktops that macOS has, which decide about the first collections.
+    func load(displays: [DisplayInfo], desktops: DesktopNumbers = [:]) -> AppSettings {
         stateLock.withLock { storedLoadProblem = nil }
         if FileManager.default.fileExists(atPath: url.path) {
             secureExistingSettings()
@@ -42,7 +43,7 @@ final class SettingsStore {
                 guard !settings.configurations.isEmpty else {
                     throw SettingsFileError.emptyConfigurations
                 }
-                Self.prepareLoadedSettings(&settings, displays: displays)
+                Self.prepareLoadedSettings(&settings, displays: displays, desktops: desktops)
                 return settings
             } catch {
                 keepDamagedFile(reason: error.localizedDescription)
@@ -51,10 +52,10 @@ final class SettingsStore {
 
         var settings = AppSettings(
             selectedConfigurationID: nil,
-            configurations: Self.defaultConfigurations(displays: displays)
+            configurations: Self.defaultConfigurations(displays: displays, desktops: desktops)
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
-        Self.prepareLoadedSettings(&settings, displays: displays)
+        Self.prepareLoadedSettings(&settings, displays: displays, desktops: desktops)
         return settings
     }
 
@@ -174,8 +175,13 @@ final class SettingsStore {
         return encoder
     }
 
-    static func prepareLoadedSettings(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        normalize(&settings, displays: displays)
+    static func prepareLoadedSettings(
+        _ settings: inout AppSettings,
+        displays: [DisplayInfo],
+        desktops: DesktopNumbers = [:]
+    ) {
+        normalize(&settings)
+        CollectionDesktops.fit(&settings, displays: displays, desktops: desktops)
         ensureShortcuts(&settings)
         if settings.linkRoutingUseAnyAssignedBrowserFallback == nil {
             settings.linkRoutingUseAnyAssignedBrowserFallback = true
@@ -185,9 +191,6 @@ final class SettingsStore {
         }
         if settings.sanitizeIncomingAppLinks == nil {
             settings.sanitizeIncomingAppLinks = true
-        }
-        if settings.automaticallyManageSpacesForCollections == nil {
-            settings.automaticallyManageSpacesForCollections = true
         }
         if settings.switcherConnectQuickAccessDuplicates == nil {
             settings.switcherConnectQuickAccessDuplicates = true
@@ -207,25 +210,12 @@ final class SettingsStore {
         }
     }
 
-    private static func normalize(_ settings: inout AppSettings, displays: [DisplayInfo]) {
+    private static func normalize(_ settings: inout AppSettings) {
         // Collections are looked up by ID everywhere, and a hand-edited file may repeat one.
         var knownIDs: Set<UUID> = []
         for index in settings.configurations.indices
             where !knownIDs.insert(settings.configurations[index].id).inserted {
             settings.configurations[index].id = UUID()
-        }
-
-        let collectionCount = max(settings.configurations.count, Self.defaultCollectionCount(displays: displays))
-        for index in settings.configurations.indices {
-            for (displayIndex, display) in displays.enumerated() {
-                if settings.configurations[index].assignments[display.id] == nil {
-                    settings.configurations[index].assignments[display.id] = Self.defaultDesktopNumber(
-                        displayIndex: displayIndex,
-                        collectionIndex: index,
-                        collectionCount: collectionCount
-                    )
-                }
-            }
         }
 
         if settings.selectedConfigurationID == nil ||
@@ -280,41 +270,23 @@ final class SettingsStore {
         }
     }
 
-    static func defaultConfigurations(displays: [DisplayInfo]) -> [DesktopConfiguration] {
-        let collectionCount = defaultCollectionCount(displays: displays)
-        return (0..<collectionCount).map { collectionIndex in
+    static func defaultConfigurations(
+        displays: [DisplayInfo],
+        desktops: DesktopNumbers = [:]
+    ) -> [DesktopConfiguration] {
+        let count = CollectionDesktops.collectionCount(displays: displays, desktops: desktops)
+        return (0..<count).map { index in
             DesktopConfiguration(
                 id: UUID(),
-                name: "Collection \(collectionIndex + 1)",
-                assignments: defaultAssignments(
+                name: "Collection \(index + 1)",
+                assignments: CollectionDesktops.inOrder(
+                    collectionIndex: index,
+                    collectionCount: count,
                     displays: displays,
-                    collectionIndex: collectionIndex,
-                    collectionCount: collectionCount
+                    desktops: desktops
                 )
             )
         }
-    }
-
-    static func defaultCollectionCount(displays: [DisplayInfo]) -> Int {
-        let displayCount = max(displays.count, 1)
-        return max(1, 9 / displayCount)
-    }
-
-    static func defaultAssignments(displays: [DisplayInfo], collectionIndex: Int, collectionCount: Int) -> [String: Int] {
-        Dictionary(uniqueKeysWithValues: displays.enumerated().map { displayIndex, display in
-            (
-                display.id,
-                defaultDesktopNumber(
-                    displayIndex: displayIndex,
-                    collectionIndex: collectionIndex,
-                    collectionCount: collectionCount
-                )
-            )
-        })
-    }
-
-    static func defaultDesktopNumber(displayIndex: Int, collectionIndex: Int, collectionCount: Int) -> Int {
-        displayIndex * collectionCount + collectionIndex + 1
     }
 }
 

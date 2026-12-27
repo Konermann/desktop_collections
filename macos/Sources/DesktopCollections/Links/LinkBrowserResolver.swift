@@ -240,18 +240,7 @@ final class LinkBrowserResolver {
     }
 
     private func supportsWebLinks(_ bundle: Bundle?) -> Bool {
-        guard let urlTypes = bundle?.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] else {
-            return false
-        }
-        return urlTypes.contains { urlType in
-            guard let schemes = urlType["CFBundleURLSchemes"] as? [String] else {
-                return false
-            }
-            return schemes.contains { scheme in
-                scheme.caseInsensitiveCompare("http") == .orderedSame ||
-                    scheme.caseInsensitiveCompare("https") == .orderedSame
-            }
-        }
+        BrowserApplicationClassifier.supportsWebLinks(bundle?.infoDictionary ?? [:])
     }
 
     private func isStandaloneWebApp(_ bundle: Bundle?) -> Bool {

@@ -34,6 +34,7 @@ final class CollectionWindowController {
     let inputSender = ApplicationInputSender()
     lazy var windowCommandService = ApplicationWindowCommandService(inputSender: inputSender)
     let windowFocusService = ApplicationWindowFocusService()
+    lazy var ownWindowApps = OwnWindowApps(app: app)
     let fullscreenSpaceQueue = DispatchQueue(
         label: "io.github.konermann.desktopcollections.fullscreen-space-switch",
         qos: .userInitiated
@@ -98,40 +99,8 @@ final class CollectionWindowController {
         )
     }
 
-    private var cachedWindowPerCollectionEntries: [SwitcherKnownApp]?
-    private var cachedWindowPerCollectionIDs: Set<String> = []
-    private var cachedWindowPerCollectionLaunchPaths: Set<String> = []
-
     func usesWindowPerCollectionBehavior(_ item: SwitcherItem) -> Bool {
-        usesWindowPerCollectionBehavior(id: item.id, launchURL: item.launchURL)
-    }
-
-    func usesWindowPerCollectionBehavior(id: String, launchURL: URL?) -> Bool {
-        let configuredEntries = app.settings.switcherWindowPerCollectionApps ?? []
-        guard !configuredEntries.isEmpty else {
-            return false
-        }
-        if cachedWindowPerCollectionEntries != configuredEntries {
-            cachedWindowPerCollectionEntries = configuredEntries
-            cachedWindowPerCollectionIDs = Set(configuredEntries.map(\.id))
-            var launchPaths: Set<String> = []
-            for entry in configuredEntries {
-                if let url = app.switcherCoordinator.appIdentityLookupController.switcherLaunchURL(for: entry),
-                   let path = app.switcherCoordinator.appIdentityLookupController.normalizedPath(url) {
-                    launchPaths.insert(path)
-                }
-            }
-            cachedWindowPerCollectionLaunchPaths = launchPaths
-        }
-
-        if cachedWindowPerCollectionIDs.contains(id) {
-            return true
-        }
-        guard !cachedWindowPerCollectionLaunchPaths.isEmpty,
-              let launchPath = app.switcherCoordinator.appIdentityLookupController.normalizedPath(launchURL) else {
-            return false
-        }
-        return cachedWindowPerCollectionLaunchPaths.contains(launchPath)
+        ownWindowApps.contains(id: item.id, launchURL: item.launchURL)
     }
 
     func performSwitcherPlan(
@@ -452,20 +421,8 @@ final class CollectionWindowController {
         guard launchTarget.strategy == .applicationBundle else {
             return failure
         }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        configuration.createsNewApplicationInstance = app.switcherCoordinator
-            .appIdentityLookupController.switcherIdentityQuery(forStoredID: plan.appID)
-            .requiresExactApplicationInstance
-        configuration.allowsRunningApplicationSubstitution = false
-        NSWorkspace.shared.openApplication(
-            at: launchTarget.launchURL,
-            configuration: configuration
-        ) { [weak self] _, error in
-            guard let error else {
-                return
-            }
-            DispatchQueue.main.async {
+        app.switcherCoordinator.applicationStarter.start(launchTarget.launchURL) { [weak self] _, error in
+            if let error {
                 self?.app.setStatus(
                     "Could not launch \(plan.appName): \(error.localizedDescription)",
                     isError: true

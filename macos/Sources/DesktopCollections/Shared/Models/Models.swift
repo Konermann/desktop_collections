@@ -306,8 +306,10 @@ struct AppSettings: Codable {
     var disabledShortcuts: [ShortcutKind]? = nil
     var switcherBlocklist: [SwitcherBlockedApp]? = nil
     var switcherCollectionApps: [String: [SwitcherKnownApp]]? = nil
+    /// Apps with a window of their own in each collection, besides browsers and Finder.
     var switcherWindowPerCollectionApps: [SwitcherKnownApp]? = nil
-    var switcherAllDesktopsApps: [SwitcherKnownApp]? = nil
+    /// Browsers and file managers that the user has turned this off for.
+    var switcherSharedWindowApps: [SwitcherKnownApp]? = nil
     var switcherApplyCollectionWhileBrowsing: Bool? = nil
     var switcherEverywhereAppsDisplayMode: SwitcherEverywhereAppsDisplayMode? = nil
     var switcherReopenRunningAppsWithoutWindows: Bool? = nil
@@ -391,11 +393,12 @@ struct SwitcherItem {
     var iconPath: String?
     var collectionRole: SwitcherItemCollectionRole = .assigned
     var searchTargetConfigurationID: UUID?
-    var unexpectedTargetLabels: [String] = []
+    /// The user has not put it anywhere, so it appears in the first collection.
+    var hasNoPlace = false
+    /// Names of the collections it belongs to. Only known if it has a window in another one.
+    var homeCollections: [String] = []
     var showsEverywhereOpenWindowAccent = false
     var openWindowConfigurationIDs: Set<UUID> = []
-    var hasOpenNormalWindow = false
-    var isAssignedToAllDesktops = false
 
     var isRunning: Bool {
         application != nil
@@ -403,7 +406,7 @@ struct SwitcherItem {
 
     var dedupeKey: String {
         if let application {
-            return "pid:\(application.processIdentifier)"
+            return "pid:\(application.facts.processID)"
         }
         return "id:\(id)"
     }

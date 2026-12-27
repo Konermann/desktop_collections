@@ -4,6 +4,7 @@ import Foundation
 final class SwitcherCoordinator {
     private unowned let app: AppCoordinator
     private var isRuntimePrepared = false
+    private var isDrawnInAdvance = false
 
     let renderer = SwitcherRenderer()
     let inputController = SwitcherInputController()
@@ -35,6 +36,7 @@ final class SwitcherCoordinator {
 
     lazy var appIdentityCacheController = SwitcherAppIdentityCacheController(app: app)
     lazy var activationController = SwitcherActivationController(app: app)
+    lazy var applicationStarter = ApplicationStarter(app: app)
     lazy var transitionController = SwitcherTransitionController(app: app)
     lazy var discoveryController = SwitcherDiscoveryController(app: app)
     lazy var inputSelectionController = SwitcherInputSelectionController(app: app)
@@ -64,6 +66,18 @@ final class SwitcherCoordinator {
         discoveryController.prewarmSwitcherIcons()
         isRuntimePrepared = true
         desktopCollectionsDebugLog("switcher runtime prepared", category: "Lifecycle")
+    }
+
+    /// The first drawing has to make all views, so it happens once before somebody waits for it.
+    func drawInAdvance() {
+        guard !isDrawnInAdvance, renderer.panel?.isVisible == false else {
+            return
+        }
+        isDrawnInAdvance = true
+        let content = content
+        defer { self.content = content }
+        prepareRows()
+        renderingController.renderSwitcherItems()
     }
 
     /// Fill the rows and select the current collection, as the switcher shows them when it opens.

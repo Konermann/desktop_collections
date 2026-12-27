@@ -6,8 +6,12 @@ final class SpaceService {
     let spacesAPI = HammerspoonSpaces()
     let fullscreenSpaceStore = FullscreenSpaceOriginStore()
     var displays: [DisplayInfo] = []
-    var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] = [:]
+    var desktopSpaceIDByDisplayID: DesktopNumbers = [:]
     var managedDisplayIDByDisplayID: [String: String] = [:]
+    /// Asks macOS. Tests have desktops of their own.
+    lazy var readDesktopSpaceMap: () throws -> NativeDesktopSpaceMap = { [unowned self] in
+        try currentDesktopSpaceMap()
+    }
 
     func reloadDisplays() {
         displays = NSScreen.screens.enumerated().map { index, screen in
@@ -29,7 +33,17 @@ final class SpaceService {
         guard !displays.isEmpty else {
             return false
         }
+        let map = try readDesktopSpaceMap()
+        guard desktopSpaceIDByDisplayID != map.desktopSpaceIDByDisplayID ||
+                managedDisplayIDByDisplayID != map.managedDisplayIDByDisplayID else {
+            return false
+        }
+        desktopSpaceIDByDisplayID = map.desktopSpaceIDByDisplayID
+        managedDisplayIDByDisplayID = map.managedDisplayIDByDisplayID
+        return true
+    }
 
+    private func currentDesktopSpaceMap() throws -> NativeDesktopSpaceMap {
         let managedDisplays = try spacesAPI.managedDisplaySpaces()
         observeManagedDisplays(managedDisplays)
         let screensHaveSeparateSpaces = spacesAPI.screensHaveSeparateSpaces()
@@ -54,7 +68,7 @@ final class SpaceService {
             ))
         }
 
-        let cache = try NativeDesktopSpaceMapBuilder.make(
+        return try NativeDesktopSpaceMapBuilder.make(
             managedDisplays: managedDisplays,
             targets: targets,
             displayIdentifier: { $0.displayIdentifier },
@@ -62,13 +76,6 @@ final class SpaceService {
             spaceID: { $0.id },
             isUserSpace: { $0.kind == .user }
         )
-        guard desktopSpaceIDByDisplayID != cache.desktopSpaceIDByDisplayID ||
-                managedDisplayIDByDisplayID != cache.managedDisplayIDByDisplayID else {
-            return false
-        }
-        desktopSpaceIDByDisplayID = cache.desktopSpaceIDByDisplayID
-        managedDisplayIDByDisplayID = cache.managedDisplayIDByDisplayID
-        return true
     }
 
     /// The number of the desktop on each display. A full-screen app counts as the desktop it came from.
@@ -109,40 +116,6 @@ final class SpaceService {
             )
         }
         fullscreenSpaceStore.observeManagedDisplays(descriptors)
-    }
-
-    func nativeSpaceOrderedDisplays() -> [DisplayInfo] {
-        guard spacesAPI.screensHaveSeparateSpaces(),
-              let managedDisplays = try? spacesAPI.managedDisplaySpaces() else {
-            return displays
-        }
-
-        var managedIdentifierByDisplayID: [String: String] = [:]
-        for (displayIndex, display) in displays.enumerated() {
-            if let identifier = rawManagedDisplayIdentifier(for: display, displayIndex: displayIndex) {
-                managedIdentifierByDisplayID[display.id] = identifier
-            }
-        }
-        let orderedDisplays = NativeDesktopOrder.displays(
-            displays,
-            managedIdentifierByDisplayID: managedIdentifierByDisplayID,
-            orderedManagedIdentifiers: managedDisplays.map(\.displayIdentifier)
-        )
-        if orderedDisplays.map(\.id) != displays.map(\.id) {
-            desktopCollectionsDebugLog(
-                "native desktop display order=\(orderedDisplays.map(\.id).joined(separator: ",")) screen order=\(displays.map(\.id).joined(separator: ","))",
-                category: "Spaces"
-            )
-        }
-        return orderedDisplays
-    }
-
-    func rawManagedDisplayIdentifier(for display: DisplayInfo, displayIndex: Int) -> String? {
-        rawManagedDisplayIdentifier(
-            for: display,
-            displayIndex: displayIndex,
-            screensHaveSeparateSpaces: spacesAPI.screensHaveSeparateSpaces()
-        )
     }
 
     private func rawManagedDisplayIdentifier(

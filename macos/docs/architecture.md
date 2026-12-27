@@ -15,7 +15,7 @@ flowchart LR
     choose --> go["Bring the app to the front,<br/>then switch the other displays<br/>Activation"]
 ```
 
-The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RegularApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background.
+The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background.
 
 After a choice, `SwitcherTransitionController` first activates the app. macOS then shows the desktop with its window. All other displays get the desktops of the collection from `SpaceSwitcher`.
 
@@ -26,7 +26,7 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | Folder | Job | Start with |
 | --- | --- | --- |
 | `App` | Start, menu bar item, quitting | `AppCoordinator` |
-| `Collections` | Settings page, adding and switching collections | `CollectionActionsController` |
+| `Collections` | Settings page, adding and switching collections, and which desktops they have | `CollectionActionsController`, `CollectionDesktops` |
 | `Switcher` | Everything around Option+Tab, one folder per step in the picture above | `SwitcherCoordinator` |
 | `Switcher/Settings` | Switcher page with its small switcher, which the real code draws | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
 | `Spaces` | Reading and switching the desktops of macOS | `SpaceService`, `SpaceSwitcher` |
@@ -55,13 +55,21 @@ Two apps can look the same to macOS, for example two copies of Firefox made with
 4. If two processes still have the same identity, each gets a temporary one that contains its process number. It is not valid after a restart.
 5. A window belongs to the process that owns it. One app can therefore have windows on several desktops.
 
+## Which desktop belongs to which collection
+
+The settings store desktop numbers, because the shortcuts of macOS need them. But macOS counts across all displays, so one more desktop on the first display changes the numbers on the second. While the app runs, it also knows the Space behind each number:
+
+- `CollectionDesktops` moves the numbers along whenever macOS counts differently, so every collection stays with its Spaces. It also decides which desktop is free and which one goes together with a collection. It only calculates.
+- `CollectionDesktopsController` adds and removes desktops, one change after the other.
+- `DesktopChanger` operates Mission Control for this and waits until macOS is done.
+
 ## What happens to a link
 
 macOS sends every link to this app once it is the default app for them. `IncomingURLCoordinator` keeps the links in a queue, remembers which collection was visible when each one came, and opens one after the other:
 
 1. `LinkBrowserResolver` or `CodeEditorResolver` chooses the app for this collection.
-2. If the app does not run, `ApplicationLinkLauncher` starts it with the link. A copy made with Parall is only a small app that starts the original and passes on its arguments. So a browser gets the link as an argument. An editor would take that for a file and gets the link once it runs.
-3. If the app runs, `AppleEventURLDeliveryService` hands over the link through `NSWorkspace`, as all other apps do. This needs no permission, but macOS finds the process by the path of its app. If two copies of an app are open, only an Apple event with the process number reaches the right one, and macOS asks the user for permission first.
+2. If the app does not run, `ApplicationLinkLauncher` starts it with the link. A copy made with Parall is only a small app that starts the original and passes on its arguments. So a browser gets the link as an argument. An editor would take that for a file and gets the link once it runs. A Chrome that runs without a window, for example for a web app, counts as not running, but gets the link without a second start.
+3. If the app runs, `AppleEventURLDeliveryService` hands over the link through `NSWorkspace`, as all other apps do. macOS finds the process by the path of its app. If several run, for example copies made with Parall or a Chrome that a tool controls, the right one gets an Apple event with its process number. For links, files and *reopen*, macOS allows this without a permission. Should it ever refuse, the app asks the user.
 4. An app with a window for each collection needs the right window in front. `LinkDeliveryPipelinePolicy` decides which one that is, and whether the desktops have to change.
 
 If a step fails, the previous default app gets the link. If that fails too, `LinkAlertController` tells the user.

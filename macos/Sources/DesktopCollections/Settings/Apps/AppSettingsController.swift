@@ -42,8 +42,10 @@ final class AppSettingsController {
             name: identities.switcherDisplayName(for: entry),
             isRunning: identities.switcherRunningRecord(forStoredID: entry.id, runningRecords: records) != nil,
             places: Set(allPlaces.filter { place in entries(in: place).contains { $0.id == entry.id } }),
-            opensWindowPerCollection: app.settingsService.isSwitcherApplicationWindowPerCollection(entry.id),
-            isOnAllDesktops: app.settingsService.isSwitcherApplicationAssignedToAllDesktops(entry.id),
+            opensWindowPerCollection: app.collectionWindowController.ownWindowApps.contains(
+                id: entry.id,
+                launchURL: identities.switcherLaunchURL(for: entry)
+            ),
             icon: { [unowned self] in icon(for: entry, runningRecords: records) }
         )
     }
@@ -114,7 +116,7 @@ final class AppSettingsController {
         let settings = app.settings
         var entries = (settings.switcherCollectionApps ?? [:]).values.joined() +
             (settings.switcherWindowPerCollectionApps ?? []) +
-            (settings.switcherAllDesktopsApps ?? []) +
+            (settings.switcherSharedWindowApps ?? []) +
             self.entries(in: .hidden)
         entries += (settings.switcherAppDisplayNames ?? [:]).map { SwitcherKnownApp(id: $0.key, name: $0.value) }
         let browsers = settings.configurations.map(\.preferredBrowser) + [settings.linkRoutingFallbackBrowser]
@@ -182,14 +184,11 @@ final class AppSettingsController {
     func setOpensWindowPerCollection(_ isOn: Bool, for settingsApp: SettingsApp) {
         let name = settingsApp.name
         change(settingsApp, isOn ? "\(name) gets a window in each collection." : "\(name) uses the same window everywhere.") {
-            app.settingsService.setSwitcherApplicationWindowPerCollection(settingsApp.entry, enabled: isOn)
-        }
-    }
-
-    func setOnAllDesktops(_ isOn: Bool, for settingsApp: SettingsApp) {
-        let name = settingsApp.name
-        change(settingsApp, isOn ? "\(name) belongs to every desktop." : "\(name) belongs to its collections.") {
-            app.settingsService.setSwitcherApplicationAssignedToAllDesktops(settingsApp.entry, enabled: isOn)
+            let isStandard = isOn == app.collectionWindowController.ownWindowApps.isIncludedFromTheStart(
+                id: settingsApp.id,
+                launchURL: identities.switcherLaunchURL(for: settingsApp.entry)
+            )
+            app.settingsService.setSwitcherApplicationWindowPerCollection(settingsApp.entry, isStandard ? nil : isOn)
         }
     }
 

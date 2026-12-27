@@ -15,12 +15,8 @@ enum SwitcherSearchOnlyWindowPlanner {
 
             let existingKeys = Set(row.items.map(\.dedupeKey))
             let additions = searchOnlyItems.filter { item in
-                guard item.hasOpenNormalWindow,
-                      !existingKeys.contains(item.dedupeKey) else {
-                    return false
-                }
-                return item.isAssignedToAllDesktops ||
-                    item.openWindowConfigurationIDs.contains(row.configuration.id)
+                item.openWindowConfigurationIDs.contains(row.configuration.id) &&
+                    !existingKeys.contains(item.dedupeKey)
             }
             row.items.append(contentsOf: additions)
             row.items.sort(by: sortItems)
@@ -39,24 +35,10 @@ enum SwitcherSearchOnlyWindowPlanner {
 
     static func targetConfigurationID(
         for openWindowConfigurationIDs: Set<UUID>,
-        isAssignedToAllDesktops: Bool,
         currentConfigurationID: UUID,
         orderedConfigurationIDs: [UUID]
     ) -> UUID? {
-        guard !isAssignedToAllDesktops,
-              !openWindowConfigurationIDs.contains(currentConfigurationID) else {
-            return nil
-        }
-        return orderedConfigurationIDs.first(where: openWindowConfigurationIDs.contains)
-    }
-
-    static func showsLocalOpenWindowAccent(
-        openWindowConfigurationIDs: Set<UUID>,
-        hasOpenNormalWindow: Bool,
-        isAssignedToAllDesktops: Bool,
-        currentConfigurationID: UUID
-    ) -> Bool {
-        openWindowConfigurationIDs.contains(currentConfigurationID) ||
-            (isAssignedToAllDesktops && hasOpenNormalWindow)
+        openWindowConfigurationIDs.contains(currentConfigurationID) ? nil :
+            orderedConfigurationIDs.first(where: openWindowConfigurationIDs.contains)
     }
 }

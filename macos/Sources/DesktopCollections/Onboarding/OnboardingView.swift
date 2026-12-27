@@ -62,9 +62,9 @@ struct OnboardingView: View {
                 )
                 SettingsDivider()
                 choice(
-                    "Open editor links in the editor of the collection",
-                    detail: "Links to files then come here first, instead of to VS Code, VSCodium or Cursor.",
-                    isOn: $model.choices.routeCodeLinks
+                    "Open links in the browser and editor of the collection",
+                    detail: "This app becomes your default browser and passes every link on. macOS asks you to confirm.",
+                    isOn: $model.choices.routeLinks
                 )
                 SettingsDivider()
                 choice(

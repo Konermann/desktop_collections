@@ -40,27 +40,21 @@ final class SwitcherRenderingController {
         )
     }
 
-    func renderSwitcherItems() {
-        let renderer = app.switcherCoordinator.renderer
+    /// - Parameter preview: The views in the settings. Without them, the switcher itself shows the rows.
+    func renderSwitcherItems(into preview: SwitcherRenderer? = nil) {
+        let renderer = preview ?? app.switcherCoordinator.renderer
         guard renderer.rowsCanvas != nil else {
             return
         }
 
         renderer.beginRenderPass()
+        app.switcherCoordinator.placementController.updateNames()
         let displayedRows = displayedSwitcherRows()
         let metrics = switcherLayoutMetrics(displayedRows: displayedRows)
-        let selectedConfiguration = app.settings.configurations.first {
-            $0.id == app.settings.selectedConfigurationID
-        }
         var rowIndexByConfigurationID: [UUID: Int] = [:]
-        var configurationByID: [UUID: DesktopConfiguration] = [:]
         rowIndexByConfigurationID.reserveCapacity(app.switcherCoordinator.rows.count)
-        configurationByID.reserveCapacity(app.switcherCoordinator.rows.count)
         for (idx, row) in app.switcherCoordinator.rows.enumerated() {
             rowIndexByConfigurationID[row.configuration.id] = idx
-            if !row.isEverywhereRow {
-                configurationByID[row.configuration.id] = row.configuration
-            }
         }
 
         let scalesByRow = app.switcherCoordinator.usageController.scalesByRow(
@@ -72,15 +66,14 @@ final class SwitcherRenderingController {
         renderedRows.reserveCapacity(displayedRows.count)
         for (slot, displayedRow) in displayedRows.enumerated() {
             guard let renderedRow = renderSwitcherRow(
+                into: renderer,
                 slot: slot,
                 row: displayedRow.row,
                 role: displayedRow.role,
                 metrics: metrics,
                 usageScales: scalesByRow[slot],
                 usageIconSizeRange: usageIconSizeRange,
-                selectedConfiguration: selectedConfiguration,
-                rowIndexByConfigurationID: rowIndexByConfigurationID,
-                configurationByID: configurationByID
+                rowIndexByConfigurationID: rowIndexByConfigurationID
             ) else {
                 continue
             }
@@ -92,7 +85,7 @@ final class SwitcherRenderingController {
         renderer.highlightedRowIndex = app.switcherCoordinator.selectedCollectionIndex
         renderer.highlightedItemIndex = app.switcherCoordinator.selectedIndex
         renderer.endRenderPass(metrics: metrics)
-        updateSwitcherConnectionLines(for: renderedRows)
+        updateSwitcherConnectionLines(for: renderedRows, in: renderer)
     }
 
     func updateSelectedSwitcherItemHighlight() {
@@ -245,22 +238,20 @@ final class SwitcherRenderingController {
     }
 
     private func renderSwitcherRow(
+        into renderer: SwitcherRenderer,
         slot: Int,
         row: SwitcherCollectionRow,
         role: String,
         metrics: SwitcherLayoutMetrics,
         usageScales: [CGFloat],
         usageIconSizeRange: SwitcherIconSizeRange,
-        selectedConfiguration: DesktopConfiguration?,
-        rowIndexByConfigurationID: [UUID: Int],
-        configurationByID: [UUID: DesktopConfiguration]
+        rowIndexByConfigurationID: [UUID: Int]
     ) -> RenderedSwitcherRow? {
         DesktopCollectionsProfiler.measure(
             "Switcher.makeRow",
             thresholdMs: 6,
             metadata: "role=\(role) collectionIndex=\(row.configurationIndex) apps=\(row.items.count) collection=\"\(row.configuration.name)\""
         ) {
-            let renderer = app.switcherCoordinator.renderer
             guard let rowView = renderer.dequeueRowView(at: slot) else {
                 return nil
             }
@@ -312,43 +303,6 @@ final class SwitcherRenderingController {
                 for (index, item) in row.items.enumerated() {
                     let usesWindowPerCollection = app.collectionWindowController
                         .usesWindowPerCollectionBehavior(item)
-                    let showsOpenWindowAccent = item.showsEverywhereOpenWindowAccent &&
-                        (row.isEverywhereRow || item.collectionRole == .everywhereMirror)
-                    let collectionWindowConfiguration = row.isEverywhereRow && usesWindowPerCollection ?
-                        selectedConfiguration : nil
-                    let searchTarget = item.searchTargetConfigurationID.flatMap { configurationByID[$0] }
-                    let basePlacementStatus: SwitcherAppPlacementStatus
-                    if showsOpenWindowAccent {
-                        basePlacementStatus = SwitcherAppPlacementStatus(
-                            isMisplaced: false,
-                            note: "Running",
-                            detail: "\(item.name) is in Quick Access and has an open shared window."
-                        )
-                    } else if let collectionWindowConfiguration {
-                        basePlacementStatus = app.switcherCoordinator.placementController
-                            .switcherPlacementStatusForRendering(
-                                item: item,
-                                configuration: collectionWindowConfiguration
-                            )
-                    } else if row.isEverywhereRow {
-                        basePlacementStatus = SwitcherAppPlacementStatus(
-                            isMisplaced: false,
-                            note: "Quick Access",
-                            detail: "\(item.name) is available from Quick Access."
-                        )
-                    } else {
-                        basePlacementStatus = app.switcherCoordinator.placementController
-                            .switcherPlacementStatusForRendering(
-                                item: item,
-                                configuration: searchTarget ?? row.configuration
-                            )
-                    }
-                    let placementStatus = SwitcherUnexpectedPlacementFormatter.status(
-                        for: item,
-                        configuration: row.configuration,
-                        baseStatus: basePlacementStatus,
-                        targetConfigurationName: searchTarget?.name
-                    )
                     let usageScale = usageScales[index]
                     let quickAccessRunningScale: CGFloat = row.isEverywhereRow && item.isRunning ? 1.10 : 1
                     let iconScale = min(
@@ -365,20 +319,13 @@ final class SwitcherRenderingController {
                         index: index,
                         rowIndex: rowIndex,
                         rowConfigurationID: row.configuration.id,
-                        placementStatus: placementStatus,
-                        showsGreenAccent: searchTarget == nil && (
-                            item.collectionRole == .unexpectedlyPresent ||
-                                (item.collectionRole == .searchOnly && SwitcherSearchOnlyWindowPlanner
-                                    .showsLocalOpenWindowAccent(
-                                        openWindowConfigurationIDs: item.openWindowConfigurationIDs,
-                                        hasOpenNormalWindow: item.hasOpenNormalWindow,
-                                        isAssignedToAllDesktops: item.isAssignedToAllDesktops,
-                                        currentConfigurationID: row.configuration.id
-                                    ))
+                        status: app.switcherCoordinator.placementController.status(
+                            for: item,
+                            in: row,
+                            opensWindowPerCollection: usesWindowPerCollection
                         ),
                         isQuickAccessRow: row.isEverywhereRow,
                         isCurrentRow: isCurrentRow,
-                        showsOpenWindowAccent: showsOpenWindowAccent,
                         iconScale: iconScale,
                         appearance: appearance
                     )
@@ -404,8 +351,8 @@ final class SwitcherRenderingController {
         }
     }
 
-    private func updateSwitcherConnectionLines(for rows: [RenderedSwitcherRow]) {
-        guard let connectionView = app.switcherCoordinator.renderer.connectionView else {
+    private func updateSwitcherConnectionLines(for rows: [RenderedSwitcherRow], in renderer: SwitcherRenderer) {
+        guard let connectionView = renderer.connectionView else {
             return
         }
         guard app.switcherCoordinator.optionsController.shouldConnectQuickAccessDuplicates else {

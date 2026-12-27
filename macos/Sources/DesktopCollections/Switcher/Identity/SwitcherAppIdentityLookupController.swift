@@ -39,49 +39,17 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherAppIdentifier(for application: NSRunningApplication) -> String? {
-        if let bundlePath = normalizedPath(application.bundleURL),
-           !bundlePath.isEmpty {
-            return bundlePath
-        }
-
-        if let executablePath = application.executableURL?.path,
-           !executablePath.isEmpty {
-            return executablePath
-        }
-
-        if let bundleIdentifier = application.bundleIdentifier,
-           !bundleIdentifier.isEmpty {
-            return bundleIdentifier
-        }
-
-        return application.localizedName
+        let facts = application.facts
+        return facts.bundlePath ?? facts.executablePath ?? facts.bundleIdentifier ?? facts.localizedName
     }
 
     func switcherAppIdentifiers(for application: NSRunningApplication) -> Set<String> {
-        var identifiers = Set<String>()
-        if let primaryIdentifier = switcherAppIdentifier(for: application) {
-            identifiers.insert(primaryIdentifier)
-        }
-        if let bundlePath = normalizedPath(application.bundleURL) {
-            identifiers.insert(bundlePath)
-        }
-        if let executablePath = application.executableURL?.path,
-           !executablePath.isEmpty {
-            identifiers.insert(executablePath)
-        }
-        if let bundleIdentifier = application.bundleIdentifier,
-           !bundleIdentifier.isEmpty {
-            identifiers.insert(bundleIdentifier)
-        }
-        if let name = application.localizedName,
-           !name.isEmpty {
-            identifiers.insert(name)
-        }
-        return identifiers
+        let facts = application.facts
+        return Set([facts.bundlePath, facts.executablePath, facts.bundleIdentifier, facts.localizedName].compactMap { $0 })
     }
 
     func switcherRuntimeIdentifier(for application: NSRunningApplication, stableID: String) -> String {
-        "__desktopcollections_runtime_pid__:\(application.processIdentifier):\(stableID)"
+        "__desktopcollections_runtime_pid__:\(application.facts.processID):\(stableID)"
     }
 
     func stableIDFromSwitcherRuntimeIdentifier(_ id: String) -> String? {
@@ -104,8 +72,8 @@ final class SwitcherAppIdentityLookupController {
         stableID: String,
         shortcuts: [ParallShortcutApp]
     ) -> [ParallShortcutApp] {
-        let executablePath = normalizedPath(application.executableURL)
-        let bundleIdentifier = application.bundleIdentifier
+        let executablePath = normalizedPath(application.facts.executableURL)
+        let bundleIdentifier = application.facts.bundleIdentifier
         return shortcuts.filter { shortcut in
             if shortcut.targetBundleID == bundleIdentifier {
                 return true
@@ -194,8 +162,8 @@ final class SwitcherAppIdentityLookupController {
         let knownApp = SwitcherKnownApp(id: record.id, name: name)
         let launchURL = switcherLaunchURL(for: knownApp) ??
             record.iconPathOverride.map { URL(fileURLWithPath: $0) } ??
-            record.application.bundleURL
-        let iconPath = record.iconPathOverride ?? launchURL?.path ?? record.application.bundleURL?.path
+            record.application.facts.bundleURL
+        let iconPath = record.iconPathOverride ?? launchURL?.path
 
         return SwitcherItem(
             id: record.id,
@@ -288,7 +256,7 @@ final class SwitcherAppIdentityLookupController {
             stableID: stableID,
             equivalentIdentifiers: equivalentIdentifiers ?? switcherEquivalentIdentifiers(forStoredID: storedID)
         )
-        if query.requiresExactApplicationInstance {
+        if SwitcherIdentityQuery.isAppBundlePath(stableID) {
             // /Applications/Safari.app is a link, and a running Safari reports where it leads.
             query.directIdentifiers.insert(URL(fileURLWithPath: stableID).resolvingSymlinksInPath().path)
         }
@@ -380,7 +348,7 @@ final class SwitcherAppIdentityLookupController {
         guard record.usesRuntimeIdentifier else {
             return name
         }
-        return "\(name) (PID \(record.application.processIdentifier))"
+        return "\(name) (PID \(record.application.facts.processID))"
     }
 
     func switcherAppName(for application: NSRunningApplication) -> String {
@@ -396,14 +364,15 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherOriginalName(for application: NSRunningApplication) -> String {
-        if let override = app.switcherCoordinator.appIdentityService.displayNameByPID[application.processIdentifier] {
+        let facts = application.facts
+        if let override = app.switcherCoordinator.appIdentityService.displayNameByPID[facts.processID] {
             return override
         }
 
-        return application.bundleURL?.deletingPathExtension().lastPathComponent ??
-            application.localizedName ??
-            application.bundleIdentifier ??
-            application.executableURL?.lastPathComponent ??
+        return facts.bundleName ??
+            facts.localizedName ??
+            facts.bundleIdentifier ??
+            facts.executablePath.map { URL(fileURLWithPath: $0).lastPathComponent } ??
             "Unknown App"
     }
 
@@ -418,7 +387,7 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherIcon(for application: NSRunningApplication) -> NSImage? {
-        if let iconPath = app.switcherCoordinator.appIdentityService.iconPathByPID[application.processIdentifier],
+        if let iconPath = app.switcherCoordinator.appIdentityService.iconPathByPID[application.facts.processID],
            let cached = SwitcherIconCache.shared.icon(forFilePath: iconPath) {
             return cached
         }
@@ -426,16 +395,8 @@ final class SwitcherAppIdentityLookupController {
     }
 
     func switcherIcon(for item: SwitcherItem) -> NSImage? {
-        if let iconPath = SwitcherIconSourceResolver.preferredPath(for: item),
-           let cached = SwitcherIconCache.shared.icon(forFilePath: iconPath) {
-            return cached
-        }
-
-        if let application = item.application,
-           let icon = switcherIcon(for: application) {
-            return icon
-        }
-
-        return NSImage(named: NSImage.applicationIconName)
+        SwitcherIconSourceResolver.icon(for: item) ??
+            item.application.flatMap(switcherIcon(for:)) ??
+            NSImage(named: NSImage.applicationIconName)
     }
 }

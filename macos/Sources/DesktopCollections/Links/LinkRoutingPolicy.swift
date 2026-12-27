@@ -134,6 +134,26 @@ enum BrowserApplicationClassifier {
     ) -> Bool {
         !isStandaloneWebApp && (supportsWebLinks || targetSupportsWebLinks)
     }
+
+    /// Whether an app is made to show web pages. Others also accept web links, for example video players.
+    /// - Parameter info: What the app says about itself in its `Info.plist`.
+    static func isBrowser(bundleIdentifier: String?, info: [String: Any]) -> Bool {
+        guard supportsWebLinks(info),
+              !isStandaloneWebApp(bundleIdentifier: bundleIdentifier, infoKeys: Set(info.keys)) else {
+            return false
+        }
+        return (info["CFBundleDocumentTypes"] as? [[String: Any]] ?? []).contains { documents in
+            let types = documents["LSItemContentTypes"] as? [String] ?? []
+            let extensions = documents["CFBundleTypeExtensions"] as? [String] ?? []
+            return types.contains("public.html") || extensions.contains { $0.lowercased() == "html" }
+        }
+    }
+
+    static func supportsWebLinks(_ info: [String: Any]) -> Bool {
+        (info["CFBundleURLTypes"] as? [[String: Any]] ?? []).contains { urlType in
+            (urlType["CFBundleURLSchemes"] as? [String] ?? []).contains { ["http", "https"].contains($0.lowercased()) }
+        }
+    }
 }
 
 enum BrowserFamilyClassifier {

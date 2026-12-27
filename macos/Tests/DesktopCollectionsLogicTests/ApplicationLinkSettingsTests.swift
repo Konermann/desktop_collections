@@ -24,7 +24,6 @@ func testSettingsForgetSwitcherApplicationRemovesEveryReference() throws {
         firstID.uuidString: [target]
     ]
     service.current.switcherWindowPerCollectionApps = [target, retained]
-    service.current.switcherAllDesktopsApps = [target, retained]
     service.current.switcherBlocklist = [
         SwitcherBlockedApp(id: target.id, name: target.name),
         SwitcherBlockedApp(id: retained.id, name: retained.name)
@@ -52,7 +51,6 @@ func testSettingsForgetSwitcherApplicationRemovesEveryReference() throws {
 
     try expect(result.collectionAssignments == 2, "forget should remove every collection membership")
     try expect(result.windowPolicies == 1, "forget should remove the window-per-collection policy")
-    try expect(result.allDesktopsPolicies == 1, "forget should remove the All Desktops policy")
     try expect(result.hiddenEntries == 1, "forget should remove the hidden-app entry")
     try expect(result.displayNames == 1, "forget should remove the custom app name")
     try expect(result.browserOverrides == 2, "forget should clear exact and bundle-path browser overrides")
@@ -65,10 +63,6 @@ func testSettingsForgetSwitcherApplicationRemovesEveryReference() throws {
     try expect(
         (service.current.switcherWindowPerCollectionApps ?? []).contains(retained),
         "forget must preserve unrelated window policies"
-    )
-    try expect(
-        (service.current.switcherAllDesktopsApps ?? []).contains(retained),
-        "forget must preserve unrelated All Desktops policies"
     )
     try expect(
         (service.current.switcherBlocklist ?? []).contains { $0.id == retained.id },

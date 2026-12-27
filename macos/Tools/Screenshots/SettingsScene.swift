@@ -32,14 +32,15 @@ final class SettingsScene {
         for (index, demoApp) in DemoStory.apps.enumerated() {
             switcher.appUsageOrder[DemoStory.bundleURL(for: demoApp).path] = TimeInterval(DemoStory.apps.count - index)
         }
-        let running = DemoStory.apps.enumerated().filter { !$0.element.windows.isEmpty }.map { index, demoApp in
-            DemoApplication(
-                processIdentifier: pid_t(90_000 + index),
-                bundleURL: DemoStory.bundleURL(for: demoApp).resolvingSymlinksInPath(),
-                name: demoApp.name
-            )
-        }
-        switcher.discoveryController.regularApplications.runningApplications = { running }
+        let running = DemoStory.apps.indices
+            .filter { !DemoStory.apps[$0].windows.isEmpty }
+            .map(DemoPlacement.application)
+        switcher.discoveryController.runningApplications.runningApplications = { running }
+        DemoPlacement.addDesktops(to: app)
+        let model = switcher.discoveryController.availableSwitcherCollectionModel()
+        switcher.placementSnapshotController.cachedSnapshot = DemoPlacement.snapshot(
+            of: model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
+        )
 
         app.linkRoutingController = LinkRoutingController(app: app, registry: Self.linkTypes)
         app.codeLinkRoutingController = CodeLinkRoutingController(

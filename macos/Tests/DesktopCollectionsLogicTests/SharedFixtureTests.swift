@@ -51,6 +51,29 @@ private struct SearchFixture: Decodable {
     var cases: [Case]
 }
 
+private struct LayoutFixture: Decodable {
+    struct Expected: Decodable {
+        var panel: [Double]
+        var columns: Int
+        var icon: Double
+        var tile: [Double]
+        var smallTile: [Double]
+    }
+
+    struct Case: Decodable {
+        var name: String
+        var screen: [Double]
+        var rows: [Int]
+        var current: Int
+        var fit: Bool
+        var fitRange: [Double]
+        var usageRange: [Double]
+        var expected: Expected
+    }
+
+    var cases: [Case]
+}
+
 private func fixture<Value: Decodable>(_ name: String, as type: Value.Type) throws -> Value {
     var folder = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 {
@@ -134,6 +157,41 @@ func testSharedSearchFixtures() throws {
             everywhereItems: []
         )
         try expect(results.map(\.name) == searchCase.expectedOrder, searchCase.name)
+    }
+}
+
+func testSharedLayoutFixtures() throws {
+    for layoutCase in try fixture("switcher-layout-cases.json", as: LayoutFixture.self).cases {
+        let rows = layoutCase.rows.map { layoutRow(itemCount: $0, name: "A") }
+        let metrics = SwitcherLayoutEngine(
+            visibleFrame: NSRect(x: 0, y: 0, width: layoutCase.screen[0], height: layoutCase.screen[1]),
+            displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
+            selectedRowID: rows[layoutCase.current].configuration.id,
+            orderedDisplayIDs: ["m1"],
+            fitsIconSizesToAvailableSpace: layoutCase.fit,
+            fitToSpaceIconSizeRange: SwitcherIconSizeRange(
+                minimum: layoutCase.fitRange[0],
+                maximum: layoutCase.fitRange[1]
+            ),
+            usageIconSizeRange: SwitcherIconSizeRange(
+                minimum: layoutCase.usageRange[0],
+                maximum: layoutCase.usageRange[1]
+            )
+        ).metrics()
+        let current = metrics.currentAppearance
+        let small = metrics.neighborAppearance
+        let expected = layoutCase.expected
+        let sizes: [(CGFloat, Double)] = [
+            (metrics.panelWidth, expected.panel[0]),
+            (metrics.panelHeight, expected.panel[1]),
+            (current.imageSize, expected.icon),
+            (current.itemSize.width, expected.tile[0]),
+            (current.itemSize.height, expected.tile[1]),
+            (small.itemSize.width, expected.smallTile[0]),
+            (small.itemSize.height, expected.smallTile[1])
+        ]
+        try expect(metrics.iconColumns == expected.columns, layoutCase.name)
+        try expect(sizes.allSatisfy { abs(Double($0) - $1) < 0.1 }, "\(layoutCase.name): \(sizes)")
     }
 }
 

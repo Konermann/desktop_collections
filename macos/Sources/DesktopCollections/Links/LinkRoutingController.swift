@@ -76,6 +76,13 @@ final class LinkRoutingController: NSObject {
         )
     }
 
+    /// For the welcome window, which can come back after a factory reset.
+    func apply(isWanted: Bool) {
+        if controlState().isActive != isWanted {
+            setRoutingEnabled(isWanted)
+        }
+    }
+
     func setRoutingEnabled(_ enabled: Bool) {
         enabled ? takeOver() : giveBack()
     }

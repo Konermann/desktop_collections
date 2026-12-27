@@ -38,7 +38,7 @@ final class WebLinkDeliveryExecutor {
         }
 
         let runningApplication = app.routedApplicationResolver.runningApplication(for: request.browser.application)
-        let usesCollectionWindows = app.collectionWindowController.usesWindowPerCollectionBehavior(
+        let usesCollectionWindows = app.collectionWindowController.ownWindowApps.contains(
             id: request.browser.reference.id,
             launchURL: request.browser.launchURL
         )

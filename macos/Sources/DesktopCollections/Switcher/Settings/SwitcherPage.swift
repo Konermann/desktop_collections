@@ -6,7 +6,7 @@ struct SwitcherPage: View {
     var body: some View {
         GeometryReader { page in
             VStack(spacing: 0) {
-                preview(height: min(290, page.size.height * 0.44))
+                PreviewBox(preview: model.preview, height: min(290, page.size.height * 0.44))
                 SettingsPage {
                     quickAccess
                     icons
@@ -19,36 +19,6 @@ struct SwitcherPage: View {
             }
         }
     }
-
-    // MARK: Preview
-
-    private static let previewColor = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(white: 0.1, alpha: 1)
-            : NSColor(white: 0.97, alpha: 1)
-    }
-
-    private func preview(height: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return VStack(spacing: 8) {
-            SwitcherPreview(
-                renderer: model.previewRenderer,
-                variant: model.pointedVariant,
-                revision: model.state.revision
-            )
-            .padding(10)
-            .frame(height: height)
-            .background(Color(nsColor: Self.previewColor), in: shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
-            Text(model.previewHelp)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, SettingsStyle.pageInset)
-        .padding(.vertical, 12)
-    }
-
-    // MARK: Options
 
     private var quickAccess: some View {
         SettingsSection("Quick Access", note: "Apps that you need in every collection.") {
@@ -89,7 +59,7 @@ struct SwitcherPage: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .onPointing { model.point(at: .quickAccess(mode), isPointedAt: $0) }
+        .onPointing { model.preview.point(at: .quickAccess(mode), isPointedAt: $0) }
         .accessibilityHint(mode.help)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
@@ -128,9 +98,7 @@ struct SwitcherPage: View {
 
     private func optionRow(_ option: SwitcherOption) -> some View {
         SettingsSwitch(title: option.title, isOn: isOn(option)) { model.set(option, isOn: $0) }
-            .background(Color.accentColor.opacity(model.pointedVariant == .option(option) ? 0.14 : 0))
-            .contentShape(Rectangle())
-            .onPointing { model.point(at: .option(option), isPointedAt: $0) }
+            .modifier(PreviewedRow { model.preview.point(at: .option(option), isPointedAt: $0) })
             .accessibilityHint(option.help)
     }
 
@@ -159,6 +127,47 @@ struct SwitcherPage: View {
         SettingsSection(title, note: note) {
             AppGridView(apps: apps, controller: model.appSettings, place: place, openID: $model.openAppID)
         }
+    }
+}
+
+private struct PreviewBox: View {
+    private static let color = NSColor(name: nil) { appearance in
+        NSColor(white: appearance.isDark ? 0.1 : 0.97, alpha: 1)
+    }
+
+    @ObservedObject var preview: SwitcherPreviewModel
+    let height: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(spacing: 8) {
+            SwitcherPreview(renderer: preview.renderer, variant: preview.variant, revision: preview.revision)
+                .padding(10)
+                .frame(height: height)
+                .background(Color(nsColor: Self.color), in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
+            Text(preview.help)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, SettingsStyle.pageInset)
+        .padding(.vertical, 12)
+    }
+}
+
+/// Lights up the option that the preview shows right now.
+private struct PreviewedRow: ViewModifier {
+    let point: (Bool) -> Void
+    @State private var isPointedAt = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.accentColor.opacity(isPointedAt ? 0.14 : 0))
+            .contentShape(Rectangle())
+            .onPointing {
+                isPointedAt = $0
+                point($0)
+            }
     }
 }
 

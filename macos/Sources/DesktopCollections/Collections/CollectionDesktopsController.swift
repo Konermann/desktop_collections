@@ -1,0 +1,141 @@
+import AppKit
+
+/// Adds and removes desktops for the collections. Only one change runs at a time, because each one changes the
+/// numbers of other desktops. Whatever is wanted in the meantime follows when it has ended.
+final class CollectionDesktopsController {
+    private struct Wishes {
+        /// Collections that should have a desktop of their own on each display.
+        var collections: Set<UUID> = []
+        var unwanted: Set<SpaceID> = []
+        /// Whether all desktops without a collection should go.
+        var removesUnused = false
+        /// For a change that the page does not show by itself.
+        var message = ""
+    }
+
+    private unowned let app: AppCoordinator
+    lazy var changer = DesktopChanger(spaces: app.spacesAPI)
+    private var wishes = Wishes()
+    private var added: [SpaceID] = []
+    private(set) var isChanging = false
+
+    init(app: AppCoordinator) {
+        self.app = app
+    }
+
+    // MARK: What the desktops are like
+
+    /// Whether a new collection would have to share a desktop.
+    var isDesktopMissingForNextCollection: Bool {
+        let desktops = app.desktopSpaceIDByDisplayID
+        return CollectionDesktops.free(beside: app.settings.configurations, in: desktops).count < desktops.count
+    }
+
+    /// The desktops that go together with a collection.
+    func ownDesktops(of id: UUID) -> [SpaceID] {
+        let collections = app.settings.configurations
+        return collections.first { $0.id == id }.map {
+            CollectionDesktops.own(of: $0, beside: collections.filter { $0.id != id }, in: app.desktopSpaceIDByDisplayID)
+        } ?? []
+    }
+
+    /// How many desktops would go if every collection had exactly one on each display.
+    var leftOverDesktopCount: Int {
+        var collections = app.settings.configurations
+        let desktops = app.desktopSpaceIDByDisplayID
+        _ = CollectionDesktops.separate(Set(collections.map(\.id)), of: &collections, in: desktops)
+        return CollectionDesktops.unused(beside: collections, in: desktops).values.map(\.count).reduce(0, +)
+    }
+
+    // MARK: Wishes
+
+    func giveOwnDesktops(to id: UUID) {
+        wishes.collections.insert(id)
+        changeDesktops()
+    }
+
+    func remove(_ desktops: [SpaceID]) {
+        wishes.unwanted.formUnion(desktops)
+        changeDesktops()
+    }
+
+    /// Makes as many desktops as there are collections. Collections keep the desktops they have.
+    func match() {
+        wishes.collections.formUnion(app.settings.configurations.map(\.id))
+        wishes.removesUnused = true
+        wishes.message = "Every collection has a desktop of its own."
+        changeDesktops()
+    }
+
+    // MARK: Changes
+
+    private func changeDesktops() {
+        guard !isChanging else {
+            return
+        }
+        let desktops = app.desktopSpaceIDByDisplayID
+        let additions = CollectionDesktops.separate(
+            wishes.collections,
+            of: &app.settings.configurations,
+            in: desktops
+        )
+        let unused = CollectionDesktops.unused(beside: app.settings.configurations, in: desktops).values.flatMap(\.values)
+        let removals = unused.filter { wishes.removesUnused || wishes.unwanted.contains($0) }
+        wishes.unwanted = []
+        wishes.removesUnused = false
+        guard !additions.isEmpty || !removals.isEmpty else {
+            finish(problems: [])
+            return
+        }
+
+        if removals.contains(where: changer.isVisible) {
+            // macOS keeps a desktop that is visible.
+            app.collectionActionsController.selectCollection(at: app.collectionsController.selectedConfigurationIndex ?? 0)
+        }
+        app.setStatus(removals.isEmpty ? "Adding desktops..." : additions.isEmpty ? "Removing desktops..." : "Changing desktops...")
+        isChanging = true
+        changer.perform(.init(additions: additions, removals: removals.sorted())) { [weak self] result in
+            self?.didChange(result)
+        }
+    }
+
+    private func didChange(_ result: DesktopChanger.Result) {
+        isChanging = false
+        app.refreshDesktopSpaceCache()
+        added += result.added.values.flatMap { $0 }
+        var problems = result.problems
+        if added.contains(where: { number(of: $0) == nil }) {
+            problems.append("macOS does not list the new desktops.")
+        }
+        problems.isEmpty ? changeDesktops() : finish(problems: problems)
+    }
+
+    private func number(of spaceID: SpaceID) -> Int? {
+        app.desktopSpaceIDByDisplayID.values.lazy.compactMap { $0.number(of: spaceID) }.first
+    }
+
+    private func finish(problems: [String]) {
+        let numbersWithoutKeys = added.compactMap(number).filter { !SpaceSwitcher.isShortcutOn(forDesktopNumber: $0) }
+        let message = wishes.message
+        wishes = Wishes()
+        added = []
+        app.saveSettings()
+        app.settingsWindowCoordinator.refreshIfVisible()
+        // Mission Control and a switch to another desktop leave the window behind.
+        if let window = app.window, window.isVisible, !window.isOnActiveSpace {
+            window.makeKeyAndOrderFront(nil)
+        }
+
+        if !problems.isEmpty {
+            app.setStatus("Not all desktops could be changed. \(problems.joined(separator: " "))", isError: true)
+        } else if !numbersWithoutKeys.isEmpty {
+            let numbers = numbersWithoutKeys.sorted().map(String.init).listed
+            app.setStatus(
+                "One more step: turn on \"Switch to Desktop \(numbers)\" in the Keyboard settings. The page General shows how.",
+                isError: true
+            )
+        } else {
+            app.setStatus(message)
+        }
+    }
+}

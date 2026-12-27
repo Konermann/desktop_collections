@@ -8,25 +8,36 @@ final class CollectionActionsController: NSObject {
         self.app = app
     }
 
-    /// Adds a collection without switching to it.
-    /// - Parameter index: The collection whose desktops the new one shares if there are no others left.
+    // MARK: Adding and removing
+
+    /// Adds a collection without switching to it. It takes free desktops, or new ones if the user agreed to that.
+    /// - Parameter index: The collection whose desktops it shares otherwise.
     func addCollection(like index: Int?) -> UUID {
         app.collectionsController.commitEditing()
-        let added = app.settingsService.addConfiguration(
-            displays: assignmentDisplays,
-            template: index.map { app.settings.configurations[$0] }
-        )
+        app.updateDesktopSpaceMap()
+        // During a change, the free desktops are the new ones, and other collections wait for them.
+        let free = app.collectionDesktopsController.isChanging
+            ? [:]
+            : CollectionDesktops.free(beside: app.settings.configurations, in: app.desktopSpaceIDByDisplayID)
+        let shared = index.map { app.settings.configurations[$0].assignments } ?? [:]
+        let added = app.settingsService.addConfiguration(assignments: shared.merging(free) { _, free in free })
         didChangeCollections()
-        app.collectionSpaceReconciler.reconcileAfterCollectionChange()
+        app.logChange("Added \(added.name).")
+        if app.settings.automaticallyManageSpacesForCollections == true {
+            app.collectionDesktopsController.giveOwnDesktops(to: added.id)
+        }
         return added.id
     }
 
-    func removeCollection(_ id: UUID) {
+    /// - Parameter withDesktops: Whether desktops that no other collection uses go too.
+    func removeCollection(_ id: UUID, withDesktops: Bool) {
         app.collectionsController.commitEditing()
+        app.updateDesktopSpaceMap()
         guard let index = app.settings.configurations.firstIndex(where: { $0.id == id }) else {
             return
         }
         let name = app.settings.configurations[index].name
+        let desktops = withDesktops ? app.collectionDesktopsController.ownDesktops(of: id) : []
         do {
             try app.settingsService.removeConfiguration(at: index)
         } catch {
@@ -35,24 +46,22 @@ final class CollectionActionsController: NSObject {
         }
         didChangeCollections()
         app.logChange("Removed \(name).")
-        app.collectionSpaceReconciler.reconcileAfterCollectionChange(preferredRemovalIndex: index)
+        if !desktops.isEmpty {
+            app.collectionDesktopsController.remove(desktops)
+        }
     }
 
     private func didChangeCollections() {
-        if app.settings.automaticallyManageSpacesForCollections == true {
-            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
-        }
         app.saveSettings()
         app.refreshDesktopSpaceCache()
         app.settingsWindowCoordinator.refreshSelectedPage()
     }
 
+    // MARK: Desktops
+
     func refreshDisplays() {
         app.collectionsController.commitEditing()
         app.collectionsController.reloadDisplays()
-        app.settingsService.addMissingDisplayAssignments(displays: assignmentDisplays)
-        app.saveSettings()
-        app.refreshDesktopSpaceCache()
         app.settingsWindowCoordinator.refreshSelectedPage()
         app.setStatus("Displays refreshed.")
     }
@@ -60,22 +69,12 @@ final class CollectionActionsController: NSObject {
     func resetCollectionDesktopNumbers() {
         app.collectionsController.commitEditing()
         app.collectionsController.reloadDisplays()
-
-        let collectionCount = app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
-
-        app.saveSettings()
-        app.refreshDesktopSpaceCache()
-        app.settingsWindowCoordinator.refreshSelectedPage()
-        app.setStatus("Reset desktop numbers for \(collectionCount) collections.")
+        app.settingsService.resetDesktopAssignments(displays: app.displays, desktops: app.desktopSpaceIDByDisplayID)
+        didChangeCollections()
+        app.setStatus("The first collection has the first desktop of each display again, and so on.")
     }
 
-    func equalizeCollectionSpaces() {
-        app.collectionsController.commitEditing()
-        app.saveSettings()
-        app.collectionsController.reloadDisplays(refreshSpaceCache: false)
-        app.settingsWindowCoordinator.refreshSelectedPage()
-        app.collectionSpaceReconciler.equalizeCurrentDisplayLayout()
-    }
+    // MARK: Switching
 
     func restoreCurrentCollection() {
         guard app.requireConsentedRuntime() else {
@@ -98,10 +97,6 @@ final class CollectionActionsController: NSObject {
             category: "Collections"
         )
         apply(configuration: configuration)
-    }
-
-    private var assignmentDisplays: [DisplayInfo] {
-        app.spaceService.nativeSpaceOrderedDisplays()
     }
 
     @objc func cyclePreviousCollection(_ sender: Any?) {

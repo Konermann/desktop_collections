@@ -1,11 +1,5 @@
 import Foundation
 
-struct SwitcherUnexpectedSpaceDescriptor {
-    var displayID: String
-    var label: String
-    var order: Int
-}
-
 enum SwitcherUnexpectedItemPlanner {
     static func addingUnexpectedItems(
         to rows: [SwitcherCollectionRow],
@@ -13,7 +7,6 @@ enum SwitcherUnexpectedItemPlanner {
         everywhereItemKeys: Set<String>,
         spaceIDsByItemKey: [String: Set<SpaceID>],
         targetSpaceIDsByConfigurationID: [UUID: Set<SpaceID>],
-        spaceDescriptorsBySpaceID: [SpaceID: SwitcherUnexpectedSpaceDescriptor],
         sortItems: (SwitcherItem, SwitcherItem) -> Bool
     ) -> [SwitcherCollectionRow] {
         var candidateByKey: [String: SwitcherItem] = [:]
@@ -35,10 +28,7 @@ enum SwitcherUnexpectedItemPlanner {
             }
         }
 
-        let assignedTargetSpaceIDsByItemKey = assignedTargetSpaceIDs(
-            rows: rows,
-            targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID
-        )
+        let homeCollections = homeCollectionsByItemKey(in: rows)
 
         return rows.map { originalRow in
             var row = originalRow
@@ -76,12 +66,7 @@ enum SwitcherUnexpectedItemPlanner {
                     continue
                 }
                 unexpectedItem.collectionRole = .unexpectedlyPresent
-                unexpectedItem.unexpectedTargetLabels = suggestedTargetLabels(
-                    presentSpaceIDs: spaceIDsByItemKey[key] ?? [],
-                    currentCollectionSpaceIDs: targetSpaceIDs,
-                    assignedTargetSpaceIDs: assignedTargetSpaceIDsByItemKey[key] ?? [],
-                    spaceDescriptorsBySpaceID: spaceDescriptorsBySpaceID
-                )
+                unexpectedItem.homeCollections = homeCollections[key] ?? []
                 unexpectedItems.append(unexpectedItem)
             }
             if unexpectedItems.count > 1 {
@@ -93,52 +78,13 @@ enum SwitcherUnexpectedItemPlanner {
         }
     }
 
-    private static func assignedTargetSpaceIDs(
-        rows: [SwitcherCollectionRow],
-        targetSpaceIDsByConfigurationID: [UUID: Set<SpaceID>]
-    ) -> [String: Set<SpaceID>] {
-        var result: [String: Set<SpaceID>] = [:]
+    private static func homeCollectionsByItemKey(in rows: [SwitcherCollectionRow]) -> [String: [String]] {
+        var result: [String: [String]] = [:]
         for row in rows where !row.isEverywhereRow {
-            guard let targetSpaceIDs = targetSpaceIDsByConfigurationID[row.configuration.id],
-                  !targetSpaceIDs.isEmpty else {
-                continue
-            }
-            for item in row.items where item.collectionRole == .assigned {
-                result[item.dedupeKey, default: []].formUnion(targetSpaceIDs)
+            for item in row.items where item.collectionRole == .assigned && !item.hasNoPlace {
+                result[item.dedupeKey, default: []].append(row.configuration.name)
             }
         }
         return result
-    }
-
-    private static func suggestedTargetLabels(
-        presentSpaceIDs: Set<SpaceID>,
-        currentCollectionSpaceIDs: Set<SpaceID>,
-        assignedTargetSpaceIDs: Set<SpaceID>,
-        spaceDescriptorsBySpaceID: [SpaceID: SwitcherUnexpectedSpaceDescriptor]
-    ) -> [String] {
-        var relevantDisplayIDs: Set<String> = []
-        for spaceID in presentSpaceIDs where currentCollectionSpaceIDs.contains(spaceID) {
-            if let displayID = spaceDescriptorsBySpaceID[spaceID]?.displayID {
-                relevantDisplayIDs.insert(displayID)
-            }
-        }
-        guard !relevantDisplayIDs.isEmpty else {
-            return []
-        }
-
-        var descriptors: [(SpaceID, SwitcherUnexpectedSpaceDescriptor)] = []
-        for targetSpaceID in assignedTargetSpaceIDs where !currentCollectionSpaceIDs.contains(targetSpaceID) {
-            if let descriptor = spaceDescriptorsBySpaceID[targetSpaceID],
-               relevantDisplayIDs.contains(descriptor.displayID) {
-                descriptors.append((targetSpaceID, descriptor))
-            }
-        }
-        descriptors.sort { lhs, rhs in
-            if lhs.1.order != rhs.1.order {
-                return lhs.1.order < rhs.1.order
-            }
-            return lhs.0 < rhs.0
-        }
-        return descriptors.map { $0.1.label }
     }
 }

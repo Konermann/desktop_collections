@@ -28,46 +28,16 @@ extension SettingsService {
         }
     }
 
-    func isSwitcherApplicationWindowPerCollection(_ id: String) -> Bool {
-        (current.switcherWindowPerCollectionApps ?? []).contains { $0.id == id }
-    }
-
-    func setSwitcherApplicationWindowPerCollection(
-        _ entry: SwitcherKnownApp,
-        enabled: Bool
-    ) {
-        var entriesByID: [String: SwitcherKnownApp] = [:]
-        for existingEntry in current.switcherWindowPerCollectionApps ?? [] {
-            entriesByID[existingEntry.id] = existingEntry
+    /// - Parameter choice: Nil for what the app does from the start.
+    func setSwitcherApplicationWindowPerCollection(_ entry: SwitcherKnownApp, _ choice: Bool?) {
+        func changed(_ entries: [SwitcherKnownApp]?, isListed: Bool) -> [SwitcherKnownApp]? {
+            let entries = (entries ?? []).filter { $0.id != entry.id } + (isListed ? [entry] : [])
+            return entries.isEmpty ? nil : entries.sorted(by: Self.sortSwitcherKnownApps)
         }
-        if enabled {
-            entriesByID[entry.id] = entry
-        } else {
-            entriesByID.removeValue(forKey: entry.id)
-        }
-        let entries = entriesByID.values.sorted(by: Self.sortSwitcherKnownApps)
-        current.switcherWindowPerCollectionApps = entries.isEmpty ? nil : entries
-    }
-
-    func isSwitcherApplicationAssignedToAllDesktops(_ id: String) -> Bool {
-        (current.switcherAllDesktopsApps ?? []).contains { $0.id == id }
-    }
-
-    func setSwitcherApplicationAssignedToAllDesktops(
-        _ entry: SwitcherKnownApp,
-        enabled: Bool
-    ) {
-        var entriesByID: [String: SwitcherKnownApp] = [:]
-        for existingEntry in current.switcherAllDesktopsApps ?? [] {
-            entriesByID[existingEntry.id] = existingEntry
-        }
-        if enabled {
-            entriesByID[entry.id] = entry
-        } else {
-            entriesByID.removeValue(forKey: entry.id)
-        }
-        let entries = entriesByID.values.sorted(by: Self.sortSwitcherKnownApps)
-        current.switcherAllDesktopsApps = entries.isEmpty ? nil : entries
+        current.switcherWindowPerCollectionApps = changed(
+            current.switcherWindowPerCollectionApps, isListed: choice == true
+        )
+        current.switcherSharedWindowApps = changed(current.switcherSharedWindowApps, isListed: choice == false)
     }
 
     /// Puts an app into a collection, Quick Access or "Only in search", or takes it out.
@@ -112,15 +82,9 @@ extension SettingsService {
         }
         current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
 
-        let windowPolicies = current.switcherWindowPerCollectionApps ?? []
-        let retainedWindowPolicies = windowPolicies.filter { $0.id != id }
-        result.windowPolicies = windowPolicies.count - retainedWindowPolicies.count
-        current.switcherWindowPerCollectionApps = retainedWindowPolicies.isEmpty ? nil : retainedWindowPolicies
-
-        let allDesktopsPolicies = current.switcherAllDesktopsApps ?? []
-        let retainedAllDesktopsPolicies = allDesktopsPolicies.filter { $0.id != id }
-        result.allDesktopsPolicies = allDesktopsPolicies.count - retainedAllDesktopsPolicies.count
-        current.switcherAllDesktopsApps = retainedAllDesktopsPolicies.isEmpty ? nil : retainedAllDesktopsPolicies
+        let windowPolicies = (current.switcherWindowPerCollectionApps ?? []) + (current.switcherSharedWindowApps ?? [])
+        result.windowPolicies = windowPolicies.filter { $0.id == id }.count
+        setSwitcherApplicationWindowPerCollection(SwitcherKnownApp(id: id, name: ""), nil)
 
         let hiddenEntries = current.switcherBlocklist ?? []
         let retainedHiddenEntries = hiddenEntries.filter { $0.id != id }

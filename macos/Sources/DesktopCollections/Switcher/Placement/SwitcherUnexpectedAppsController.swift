@@ -34,7 +34,6 @@ final class SwitcherUnexpectedAppsController {
         app.switcherCoordinator.everywhereItems = everywherePlan.everywhereItems
         let preparedSearchOnlyItems = searchOnlyItems.map { item in
             var prepared = item
-            prepared.hasOpenNormalWindow = snapshot.openWindowItemKeys.contains(item.dedupeKey)
             prepared.openWindowConfigurationIDs = SwitcherSearchOnlyWindowPlanner.configurationIDs(
                 containingAny: snapshot.openWindowSpaceIDsByItemKey[item.dedupeKey] ?? [],
                 targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID
@@ -47,7 +46,6 @@ final class SwitcherUnexpectedAppsController {
             searchOnlyItems: preparedSearchOnlyItems,
             sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
         )
-        let spaceDescriptorsBySpaceID = switcherSpaceDescriptors()
         let everywhereItemKeys = Set(everywherePlan.everywhereItems.map(\.dedupeKey))
         app.switcherCoordinator.rows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
             to: app.switcherCoordinator.rows,
@@ -55,7 +53,6 @@ final class SwitcherUnexpectedAppsController {
             everywhereItemKeys: everywhereItemKeys,
             spaceIDsByItemKey: snapshot.spaceIDsByItemKey,
             targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID,
-            spaceDescriptorsBySpaceID: spaceDescriptorsBySpaceID,
             sortItems: app.switcherCoordinator.appIdentityLookupController.sortSwitcherItems
         )
         if refreshSelection {
@@ -81,22 +78,5 @@ final class SwitcherUnexpectedAppsController {
     private func deduplicatedItems(_ items: [SwitcherItem]) -> [SwitcherItem] {
         var seen: Set<String> = []
         return items.filter { seen.insert($0.dedupeKey).inserted }
-    }
-
-    private func switcherSpaceDescriptors() -> [SpaceID: SwitcherUnexpectedSpaceDescriptor] {
-        var descriptors: [SpaceID: SwitcherUnexpectedSpaceDescriptor] = [:]
-        for (displayIndex, display) in app.displays.enumerated() {
-            for (desktopNumber, spaceID) in app.desktopSpaceIDByDisplayID[display.id] ?? [:] {
-                descriptors[spaceID] = SwitcherUnexpectedSpaceDescriptor(
-                    displayID: display.id,
-                    label: WorkspaceNameFormatter.locationCode(
-                        displayIndex: displayIndex,
-                        desktopNumber: desktopNumber
-                    ),
-                    order: displayIndex * 1_000 + desktopNumber
-                )
-            }
-        }
-        return descriptors
     }
 }

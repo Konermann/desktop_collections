@@ -17,7 +17,8 @@ private struct Report: Encodable {
 }
 
 /// Times `work`, but not `preparation`. Like a person, it pauses between two key presses, so the
-/// processor has slowed down again and every number is higher than without the pause.
+/// processor has slowed down again and every number is higher than without the pause. The pause is
+/// also when the app finishes what it does in the background.
 private func measure(
     _ id: String,
     _ label: String,
@@ -29,7 +30,7 @@ private func measure(
     for run in -20..<runs {
         autoreleasepool {
             preparation(run + 20)
-            usleep(50_000)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             let start = DispatchTime.now().uptimeNanoseconds
             work(run + 20)
             let milliseconds = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
