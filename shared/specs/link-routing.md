@@ -1,6 +1,6 @@
 # Links
 
-Desktop Collections can receive links and open them in the app that fits the collection the user looks at. The user turns on each kind separately. Turning it off gives the links back to the previous app, unless the user has chosen another one in the meantime.
+Desktop Collections receives links and opens them in the app that fits the collection the user looks at. Web links and editor links are selected in the [welcome window](first-start.md), and only the user's *Continue* there turns them on. Each kind can be turned off separately. This gives the links back to the previous app, unless the user has chosen another one in the meantime.
 
 ## Which collection counts
 
