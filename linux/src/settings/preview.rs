@@ -83,7 +83,7 @@ impl Look {
         // The question is about the collection, not about the apps of one of the other bubbles.
         look.place = look
             .place
-            .filter(|place| matches!(place, Place::Collection(_) | Place::Unsorted));
+            .filter(|place| matches!(place, Place::Collection(_)));
         look
     }
 }
@@ -356,9 +356,7 @@ struct SmallSwitcher {
 #[derive(Default)]
 struct State {
     rows: Vec<Row>,
-    /// The selected row and app.
     selected: String,
-    index: usize,
     query: String,
 }
 
@@ -398,30 +396,30 @@ fn state(content: &Content, active: &str, look: &Look) -> State {
             ..State::default()
         };
     }
-    let around = own
-        .around
-        .iter()
-        .filter_map(|&index| collections.get(index));
-    let mut rows: Vec<Row> = quick.into_iter().chain(around.map(row)).collect();
-    let mut query = String::new();
-    let mut index = 0;
-    let typed = typed.filter(|search| !search.query.is_empty());
-    for row in rows.iter_mut().filter(|row| row.id == own.plain.id) {
-        if let Some(search) = typed {
-            query.clone_from(&search.query);
-            row.items.clone_from(&search.found);
-        } else {
-            if look.place == Some(Place::Unsorted) && !own.unsorted.is_empty() {
-                index = row.items.len();
-            }
-            row.items.extend_from_slice(&own.unsorted);
-            row.unsorted = own.unsorted.len();
+    let shows_unsorted = look.place == Some(Place::Unsorted) && !own.unsorted.items.is_empty();
+    let (selected, around) = if shows_unsorted && look.search.is_none() {
+        (&own.unsorted.id, &content.around_unsorted)
+    } else {
+        (&own.plain.id, &own.around)
+    };
+    let around = around.iter().filter_map(|id| {
+        if *id == own.unsorted.id {
+            return Some(own.unsorted.clone());
         }
+        Some(row(&collections[position(id)?]))
+    });
+    let mut rows: Vec<Row> = quick.into_iter().chain(around).collect();
+    let mut query = String::new();
+    let typed = typed.filter(|search| !search.query.is_empty());
+    if let Some(search) = typed
+        && let Some(row) = rows.iter_mut().find(|row| row.id == *selected)
+    {
+        query.clone_from(&search.query);
+        row.items.clone_from(&search.found);
     }
     State {
-        selected: own.plain.id.clone(),
+        selected: selected.clone(),
         rows,
-        index,
         query,
     }
 }
@@ -437,12 +435,10 @@ impl SmallSwitcher {
         let State {
             rows,
             selected,
-            index,
             query,
         } = state(&self.content, &self.active, look);
         let state = OverlayUpdate {
             selected_row: selected,
-            selected_index: index as i32,
             query,
             width: self.display.0.max(640.0),
             height: self.display.1.max(480.0),
@@ -505,7 +501,6 @@ impl Render for SmallSwitcher {
                 &geometry,
                 |tile, _, _| tile.into_any_element(),
                 |title, _| title.into_any_element(),
-                IntoElement::into_any_element,
             )
         });
         area.child(panel)
@@ -555,7 +550,6 @@ mod tests {
         });
         Row {
             id: id.to_owned(),
-            quick: id == "@quick",
             items: items.collect(),
             ..Row::default()
         }
@@ -570,12 +564,12 @@ mod tests {
 
     #[test]
     fn it_shows_the_chosen_bubble() {
-        let collection = |id: &str, around: &[usize]| CollectionPreview {
+        let collection = |id: &str, around: &str| CollectionPreview {
             plain: row(id, &["mail"]),
             merged: row(id, &["files", "mail"]),
             quick: row("@quick", &["files"]),
-            unsorted: row("", &["chat", "music"]).items,
-            around: around.to_vec(),
+            unsorted: row("@unsorted", &["chat"]),
+            around: around.split(' ').map(str::to_owned).collect(),
             everywhere: search("ma", &["mail", "maps"]),
             here: search("ma", &["mail"]),
             search_only: search("cal", &["calculator"]),
@@ -583,10 +577,11 @@ mod tests {
         };
         let content = Content {
             collections: vec![
-                collection("work", &[2, 0, 1]),
-                collection("study", &[0, 1, 2]),
-                collection("music", &[1, 2, 0]),
+                collection("work", "@unsorted work study"),
+                collection("study", "work study music"),
+                collection("music", "study music @unsorted"),
             ],
+            around_unsorted: ["music", "@unsorted", "work"].map(str::to_owned).into(),
         };
         let shown = |place: Option<Place>, mode: QuickMode, search: Option<bool>| {
             let look = Look {
@@ -601,12 +596,7 @@ mod tests {
             let rows: Vec<String> = state.rows.iter().map(|row| row.id.clone()).collect();
             let selected = |row: &&Row| row.id == state.selected;
             let selected = state.rows.iter().find(selected).unwrap();
-            let apps = selected.items.iter().enumerate().map(|(index, tile)| {
-                let is_first = index == selected.own();
-                let mark = if state.index == index { "*" } else { "" };
-                format!("{}{mark}{}", if is_first { "| " } else { "" }, tile.app)
-            });
-            let apps: Vec<String> = apps.collect();
+            let apps: Vec<&str> = selected.items.iter().map(|tile| &*tile.app).collect();
             (rows.join(" "), state.selected, state.query, apps.join(" "))
         };
         let expected = |rows: &str, selected: &str, query: &str, apps: &str| {
@@ -616,51 +606,56 @@ mod tests {
             (QuickMode::Separate, QuickMode::Merged, QuickMode::Hidden);
         let music = || Some(Place::Collection("music".to_owned()));
 
-        // The apps without a place come after a line, and a star is before the selected one.
         let all = "@quick work study music";
         assert_eq!(
             shown(None, separate, None),
-            expected(all, "study", "", "*mail | chat music")
+            expected(all, "study", "", "mail")
         );
+        // The apps without a place are before the first collection, and so after the last one.
         assert_eq!(
             shown(music(), separate, None),
-            expected("@quick study music work", "music", "", "*mail | chat music")
+            expected("@quick study music @unsorted", "music", "", "mail")
         );
         assert_eq!(
             shown(music(), merged, None),
-            expected("study music work", "music", "", "*files mail | chat music")
+            expected("study music @unsorted", "music", "", "files mail")
+        );
+        let unsorted = || Some(Place::Unsorted);
+        assert_eq!(
+            shown(unsorted(), separate, None),
+            expected("@quick music @unsorted work", "@unsorted", "", "chat")
         );
         assert_eq!(
-            shown(Some(Place::Unsorted), hidden, None),
-            expected("work study music", "study", "", "mail | *chat music")
+            shown(unsorted(), separate, Some(true)),
+            expected(all, "study", "ma", "mail maps")
         );
         // Quick Access is a row, a part of each collection, or something to search for.
         let quick = || Some(Place::Quick);
         assert_eq!(
             shown(quick(), separate, None),
-            expected("@quick study", "@quick", "", "*files")
+            expected("@quick study", "@quick", "", "files")
         );
         assert_eq!(
             shown(quick(), merged, None),
-            expected("work study music", "study", "", "*files mail | chat music")
+            expected("work study music", "study", "", "files mail")
         );
         assert_eq!(
             shown(quick(), hidden, None),
-            expected("work study music", "study", "fil", "*files")
+            expected("work study music", "study", "fil", "files")
         );
         let search = || Some(Place::Search);
         assert_eq!(
             shown(search(), separate, None),
-            expected(all, "study", "cal", "*calculator")
+            expected(all, "study", "cal", "calculator")
         );
         // Both answers type the same letters.
         assert_eq!(
             shown(None, separate, Some(true)),
-            expected(all, "study", "ma", "*mail maps")
+            expected(all, "study", "ma", "mail maps")
         );
         assert_eq!(
             shown(None, separate, Some(false)),
-            expected(all, "study", "ma", "*mail")
+            expected(all, "study", "ma", "mail")
         );
     }
 }

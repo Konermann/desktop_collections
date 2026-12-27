@@ -13,8 +13,7 @@ use super::menu::MenuItem;
 use super::text_field::{TextField, TextFieldOptions};
 use super::widgets::{column, control, note};
 use super::{FieldTarget, INSET, LEFT, Open, Page, Popup, Settings, embed};
-use crate::overlay::UNSORTED;
-use crate::platform::{OptionValue, Preferences, QuickMode, UiCommand};
+use crate::platform::{OptionValue, Preferences, QuickMode, UNSORTED, UiCommand};
 use gpui::{
     AnyElement, Bounds, Context, Div, Entity, Pixels, Role, Stateful, Toggled, Window, div,
     prelude::*, px, rgb,

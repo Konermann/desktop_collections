@@ -10,10 +10,10 @@ use super::links::{
 use super::model::{
     self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
     Item, MAX_DESKTOPS, Places, Preferences as ModelPreferences, QUICK_ROW, Reason, Selection,
-    SwitcherModel, Workspace, build_model, build_model_with, collection_index, desktop_targets,
-    extra_desktops, find_collection, free_desktop, inventory, local_window, matching_collection,
-    own_desktops, replace_missing_desktops, resolve_activation, sharing_collections,
-    spread_collections, target_desktop, visible_collection,
+    SwitcherModel, UNSORTED_ROW, Workspace, build_model, build_model_with, collection_index,
+    desktop_targets, extra_desktops, find_collection, free_desktop, inventory, local_window,
+    matching_collection, own_desktops, replace_missing_desktops, resolve_activation,
+    sharing_collections, spread_collections, target_desktop, visible_collection,
 };
 use super::preferences::{
     self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
@@ -23,9 +23,9 @@ use super::starting_apps;
 use crate::platform::{
     self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
     CollectionPreview, Count, Diagnostics, DiagnosticsWindow, Event, Link, Notice, OptionValue,
-    Options, Output, OverlayUpdate, Preferences as UiPreferences, Preview, QuickMode, Row, Rule,
-    Search, Setup, Shortcut, ShortcutResult, Tile, UiCommand, Usage as UiUsage, Welcome,
-    monotonic_micros,
+    Options, Output, OverlayUpdate, Preferences as UiPreferences, Preview, QuickMode, Row, RowKind,
+    Rule, Search, Setup, Shortcut, ShortcutResult, Tile, UNSORTED, UiCommand, Usage as UiUsage,
+    Welcome, monotonic_micros,
 };
 use futures_lite::FutureExt;
 use jiff::Timestamp;
@@ -1090,11 +1090,7 @@ impl Controller {
         }
 
         if self.visible {
-            if self.model.row(&self.selected.base).is_none() {
-                self.selected.open(&self.model, &self.prefs.active);
-            } else {
-                self.selected.refresh(&self.model);
-            }
+            self.selected.update(&self.model, &self.prefs.active);
             self.send_overlay(true);
         }
 
@@ -1419,24 +1415,21 @@ impl Controller {
 
     fn choose_row(&mut self, id: &str) {
         let prev = self.selected.row.clone();
-        self.selected.select_row(&self.model, id);
+        self.selected
+            .select_row(&self.model, id, &self.prefs.active);
         if self.selected.row != prev {
             self.mark_highlight();
             self.send_overlay(true);
-            if self.prefs.apply_while_browsing && id != QUICK_ROW {
+            // The other rows are no collections, so they have no desktops.
+            if self.prefs.apply_while_browsing && self.model.row(id).is_some() {
                 self.start_collection(id, true);
             }
         }
     }
 
     fn pick(&mut self, row: &str, token: &str, activate: bool) {
-        if !self.visible
-            || !self
-                .model
-                .visible_rows(&self.selected.row, &self.selected.base)
-                .iter()
-                .any(|r| r == row)
-        {
+        let rows = self.selected.visible_rows(&self.model);
+        if !self.visible || !rows.iter().any(|shown| shown == row) {
             return;
         }
         let candidates = if row == self.selected.row {
@@ -1517,13 +1510,8 @@ impl Controller {
                 }
             }
             "up" | "down" => {
-                let len = self.prefs.collections.len();
-                if len > 0
-                    && let Some(idx) = collection_index(&self.prefs, &self.selected.base)
-                {
-                    let delta = if key == "up" { len - 1 } else { 1 };
-                    let next_id = self.prefs.collections[(idx + delta) % len].id.clone();
-                    self.choose_row(&next_id);
+                if let Some(next) = self.selected.next_row(&self.model, key == "up") {
+                    self.choose_row(&next);
                 }
             }
             "backspace" => {
@@ -1555,13 +1543,10 @@ impl Controller {
         if new_alt && !self.alt {
             self.choose_row(QUICK_ROW);
         }
-        if new_control && !self.control && self.selected.row == QUICK_ROW {
-            let base = self.selected.base.clone();
-            self.choose_row(&base);
-        }
-        if self.alt && !new_alt && new_control && self.selected.row == QUICK_ROW {
-            let base = self.selected.base.clone();
-            self.choose_row(&base);
+        let returns = new_control && (!self.control || self.alt && !new_alt);
+        if returns && self.selected.row == QUICK_ROW {
+            let last = self.selected.last_row.clone();
+            self.choose_row(&last);
         }
         self.alt = new_alt;
         self.control = new_control;
@@ -2384,6 +2369,10 @@ impl Controller {
         let (Some(item), true) = (self.selected.selected.clone(), self.visible) else {
             return;
         };
+        if item.reason == Reason::Unsorted {
+            self.say("This app is in no collection yet, so there is no place to move it to.");
+            return;
+        }
         let collection_id = if item.move_collection.is_empty() {
             &item.collection
         } else {
@@ -2547,7 +2536,7 @@ impl Controller {
         let base = &self.selected.base;
         let rows = include_rows.then(|| {
             let displays = self.displays();
-            let rows = self.model.visible_rows(&self.selected.row, base);
+            let rows = self.selected.visible_rows(&self.model);
             rows.into_iter()
                 .map(|row| {
                     if row == self.selected.row {
@@ -2606,18 +2595,16 @@ impl Controller {
                 }
             }
         }
+        let (kind, label) = match id.as_str() {
+            QUICK_ROW => (RowKind::Quick, "Quick Access"),
+            UNSORTED_ROW => (RowKind::Unsorted, UNSORTED),
+            _ => (RowKind::Collection, collection.map_or("", |own| &own.name)),
+        };
         Row {
-            quick: id == QUICK_ROW,
-            label: collection.map_or_else(|| "Quick Access".to_string(), |c| c.name.clone()),
+            kind,
+            label: label.to_string(),
             number: collection_index(&self.prefs, &id).map_or(0, |index| index + 1),
             desktops: desktops.join(" "),
-            unsorted: if searched.is_none() {
-                let reasons = items.iter().map(|item| item.reason);
-                reasons.filter(|reason| *reason == Reason::Unsorted).count()
-            } else {
-                // A search has one list for everything.
-                0
-            },
             items: self.build_tiles(items, &id, searched, displays),
             id,
         }
@@ -2707,21 +2694,21 @@ impl Controller {
             let mut apps = apps.get(base).into_iter().flatten();
             apps.find_map(|app| app.letters(3))
         };
+        let around = |id: &str, base: &str| {
+            let mut rows = self.model.visible_rows(id, base);
+            rows.retain(|id| id != QUICK_ROW);
+            rows
+        };
         let preview = |collection: &ModelCollection| {
             let base = collection.id.as_str();
-            let around = self.model.visible_rows(base, base);
-            let around = around
-                .iter()
-                .filter_map(|id| collection_index(&self.prefs, id));
             let example = self.model.search_example(base);
             let search_all = self.prefs.search_all;
-            let unsorted = self.model.unsorted.get(base).map_or(&[][..], Vec::as_slice);
             CollectionPreview {
                 plain: row(plain, base, base),
                 merged: row(merged, base, base),
                 quick: row(plain, QUICK_ROW, base),
-                unsorted: self.build_tiles(unsorted, base, None, &displays),
-                around: around.collect(),
+                unsorted: row(plain, UNSORTED_ROW, base),
+                around: around(base, base),
                 here: search(base, example.clone(), false),
                 everywhere: search(base, example, true),
                 search_only: search(
@@ -2734,6 +2721,7 @@ impl Controller {
         };
         Preview {
             collections: self.prefs.collections.iter().map(preview).collect(),
+            around_unsorted: around(UNSORTED_ROW, &self.prefs.active),
         }
     }
 

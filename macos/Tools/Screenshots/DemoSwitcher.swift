@@ -161,11 +161,6 @@ final class DemoSwitcher {
             everywhereMode: .separateTopRow,
             quickAccessKey: AppCoordinator.switcherQuickAccessKey,
             searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
-            everywhereConfiguration: DesktopConfiguration(
-                id: AppCoordinator.switcherEverywhereRowID,
-                name: "Quick Access",
-                assignments: [:]
-            ),
             itemForStoredApp: { [itemsByName] entry, _ in itemsByName[entry.id]! },
             sortItems: { lhs, rhs in Self.order(of: lhs) < Self.order(of: rhs) }
         ).buildModel()

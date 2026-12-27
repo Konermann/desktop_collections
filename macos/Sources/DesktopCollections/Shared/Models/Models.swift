@@ -430,12 +430,54 @@ enum SwitcherItemCollectionRole: Equatable {
 }
 
 struct SwitcherCollectionRow {
+    enum Kind {
+        case collection
+        case quickAccess
+        /// The running apps that the user has not put anywhere, as if they were a collection before the first one.
+        case unsorted
+    }
+
     var configurationIndex: Int
     var configuration: DesktopConfiguration
     var items: [SwitcherItem]
-    var isEverywhereRow: Bool = false
-    /// Running apps without a place. They are only next to the current collection.
-    var unsortedItems: [SwitcherItem] = []
+    var kind = Kind.collection
+
+    var isCollection: Bool {
+        kind == .collection
+    }
+
+    var isEverywhereRow: Bool {
+        kind == .quickAccess
+    }
+
+    static let quickAccessID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
+    /// Also the name of the bubble in the settings.
+    static let unsortedName = "Not sorted yet"
+    private static let unsortedID = UUID(uuidString: "3D3F6A5B-6C0E-4B62-9C0B-0C5B0D2B7E10")!
+
+    static func quickAccess(_ items: [SwitcherItem]) -> Self {
+        special(.quickAccess, id: quickAccessID, name: "Quick Access", items: items)
+    }
+
+    static func unsorted(_ items: [SwitcherItem]) -> Self {
+        special(.unsorted, id: unsortedID, name: unsortedName, items: items)
+    }
+
+    private static func special(_ kind: Kind, id: UUID, name: String, items: [SwitcherItem]) -> Self {
+        Self(
+            configurationIndex: -1,
+            configuration: DesktopConfiguration(id: id, name: name, assignments: [:]),
+            items: items,
+            kind: kind
+        )
+    }
+}
+
+extension [SwitcherCollectionRow] {
+    /// The running apps that the user has not put anywhere.
+    var unsortedItems: [SwitcherItem] {
+        first { $0.kind == .unsorted }?.items ?? []
+    }
 }
 
 struct DisplayInfo {

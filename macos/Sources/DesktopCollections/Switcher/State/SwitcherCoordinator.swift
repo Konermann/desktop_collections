@@ -17,8 +17,6 @@ final class SwitcherCoordinator {
     var rows: [SwitcherCollectionRow] = []
     var everywhereItems: [SwitcherItem] = []
     var searchOnlyItems: [SwitcherItem] = []
-    /// Running apps without a place.
-    var unsortedItems: [SwitcherItem] = []
     /// Everything that the user can choose in the selected row.
     var items: [SwitcherItem] = []
     var selectedCollectionIndex = 0
@@ -104,17 +102,15 @@ final class SwitcherCoordinator {
         rows = model.rows
         everywhereItems = model.everywhereItems
         searchOnlyItems = model.searchOnlyItems
-        unsortedItems = model.unsortedItems
-    }
-
-    /// Apps without a place are beside every collection. Quick Access has no space for them.
-    func unsortedItems(in row: SwitcherCollectionRow) -> [SwitcherItem] {
-        row.isEverywhereRow ? [] : unsortedItems
     }
 
     var hasItems: Bool {
-        rows.contains { !$0.items.isEmpty } ||
-            ![everywhereItems, searchOnlyItems, unsortedItems].allSatisfy(\.isEmpty)
+        rows.contains { !$0.items.isEmpty } || !everywhereItems.isEmpty || !searchOnlyItems.isEmpty
+    }
+
+    /// The collection on the screen counts as "here" for rows that are none.
+    func collectionID(of row: SwitcherCollectionRow) -> UUID {
+        row.isCollection ? row.configuration.id : app.settings.selectedConfigurationID ?? row.configuration.id
     }
 
     /// Everything that decides what the switcher shows, apart from the settings.
@@ -122,7 +118,6 @@ final class SwitcherCoordinator {
         var rows: [SwitcherCollectionRow]
         var everywhereItems: [SwitcherItem]
         var searchOnlyItems: [SwitcherItem]
-        var unsortedItems: [SwitcherItem]
         var items: [SwitcherItem]
         var selectedCollectionIndex: Int
         var selectedIndex: Int
@@ -138,7 +133,6 @@ final class SwitcherCoordinator {
                 rows: rows,
                 everywhereItems: everywhereItems,
                 searchOnlyItems: searchOnlyItems,
-                unsortedItems: unsortedItems,
                 items: items,
                 selectedCollectionIndex: selectedCollectionIndex,
                 selectedIndex: selectedIndex,
@@ -152,7 +146,6 @@ final class SwitcherCoordinator {
             rows = newValue.rows
             everywhereItems = newValue.everywhereItems
             searchOnlyItems = newValue.searchOnlyItems
-            unsortedItems = newValue.unsortedItems
             items = newValue.items
             selectedCollectionIndex = newValue.selectedCollectionIndex
             selectedIndex = newValue.selectedIndex

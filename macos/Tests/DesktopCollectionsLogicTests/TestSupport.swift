@@ -187,7 +187,6 @@ func makeModel(
         everywhereMode: mode,
         quickAccessKey: "__every__",
         searchOnlyKey: "__search__",
-        everywhereConfiguration: context.everywhereConfiguration,
         itemForStoredApp: { entry, runningItem in
             runningItem?.item ?? item(entry.id, entry.name)
         },
@@ -206,20 +205,17 @@ func makeModel(
 
 func switcherBuilderContext() -> (
     configurations: [DesktopConfiguration],
-    everywhereConfiguration: DesktopConfiguration,
     collectionApps: [String: [SwitcherKnownApp]],
     runningItems: [SwitcherModelRunningItem]
 ) {
     let firstID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
     let secondID = UUID(uuidString: "33333333-3333-3333-3333-333333333333")!
-    let everywhereID = UUID(uuidString: "44444444-4444-4444-4444-444444444444")!
     let configurations = [
         DesktopConfiguration(id: firstID, name: "One", assignments: ["m1": 1]),
         DesktopConfiguration(id: secondID, name: "Two", assignments: ["m1": 2])
     ]
     return (
         configurations,
-        DesktopConfiguration(id: everywhereID, name: "Quick Access", assignments: [:]),
         [
             firstID.uuidString: [known("alpha", "Alpha")],
             secondID.uuidString: [known("beta", "Beta")],
@@ -228,8 +224,7 @@ func switcherBuilderContext() -> (
         [
             runningItem(id: "alpha", name: "Alpha", aliases: ["alias-alpha"]),
             runningItem(id: "beta", name: "Beta"),
-            runningItem(id: "shared", name: "Shared"),
-            runningItem(id: "unknown", name: "Unknown")
+            runningItem(id: "shared", name: "Shared")
         ]
     )
 }

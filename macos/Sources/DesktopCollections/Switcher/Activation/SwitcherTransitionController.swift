@@ -290,7 +290,7 @@ final class SwitcherTransitionController {
             return nil
         }
         let row = app.switcherCoordinator.rows[index]
-        guard !row.isEverywhereRow,
+        guard row.isCollection,
               app.settings.configurations.indices.contains(row.configurationIndex) else {
             return nil
         }

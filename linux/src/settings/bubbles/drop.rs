@@ -170,7 +170,7 @@ pub fn hint(element: &Element, content: &Content) -> Option<String> {
             }
             Place::Hidden => "The switcher never shows these apps.".to_owned(),
             Place::Unsorted => {
-                "Open, but in no collection. The switcher shows them in a box of their own \
+                "Open, but in no collection. The switcher shows them above your first collection \
                  until you sort them."
                     .to_owned()
             }

@@ -92,7 +92,7 @@ func testTilesSayWhyAnAppIsThere() throws {
         configurationIndex: 0, configuration: DesktopConfiguration(id: work, name: "Work", assignments: [:]), items: []
     )
     var quickAccess = row
-    quickAccess.isEverywhereRow = true
+    quickAccess.kind = .quickAccess
     let here = formatter.status(windows: [[11]], isComplete: true, in: work)
     let elsewhere = formatter.status(windows: [[12]], isComplete: true, in: work)
     let everywhere = formatter.status(windows: [[11, 12, 13, 14, 15, 16]], isComplete: true, in: work)
@@ -122,8 +122,9 @@ func testTilesSayWhyAnAppIsThere() throws {
 
     let guest: (inout SwitcherItem) -> Void = { $0.homeCollections = ["Study", "Personal"] }
     try check(tile(.unexpectedlyPresent, here, change: guest), "From Study, Personal", .green, "green says where it belongs")
-    try check(tile(.unsorted, here), "M1 D1", .none, "an app without a place is not a guest either")
+    try check(tile(.unexpectedlyPresent, here), "Not sorted yet", .green, "a guest without a home belongs nowhere yet")
     try check(tile(.unsorted, elsewhere), "In Study", .none, "nobody has said that it belongs here")
+    try check(tile(.unsorted, elsewhere, opensWindows: true), "Running", .none, "it can be used everywhere")
     try check(tile(.unexpectedlyPresent, everywhere, change: guest), "All desktops", .none, "it is at home everywhere")
 
     let openHere: (inout SwitcherItem) -> Void = { $0.openWindowConfigurationIDs = [work] }
@@ -136,6 +137,7 @@ func testTilesSayWhyAnAppIsThere() throws {
     }
     try check(tile(.assigned, elsewhere, in: quickAccess), "Quick Access", .none, "a hidden window does not count")
     try check(tile(.assigned, nil, in: quickAccess), "Quick Access", .none, "Quick Access also starts apps")
+    try check(tile(.searchOnly, nil, in: quickAccess), "Not running", .none, "a search there also finds other apps")
     try check(tile(.everywhereMirror, elsewhere), "Running", .none, "Quick Access apps are never in the wrong place")
 
     let browser = tile(.assigned, elsewhere, opensWindows: true)

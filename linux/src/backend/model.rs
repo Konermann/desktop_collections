@@ -1,10 +1,12 @@
-use crate::platform::{Mark, QuickMode};
+use crate::platform::{Mark, QuickMode, UNSORTED};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 
 pub const QUICK_ROW: &str = "@quick";
+/// The apps that are open but have no place. Their row is before the first collection.
+pub const UNSORTED_ROW: &str = "@unsorted";
 pub const DESKTOP_FILE_ID: &str = "io.github.Konermann.DesktopCollections";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -374,7 +376,7 @@ pub enum Reason {
     Quick,
     /// It only has a window here.
     Guest,
-    /// It runs, but has no place. The switcher shows it beside every collection.
+    /// It runs, but has no place.
     Unsorted,
 }
 
@@ -431,7 +433,7 @@ pub struct SwitcherModel {
     pub rows: Vec<ModelRow>,
     pub quick: HashMap<String, Vec<Item>>,
     pub search_only: HashMap<String, Vec<Item>>,
-    /// Running apps without a place, as every collection shows them.
+    /// Running apps without a place, as seen from every collection.
     pub unsorted: HashMap<String, Vec<Item>>,
     pub quick_mode: QuickMode,
     pub search_all: bool,
@@ -442,14 +444,32 @@ impl SwitcherModel {
         self.rows.iter().find(|row| row.id == id)
     }
 
-    /// The apps that belong into a row.
+    /// The apps that belong into a row. `base` is the collection from which the user looks at them.
     pub fn own_items(&self, row_id: &str, base: &str) -> &[Item] {
-        let items = if row_id == QUICK_ROW {
-            self.quick.get(base)
-        } else {
-            self.row(row_id).map(|row| &row.items)
+        let items = match row_id {
+            QUICK_ROW => self.quick.get(base),
+            UNSORTED_ROW => self.unsorted.get(base),
+            _ => self.row(row_id).map(|row| &row.items),
         };
         items.map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether the user can select this row.
+    pub fn has_row(&self, id: &str, base: &str) -> bool {
+        match id {
+            QUICK_ROW => {
+                self.quick_mode == QuickMode::Separate && !self.own_items(id, base).is_empty()
+            }
+            UNSORTED_ROW => !self.own_items(id, base).is_empty(),
+            _ => self.row(id).is_some(),
+        }
+    }
+
+    /// All rows except for Quick Access, in their order.
+    pub fn ring(&self, base: &str) -> Vec<&str> {
+        let unsorted = self.has_row(UNSORTED_ROW, base).then_some(UNSORTED_ROW);
+        let collections = self.rows.iter().map(|row| row.id.as_str());
+        unsorted.into_iter().chain(collections).collect()
     }
 
     /// What the user can choose while a row is selected.
@@ -457,20 +477,18 @@ impl SwitcherModel {
         self.search(row_id, base, query, self.search_all)
     }
 
-    /// The apps of a row and those without a place or, with letters, everything that they find.
+    /// The apps of a row or, with letters, everything that they find.
     pub fn search(&self, row_id: &str, base: &str, query: &str, everywhere: bool) -> Vec<Item> {
-        let own = self.own_items(row_id, base).iter();
-        let unsorted = self.unsorted.get(base).into_iter().flatten();
+        let own = self.own_items(row_id, base);
         if query.trim().is_empty() {
-            // Quick Access is no collection, so nothing is beside it.
-            let unsorted = unsorted.filter(|_| row_id != QUICK_ROW);
-            return own.chain(unsorted).cloned().collect();
+            return own.to_vec();
         }
         let others = self.rows.iter().filter(|row| everywhere && row.id != base);
         let candidates = own
+            .iter()
             .chain(self.own_items(base, base))
-            .chain(unsorted)
-            .chain(self.quick.get(base).into_iter().flatten())
+            .chain(self.own_items(UNSORTED_ROW, base))
+            .chain(self.own_items(QUICK_ROW, base))
             .chain(self.search_only.get(base).into_iter().flatten())
             .chain(others.flat_map(|row| &row.items));
         let prepared = PreparedQuery::new(query);
@@ -495,29 +513,23 @@ impl SwitcherModel {
         matches.into_iter().map(|(_, item)| item.clone()).collect()
     }
 
+    /// Quick Access, another row that is selected and the ones next to it.
     pub fn visible_rows(&self, row_id: &str, base: &str) -> Vec<String> {
         let mut ids = Vec::new();
-        if self.quick_mode == QuickMode::Separate
-            && self.quick.get(base).is_some_and(|items| !items.is_empty())
-        {
+        if self.has_row(QUICK_ROW, base) {
             ids.push(QUICK_ROW.to_string());
         }
-        if row_id == QUICK_ROW {
-            if !base.is_empty() {
-                ids.push(base.to_string());
-            }
-            return ids;
-        }
-        let Some(index) = self.rows.iter().position(|row| row.id == row_id) else {
+        let ring = self.ring(base);
+        let Some(index) = ring.iter().position(|id| *id == row_id) else {
             return ids;
         };
-        let len = self.rows.len();
+        let len = ring.len();
         if len > 1 {
-            ids.push(self.rows[(index + len - 1) % len].id.clone());
+            ids.push(ring[(index + len - 1) % len].to_string());
         }
         ids.push(row_id.to_string());
         if len > 2 {
-            ids.push(self.rows[(index + 1) % len].id.clone());
+            ids.push(ring[(index + 1) % len].to_string());
         }
         ids
     }
@@ -544,6 +556,10 @@ impl SwitcherModel {
 #[derive(Clone, Debug, Default)]
 pub struct Selection {
     pub row: String,
+    /// The same, or the row from which the user went to Quick Access.
+    pub last_row: String,
+    /// The collection from which the user looks at the apps. Those without a place have none, so it is
+    /// the one on the screen.
     pub base: String,
     pub query: String,
     pub items: Vec<Item>,
@@ -555,12 +571,44 @@ pub struct Selection {
 impl Selection {
     pub fn open(&mut self, model: &SwitcherModel, collection: &str) {
         self.row = collection.to_string();
+        self.last_row = collection.to_string();
         self.base = collection.to_string();
         self.query.clear();
         self.remembered.clear();
+        self.restore(model);
+    }
+
+    /// Selects the app that was selected in this row before, and otherwise the first one.
+    fn restore(&mut self, model: &SwitcherModel) {
         self.selected = None;
         self.refresh(model);
-        self.select(0);
+        let remembered = self.remembered.get(&self.row);
+        let position = remembered
+            .filter(|_| self.query.is_empty())
+            .and_then(|key| self.items.iter().position(|item| item.key == *key));
+        self.select(position.unwrap_or(0) as i32);
+    }
+
+    /// Keeps up with a changed model. If the row is gone, the collection on the screen takes its place.
+    pub fn update(&mut self, model: &SwitcherModel, active: &str) {
+        let has_moved = self.last_row == UNSORTED_ROW && self.base != active;
+        if has_moved {
+            self.base = active.to_string();
+        }
+        if !model.has_row(&self.last_row, &self.base) {
+            self.last_row = active.to_string();
+            self.base = active.to_string();
+        }
+        if !model.has_row(&self.row, &self.base) {
+            self.row.clone_from(&self.last_row);
+            self.restore(model);
+            return;
+        }
+        self.refresh(model);
+        if has_moved {
+            // Seen from another collection, the same app may lead to another window.
+            self.select(self.index);
+        }
     }
 
     pub fn refresh(&mut self, model: &SwitcherModel) {
@@ -576,51 +624,43 @@ impl Selection {
         }
     }
 
-    pub fn select_row(&mut self, model: &SwitcherModel, id: &str) {
-        if id == self.row || (id != QUICK_ROW && model.row(id).is_none()) {
-            return;
-        }
-        if id == QUICK_ROW
-            && (model.quick_mode != QuickMode::Separate
-                || model
-                    .quick
-                    .get(&self.base)
-                    .is_none_or(|items| items.is_empty()))
-        {
-            return;
-        }
-        self.row = id.to_string();
-        if self.row != QUICK_ROW {
-            self.base = self.row.clone();
-        }
-        self.selected = None;
-        self.refresh(model);
-        let remembered_pos = self
-            .remembered
-            .get(&self.row)
-            .and_then(|key| self.items.iter().position(|item| item.key == *key));
-        let pos = if self.query.is_empty() {
-            remembered_pos.unwrap_or(0) as i32
-        } else {
-            0
+    /// `active` is the collection on the screen.
+    pub fn select_row(&mut self, model: &SwitcherModel, id: &str, active: &str) {
+        let base = match id {
+            QUICK_ROW => self.base.clone(),
+            UNSORTED_ROW => active.to_string(),
+            _ => id.to_string(),
         };
-        self.select(pos);
+        if id == self.row || !model.has_row(id, &base) {
+            return;
+        }
+        self.base = base;
+        self.row = id.to_string();
+        if id != QUICK_ROW {
+            self.last_row.clone_from(&self.row);
+        }
+        self.restore(model);
+    }
+
+    /// The row before or after the selected one. Quick Access is not among them.
+    pub fn next_row(&self, model: &SwitcherModel, is_before: bool) -> Option<String> {
+        let ring = model.ring(&self.base);
+        let index = ring.iter().position(|id| *id == self.last_row)?;
+        let step = if is_before { ring.len() - 1 } else { 1 };
+        Some(ring[(index + step) % ring.len()].to_string())
+    }
+
+    /// The rows on the screen.
+    pub fn visible_rows(&self, model: &SwitcherModel) -> Vec<String> {
+        if self.row == QUICK_ROW {
+            return vec![self.row.clone(), self.last_row.clone()];
+        }
+        model.visible_rows(&self.row, &self.base)
     }
 
     pub fn search(&mut self, model: &SwitcherModel, text: &str) {
         self.query = text.to_string();
-        self.selected = None;
-        self.refresh(model);
-        let remembered_pos = self
-            .remembered
-            .get(&self.row)
-            .and_then(|key| self.items.iter().position(|item| item.key == *key));
-        let pos = if self.query.is_empty() {
-            remembered_pos.unwrap_or(0) as i32
-        } else {
-            0
-        };
-        self.select(pos);
+        self.restore(model);
     }
 
     pub fn select(&mut self, position: i32) -> bool {
@@ -1174,17 +1214,25 @@ pub fn build_model_with(
 
             if !has_place {
                 if running {
-                    let mut items = if per_collection {
+                    unsorted.extend(if per_collection {
                         collect(collection, Reason::Unsorted)
                     } else {
                         free(Reason::Unsorted)
+                    });
+                    // Its window is here. One on all desktops would bring it into every collection,
+                    // although nobody has put it there.
+                    let is_everywhere = |id: &String| {
+                        let window = inventory.windows.get(id);
+                        window.is_some_and(|window| window.sticky)
                     };
-                    for item in &mut items {
-                        if item.collection != collection.id {
-                            item.move_collection.clone_from(&collection.id);
-                        }
+                    let mut windows = inventory.windows_for_app.get(&app.id).into_iter().flatten();
+                    let mut guests = collect(collection, Reason::Guest);
+                    if preferences.group_windows {
+                        guests.retain(|guest| !is_everywhere(&guest.window));
+                    } else if windows.any(is_everywhere) {
+                        guests.clear();
                     }
-                    unsorted.extend(items);
+                    row.items.extend(guests);
                 }
                 continue;
             }
@@ -1285,8 +1333,12 @@ impl Places<'_> {
             .iter()
             .filter_map(|id| self.inventory.windows.get(id))
             .collect();
+        // Without a place, an app in its own row is seen from nowhere, so that it says where its window is.
         let is_unsorted = item.reason == Reason::Unsorted;
-        let mut home = find_collection(self.preferences, &item.collection);
+        let is_from_nowhere = is_unsorted && row == UNSORTED_ROW;
+        let searched = searched.filter(|_| !is_from_nowhere);
+        let home = find_collection(self.preferences, &item.collection);
+        let home = home.filter(|_| !is_from_nowhere);
         if let Some(home) = home
             && searched.is_some_and(|base| base != home.id)
         {
@@ -1295,10 +1347,6 @@ impl Places<'_> {
                 detail.push_str(&format!(" On {}.", self.exact(&windows)));
             }
             return note(&format!("Switch to {}", home.name), Mark::Red, detail);
-        }
-        if is_unsorted && searched.is_none() {
-            // It is beside every collection, also if its window is in another one.
-            home = find_collection(self.preferences, row);
         }
         if windows.is_empty() {
             let text = match (item.can_launch, item.reason) {
@@ -1312,7 +1360,7 @@ impl Places<'_> {
         let mut on = format!("On {}.", self.exact(&windows));
         let here: Vec<&WindowInfo> = windows
             .iter()
-            .filter(|window| home.is_some_and(|home| self.is_in(window, home)))
+            .filter(|window| home.map_or(window.sticky, |home| self.is_in(window, home)))
             .copied()
             .collect();
         if here.is_empty() && item.per_collection {
@@ -1335,8 +1383,12 @@ impl Places<'_> {
         };
         if item.reason == Reason::Guest && !here.iter().any(at_home) {
             let own: Vec<&str> = self.own(item).map(|home| home.name.as_str()).collect();
-            let text = names(&own)
-                .map_or_else(|| "Only in search".to_string(), |own| format!("From {own}"));
+            let rule = self.preferences.apps.get(&item.app);
+            let text = match names(&own) {
+                Some(own) => format!("From {own}"),
+                None if rule.is_some_and(|rule| rule.search_only) => "Only in search".to_string(),
+                None => UNSORTED.to_string(),
+            };
             let target = find_collection(self.preferences, &item.move_collection);
             return note(&text, Mark::Green, self.with_move(on, item, target));
         }

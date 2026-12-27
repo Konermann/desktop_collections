@@ -1,11 +1,9 @@
 //! The switcher: a window over the whole display with a panel in the middle. The settings draw a small
 //! one with the same code.
 use crate::icons::icon;
-use crate::layout::{
-    EDGE, LINE, Layout, Space, TileParts, UnsortedBox, icon_scales, line_height, title_height,
-};
+use crate::layout::{EDGE, LINE, Layout, Space, TileParts, icon_scales, line_height, title_height};
 use crate::platform::{
-    Connection, Mark, Options, OverlayUpdate, Row, Tile, UiCommand, monotonic_micros,
+    Connection, Mark, Options, OverlayUpdate, Row, RowKind, Tile, UiCommand, monotonic_micros,
 };
 use crate::style::{FONT, MEDIUM, Palette, SEMIBOLD, tooltip_view};
 use gpui::{
@@ -187,30 +185,28 @@ impl Overlay {
             .into_any_element()
     }
 
-    /// A click on the title of the box leads to the page where the user sorts these apps.
-    fn live_box(&self, element: Stateful<Div>) -> AnyElement {
-        let (session, bridge) = (self.session, self.bridge.clone());
-        let sort = Rc::new(move || bridge.send(UiCommand::SortApps { session }));
-        let (click, accessible) = (sort.clone(), sort);
-        element
-            .role(Role::Button)
-            .aria_label(UNSORTED)
-            .tooltip(tooltip_view(
-                "Open, but in no collection. Click to sort them.".to_owned(),
-                self.palette,
-            ))
-            .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-            .on_click(move |_, _, _| click())
-            .on_a11y_action(AccessibleAction::Click, move |_, _, _| accessible())
-            .into_any_element()
-    }
-
-    /// Lets the pointer and screen readers use the title of another row.
+    /// Lets the pointer and screen readers use the title of another row, and the one that leads to the
+    /// page where the user sorts apps.
     fn live_title(&self, element: Stateful<Div>, row: &Row) -> AnyElement {
+        let (session, bridge) = (self.session, self.bridge.clone());
+        if self.picture(false).leads_to_settings(row) {
+            let sort = Rc::new(move || bridge.send(UiCommand::SortApps { session }));
+            let (click, accessible) = (sort.clone(), sort);
+            return element
+                .role(Role::Button)
+                .aria_label(row.label.clone())
+                .tooltip(tooltip_view(
+                    "Open, but in no collection. Click to sort them.".to_owned(),
+                    self.palette,
+                ))
+                .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                .on_click(move |_, _, _| click())
+                .on_a11y_action(AccessibleAction::Click, move |_, _, _| accessible())
+                .into_any_element();
+        }
         if row.id == self.state.selected_row {
             return element.into_any_element();
         }
-        let (session, bridge) = (self.session, self.bridge.clone());
         let id = row.id.clone();
         element
             .role(Role::Button)
@@ -280,7 +276,6 @@ impl Render for Overlay {
                 &geometry,
                 |element, row, index| self.live_tile(element, row, index, cx),
                 |element, row| self.live_title(element, row),
-                |element| self.live_box(element),
             )
             .absolute()
             .left(place.origin.x)
@@ -381,14 +376,6 @@ const TILE_CORNER: f32 = 12.0;
 const TILE_INSET: f32 = 3.0;
 /// How visible the rows are that are not selected.
 const DIMMED: f32 = 0.36;
-/// The name of the box with the running apps that have no place, and of the bubble in the settings.
-pub const UNSORTED: &str = "Not sorted yet";
-/// The border of the box is this far above and below its content, so that nothing touches it.
-const BOX_EDGE: f32 = 4.0;
-/// How large its title is compared to the one of the row.
-const BOX_TITLE: f32 = 0.8;
-/// How far letters stand below the upper edge of their line, for a font size of 1.
-const BASELINE: f32 = 0.96;
 /// Space for a message or the title of a window.
 const LAST_LINE: f32 = 22.0;
 
@@ -451,17 +438,16 @@ fn note_weight(tile: &Tile) -> FontWeight {
 /// The title of a row. Its parts have different colors.
 struct Title {
     text: String,
-    /// Where the desktops and the search text start.
+    /// Where the desktops and the end start, which is what the user types or an arrow.
     desktops: usize,
-    search: usize,
+    end: usize,
 }
 
 impl Picture<'_> {
     /// `measure` tells how wide a text is with a font size and weight.
     pub fn geometry(&self, measure: impl Fn(&str, f32, FontWeight) -> f32) -> Geometry {
-        let apps: Vec<usize> = self.rows.iter().map(Row::own).collect();
+        let apps: Vec<usize> = self.rows.iter().map(|row| row.items.len()).collect();
         let current = self.rows.iter().position(|row| self.is_current(row));
-        let unsorted = current.map_or(0, |row| self.rows[row].unsorted);
         let last_line = if self.last_line().is_some() {
             LAST_LINE
         } else {
@@ -469,7 +455,7 @@ impl Picture<'_> {
         };
         let height = self.state.height - last_line;
         let space = Space::new(self.state.width, height, self.options);
-        let layout = Layout::new(&space, &apps, unsorted, current, |row, style| {
+        let layout = Layout::new(&space, &apps, current, |row, style| {
             let row = &self.rows[row];
             let title = self.title_text(row);
             measure(&title.text, style.title, self.title_weight(row))
@@ -496,14 +482,12 @@ impl Picture<'_> {
         }
     }
 
-    /// Draws everything. The others add what the pointer can do with a tile, the title of a row and the
-    /// title of the box.
+    /// Draws everything. `live_tile` and `live_title` add what the pointer can do with a part.
     pub fn panel(
         &self,
         geometry: &Geometry,
         live_tile: impl Fn(Stateful<Div>, &Row, usize) -> AnyElement,
         live_title: impl Fn(Stateful<Div>, &Row) -> AnyElement,
-        live_box: impl Fn(Stateful<Div>) -> AnyElement,
     ) -> Stateful<Div> {
         let p = if self.bare {
             self.palette
@@ -517,13 +501,8 @@ impl Picture<'_> {
             .filter(|&row| selected < self.rows[row].items.len())
             .map_or(0.0, |row| layout.scroll(row, selected));
         let mut parts: Vec<AnyElement> = Vec::new();
-        if let Some(unsorted) = &layout.unsorted {
-            let title = self.box_title(unsorted, layout.current.title, hidden, p);
-            parts.push(self.unsorted_box(unsorted, hidden, p));
-            parts.push(live_box(title.id("switcher-unsorted")));
-        }
         for (number, row) in self.rows.iter().enumerate() {
-            if row.own() == 0 {
+            if row.items.is_empty() {
                 parts.push(self.empty(number, row, geometry, hidden, p));
             }
             for index in 0..row.items.len() {
@@ -539,24 +518,23 @@ impl Picture<'_> {
         }
         for (number, row) in self.rows.iter().enumerate() {
             let size = layout.style(number).title;
-            // The title is in the middle of the panel, unless something is beside its apps. Text needs a
-            // bit more space if it is drawn small.
-            let is_beside = layout.unsorted.is_some_and(|unsorted| unsorted.is_beside);
-            let (left, width) = if is_beside && self.is_current(row) {
-                let icons = layout.icons(number);
-                (icons.left - 4.0, icons.width + 8.0)
-            } else {
-                (CORNER, geometry.width - 2.0 * CORNER)
-            };
             let title = self
                 .title(row, size, p)
                 .id(("switcher-title", number))
+                .h_full()
+                .max_w_full()
+                // A click beside a title that leads somewhere else closes the switcher.
+                .when(!self.leads_to_settings(row), |title| title.w_full());
+            let place = div()
                 .absolute()
-                .left(self.length(left))
-                .w(self.length(width))
+                .left(self.length(CORNER))
+                .right(self.length(CORNER))
                 .top(self.length(layout.title_top(number) - hidden))
-                .h(self.length(title_height(size)));
-            parts.push(live_title(title, row));
+                .h(self.length(title_height(size)))
+                .flex()
+                .justify_center()
+                .child(live_title(title, row));
+            parts.push(place.into_any_element());
         }
         let lines = self.connections(layout, hidden);
         div()
@@ -618,23 +596,32 @@ impl Picture<'_> {
         self.options.group_windows.then_some(title)
     }
 
+    /// Whether a click on the title goes to the settings: from the apps that wait for a place, unless the
+    /// user is typing.
+    fn leads_to_settings(&self, row: &Row) -> bool {
+        row.kind == RowKind::Unsorted && self.is_current(row) && self.state.query.is_empty()
+    }
+
     fn title_text(&self, row: &Row) -> Title {
         let mut text = row.label.clone();
-        if !row.quick {
+        let is_collection = row.kind == RowKind::Collection;
+        if is_collection {
             text.push_str(&format!(" – {}", row.number));
         }
         let desktops = text.len();
-        if !row.quick && !row.desktops.is_empty() {
+        if is_collection && !row.desktops.is_empty() {
             text.push_str(&format!(" – {}", row.desktops));
         }
-        let search = text.len();
-        if self.is_current(row) && !self.state.query.is_empty() {
+        let end = text.len();
+        if self.leads_to_settings(row) {
+            text.push_str(" ›");
+        } else if self.is_current(row) && !self.state.query.is_empty() {
             text.push_str(&format!("  Search: {}", self.state.query));
         }
         Title {
             text,
             desktops,
-            search,
+            end,
         }
     }
 
@@ -649,10 +636,15 @@ impl Picture<'_> {
     fn title(&self, row: &Row, size: f32, p: Palette) -> Div {
         let title = self.title_text(row);
         let weight = self.title_weight(row);
+        let end = if self.leads_to_settings(row) {
+            p.tertiary
+        } else {
+            p.accent
+        };
         let parts = [
             (title.desktops, p.label),
-            (title.search - title.desktops, p.secondary),
-            (title.text.len() - title.search, p.accent),
+            (title.end - title.desktops, p.secondary),
+            (title.text.len() - title.end, end),
         ];
         let runs = parts.into_iter().filter(|(length, _)| *length > 0);
         let runs = runs.map(|(length, color)| text_run(length, weight, color));
@@ -663,41 +655,6 @@ impl Picture<'_> {
             .text_size(self.length(size))
             .line_height(self.length(LINE * size))
             .when(!self.is_current(row), |element| element.opacity(DIMMED))
-            .child(text)
-    }
-
-    /// The box around the apps without a place.
-    fn unsorted_box(&self, place: &UnsortedBox, hidden: f32, p: Palette) -> AnyElement {
-        div()
-            .absolute()
-            .left(self.length(place.left))
-            .top(self.length(place.top - BOX_EDGE - hidden))
-            .w(self.length(place.width))
-            .h(self.length(place.height + 2.0 * BOX_EDGE))
-            .rounded(self.length(CORNER))
-            .border_1()
-            .border_color(p.ink(0.1))
-            .bg(p.ink(0.05))
-            .into_any_element()
-    }
-
-    /// Its title, on the same line as the one of the row.
-    fn box_title(&self, place: &UnsortedBox, title: f32, hidden: f32, p: Palette) -> Div {
-        let size = title * BOX_TITLE;
-        let parts = [(UNSORTED, p.secondary), (" ›", p.tertiary)];
-        let runs = parts.map(|(text, color)| text_run(text.len(), MEDIUM, color));
-        let text = StyledText::new(parts.map(|(text, _)| text).concat()).with_runs(runs.to_vec());
-        let lower = (title - size) * BASELINE;
-        div()
-            .absolute()
-            .left(self.length(place.left))
-            .top(self.length(place.top + lower - hidden))
-            .w(self.length(place.width))
-            .h(self.length(title_height(title) - lower))
-            .truncate()
-            .text_center()
-            .text_size(self.length(size))
-            .line_height(self.length(LINE * size))
             .child(text)
     }
 
@@ -713,12 +670,11 @@ impl Picture<'_> {
         let layout = &geometry.layout;
         let height = layout.style(number).tile.1;
         let current = self.is_current(row);
-        let space = layout.icons(number);
         div()
             .absolute()
-            .left(self.length(space.left))
-            .w(self.length(space.width))
-            .top(self.length(space.top - hidden))
+            .left_0()
+            .right_0()
+            .top(self.length(layout.icons_top(number) - hidden))
             .h(self.length(height))
             .line_height(self.length(height))
             .text_center()
@@ -852,15 +808,17 @@ impl Picture<'_> {
     /// Lines from apps of Quick Access to the same apps in the collection. Only apps with a window of
     /// their own in every collection have one.
     fn connections(&self, layout: &Layout, hidden: f32) -> Vec<Line> {
-        let quick = self.rows.iter().position(|row| row.quick);
+        let quick = self.rows.iter().position(is_quick);
         let quick = quick.filter(|_| self.options.connect_duplicates);
-        let is_quick = |row: &Row| self.is_current(row) && row.quick;
         // With Quick Access selected, there is only the collection that one came from.
-        let from_quick = self.rows.iter().any(is_quick);
+        let from_quick = self
+            .rows
+            .iter()
+            .any(|row| self.is_current(row) && is_quick(row));
         let home = self
             .rows
             .iter()
-            .position(|row| !row.quick && (from_quick || self.is_current(row)));
+            .position(|row| !is_quick(row) && (from_quick || self.is_current(row)));
         let (Some(quick), Some(home)) = (quick, home) else {
             return Vec::new();
         };
@@ -888,9 +846,13 @@ impl Picture<'_> {
     }
 }
 
+fn is_quick(row: &Row) -> bool {
+    row.kind == RowKind::Quick
+}
+
 /// Everything except for the current row steps back.
 fn strength(row: &Row, tile: &Tile, current: bool) -> f32 {
-    match (row.quick, tile.mark) {
+    match (is_quick(row), tile.mark) {
         (true, Mark::Blue) => 1.0,
         (true, _) if tile.running => 0.76,
         (true, _) => 0.48,
@@ -957,9 +919,12 @@ mod tests {
             label: id.to_owned(),
             number,
             desktops: "D1 D4".to_owned(),
-            quick: number == 0,
+            kind: if number == 0 {
+                RowKind::Quick
+            } else {
+                RowKind::Collection
+            },
             items,
-            unsorted: 0,
         };
         vec![
             row(
@@ -1018,8 +983,8 @@ mod tests {
             check(&rows(), state, &Options::default(), |picture, _| {
                 let title = picture.title_text(&picture.rows[row]);
                 let (name, rest) = title.text.split_at(title.desktops);
-                let (desktops, search) = rest.split_at(title.search - title.desktops);
-                [name, desktops, search].map(str::to_owned)
+                let (desktops, end) = rest.split_at(title.end - title.desktops);
+                [name, desktops, end].map(str::to_owned)
             })
         };
         let mut state = state("Work");
@@ -1028,6 +993,24 @@ mod tests {
         state.query = "fi".to_owned();
         assert_eq!(title(&state, 2), ["Work – 1", " – D1 D4", "  Search: fi"]);
         assert_eq!(title(&state, 1), ["Study – 3", " – D1 D4", ""]);
+    }
+
+    #[test]
+    fn apps_without_a_place_lead_to_the_page_that_sorts_them() {
+        let mut rows = rows();
+        rows[1].kind = RowKind::Unsorted;
+        let title = |state: &OverlayUpdate| {
+            check(&rows, state, &Options::default(), |picture, _| {
+                let row = &picture.rows[1];
+                (picture.title_text(row).text, picture.leads_to_settings(row))
+            })
+        };
+        // Small, a click only selects the row.
+        assert_eq!(title(&state("Work")), ("Study".to_owned(), false));
+        let mut state = state("Study");
+        assert_eq!(title(&state), ("Study ›".to_owned(), true));
+        state.query = "fi".to_owned();
+        assert_eq!(title(&state), ("Study  Search: fi".to_owned(), false));
     }
 
     #[test]

@@ -4,23 +4,9 @@ final class SwitcherRowContainerView: NSView {
     static let titleToFlowSpacing: CGFloat = 5
 
     let iconFlow = SwitcherIconFlowView()
-    /// Most people have sorted all of their apps, so it is only made when it is needed.
-    private(set) lazy var unsortedGroup: SwitcherUnsortedGroupView = {
-        let group = SwitcherUnsortedGroupView()
-        addSubview(group)
-        return group
-    }()
-
     var titleHeight: CGFloat = 22
     var iconRowWidth: CGFloat = 224
     var iconFlowHeight: CGFloat = 108
-    var unsortedPlacement: SwitcherUnsortedPlacement? {
-        didSet {
-            if oldValue != nil || unsortedPlacement != nil {
-                unsortedGroup.isHidden = unsortedPlacement == nil
-            }
-        }
-    }
 
     override var isFlipped: Bool {
         true
@@ -37,37 +23,7 @@ final class SwitcherRowContainerView: NSView {
     }
 
     var totalHeight: CGFloat {
-        let ownHeight = titleHeight + Self.titleToFlowSpacing + iconFlowHeight
-        guard let unsortedPlacement, !unsortedPlacement.isBeside else {
-            return ownHeight
-        }
-        return ownHeight + unsortedPlacement.gap + groupHeight(unsortedPlacement)
-    }
-
-    private func groupHeight(_ placement: SwitcherUnsortedPlacement) -> CGFloat {
-        titleHeight + Self.titleToFlowSpacing + placement.iconsHeight
-    }
-
-    /// The apps of the collection. Together with a group beside them, they are in the middle.
-    private var iconsFrame: NSRect {
-        let width = unsortedPlacement?.ownWidth ?? iconRowWidth
-        let totalWidth = unsortedPlacement?.totalWidth ?? iconRowWidth
-        return NSRect(
-            x: floor((bounds.width - totalWidth) / 2),
-            y: titleHeight + Self.titleToFlowSpacing,
-            width: width,
-            height: iconFlowHeight
-        )
-    }
-
-    /// The title is in the middle of the panel, unless a group is beside its apps. Text fields need a bit more
-    /// space than their text.
-    var titleFrame: NSRect? {
-        guard unsortedPlacement?.isBeside == true else {
-            return nil
-        }
-        let icons = iconsFrame
-        return NSRect(x: icons.minX - 4, y: 0, width: icons.width + 8, height: titleHeight)
+        titleHeight + Self.titleToFlowSpacing + iconFlowHeight
     }
 
     override func layout() {
@@ -76,24 +32,16 @@ final class SwitcherRowContainerView: NSView {
     }
 
     func layoutContent() {
-        let icons = iconsFrame
+        let icons = NSRect(
+            x: floor((bounds.width - iconRowWidth) / 2),
+            y: titleHeight + Self.titleToFlowSpacing,
+            width: iconRowWidth,
+            height: iconFlowHeight
+        )
         if iconFlow.frame != icons {
             iconFlow.frame = icons
         }
         iconFlow.layoutTiles()
-
-        guard let unsortedPlacement else {
-            return
-        }
-        let group = NSRect(
-            x: unsortedPlacement.isBeside ?
-                icons.maxX + unsortedPlacement.gap :
-                (bounds.width - unsortedPlacement.groupWidth) / 2,
-            y: unsortedPlacement.isBeside ? 0 : icons.maxY + unsortedPlacement.gap,
-            width: unsortedPlacement.groupWidth,
-            height: groupHeight(unsortedPlacement)
-        )
-        unsortedGroup.place(in: group)
     }
 }
 
@@ -134,7 +82,7 @@ final class SwitcherRowsCanvasView: NSView {
 
             if index < activeTitles.count {
                 let titleField = activeTitles[index]
-                let titleFrame = rowView.titleFrame?.offsetBy(dx: rowFrame.minX, dy: y) ?? NSRect(
+                let titleFrame = NSRect(
                     x: floor((bounds.width - maxTitleWidth) / 2),
                     y: y,
                     width: maxTitleWidth,

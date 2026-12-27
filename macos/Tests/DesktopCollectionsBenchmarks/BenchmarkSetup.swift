@@ -157,11 +157,6 @@ final class BenchmarkSetup {
             everywhereMode: .separateTopRow,
             quickAccessKey: AppCoordinator.switcherQuickAccessKey,
             searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
-            everywhereConfiguration: DesktopConfiguration(
-                id: AppCoordinator.switcherEverywhereRowID,
-                name: "Quick Access",
-                assignments: [:]
-            ),
             itemForStoredApp: { entry, runningItem in runningItem?.item ?? itemsByID[entry.id]! },
             sortItems: { lhs, rhs in usage[lhs.id] ?? 0 > usage[rhs.id] ?? 0 }
         ).buildModel()

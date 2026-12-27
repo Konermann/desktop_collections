@@ -100,23 +100,27 @@ final class SwitcherPreviewRenderer {
         let isQuickAccessShown = switcher.optionsController.currentEverywhereAppsDisplayMode != .hidden
         switch focus {
         case .quickAccess where isQuickAccessShown:
-            guard let row = switcher.rows.firstIndex(where: \.isEverywhereRow) else {
-                return
-            }
-            switcher.returnCollectionIndexBeforeEverywhere = switcher.selectedCollectionIndex
-            switcher.selectedCollectionIndex = row
-            switcher.inputSelectionController.refreshSelectedSwitcherItems()
+            let previous = switcher.selectedCollectionIndex
+            select(.quickAccess)
+            switcher.returnCollectionIndexBeforeEverywhere = previous
         case .quickAccess:
             search(for: switcher.everywhereItems)
         case .searchOnly:
             search(for: switcher.searchOnlyItems)
         case .unsorted:
-            if let first = switcher.items.firstIndex(where: { $0.collectionRole == .unsorted }) {
-                switcher.selectedIndex = first
-            }
+            select(.unsorted)
         default:
             break
         }
+    }
+
+    private func select(_ kind: SwitcherCollectionRow.Kind) {
+        let switcher = app.switcherCoordinator
+        guard let row = switcher.rows.firstIndex(where: { $0.kind == kind }) else {
+            return
+        }
+        switcher.selectedCollectionIndex = row
+        switcher.inputSelectionController.refreshSelectedSwitcherItems()
     }
 
     private func prepareRows() {
@@ -161,7 +165,7 @@ final class SwitcherPreviewRenderer {
         let own = switcher.items + switcher.everywhereItems
         let ownKeys = Set(own.map(\.dedupeKey)), ownLetters = Set(own.map { Self.letters(2, of: $0) })
         let others = switcher.rows
-            .filter { !$0.isEverywhereRow && $0.configuration.id != current.configuration.id }
+            .filter { $0.isCollection && $0.configuration.id != current.configuration.id }
             .flatMap(\.items)
             .filter { !ownKeys.contains($0.dedupeKey) }
         if let shared = others.lazy.map({ Self.letters(2, of: $0) }).first(where: { $0.count == 2 && ownLetters.contains($0) }) {

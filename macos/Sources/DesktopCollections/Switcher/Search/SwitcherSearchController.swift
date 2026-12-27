@@ -49,19 +49,21 @@ final class SwitcherSearchController {
     }
 
     func results(for row: SwitcherCollectionRow) -> [SwitcherItem] {
-        let searchOnlyItems = app.switcherCoordinator.searchOnlyItems.map { targeted($0, from: row) }
-        let unsortedItems = app.switcherCoordinator.unsortedItems.map { targeted($0, from: row) }
+        let here = app.switcherCoordinator.collectionID(of: row)
+        let searchOnlyItems = app.switcherCoordinator.searchOnlyItems.map { targeted($0, from: here) }
+        let unsortedItems = app.switcherCoordinator.rows.unsortedItems.map { targeted($0, from: here) }
         let everywhereItems = app.switcherCoordinator.everywhereItems.map { item in
             var mirroredItem = item
             mirroredItem.collectionRole = .everywhereMirror
             return mirroredItem
         }
-        let additionalItems = app.switcherCoordinator.optionsController.shouldSearchAllCollections ?
-            SwitcherSearchEngine.additionalItems(
-                from: app.switcherCoordinator.rows,
-                excluding: row.configuration.id
-            ) :
-            []
+        // Quick Access and the apps without a place are no collections, so the one on the screen is searched as well.
+        let current = app.switcherCoordinator.rows.filter { $0.configuration.id == here }
+        let others = app.switcherCoordinator.rows.filter { $0.configuration.id != here }
+        let additionalItems = SwitcherSearchEngine.additionalItems(
+            from: app.switcherCoordinator.optionsController.shouldSearchAllCollections ? current + others : current,
+            excluding: row.configuration.id
+        )
         return SwitcherSearchEngine.results(
             query: query,
             collectionItems: row.items,
@@ -73,17 +75,15 @@ final class SwitcherSearchController {
     }
 
     /// An app that belongs to no collection leads to the one with its window, unless there is one here.
-    private func targeted(_ item: SwitcherItem, from row: SwitcherCollectionRow) -> SwitcherItem {
+    private func targeted(_ item: SwitcherItem, from here: UUID) -> SwitcherItem {
         var targetedItem = item
         let opensWindowHere = item.collectionRole == .unsorted &&
             app.collectionWindowController.usesWindowPerCollectionBehavior(item)
         targetedItem.searchTargetConfigurationID = opensWindowHere ? nil :
             SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
                 for: item.openWindowConfigurationIDs,
-                currentConfigurationID: row.configuration.id,
-                orderedConfigurationIDs: app.switcherCoordinator.rows.compactMap { candidateRow in
-                    candidateRow.isEverywhereRow ? nil : candidateRow.configuration.id
-                }
+                currentConfigurationID: here,
+                orderedConfigurationIDs: app.switcherCoordinator.rows.filter(\.isCollection).map(\.configuration.id)
             )
         return targetedItem
     }
@@ -92,7 +92,7 @@ final class SwitcherSearchController {
         let rows = app.switcherCoordinator.rows
         let currentIndex = app.switcherCoordinator.selectedCollectionIndex
         let item = item.collectionRole == .unsorted && rows.indices.contains(currentIndex) ?
-            targeted(item, from: rows[currentIndex]) :
+            targeted(item, from: app.switcherCoordinator.collectionID(of: rows[currentIndex])) :
             item
         let targetIndex = SwitcherSearchEngine.activationCollectionIndex(
             for: item,

@@ -60,6 +60,7 @@ final class SwitcherRenderer {
         attributedTitle: NSAttributedString,
         fontSize: CGFloat,
         isCurrent: Bool,
+        toolTip: String?,
         onClick: (() -> Void)?
     ) {
         guard let titleOverlayView else {
@@ -89,10 +90,15 @@ final class SwitcherRenderer {
             title.alphaValue = isCurrent ? 1 : 0.36
         }
         title.onClick = onClick
+        // Beside the title of the current row, a click closes the switcher.
+        title.clickWidth = isCurrent && onClick != nil ? ceil(attributedTitle.size().width) + 16 : nil
+        if title.toolTip != toolTip {
+            title.toolTip = toolTip
+        }
     }
 
     /// Attributed strings ignore the alignment of their text field, so it has to be part of the text.
-    static func centered(_ title: NSAttributedString) -> NSAttributedString {
+    private static func centered(_ title: NSAttributedString) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingTail

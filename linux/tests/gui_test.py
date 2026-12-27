@@ -216,14 +216,15 @@ def main():
     desktop.add_application("org.kde.marble", "Marble", "marble")
     check.wayland.add_window("org.kde.marble", "World map", 500, 400)
     desktop.place({"World map": ("Study", 300, 200)})
-    # It is the last app beside every collection, and leads to its window.
-    check.switch("Left")
+    # Such apps have a row before the first collection. This one leads to its window.
+    check.switch("Up")
     check.expect_window("World map", "Study")
     check.press("Meta+Ctrl+1")
     check.expect_desktop("Work")
-    # The title of its box opens the settings with its bubble.
+    # The title of the row opens the settings with its bubble.
     check.open()
-    check.click(1136, 380)
+    check.press("Up")
+    check.click(640, 321)
     check.wayland.handle_events(1.5)
     check.press("Tab", "Down", "Menu", "w", "Return")
     wait_for(lambda: check.places("org.kde.marble") == ["Work"], "Marble in Work")

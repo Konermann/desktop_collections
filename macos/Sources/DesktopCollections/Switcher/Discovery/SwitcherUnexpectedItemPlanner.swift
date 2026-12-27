@@ -33,7 +33,7 @@ enum SwitcherUnexpectedItemPlanner {
         return rows.map { originalRow in
             var row = originalRow
             row.items.removeAll { $0.collectionRole == .unexpectedlyPresent }
-            guard !row.isEverywhereRow,
+            guard row.isCollection,
                   let targetSpaceIDs = targetSpaceIDsByConfigurationID[row.configuration.id],
                   !targetSpaceIDs.isEmpty else {
                 return row
@@ -80,7 +80,7 @@ enum SwitcherUnexpectedItemPlanner {
 
     private static func homeCollectionsByItemKey(in rows: [SwitcherCollectionRow]) -> [String: [String]] {
         var result: [String: [String]] = [:]
-        for row in rows where !row.isEverywhereRow {
+        for row in rows where row.isCollection {
             for item in row.items where item.collectionRole == .assigned {
                 result[item.dedupeKey, default: []].append(row.configuration.name)
             }

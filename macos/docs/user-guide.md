@@ -79,7 +79,7 @@ You can change or remove all of them except the numbers on the **Shortcuts** pag
 | Return, click | Open the selected app |
 | Escape, click outside | Close the switcher |
 
-An app that is open but in no collection appears in a box of its own, **Not sorted yet**, next to the apps of the current collection. Click the title of the box to sort these apps.
+Open apps that are in no collection wait in a row of their own above the first one, **Not sorted yet**. Go up to it and click its title to sort them.
 
 The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the second display.
 

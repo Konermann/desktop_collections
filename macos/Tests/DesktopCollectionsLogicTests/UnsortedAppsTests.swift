@@ -4,17 +4,20 @@ private let app = testApp
 private let switcher = testApp.switcherCoordinator
 private let work = DesktopConfiguration(id: UUID(), name: "Work", assignments: ["left": 1])
 private let study = DesktopConfiguration(id: UUID(), name: "Study", assignments: ["left": 2])
+private let personal = DesktopConfiguration(id: UUID(), name: "Personal", assignments: ["left": 3])
 
 private let editor = "/Applications/Editor.app"
 private let reader = "/Applications/Reader.app"
 private let notes = "/Applications/Notes.app"
 private let terminal = "/Applications/Terminal.app"
+private let terminalID: pid_t = 920_004
 
-/// Work with an editor, Study with a reader, notes in Quick Access, and a terminal that nobody has sorted. The
-/// terminal has a window in Study.
-private func withSwitcher(_ test: () throws -> Void) throws {
+/// Work with an editor, Study with a reader, Personal without an app, notes in Quick Access, and a terminal that
+/// nobody has sorted. The terminal has a window in Study.
+private func withSwitcher(terminalSpaces: Set<SpaceID> = [102], _ test: () throws -> Void) throws {
     app.displays = [display("left")]
-    app.settings = AppSettings(selectedConfigurationID: work.id, configurations: [work, study])
+    app.desktopSpaceIDByDisplayID = ["left": [1: 101, 2: 102, 3: 103]]
+    app.settings = AppSettings(selectedConfigurationID: work.id, configurations: [work, study, personal])
     app.settings.switcherEverywhereAppsDisplayMode = .separateTopRow
     app.settings.switcherCollectionApps = [
         work.id.uuidString: [known(editor, "Editor")],
@@ -22,7 +25,7 @@ private func withSwitcher(_ test: () throws -> Void) throws {
         AppCoordinator.switcherQuickAccessKey: [known(notes, "Notes")]
     ]
     runningTestApps = [editor, reader, notes, terminal].enumerated().map { index, path in
-        TestApplication(path: path, processIdentifier: 920_001 + pid_t(index))
+        TestApplication(path: path, processIdentifier: terminalID - 3 + pid_t(index))
     }
     switcher.discoveryController.runningApplications.refresh()
     let content = switcher.content
@@ -30,26 +33,33 @@ private func withSwitcher(_ test: () throws -> Void) throws {
         switcher.content = content
         switcher.renderingController.visibleFrameOverride = nil
         app.settings.switcherCollectionApps = nil
+        app.desktopSpaceIDByDisplayID = [:]
         runningTestApps = []
         switcher.discoveryController.runningApplications.refresh()
     }
     switcher.searchQuery = ""
     switcher.prepareRows()
-    let key = try require(switcher.unsortedItems.first, "the terminal runs without a place").dedupeKey
+    let key = try require(switcher.rows.unsortedItems.first, "the terminal runs without a place").dedupeKey
     switcher.unexpectedAppsController.apply(SwitcherPlacementSnapshot(
         id: UUID(),
         capturedAt: .distantFuture,
-        knownWindowsByProcessID: [:],
-        spaceIDsByItemKey: [key: [102]],
+        knownWindowsByProcessID: [
+            terminalID: SwitcherKnownWindows(
+                ids: [1], spaceIDs: terminalSpaces, spaceIDsByWindowID: [1: terminalSpaces], isComplete: true
+            )
+        ],
+        spaceIDsByItemKey: [key: terminalSpaces],
         openWindowSpaceIDsByItemKey: [:],
         openWindowItemKeys: [],
-        targetSpaceIDsByConfigurationID: [work.id: [101], study.id: [102]]
+        targetSpaceIDsByConfigurationID: [work.id: [101], study.id: [102], personal.id: [103]]
     ), refreshSelection: true)
     try test()
 }
 
-private func select(_ row: Int, search: String = "") {
-    switcher.selectedCollectionIndex = row
+private func select(_ row: String, search: String = "") throws {
+    switcher.selectedCollectionIndex = try require(
+        switcher.rows.firstIndex { $0.configuration.name == row }, "expected the row \(row)"
+    )
     switcher.selectedIndex = 0
     switcher.searchQuery = search
     switcher.inputSelectionController.refreshSelectedSwitcherItems()
@@ -59,88 +69,132 @@ private var names: [String] {
     switcher.items.map(\.name)
 }
 
-func testAppsWithoutAPlaceAreBesideEveryCollection() throws {
-    try withSwitcher {
-        let rows = switcher.rows.map(\.configuration.name)
-        try expect(rows == ["Quick Access", "Work", "Study"], "expected three rows, got \(rows)")
-        select(1)
-        try expect(names == ["Editor", "Terminal"], "the keys go on from the apps of Work, got \(names)")
-        select(2)
-        try expect(names == ["Reader", "Terminal"], "its window makes it no guest of Study, got \(names)")
-        select(0)
-        try expect(names == ["Notes"], "Quick Access has no space for it, got \(names)")
+private var shownRows: [String] {
+    switcher.renderingController.displayedSwitcherRows().map(\.row.configuration.name)
+}
 
-        app.settings.switcherSearchAllCollections = false
-        select(1, search: "term")
-        try expect(names == ["Terminal"], "every search finds it")
-        try expect(switcher.items[0].searchTargetConfigurationID == study.id, "the result says where its window is")
-        select(2, search: "term")
-        try expect(switcher.items[0].searchTargetConfigurationID == nil, "its window is here")
+func testAppsWithoutAPlaceAreOnlyNextToTheFirstAndTheLastCollection() throws {
+    try withSwitcher {
+        let selected = switcher.rows[switcher.selectedCollectionIndex].configuration.name
+        try expect(selected == "Work", "the switcher opens with the collection on the screen, got \(selected)")
+        try expect(shownRows == ["Quick Access", "Not sorted yet", "Work", "Study"], "got \(shownRows)")
+        try select("Study")
+        try expect(shownRows == ["Quick Access", "Work", "Study", "Personal"], "nothing in between, got \(shownRows)")
+        try select("Personal")
+        try expect(shownRows == ["Quick Access", "Study", "Personal", "Not sorted yet"], "got \(shownRows)")
+        try select("Not sorted yet")
+        try expect(shownRows == ["Quick Access", "Personal", "Not sorted yet", "Work"], "got \(shownRows)")
+
+        app.settings.selectedConfigurationID = UUID()
+        let first = switcher.renderingController.selectedConfigurationSwitcherRowIndex()
+        try expect(switcher.rows[first].configuration.name == "Work", "only a collection can be on the screen")
+    }
+}
+
+func testAnAppWithoutAPlaceIsAGuestWhereItsWindowIs() throws {
+    try withSwitcher {
+        for (row, expected) in [
+            ("Quick Access", ["Notes"]), ("Not sorted yet", ["Terminal"]), ("Work", ["Editor"]),
+            ("Study", ["Reader", "Terminal"]), ("Personal", [])
+        ] {
+            try select(row)
+            try expect(names == expected, "\(row): got \(names)")
+        }
+        let study = try require(switcher.rows.first { $0.configuration.name == "Study" }, "expected Study")
+        try expect(study.items[1].collectionRole == .unexpectedlyPresent, "it is there because of its window")
+    }
+    try withSwitcher(terminalSpaces: [101, 102, 103]) {
+        try expect(
+            !switcher.rows.contains { $0.isCollection && $0.items.contains { $0.name == "Terminal" } },
+            "a window on all desktops must not bring the app into every collection"
+        )
+    }
+}
+
+func testASearchFindsAppsWithoutAPlace() throws {
+    try withSwitcher {
+        for searchesAll in [true, false] {
+            app.settings.switcherSearchAllCollections = searchesAll
+            try select("Work", search: "term")
+            try expect(names == ["Terminal"], "every search finds it")
+            try expect(switcher.items[0].searchTargetConfigurationID == study.id, "the result says where its window is")
+            try select("Study", search: "term")
+            try expect(names == ["Terminal"] && switcher.items[0].searchTargetConfigurationID == nil, "its window is here")
+
+            for row in ["Not sorted yet", "Quick Access"] {
+                try select(row, search: "e")
+                let expected = searchesAll ? ["Editor", "Terminal", "Notes", "Reader"] : ["Editor", "Terminal", "Notes"]
+                try expect(Set(names) == Set(expected), "\(row) has no apps of its own to search, got \(names)")
+                let result = try require(switcher.items.first { $0.name == "Editor" }, "expected the editor")
+                let status = switcher.placementController.status(
+                    for: result,
+                    in: switcher.rows[switcher.selectedCollectionIndex],
+                    opensWindowPerCollection: false
+                )
+                try expect(!status.note.hasPrefix("Switch to"), "Work is on the screen already, got \(status.note)")
+            }
+        }
     }
 }
 
 func testAnAppWithoutAPlaceLeadsToItsWindow() throws {
     try withSwitcher {
         let search = switcher.searchController
-        select(1)
-        let index = search.rebaseRemoteResultForActivation(switcher.items[1])
-        try expect(switcher.selectedCollectionIndex == 2, "its window is in Study")
+        func chosenRow() -> String {
+            switcher.rows[switcher.selectedCollectionIndex].configuration.name
+        }
+        try select("Not sorted yet")
+        let index = search.rebaseRemoteResultForActivation(switcher.items[0])
+        try expect(chosenRow() == "Study", "its window is in Study")
         try expect(index == 1 && names == ["Reader", "Terminal"], "the same app is chosen there")
         try expect(search.rebaseRemoteResultForActivation(switcher.items[1]) == nil, "and now it can come to the front")
 
-        select(1)
-        try expect(search.rebaseRemoteResultForActivation(switcher.items[0]) == nil, "the others stay in their collection")
+        app.settings.selectedConfigurationID = study.id
+        try select("Not sorted yet")
+        try expect(search.rebaseRemoteResultForActivation(switcher.items[0]) == nil, "Study is on the screen already")
+
+        app.settings.selectedConfigurationID = work.id
         app.settings.switcherWindowPerCollectionApps = [known(terminal, "Terminal")]
         try expect(
-            search.rebaseRemoteResultForActivation(switcher.items[1]) == nil,
+            search.rebaseRemoteResultForActivation(switcher.items[0]) == nil && chosenRow() == "Not sorted yet",
             "an app with a window in each collection opens one here"
+        )
+        try expect(
+            !switcher.activationController.applySwitcherCollectionIfNeeded(at: switcher.selectedCollectionIndex, force: true),
+            "it is no collection, so there are no desktops to go to"
         )
     }
 }
 
-func testTheBoxForAppsWithoutAPlace() throws {
+func testTheTitleOfAppsWithoutAPlaceLeadsToTheSettings() throws {
     _ = NSApplication.shared
     try withSwitcher {
         let views = SwitcherRenderer()
         let overlay = views.buildOverlay(around: NSView())
-        func all<View: NSView>(_ type: View.Type, in view: NSView) -> [View] {
-            view.subviews.flatMap { subview in
-                subview.isHidden ? [] : [subview as? View].compactMap { $0 } + all(type, in: subview)
-            }
-        }
-        func draw(width: CGFloat, row: Int) throws -> (own: NSRect, box: NSRect)? {
-            select(row)
-            switcher.renderingController.visibleFrameOverride = NSRect(x: 0, y: 0, width: width, height: 900)
-            overlay.frame = NSRect(x: 0, y: 0, width: width, height: 900)
+        func title(_ prefix: String) throws -> SwitcherLabelField {
+            switcher.renderingController.visibleFrameOverride = NSRect(x: 0, y: 0, width: 1440, height: 900)
+            overlay.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
             switcher.renderingController.renderSwitcherItems(into: views)
-            let canvas = try require(views.rowsCanvas, "expected the rows")
-            guard let box = all(SwitcherUnsortedGroupView.self, in: canvas).first else {
-                return nil
-            }
-            let tiles = try require(views.renderedIconViewsByRowIndex[row], "expected the apps of the row")
-            try expect(tiles.count == 2, "both apps can be chosen")
-            let frames = tiles.map { $0.convert($0.bounds, to: canvas) }
-            let group = box.convert(box.bounds, to: canvas)
-            try expect(group.contains(frames[1]) && !group.intersects(frames[0]), "only the terminal is in the box")
-            try expect(canvas.bounds.contains(group), "the box is inside the panel")
-            return (frames[0], group)
+            let titles = views.titleOverlayView?.subviews.compactMap { $0 as? SwitcherLabelField } ?? []
+            return try require(titles.first { !$0.isHidden && $0.stringValue.hasPrefix(prefix) }, "expected \(prefix)")
+        }
+        func takesClick(_ title: SwitcherLabelField, at x: CGFloat) -> Bool {
+            overlay.hitTest(title.convert(NSPoint(x: x, y: title.bounds.midY), to: overlay)) === title
         }
 
-        let wide = try require(draw(width: 1440, row: 1), "something is not sorted")
-        try expect(wide.box.minX > wide.own.maxX && wide.box.maxY > wide.own.minY, "there is room beside the editor")
-        let narrow = try require(draw(width: 390, row: 1), "something is not sorted")
-        try expect(narrow.box.minY > narrow.own.maxY, "without room, the box is below")
+        try select("Work")
+        let small = try title("Not sorted yet")
+        try expect(small.stringValue == "Not sorted yet" && takesClick(small, at: small.bounds.midX), "a click selects the row")
+        try expect(takesClick(small, at: 10), "anywhere on its line")
+        let current = try title("Work")
+        try expect(!takesClick(current, at: current.bounds.midX), "the title of a collection does nothing")
 
-        _ = try draw(width: 1440, row: 1)
-        let title = try require(
-            all(SwitcherLabelField.self, in: overlay).first { $0.stringValue.hasPrefix(SwitcherUnsortedGroupView.title) },
-            "the box has a title"
-        )
-        let middle = title.convert(NSPoint(x: title.bounds.midX, y: title.bounds.midY), to: overlay)
-        try expect(overlay.hitTest(middle) === title, "a click on the title opens the settings")
-
-        try expect(draw(width: 1440, row: 0) == nil, "Quick Access has no box")
-        switcher.unsortedItems = []
-        try expect(draw(width: 1440, row: 1) == nil, "nothing is left to sort")
+        try select("Not sorted yet")
+        let large = try title("Not sorted yet")
+        try expect(large.stringValue == "Not sorted yet ›" && large.toolTip != nil, "the title says that it leads somewhere")
+        try expect(takesClick(large, at: large.bounds.midX), "a click on it opens the settings")
+        try expect(!takesClick(large, at: 10), "a click beside it closes the switcher")
+        try select("Not sorted yet", search: "term")
+        try expect(try title("Not sorted yet").onClick == nil, "nobody wants to leave while typing")
     }
 }

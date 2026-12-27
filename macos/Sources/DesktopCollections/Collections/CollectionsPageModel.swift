@@ -87,7 +87,8 @@ final class CollectionsPageModel: ObservableObject {
 
         let unsorted = unsortedApps(besides: placed)
         if !unsorted.isEmpty {
-            bubbles.append(.init(id: .unsorted, name: "Not sorted yet", note: "running now", color: .unsorted))
+            let name = SwitcherCollectionRow.unsortedName
+            bubbles.append(.init(id: .unsorted, name: name, note: "running now", color: .unsorted))
             apps += unsorted.map { BubbleContent.App(app: $0, bubbles: [.unsorted]) }
         }
         apps.sort { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }

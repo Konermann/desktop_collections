@@ -15,7 +15,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 - The app looks like the one for the Mac, with the same switcher and the same settings.
 - The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Ctrl to keep it in both. Bubbles overlap where they share apps. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
-- Open apps that are in no collection no longer land in the first one. The switcher shows them in a box of their own, *Not sorted yet*, until you sort them. Click its title to do that.
+- Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
 - The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps.
 - A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.

@@ -163,7 +163,7 @@ final class SwitcherPlacementSnapshotController {
         let context = app.switcherCoordinator.placementController.switcherPlacementContext()
         let targetSpaceIDsByConfigurationID = Dictionary(uniqueKeysWithValues:
             model.rows
-                .filter { !$0.isEverywhereRow }
+                .filter(\.isCollection)
                 .map { row in
                     (
                         row.configuration.id,

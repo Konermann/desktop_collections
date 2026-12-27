@@ -67,7 +67,7 @@ enum SwitcherSearchEngine {
         excluding configurationID: UUID
     ) -> [SwitcherItem] {
         var result: [SwitcherItem] = []
-        for row in rows where !row.isEverywhereRow && row.configuration.id != configurationID {
+        for row in rows where row.isCollection && row.configuration.id != configurationID {
             result.reserveCapacity(result.count + row.items.count)
             for item in row.items {
                 var targetedItem = item
@@ -85,7 +85,7 @@ enum SwitcherSearchEngine {
     ) -> Int {
         guard let targetID = item.searchTargetConfigurationID,
               let index = rows.firstIndex(where: { row in
-                  !row.isEverywhereRow && row.configuration.id == targetID
+                  row.isCollection && row.configuration.id == targetID
               }) else {
             return fallback
         }

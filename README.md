@@ -70,7 +70,7 @@ A letter or two narrows it down. Red results say which collection they take you 
 
 ### Sort your apps by dragging them
 
-Every collection is a bubble. Drag an app into another one to move it, or hold <kbd>Command</kbd> (<kbd>Ctrl</kbd> on Linux) to keep it in both. Where bubbles overlap, they share an app. The small switcher at the top shows right away what you get. Open apps that you have not sorted yet wait in a box of their own.
+Every collection is a bubble. Drag an app into another one to move it, or hold <kbd>Command</kbd> (<kbd>Ctrl</kbd> on Linux) to keep it in both. Where bubbles overlap, they share an app. The small switcher at the top shows right away what you get. Open apps that you have not sorted yet wait in a row of their own above the first collection.
 
 <img src="docs/images/settings-collections.jpg" alt="The settings: a small switcher, and below it bubbles for Work, Study, Personal, Quick Access and Only in search. Zoom is where Work and Study overlap.">
 

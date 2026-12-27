@@ -21,7 +21,8 @@ enum SwitcherTileStatus {
             return status
         }
 
-        let isInQuickAccess = row.isEverywhereRow || item.collectionRole == .everywhereMirror
+        let isInQuickAccess = item.collectionRole == .everywhereMirror ||
+            row.isEverywhereRow && item.collectionRole == .assigned
         if status.mark == .red, opensWindowPerCollection {
             status.detail += " Choosing it opens a window here."
         }
@@ -45,7 +46,7 @@ enum SwitcherTileStatus {
         switch item.collectionRole {
         case .unexpectedlyPresent:
             let home = SwitcherPlacementStatusFormatter.summary(ofCollections: item.homeCollections)
-            status.note = home.map { "From \($0)" } ?? status.note
+            status.note = home.map { "From \($0)" } ?? SwitcherCollectionRow.unsortedName
             status.mark = .green
         case .searchOnly:
             let hasWindowHere = item.openWindowConfigurationIDs.contains(row.configuration.id)
@@ -54,6 +55,9 @@ enum SwitcherTileStatus {
         case .unsorted:
             // Wherever its window is, nobody has said that it belongs elsewhere.
             status.mark = .none
+            if opensWindowPerCollection, !status.detail.isEmpty {
+                status.note = "Running"
+            }
         case .assigned, .everywhereMirror, .everywhereWindow:
             break
         }

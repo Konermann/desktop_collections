@@ -205,12 +205,12 @@ final class SwitcherActivationController {
         }
 
         let selectedRow = app.switcherCoordinator.rows[selectedIndex]
-        guard selectedRow.isEverywhereRow else {
+        guard !selectedRow.isCollection else {
             return selectedIndex
         }
 
         return app.switcherCoordinator.rows.firstIndex { row in
-            !row.isEverywhereRow && row.configuration.id == app.settings.selectedConfigurationID
+            row.isCollection && row.configuration.id == app.settings.selectedConfigurationID
         }
     }
 
@@ -223,10 +223,8 @@ final class SwitcherActivationController {
         }
 
         let row = app.switcherCoordinator.rows[index]
-        guard !row.isEverywhereRow else {
-            return false
-        }
-        guard app.settings.configurations.indices.contains(row.configurationIndex) else {
+        guard row.isCollection,
+              app.settings.configurations.indices.contains(row.configurationIndex) else {
             return false
         }
 

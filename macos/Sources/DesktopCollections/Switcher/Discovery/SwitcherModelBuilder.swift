@@ -10,10 +10,9 @@ struct SwitcherCollectionModel {
     var rows: [SwitcherCollectionRow]
     var everywhereItems: [SwitcherItem]
     var searchOnlyItems: [SwitcherItem] = []
-    var unsortedItems: [SwitcherItem] = []
 
     var allItems: [SwitcherItem] {
-        rows.flatMap(\.items) + everywhereItems + searchOnlyItems + unsortedItems
+        rows.flatMap(\.items) + everywhereItems + searchOnlyItems
     }
 }
 
@@ -26,7 +25,6 @@ struct SwitcherModelBuilder {
     var everywhereMode: SwitcherEverywhereAppsDisplayMode
     var quickAccessKey: String
     var searchOnlyKey: String
-    var everywhereConfiguration: DesktopConfiguration
     var itemForStoredApp: (SwitcherKnownApp, SwitcherModelRunningItem?) -> SwitcherItem
     var sortItems: (SwitcherItem, SwitcherItem) -> Bool
     var identityQueryForStoredID: (String) -> SwitcherIdentityQuery = {
@@ -72,15 +70,11 @@ struct SwitcherModelBuilder {
         }
 
         var rows: [SwitcherCollectionRow] = []
-        if everywhereMode == .separateTopRow {
-            if !sharedItems.isEmpty {
-                rows.append(SwitcherCollectionRow(
-                    configurationIndex: -1,
-                    configuration: everywhereConfiguration,
-                    items: sharedItems,
-                    isEverywhereRow: true
-                ))
-            }
+        if everywhereMode == .separateTopRow, !sharedItems.isEmpty {
+            rows.append(.quickAccess(sharedItems))
+        }
+        if !unsortedItemsByKey.isEmpty {
+            rows.append(.unsorted(sortedItems(from: unsortedItemsByKey)))
         }
 
         for (configurationIndex, configuration) in configurations.enumerated() {
@@ -107,8 +101,7 @@ struct SwitcherModelBuilder {
         return SwitcherCollectionModel(
             rows: rows,
             everywhereItems: sharedItems,
-            searchOnlyItems: searchOnlyItems,
-            unsortedItems: sortedItems(from: unsortedItemsByKey)
+            searchOnlyItems: searchOnlyItems
         )
     }
 

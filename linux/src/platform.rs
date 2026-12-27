@@ -392,26 +392,29 @@ pub struct OverlayUpdate {
     pub options: Option<Options>,
 }
 
+/// The name of the apps that are open but have no place, in the switcher and in the settings.
+pub const UNSORTED: &str = "Not sorted yet";
+
+/// What a row of the switcher stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowKind {
+    #[default]
+    Collection,
+    Quick,
+    /// The apps that are open but have no place, before the first collection.
+    Unsorted,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Row {
     pub id: String,
+    pub kind: RowKind,
     pub label: String,
     /// The place among the collections, starting with 1.
     pub number: usize,
     /// The desktops of the collection, for example "D1 D4".
     pub desktops: String,
-    pub quick: bool,
     pub items: Vec<Tile>,
-    /// How many of them have no place. They come last, in a box of their own. Only the row that is
-    /// selected has some.
-    pub unsorted: usize,
-}
-
-impl Row {
-    /// How many apps belong into the row.
-    pub fn own(&self) -> usize {
-        self.items.len() - self.unsorted
-    }
 }
 
 /// The color of a tile. `shared/specs/switcher-and-search.md` explains them.
@@ -548,6 +551,8 @@ pub struct Preferences {
 pub struct Preview {
     /// In the order of the collections.
     pub collections: Vec<CollectionPreview>,
+    /// The rows that the switcher shows while the apps without a place are selected.
+    pub around_unsorted: Vec<String>,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -555,12 +560,11 @@ pub struct CollectionPreview {
     /// Its row without and with the apps of Quick Access.
     pub plain: Row,
     pub merged: Row,
-    /// The row of Quick Access while this collection is chosen.
+    /// The rows of Quick Access and of the apps without a place while this collection is on the screen.
     pub quick: Row,
-    /// The apps without a place beside this collection.
-    pub unsorted: Vec<Tile>,
-    /// The collections that the switcher shows, by their position. This one is among them.
-    pub around: Vec<usize>,
+    pub unsorted: Row,
+    /// The rows that the switcher shows below Quick Access while this one is selected.
+    pub around: Vec<String>,
     /// The same letters in all collections and only in this one.
     pub everywhere: Search,
     pub here: Search,

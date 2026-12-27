@@ -335,15 +335,14 @@ final class SwitcherInputSelectionController {
         }
         let row = app.switcherCoordinator.rows[collectionIndex]
         let restoredIndex = app.switcherCoordinator.selectedIndexByCollectionID[row.configuration.id] ?? fallback
-        let count = row.items.count + app.switcherCoordinator.unsortedItems(in: row).count
-        return min(restoredIndex, max(count - 1, 0))
+        return min(restoredIndex, max(row.items.count - 1, 0))
     }
 
     /// What the user can choose while this row is selected.
     func selectableItems(in row: SwitcherCollectionRow) -> [SwitcherItem] {
         app.switcherCoordinator.searchController.isActive ?
             app.switcherCoordinator.searchController.results(for: row) :
-            row.items + app.switcherCoordinator.unsortedItems(in: row)
+            row.items
     }
 
     func refreshSelectedSwitcherItems() {

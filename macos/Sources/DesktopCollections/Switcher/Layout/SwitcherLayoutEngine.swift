@@ -8,7 +8,6 @@ struct SwitcherLayoutMetrics {
     var iconColumns: Int
     var currentAppearance: SwitcherRowAppearance
     var neighborAppearance: SwitcherRowAppearance
-    var unsortedPlacement: SwitcherUnsortedPlacement?
 }
 
 struct SwitcherRowAppearance {
@@ -64,6 +63,8 @@ struct SwitcherLayoutEngine {
     /// a two-line placement note.
     static let currentTileHeight: CGFloat = 138
     static let neighborTileHeight: CGFloat = 88
+    /// Rounding must never push the last icon into the next line.
+    private static let margin: CGFloat = 2
 
     var visibleFrame: NSRect
     var displayedRows: [SwitcherLayoutRow]
@@ -95,17 +96,13 @@ struct SwitcherLayoutEngine {
         func currentGrid(_ scale: CGFloat) -> SwitcherTileGrid {
             Self.currentGrid(scale: scale, maximumIconScale: usage)
         }
-        let current = SwitcherCurrentRowLayout(
-            row: currentRow,
-            maxWidth: maxWidth,
-            smallestScale: fitsIconSizesToAvailableSpace ? CGFloat(fitRange.minimum) : 1,
-            grid: currentGrid,
-            titleWidth: currentTitleWidth
-        )
+        let count = max(currentRow?.items.count ?? 1, 1)
+        /// As many as in a line of icons with the usual size.
+        let columns = min(count, usual.grid.columns(in: maxWidth - Self.margin))
 
         let neighborsWidth = neighborRows.map { row -> CGFloat in
             let columns = min(max(row.items.count, 1), neighbor.grid.columns(in: maxWidth))
-            let icons = neighbor.grid.width(columns: columns) + SwitcherCurrentRowLayout.margin
+            let icons = neighbor.grid.width(columns: columns) + Self.margin
             return min(maxWidth, max(icons, titleWidth(for: row, appearance: neighbor)))
         }.max() ?? 0
         /// The space for the icons of all rows.
@@ -118,39 +115,38 @@ struct SwitcherLayoutEngine {
             let spacing = CGFloat(max(displayedRows.count - 1, 0)) * SwitcherRowsCanvasView.rowSpacing
             return neighbors.reduce(currentHeight, +) + spacing + 2 * SwitcherRowsCanvasView.edgeInset
         }
+        func currentHeight(in width: CGFloat, grid: SwitcherTileGrid, titleHeight: CGFloat) -> CGFloat {
+            titleHeight + SwitcherRowContainerView.titleToFlowSpacing + grid.height(items: count, in: width)
+        }
         func fits(_ scale: CGFloat) -> Bool {
             let grid = currentGrid(scale)
-            let own = current.width(scale: scale, grid: grid, titleWidth: currentTitleWidth(scale))
-            guard own.needed <= maxWidth else {
+            let icons = grid.width(columns: columns) + Self.margin
+            guard icons <= maxWidth else {
                 return false
             }
-            let width = width(own.wanted)
+            let width = width(max(icons, currentTitleWidth(scale)))
             let titleHeight = ceil(usualTitleSpan * scale + 4)
-            let height = current.height(in: width, scale: scale, grid: grid, titleHeight: titleHeight)
-            return panelHeight(height, in: width) + SwitcherCurrentRowLayout.margin <= maxPanelHeight
+            let height = currentHeight(in: width, grid: grid, titleHeight: titleHeight)
+            return panelHeight(height, in: width) + Self.margin <= maxPanelHeight
         }
 
         let isFitting = fitsIconSizesToAvailableSpace && currentRow != nil
         let scale = isFitting ? Self.largest(from: fitRange.minimum, to: fitRange.maximum, where: fits) : 1
         let appearance = Self.rowAppearance(isCurrent: true, scale: scale, maximumIconScale: usage)
-        let title = currentRow.map { min(maxWidth, titleWidth(for: $0, appearance: appearance)) } ?? 0
-        let ownWidth = current.width(scale: scale, grid: appearance.grid, titleWidth: title).wanted
-        let rowWidth = width(currentRow == nil ? 0 : ownWidth)
-        let height = currentRow == nil ? 0 : current.height(
-            in: rowWidth,
-            scale: scale,
-            grid: appearance.grid,
-            titleHeight: appearance.titleHeight
-        )
-        let placement = current.placement(in: rowWidth, scale: scale, grid: appearance.grid, titleWidth: title)
+        let grid = appearance.grid
+        let ownWidth = currentRow.map { row in
+            max(grid.width(columns: columns) + Self.margin, titleWidth(for: row, appearance: appearance))
+        }
+        let rowWidth = width(ownWidth ?? 0)
+        let height = currentRow == nil ? 0 :
+            currentHeight(in: rowWidth, grid: grid, titleHeight: appearance.titleHeight)
         return SwitcherLayoutMetrics(
             panelWidth: min(max(rowWidth + 56, 280), maxPanelWidth),
             panelHeight: min(max(panelHeight(height, in: rowWidth), 170), maxPanelHeight),
             iconRowWidth: rowWidth,
-            iconColumns: appearance.grid.columns(in: placement?.ownWidth ?? rowWidth),
+            iconColumns: grid.columns(in: rowWidth),
             currentAppearance: appearance,
-            neighborAppearance: neighbor,
-            unsortedPlacement: placement
+            neighborAppearance: neighbor
         )
     }
 
@@ -268,7 +264,7 @@ struct SwitcherLayoutEngine {
         orderedDisplayIDs: [String],
         desktopNames: [String: String] = [:]
     ) -> String {
-        if row.isEverywhereRow {
+        guard row.isCollection else {
             return row.configuration.name
         }
 

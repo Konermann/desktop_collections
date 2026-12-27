@@ -97,8 +97,9 @@ final class SwitcherOptionsController {
             return
         }
 
+        // The row of the apps without a place is gone as soon as the last one is sorted.
         switcher.selectedCollectionIndex = switcher.rows.firstIndex { $0.configuration.id == selectedID } ??
-            min(switcher.selectedCollectionIndex, switcher.rows.count - 1)
+            switcher.renderingController.selectedConfigurationSwitcherRowIndex()
         switcher.inputSelectionController.refreshSelectedSwitcherItems()
         if closesWithoutItems && switcher.items.isEmpty {
             switcher.activationController.hideWindowSwitcher()

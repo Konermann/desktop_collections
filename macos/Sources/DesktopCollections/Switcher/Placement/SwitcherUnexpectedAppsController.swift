@@ -17,7 +17,14 @@ final class SwitcherUnexpectedAppsController {
         let searchOnlyItems = app.switcherCoordinator.searchOnlyItems
         let runningEverywhereItems = everywhereItems.filter { $0.application != nil }
         let runningSearchOnlyItems = searchOnlyItems.filter { $0.application != nil }
-        let candidates = deduplicatedItems(baseItems + runningEverywhereItems + runningSearchOnlyItems)
+        // A window on all desktops would bring its app into every collection, although nobody has put it there.
+        let unsortedItems = app.switcherCoordinator.rows.unsortedItems.filter { item in
+            let windows = item.application.flatMap { snapshot.knownWindowsByProcessID[$0.facts.processID] }
+            return windows.map(app.switcherCoordinator.placementController.areOnAllDesktops) != true
+        }
+        let candidates = deduplicatedItems(
+            baseItems + runningEverywhereItems + runningSearchOnlyItems + unsortedItems
+        )
         let windowPerCollectionItemKeys = Set(everywhereItems.compactMap { item in
             app.collectionWindowController.usesWindowPerCollectionBehavior(item) ? item.dedupeKey : nil
         })
@@ -41,13 +48,15 @@ final class SwitcherUnexpectedAppsController {
             return prepared
         }
         app.switcherCoordinator.searchOnlyItems = preparedSearchOnlyItems
-        app.switcherCoordinator.unsortedItems = app.switcherCoordinator.unsortedItems.map { item in
-            var prepared = item
-            prepared.openWindowConfigurationIDs = SwitcherSearchOnlyWindowPlanner.configurationIDs(
-                containingAny: snapshot.spaceIDsByItemKey[item.dedupeKey] ?? [],
-                targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID
-            )
-            return prepared
+        for row in app.switcherCoordinator.rows.indices where app.switcherCoordinator.rows[row].kind == .unsorted {
+            for index in app.switcherCoordinator.rows[row].items.indices {
+                let key = app.switcherCoordinator.rows[row].items[index].dedupeKey
+                app.switcherCoordinator.rows[row].items[index].openWindowConfigurationIDs =
+                    SwitcherSearchOnlyWindowPlanner.configurationIDs(
+                        containingAny: snapshot.spaceIDsByItemKey[key] ?? [],
+                        targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID
+                    )
+            }
         }
         app.switcherCoordinator.rows = SwitcherSearchOnlyWindowPlanner.addingOpenItems(
             to: app.switcherCoordinator.rows,

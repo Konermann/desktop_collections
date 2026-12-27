@@ -165,7 +165,7 @@ final class SwitcherOverlayView: NSView {
                 continue
             }
 
-            if let label = subview as? SwitcherLabelField, label.onClick != nil {
+            if let label = subview as? SwitcherLabelField, label.takesClick(at: subviewPoint) {
                 return label
             }
 
@@ -197,6 +197,12 @@ final class SwitcherBackdropTintView: NSView {
 
 final class SwitcherLabelField: NSTextField {
     var onClick: (() -> Void)?
+    /// How much of the middle takes clicks. Nil is all of it.
+    var clickWidth: CGFloat?
+
+    func takesClick(at point: NSPoint) -> Bool {
+        onClick != nil && abs(point.x - bounds.midX) <= (clickWidth ?? bounds.width) / 2
+    }
 
     convenience init(labelWithString string: String) {
         self.init(frame: .zero)
@@ -209,7 +215,7 @@ final class SwitcherLabelField: NSTextField {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, onClick != nil, bounds.contains(point) else {
+        guard !isHidden, bounds.contains(point), takesClick(at: point) else {
             return nil
         }
         return self

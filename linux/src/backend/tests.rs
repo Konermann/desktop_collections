@@ -5,11 +5,11 @@ use super::kwin::ScreenInfo;
 use super::links::{Link, automatic_app, route_link, without_link_choices};
 use super::model::{
     ActivationKind, AppRule, Appearance, Application, Applications, Collection, DESKTOP_FILE_ID,
-    Desktop, Inventory, Places, Preferences, QUICK_ROW, Selection, SwitcherModel, WindowInfo,
-    Workspace, assigned_classes, build_model, desktop_targets, extra_desktops, free_desktop,
-    inventory, local_window, matching_collection, own_desktops, replace_missing_desktops,
-    resolve_activation, resolve_app, search_rank, sharing_collections, spread_collections,
-    visible_collection,
+    Desktop, Inventory, Places, Preferences, QUICK_ROW, Selection, SwitcherModel, UNSORTED_ROW,
+    WindowInfo, Workspace, assigned_classes, build_model, desktop_targets, extra_desktops,
+    free_desktop, inventory, local_window, matching_collection, own_desktops,
+    replace_missing_desktops, resolve_activation, resolve_app, search_rank, sharing_collections,
+    spread_collections, visible_collection,
 };
 use super::preferences::{
     Usage, default_shortcuts, normalize_shortcut_text, parse_preferences, preferences_json,
@@ -637,7 +637,7 @@ impl Notes {
     /// The first app that a search finds in a row, or its first app at all.
     fn note(&self, row: &str, query: &str) -> (String, Mark, String) {
         let (model, state) = self.model();
-        let base = if row == QUICK_ROW { "alpha" } else { row };
+        let base = if row.starts_with('@') { "alpha" } else { row };
         let displays = [("DP-1", "Example 27"), ("DP-2", "Built-in Display")];
         let displays = displays.map(|(id, name)| (id.to_string(), name.to_string()));
         let places = Places {
@@ -749,7 +749,7 @@ fn a_window_that_belongs_elsewhere_names_its_collection() {
 }
 
 #[test]
-fn apps_without_a_place_are_beside_every_collection() {
+fn apps_without_a_place_are_a_row_before_the_first_collection() {
     // Studio has the editor, and the notes are in Quick Access. Nobody has sorted the browser, which has
     // a window in Research.
     let mut notes = Notes::new();
@@ -758,63 +758,121 @@ fn apps_without_a_place_are_beside_every_collection() {
     notes.open(WEB_ID, "DP-1", &["two"]);
     let (model, _) = notes.model();
     let apps = |row: &str| -> Vec<String> {
-        let items = model.items(row, if row == QUICK_ROW { "alpha" } else { row }, "");
-        items.into_iter().map(|item| item.app).collect()
+        let base = if row.starts_with('@') { "alpha" } else { row };
+        let items = model.items(row, base, "").into_iter();
+        items.map(|item| item.app).collect()
     };
-    assert_eq!(apps("alpha"), [EDITOR_ID, WEB_ID]);
+    assert_eq!(apps(UNSORTED_ROW), [WEB_ID]);
+    assert_eq!(apps("alpha"), [EDITOR_ID]);
+    // Its window makes it a guest of Research.
     assert_eq!(apps("beta"), [WEB_ID]);
+    assert_eq!(apps("gamma"), [""; 0]);
     assert_eq!(apps(QUICK_ROW), [NOTES_ID]);
-    // Its window makes it no guest of Research, and the first collection does not take it in.
-    assert_eq!(model.own_items("alpha", "alpha").len(), 1);
-    assert!(model.own_items("beta", "beta").is_empty());
 
-    // Every search finds it, and knows where its window is.
+    // It is next to the first and to the last collection, and nowhere else.
+    let rows =
+        |row: &str| model.visible_rows(row, if row.starts_with('@') { "alpha" } else { row });
+    assert_eq!(rows("alpha"), [QUICK_ROW, UNSORTED_ROW, "alpha", "beta"]);
+    assert_eq!(rows("gamma"), [QUICK_ROW, "beta", "gamma", "delta"]);
+    assert_eq!(
+        rows("epsilon"),
+        [QUICK_ROW, "delta", "epsilon", UNSORTED_ROW]
+    );
+    assert_eq!(
+        rows(UNSORTED_ROW),
+        [QUICK_ROW, "epsilon", UNSORTED_ROW, "alpha"]
+    );
+
+    // Every search finds it, and knows where its window is. A search in a row that is no collection also
+    // finds the apps of the one on the screen.
     for everywhere in [true, false] {
-        for (row, base) in [("alpha", "alpha"), (QUICK_ROW, "alpha"), ("beta", "beta")] {
+        for row in ["alpha", "beta", UNSORTED_ROW, QUICK_ROW] {
+            let base = if row.starts_with('@') { "alpha" } else { row };
             let found = model.search(row, base, "web", everywhere);
             assert_eq!(found.len(), 1, "{row}");
             assert_eq!(found[0].collection, "beta");
+            let found = model.search(row, base, "cafe", everywhere);
+            assert_eq!(
+                found.len(),
+                usize::from(everywhere || base == "alpha"),
+                "{row}"
+            );
         }
     }
 
     // A collection that is gone is no place.
+    let has_row = |notes: &Notes| notes.model().0.has_row(UNSORTED_ROW, "alpha");
     notes.assign(WEB_ID, &["removed"]);
-    assert_eq!(notes.model().0.unsorted["alpha"].len(), 1);
+    assert!(has_row(&notes));
     // Nobody has to sort a hidden app, or one that is closed.
     notes.assign(WEB_ID, &[]).blocked = true;
-    assert!(notes.model().0.unsorted["alpha"].is_empty());
+    assert!(!has_row(&notes));
     notes.assign(WEB_ID, &[]).blocked = false;
-    assert_eq!(notes.model().0.unsorted["alpha"].len(), 1);
+    assert!(has_row(&notes));
     notes.windows.clear();
-    assert!(notes.model().0.unsorted["alpha"].is_empty());
+    assert!(!has_row(&notes));
+    assert_eq!(notes.model().0.visible_rows("alpha", "alpha")[1], "epsilon");
+}
+
+#[test]
+fn a_window_on_all_desktops_is_a_guest_nowhere() {
+    let mut notes = Notes::new();
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    notes.open(WEB_ID, "DP-1", &[]).sticky = true;
+    let guests = |notes: &Notes| {
+        let (model, _) = notes.model();
+        let rows = model.rows.iter();
+        rows.map(|row| row.items.len()).collect::<Vec<_>>()
+    };
+    assert_eq!(guests(&notes), [0; 5]);
+    assert_eq!(notes.label(UNSORTED_ROW), label("All desktops", Mark::None));
+    // If every window has a tile of its own, the other one has its place.
+    notes.prefs.group_windows = true;
+    assert_eq!(guests(&notes), [0, 1, 0, 0, 0]);
+    // Somebody has put the app into Studio, so it is no longer waiting for a place.
+    notes.prefs.group_windows = false;
+    notes.assign(WEB_ID, &["alpha"]);
+    assert_eq!(guests(&notes), [1; 5]);
 }
 
 #[test]
 fn an_app_without_a_place_is_never_in_the_wrong_one() {
     let mut notes = Notes::new();
     notes.open(NOTES_ID, "DP-1", &["two"]);
-    assert_eq!(notes.label("beta"), label("M1 D2", Mark::None));
-    let (text, mark, detail) = notes.note("alpha", "");
-    assert_eq!((text.as_str(), mark), ("In Research", Mark::None));
-    let moves = "On Desktop 2 · Example 27. Ctrl+M moves it to Studio.";
-    assert_eq!(detail, moves);
+    // Its own row says where the window is, also after a search. There is no place to move it to.
+    for query in ["", "notes"] {
+        let (text, mark, detail) = notes.note(UNSORTED_ROW, query);
+        assert_eq!((text.as_str(), mark), ("In Research", Mark::None));
+        assert_eq!(detail, "On Desktop 2 · Example 27.");
+    }
+    for query in ["", "notes"] {
+        let (text, mark, detail) = notes.note("beta", query);
+        assert_eq!((text.as_str(), mark), ("Not sorted yet", Mark::Green));
+        assert_eq!(detail, "On Desktop 2 · Example 27.");
+    }
     let (text, mark, _) = notes.note("alpha", "notes");
     assert_eq!((text.as_str(), mark), ("Switch to Research", Mark::Red));
-    let (text, mark, _) = notes.note("beta", "notes");
-    assert_eq!((text.as_str(), mark), ("M1 D2", Mark::None));
 
     // No collection uses this desktop.
     notes.windows.clear();
     notes.open(NOTES_ID, "DP-1", &["six"]);
-    for query in ["", "notes"] {
-        let (text, mark, _) = notes.note("alpha", query);
+    for (row, query) in [
+        (UNSORTED_ROW, ""),
+        (UNSORTED_ROW, "notes"),
+        ("alpha", "notes"),
+    ] {
+        let (text, mark, _) = notes.note(row, query);
         assert_eq!((text.as_str(), mark), ("On desktop 6", Mark::None));
     }
 
     // It opens a window wherever it is needed.
     notes.assign(NOTES_ID, &[]).per_collection = Some(true);
-    for query in ["", "notes"] {
-        let (text, mark, detail) = notes.note("alpha", query);
+    for (row, query) in [
+        (UNSORTED_ROW, ""),
+        (UNSORTED_ROW, "notes"),
+        ("alpha", "notes"),
+    ] {
+        let (text, mark, detail) = notes.note(row, query);
         assert_eq!((text.as_str(), mark), ("Running", Mark::None));
         assert!(detail.ends_with(" Choosing it opens a window here."));
     }
@@ -826,35 +884,108 @@ fn an_app_without_a_place_leads_to_its_window() {
     notes.open(NOTES_ID, "DP-1", &["three"]);
     notes.open(NOTES_ID, "DP-1", &["two"]);
     notes.open(NOTES_ID, "DP-1", &["six"]);
-    // Where its window is, where it can go, and what happens to which window.
-    let chosen = |notes: &Notes, row: &str| {
+    // Where its window is and what happens to it, if this collection is on the screen.
+    let chosen = |notes: &Notes, active: &str| {
         let (model, state) = notes.model();
-        let mut items = model.unsorted[row].clone();
+        let mut items = model.items(UNSORTED_ROW, active, "");
         items.sort_by(|first, second| first.window.cmp(&second.window));
         let results = items.into_iter().map(|item| {
             let found = resolve_activation(&item, &notes.prefs, &notes.work, &state, false);
             let kind = format!("{:?} {}", found.kind, found.window);
-            [item.collection, item.move_collection, kind].join("/")
+            [item.collection, kind].join("/")
         });
         results.collect::<Vec<_>>()
     };
     // The first collection with a window, unless there is one here.
-    assert_eq!(chosen(&notes, "alpha"), ["beta/alpha/Focus w1"]);
-    assert_eq!(chosen(&notes, "beta"), ["beta//Focus w1"]);
-    assert_eq!(chosen(&notes, "gamma"), ["gamma//Focus w0"]);
+    assert_eq!(chosen(&notes, "alpha"), ["beta/Focus w1"]);
+    assert_eq!(chosen(&notes, "beta"), ["beta/Focus w1"]);
+    assert_eq!(chosen(&notes, "gamma"), ["gamma/Focus w0"]);
     // Every window has a place of its own, except for the one that is in no collection.
     notes.prefs.group_windows = true;
-    let all = [
-        "gamma/alpha/Focus w0",
-        "beta/alpha/Focus w1",
-        "alpha//Focus w2",
-    ];
+    let all = ["gamma/Focus w0", "beta/Focus w1", "alpha/Focus w2"];
     assert_eq!(chosen(&notes, "alpha"), all);
     notes.prefs.group_windows = false;
     notes.windows.retain(|id, _| id == "w2");
-    assert_eq!(chosen(&notes, "beta"), ["beta//Focus w2"]);
+    assert_eq!(chosen(&notes, "beta"), ["beta/Focus w2"]);
     notes.assign(NOTES_ID, &[]).per_collection = Some(true);
-    assert_eq!(chosen(&notes, "beta"), ["beta//NewWindow "]);
+    assert_eq!(chosen(&notes, "beta"), ["beta/NewWindow "]);
+}
+
+#[test]
+fn the_keys_go_through_the_row_of_the_apps_without_a_place() {
+    let mut notes = Notes::new();
+    notes.assign(NOTES_ID, &[]).set_quick(true);
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    let (model, _) = notes.model();
+    let mut selection = Selection::default();
+    selection.open(&model, "alpha");
+    let mut go = |is_before: bool, active: &str| {
+        let next = selection.next_row(&model, is_before).unwrap();
+        selection.select_row(&model, &next, active);
+        (selection.row.clone(), selection.base.clone())
+    };
+    let row = |row: &str, base: &str| (row.to_string(), base.to_string());
+    // Up from the first collection, around to the last one, and back. It is seen from the screen.
+    assert_eq!(go(true, "alpha"), row(UNSORTED_ROW, "alpha"));
+    assert_eq!(go(true, "alpha"), row("epsilon", "epsilon"));
+    assert_eq!(go(false, "alpha"), row(UNSORTED_ROW, "alpha"));
+    assert_eq!(go(false, "alpha"), row("alpha", "alpha"));
+    assert_eq!(go(false, "alpha"), row("beta", "beta"));
+
+    // From Quick Access, everything goes on from the row before it.
+    selection.select_row(&model, UNSORTED_ROW, "gamma");
+    selection.select_row(&model, QUICK_ROW, "gamma");
+    assert_eq!(selection.visible_rows(&model), [QUICK_ROW, UNSORTED_ROW]);
+    assert_eq!(
+        (&*selection.last_row, &*selection.base),
+        (UNSORTED_ROW, "gamma")
+    );
+    assert_eq!(selection.next_row(&model, false).unwrap(), "alpha");
+    assert_eq!(selection.next_row(&model, true).unwrap(), "epsilon");
+}
+
+#[test]
+fn the_selection_leaves_a_row_that_is_gone() {
+    let mut notes = Notes::new();
+    notes.assign(NOTES_ID, &["gamma"]).set_quick(true);
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    notes.open(WEB_ID, "DP-1", &["three"]);
+    let (model, _) = notes.model();
+    let mut selection = Selection::default();
+    selection.open(&model, "alpha");
+    selection.select_row(&model, UNSORTED_ROW, "alpha");
+    let window = |selection: &Selection| selection.selected.as_ref().unwrap().window.clone();
+    assert_eq!(window(&selection), "w0");
+    // The desktops followed only now, and there is a window on the new ones.
+    selection.update(&model, "gamma");
+    assert_eq!((&*selection.row, &*selection.base), (UNSORTED_ROW, "gamma"));
+    assert_eq!(window(&selection), "w1");
+
+    // The app got a place. Quick Access stays, but the row before it is gone.
+    let mut quick = selection.clone();
+    quick.select_row(&model, QUICK_ROW, "gamma");
+    notes.assign(WEB_ID, &["alpha"]);
+    let (model, _) = notes.model();
+    selection.update(&model, "gamma");
+    assert_eq!((&*selection.row, &*selection.base), ("gamma", "gamma"));
+    assert_eq!(selection.index, 0);
+    quick.update(&model, "gamma");
+    assert_eq!((&*quick.row, &*quick.last_row), (QUICK_ROW, "gamma"));
+    // Without Quick Access, that row is back.
+    notes.prefs.quick_mode = QuickMode::Hidden;
+    let (model, _) = notes.model();
+    quick.update(&model, "gamma");
+    assert_eq!((&*quick.row, &*quick.base), ("gamma", "gamma"));
+
+    // A removed collection.
+    selection.open(&model, "delta");
+    notes
+        .prefs
+        .collections
+        .retain(|collection| collection.id != "delta");
+    let (model, _) = notes.model();
+    selection.update(&model, "beta");
+    assert_eq!((&*selection.row, &*selection.last_row), ("beta", "beta"));
 }
 
 #[test]
@@ -948,10 +1079,10 @@ fn remembers_stable_selection_across_rows_and_search() {
     assert_eq!(selection.selected.as_ref().unwrap().app, EDITOR_ID);
     assert!(selection.advance(-1));
     assert_eq!(selection.selected.as_ref().unwrap().app, NOTES_ID);
-    selection.select_row(&model, QUICK_ROW);
+    selection.select_row(&model, QUICK_ROW, "alpha");
     assert_eq!(selection.selected.as_ref().unwrap().app, WEB_ID);
     assert_eq!(selection.base, "alpha");
-    selection.select_row(&model, "alpha");
+    selection.select_row(&model, "alpha", "alpha");
     assert_eq!(selection.selected.as_ref().unwrap().app, NOTES_ID);
     selection.search(&model, "cafe");
     assert_eq!(selection.selected.as_ref().unwrap().app, EDITOR_ID);
@@ -966,12 +1097,15 @@ fn hidden_apps_are_nowhere() {
     notes.open(EDITOR_ID, "DP-1", &["one"]);
     notes.open("org.example.Unknown", "DP-1", &["one"]);
     let (model, _) = notes.model();
-    for row in ["alpha", "beta"] {
-        let items = model.items(row, row, "");
-        // The other app has a window, but nobody knows more about it.
-        assert_eq!(items.len(), 1);
+    // The other app has a window here, but nobody knows more about it.
+    for row in [UNSORTED_ROW, "alpha"] {
+        let items = model.items(row, "alpha", "");
+        assert_eq!(items.len(), 1, "{row}");
         assert_eq!(items[0].window, "w1");
-        assert!(model.items(row, row, "cafe").is_empty());
+    }
+    assert!(model.items("beta", "beta", "").is_empty());
+    for row in [UNSORTED_ROW, "alpha", "beta"] {
+        assert!(model.items(row, "alpha", "cafe").is_empty());
     }
 }
 

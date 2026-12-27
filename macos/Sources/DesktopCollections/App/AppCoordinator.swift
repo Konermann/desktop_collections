@@ -9,7 +9,6 @@ final class AppCoordinator: NSObject {
         switcherQuickAccessKey,
         switcherSearchOnlyKey
     ]
-    static let switcherEverywhereRowID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
 
     let settingsService = SettingsService()
     let spaceService = SpaceService()

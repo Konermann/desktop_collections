@@ -125,7 +125,7 @@ enum BubbleHint {
         case .place(.hidden):
             "The switcher never shows these apps."
         case .unsorted:
-            "Open, but in no collection. The switcher shows them in a box of their own until you sort them."
+            "Open, but in no collection. The switcher shows them above your first collection until you sort them."
         }
     }
 }
