@@ -1,7 +1,7 @@
 //! The page Desktops: which desktops belong to which collection.
 use super::Settings;
 use super::bubbles::Color;
-use super::dialog::Answer;
+use super::dialog::Question;
 use super::widgets::{
     Help, Kind, button, column, command, flow, group, note, option, place_chip, section,
     section_with, setting,
@@ -128,21 +128,29 @@ impl Settings {
 
     /// Makes as many desktops as there are collections. Asks before any go.
     fn match_desktops(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (count, them, remove) = match self.data.extra_desktops {
+        let (title, loss, remove) = match self.data.extra_desktops {
             0 => return self.send(UiCommand::CollectionEqualize),
-            1 => ("one desktop".to_owned(), "it", "Remove Desktop"),
-            count => (format!("{count} desktops"), "them", "Remove Desktops"),
+            1 => (
+                "Remove one desktop?".to_owned(),
+                "A desktop that no collection uses. The windows on it move to another one."
+                    .to_owned(),
+                "Remove Desktop",
+            ),
+            count => (
+                format!("Remove {count} desktops?"),
+                format!(
+                    "{count} desktops that no collection uses. The windows on them move to other \
+                     ones."
+                ),
+                "Remove Desktops",
+            ),
         };
-        self.ask(
-            format!("Remove {count}?"),
-            format!("No collection uses {them}. The windows on {them} move to other desktops."),
-            vec![
-                Answer::new(remove, |me, _, _| me.send(UiCommand::CollectionEqualize)),
-                Answer::cancel(),
-            ],
-            window,
-            cx,
-        );
+        let question = Question::new(title)
+            .loses([loss])
+            .keeps(["Your collections, their desktops and all windows"])
+            .answer(remove, |me, _, _| me.send(UiCommand::CollectionEqualize))
+            .or_cancel();
+        self.ask(question, window, cx);
     }
 }
 

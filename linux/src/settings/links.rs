@@ -2,7 +2,7 @@
 use super::Settings;
 use super::add_list::Goal;
 use super::bubbles::Color;
-use super::dialog::Answer;
+use super::dialog::Question;
 use super::icons::Symbol;
 use super::widgets::{
     Help, INSET, Kind, app_icon, button, choice, chooser, column, dot, group, note, option,
@@ -293,19 +293,15 @@ impl Settings {
                 if !on {
                     return check(me, true);
                 }
-                let answers = vec![
-                    Answer::new("Stop Checking", move |me, _, _| check(me, false)),
-                    Answer::cancel(),
-                ];
-                me.ask(
-                    "Stop checking links?",
-                    "Links from websites and messages could then start actions in your editor and \
-                     in the apps of this list, without asking you. Commands and other apps stay \
-                     blocked.",
-                    answers,
-                    window,
-                    cx,
-                );
+                let question = Question::new("Stop checking links?")
+                    .text(
+                        "Links from websites and messages could then start actions in your editor \
+                         and in the apps of this list, without asking you. Commands and other apps \
+                         stay blocked.",
+                    )
+                    .answer("Stop Checking", move |me, _, _| check(me, false))
+                    .or_cancel();
+                me.ask(question, window, cx);
             },
         )
         .into_any_element()

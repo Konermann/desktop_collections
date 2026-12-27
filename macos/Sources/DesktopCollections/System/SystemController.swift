@@ -52,9 +52,16 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    func clearLog() {
-        DesktopCollectionsDebugLog.shared.clear()
-        app.setStatus("Cleared the log.")
+    func askToClearLog() {
+        let question = Question(
+            title: "Clear the log?",
+            losses: ["Everything the app has noted so far. A problem from before then leaves no trace."],
+            answers: ["Clear Log"]
+        )
+        question.ask(on: app.window) { [weak self] _ in
+            DesktopCollectionsDebugLog.shared.clear()
+            self?.app.setStatus("Cleared the log.")
+        }
     }
 
     func showSettingsFileInFinder() {
@@ -190,44 +197,14 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
     // MARK: Reset
 
     func askToResetSettings() {
-        confirmReset(
-            title: "Reset Settings?",
-            message: "Sets shortcuts and options back. Your collections, apps, names and browsers stay.",
-            buttonTitle: "Reset Settings",
-            factoryReset: false
-        )
+        Question.resetSettings.ask(on: app.window) { [weak self] _ in
+            self?.performReset(factoryReset: false)
+        }
     }
 
     func askForFactoryReset() {
-        confirmReset(
-            title: "Factory Reset Desktop Collections?",
-            message: "Deletes all collections, settings, statistics and the log, then shows the welcome window again. The login item and the default browser stay as they are.",
-            buttonTitle: "Factory Reset",
-            factoryReset: true
-        )
-    }
-
-    private func confirmReset(
-        title: String,
-        message: String,
-        buttonTitle: String,
-        factoryReset: Bool
-    ) {
-        guard let window = app.window else {
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: buttonTitle)
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn,
-                  let self else {
-                return
-            }
-            self.performReset(factoryReset: factoryReset)
+        Question.factoryReset.ask(on: app.window) { [weak self] _ in
+            self?.performReset(factoryReset: true)
         }
     }
 
@@ -255,4 +232,25 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
             app.onboardingCoordinator.show()
         }
     }
+}
+
+extension Question {
+    static let resetSettings = Question(
+        title: "Reset the settings?",
+        losses: ["Your shortcuts", "All options for the switcher, desktops, links and updates"],
+        keeps: ["Your collections, with their apps, names and browsers", "The statistics"],
+        answers: ["Reset Settings"]
+    )
+
+    static let factoryReset = Question(
+        title: "Start all over again?",
+        losses: [
+            "Your collections and their lists of apps",
+            "All shortcuts and options",
+            "The statistics and the log"
+        ],
+        keeps: ["Your apps, windows and desktops", "The login item and the default browser"],
+        word: "reset",
+        answers: ["Factory Reset"]
+    )
 }

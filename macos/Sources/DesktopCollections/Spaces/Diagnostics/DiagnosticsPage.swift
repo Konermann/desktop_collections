@@ -19,7 +19,8 @@ struct DiagnosticsPage: View {
                 SettingsRow(title: "Log") {
                     Button("Copy", action: system.copyLog)
                     Button("Show in Finder", action: system.showLogInFinder)
-                    Button("Clear", action: system.clearLog)
+                    Button("Clear...", action: system.askToClearLog)
+                        .buttonStyle(.danger)
                 }
                 SettingsDivider()
                 SettingsRow(title: "Settings") {
@@ -116,9 +117,18 @@ struct DiagnosticsPage: View {
 
     @ViewBuilder
     private func button(_ command: SpacesCommand) -> some View {
+        if command.isIrreversible {
+            standardButton(command).buttonStyle(.danger)
+        } else {
+            standardButton(command)
+        }
+    }
+
+    @ViewBuilder
+    private func standardButton(_ command: SpacesCommand) -> some View {
         if let capability = controller.capabilities[command] {
             Button {
-                controller.run(command)
+                controller.choose(command)
             } label: {
                 Label {
                     Text(command.title).lineLimit(1)
@@ -180,6 +190,10 @@ extension SpacesCommand {
         ]),
         ("More", [.dataMissionControlAXUIElementData, .saveMissionControlWaitTime, .startWatcher, .stopWatcher])
     ]
+
+    var isIrreversible: Bool {
+        self == .removeSpace
+    }
 
     var help: String {
         switch self {

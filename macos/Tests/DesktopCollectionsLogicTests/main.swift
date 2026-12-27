@@ -57,6 +57,8 @@ do {
     try suite.run("a new collection asks for its desktop", testANewCollectionAsksForItsDesktop)
     try suite.run("a removed collection takes only its own desktops", testARemovedCollectionTakesOnlyItsOwnDesktops)
     try suite.run("matching desktops to collections", testMatchingDesktopsToCollections)
+    try suite.run("Cancel never deletes anything", testCancelNeverDeletesAnything)
+    try suite.run("questions name their losses", testQuestionsNameTheirLosses)
     try suite.run("desktops change one after the other", testDesktopsChangeOneAfterTheOther)
     try suite.run("apps without a collection", testAppsWithoutACollection)
     try suite.run("browsers and Finder have own windows", testBrowsersAndFinderHaveOwnWindows)

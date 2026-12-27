@@ -21,7 +21,9 @@ enum BubbleMenu {
         menu.addItem(BlockMenuItem("Move Up", isEnabled: model.canMove(id, by: -1)) { model.move(id, by: -1) })
         menu.addItem(BlockMenuItem("Move Down", isEnabled: model.canMove(id, by: 1)) { model.move(id, by: 1) })
         menu.addItem(.separator())
-        menu.addItem(BlockMenuItem("Remove", isEnabled: model.canRemove) { model.remove(id) })
+        let remove = BlockMenuItem("Remove...", isEnabled: model.canRemove) { model.remove(id) }
+        remove.warn(in: menu)
+        menu.addItem(remove)
         return menu
     }
 
@@ -60,5 +62,29 @@ private final class BlockMenuItem: NSMenuItem {
 
     @objc private func choose() {
         perform()
+    }
+
+    /// Red like all buttons for something that cannot be undone.
+    func warn(in menu: NSMenu) {
+        guard isEnabled else {
+            return
+        }
+        menu.delegate = self
+        show(in: DangerColor.text)
+    }
+
+    private func show(in color: NSColor) {
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .foregroundColor: color, .font: NSFont.menuFont(ofSize: 0)
+        ])
+        image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: [color]))
+    }
+}
+
+extension BlockMenuItem: NSMenuDelegate {
+    /// macOS would leave the text red on the blue of the selection.
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        show(in: item === self ? .selectedMenuItemTextColor : DangerColor.text)
     }
 }

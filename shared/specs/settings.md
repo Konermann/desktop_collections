@@ -24,6 +24,13 @@
 
 The [test cases](../fixtures/bubble-cases.json) say where bubbles are and what a drop does.
 
+## What cannot be undone
+
+- A button for something that nobody can bring back has red text, and is red all over under the pointer. On a page it stands in a box with a red border, *Danger zone*, away from the other options. A menu entry is red too.
+- Such a button never acts at once. Its question lists what goes and what stays, and its red answer names what happens.
+- Return alone never deletes anything, and Escape always cancels. Only the factory reset needs a typed word.
+- An empty collection that takes no desktop along goes without a question, because nothing is lost.
+
 ## Options with pictures
 
 - Each option is a question, and its answers have pictures. A picture plays while the pointer or the keyboard is on it, and the small switcher shows the same change.

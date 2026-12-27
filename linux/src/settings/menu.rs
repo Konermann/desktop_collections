@@ -21,6 +21,8 @@ pub struct MenuItem {
     checked: Option<bool>,
     /// A line above the item.
     separated: bool,
+    /// Red like all buttons for something that cannot be undone.
+    warning: bool,
     act: Action,
 }
 
@@ -35,6 +37,7 @@ impl MenuItem {
             enabled: true,
             checked: None,
             separated: false,
+            warning: false,
             act: Rc::new(act),
         }
     }
@@ -57,6 +60,13 @@ impl MenuItem {
     pub fn separated(self) -> Self {
         Self {
             separated: true,
+            ..self
+        }
+    }
+
+    pub fn warning(self) -> Self {
+        Self {
+            warning: true,
             ..self
         }
     }
@@ -233,6 +243,9 @@ impl Settings {
                     .px(px(if choices { 7.0 } else { 11.0 }))
                     .rounded(px(6.0))
                     .when(!item.enabled, |row| row.opacity(0.4))
+                    .when(item.warning && item.enabled, |row| {
+                        row.text_color(p.red_text)
+                    })
                     .when(current, |row| row.bg(p.accent).text_color(rgb(0xffffff)))
                     .when(item.enabled, |row| {
                         row.cursor_pointer()
@@ -259,6 +272,7 @@ impl Settings {
                         )
                     })
                     .children(item.app.as_ref().map(|app| app_icon(self, app, 18.0)))
+                    .children(item.warning.then(|| symbol(Symbol::Trash, 13.0)))
                     .child(div().min_w_0().truncate().child(label));
                 div()
                     .flex()

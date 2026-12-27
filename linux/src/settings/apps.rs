@@ -1,6 +1,6 @@
 //! The places of an app, and the options that open next to its icon.
 use super::bubbles::{Color, Element, Place};
-use super::dialog::Answer;
+use super::dialog::Question;
 use super::icons::Symbol;
 use super::menu::MenuItem;
 use super::pictures::{Scene, picture_choice};
@@ -290,7 +290,8 @@ impl Settings {
                 MenuItem::new("Forget...", move |me, window, cx| {
                     me.ask_to_forget(&id, &name, window, cx);
                 })
-                .separated(),
+                .separated()
+                .warning(),
             ];
             me.open_menu("app-menu", menu_title.clone(), place, items, window, cx);
         });
@@ -303,14 +304,15 @@ impl Settings {
             me.open = Open::Nothing;
             me.send(UiCommand::ForgetApp { app: app.clone() });
         };
-        self.ask(
-            format!("Forget {name}?"),
-            "Desktop Collections removes the app from all collections, from the links and from the \
-             statistics. The app itself stays on your computer.",
-            vec![Answer::new("Forget", forget), Answer::cancel()],
-            window,
-            cx,
-        );
+        let question = Question::new(format!("Forget {name}?"))
+            .loses([
+                "Its places in your collections",
+                "Its name here, its links and its statistics",
+            ])
+            .keeps(["The app itself, with everything in it"])
+            .answer("Forget App", forget)
+            .or_cancel();
+        self.ask(question, window, cx);
     }
 
     fn app_name_field(

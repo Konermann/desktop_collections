@@ -1,8 +1,9 @@
 //! The page Activity: how often each app was opened. The larger icons for these apps depend on it.
 use super::Settings;
-use super::dialog::Answer;
+use super::dialog::Question;
 use super::widgets::{
-    Help, INSET, Kind, app_icon, button, column, group, option, plate, row, section, setting,
+    Help, INSET, Kind, app_icon, button, column, danger, danger_zone, group, option, plate, row,
+    section,
 };
 use crate::platform::{Application, Count, UiCommand};
 use crate::style::{SEMIBOLD, tooltip_view};
@@ -38,6 +39,7 @@ impl Settings {
                 )
                 .child(self.most_used()),
             )
+            .child(self.clearing(cx))
     }
 
     fn counting(&self, cx: &Context<Self>) -> Div {
@@ -49,33 +51,32 @@ impl Settings {
             self,
             cx,
         );
+        group([count.into_any_element()], self.palette)
+    }
+
+    fn clearing(&self, cx: &Context<Self>) -> Div {
+        let p = self.palette;
         let clear = button(
             "usage-clear",
             "Clear Statistics...",
-            Kind::Usual,
+            Kind::Danger,
             true,
             Help::None,
             self,
             cx,
             |me, window, cx| {
-                let answers = vec![
-                    Answer::new("Clear", |me, _, _| me.send(UiCommand::ClearUsage)),
-                    Answer::cancel(),
-                ];
-                me.ask(
-                    "Clear the statistics?",
-                    "This deletes all counts for good.",
-                    answers,
-                    window,
-                    cx,
-                );
+                let question = Question::new("Clear the statistics?")
+                    .loses(["All counts of the apps you have opened"])
+                    .keeps(["Your collections and settings"])
+                    .answer("Clear Statistics", |me, _, _| {
+                        me.send(UiCommand::ClearUsage)
+                    })
+                    .or_cancel();
+                me.ask(question, window, cx);
             },
         );
-        let rows = [
-            count.into_any_element(),
-            setting("Deletes all counts", clear).into_any_element(),
-        ];
-        group(rows, self.palette)
+        let about = "Deletes all counts. Your collections and settings stay.";
+        danger_zone([danger("Clear the statistics", about, clear, p)], p)
     }
 
     fn totals(&self) -> Div {

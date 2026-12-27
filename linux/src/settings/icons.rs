@@ -18,6 +18,7 @@ pub enum Symbol {
     /// In a circle, to add something.
     Add,
     Pencil,
+    Trash,
     Reset,
     Close,
     Choose,
@@ -235,6 +236,13 @@ impl Pen {
                 ]);
                 self.line(&[(10.7, 3.5), (12.5, 5.3)]);
             }
+            Symbol::Trash => {
+                self.line(&[(2.4, 4.1), (13.6, 4.1)]);
+                self.line(&[(6.0, 4.1), (6.0, 2.2), (10.0, 2.2), (10.0, 4.1)]);
+                self.line(&[(3.9, 4.1), (4.6, 14.0), (11.4, 14.0), (12.1, 4.1)]);
+                self.line(&[(6.5, 6.8), (6.7, 11.4)]);
+                self.line(&[(9.5, 6.8), (9.3, 11.4)]);
+            }
             Symbol::Reset => {
                 self.arc((3.6, 4.0), (2.3, 8.6), 6.0, true);
                 self.line(&[(3.4, 0.9), (3.4, 4.4), (6.9, 4.4)]);
@@ -309,8 +317,30 @@ pub fn symbol(symbol: Symbol, size: f32) -> impl IntoElement {
     .flex_shrink_0()
 }
 
+const CHECK: &[&[Place]] = &[&[(4.9, 8.4), (7.1, 10.7), (11.0, 5.4)]];
+const CROSS: &[&[Place]] = &[&[(5.4, 5.4), (10.6, 10.6)], &[(10.6, 5.4), (5.4, 10.6)]];
+
 /// A colored circle with a check mark.
 pub fn done(color: Rgba, size: f32) -> impl IntoElement {
+    badge(color, rgb(0xffffff), CHECK, size)
+}
+
+/// The same for something that stays. `behind` is the color around it, which shines through the mark.
+pub fn kept(color: Rgba, behind: Rgba, size: f32) -> impl IntoElement {
+    badge(color, behind, CHECK, size)
+}
+
+/// A colored circle with a cross, for something that goes.
+pub fn gone(color: Rgba, behind: Rgba, size: f32) -> impl IntoElement {
+    badge(color, behind, CROSS, size)
+}
+
+fn badge(
+    color: Rgba,
+    mark: Rgba,
+    lines: &'static [&'static [Place]],
+    size: f32,
+) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
@@ -321,12 +351,14 @@ pub fn done(color: Rgba, size: f32) -> impl IntoElement {
                 scale: size / 16.0,
             };
             pen.dot((8.0, 8.0), 7.8);
-            pen.line(&[(4.9, 8.4), (7.1, 10.7), (11.0, 5.4)]);
+            for line in lines {
+                pen.line(line);
+            }
             if let Ok(path) = pen.dots.build() {
                 window.paint_path(path, color);
             }
             if let Ok(path) = pen.lines.build() {
-                window.paint_path(path, rgb(0xffffff));
+                window.paint_path(path, mark);
             }
         },
     )

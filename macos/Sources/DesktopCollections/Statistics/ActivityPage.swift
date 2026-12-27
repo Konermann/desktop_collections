@@ -17,10 +17,6 @@ struct ActivityPage: View {
                         isOn: controller.isRecording,
                         change: controller.setRecording
                     )
-                    SettingsDivider()
-                    SettingsRow(title: "Deletes all counts") {
-                        Button("Clear Statistics...", action: controller.askToClear)
-                    }
                 }
             }
             if controller.apps.isEmpty {
@@ -36,6 +32,14 @@ struct ActivityPage: View {
                     SettingsBox(padding: 14) {
                         AppBars(apps: controller.apps)
                     }
+                }
+                DangerZone {
+                    DangerRow(
+                        title: "Clear the statistics",
+                        detail: "Deletes all counts. Your collections and settings stay.",
+                        button: "Clear Statistics...",
+                        ask: controller.askToClear
+                    )
                 }
             }
         }

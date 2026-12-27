@@ -37,7 +37,7 @@ The **Collections** page shows every collection as a bubble with its apps. The s
 | Add a collection | Click **New Collection**, or drop an app on it. |
 | Rename a collection | Click its name twice. |
 | Change the order | Drag a collection onto another one. |
-| Remove a collection | Choose *Remove* in its menu **⋯**. |
+| Remove a collection | Choose *Remove...* in its menu **⋯**. The app first says what goes and what stays. |
 
 Some bubbles are not collections:
 
@@ -128,7 +128,7 @@ If you installed with Homebrew, the app only tells you about new versions. Updat
 | Settings and statistics | `~/Library/Application Support/Desktop Collections/` |
 | Log | `~/Library/Logs/Desktop Collections/` |
 
-Under General, **Reset Settings** keeps your collections and apps. **Factory Reset** deletes everything the app has stored.
+Red buttons are for things that nobody can undo, and each one first says what goes and what stays. Under General, **Reset Settings** keeps your collections and apps. **Factory Reset** deletes everything the app has stored, so you have to type a word first.
 
 ## Remove the app
 

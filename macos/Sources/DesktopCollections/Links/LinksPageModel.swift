@@ -187,21 +187,14 @@ final class LinksPageModel: ObservableObject {
             didChange("Links to editors and apps are checked.")
             return
         }
-        guard let window = app.window else {
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = "Stop checking links?"
-        alert.informativeText = "Links from websites and messages could then start actions in your editor and in the apps of this list, without asking you. Commands and other apps stay blocked."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Stop Checking")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn, let self else {
-                return
-            }
-            app.settings.sanitizeIncomingAppLinks = false
-            didChange("Links to editors and apps are no longer checked.")
+        let question = Question(
+            title: "Stop checking links?",
+            text: "Links from websites and messages could then start actions in your editor and in the apps of this list, without asking you. Commands and other apps stay blocked.",
+            answers: ["Stop Checking"]
+        )
+        question.ask(on: app.window) { [weak self] _ in
+            self?.app.settings.sanitizeIncomingAppLinks = false
+            self?.didChange("Links to editors and apps are no longer checked.")
         }
     }
 

@@ -40,6 +40,8 @@ pub struct Palette {
     pub green: Rgba,
     pub red_text: Rgba,
     pub green_text: Rgba,
+    /// Behind the white text of a button that nobody can undo.
+    pub danger: Rgba,
     pub orange: Rgba,
     /// Quick Access.
     pub blue: Rgba,
@@ -71,6 +73,7 @@ impl Palette {
                 green: rgb(0x30d158),
                 red_text: rgb(0xff5c60),
                 green_text: rgb(0x30d158),
+                danger: rgb(0xd5363b),
                 orange: rgb(0xff9230),
                 blue: rgb(0x6babff),
                 window: rgb(0x1e1e1e),
@@ -96,6 +99,7 @@ impl Palette {
                 green: rgb(0x34c759),
                 red_text: rgb(0xd70015),
                 green_text: rgb(0x1b7431),
+                danger: rgb(0xcf222e),
                 orange: rgb(0xff8d28),
                 blue: rgb(0x143d85),
                 window: rgb(0xffffff),

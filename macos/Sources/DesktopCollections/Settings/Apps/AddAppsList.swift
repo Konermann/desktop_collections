@@ -69,7 +69,10 @@ struct AddAppsList: View {
                 }
                 .contextMenu {
                     Button("Show in Finder") { controller.showInFinder(app) }
-                    Button("Forget...") { controller.askToForget(app) }
+                    Divider()
+                    Button(role: .destructive) { controller.askToForget(app) } label: {
+                        Label("Forget...", systemImage: "trash")
+                    }
                 }
             }
         }

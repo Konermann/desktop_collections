@@ -251,19 +251,14 @@ final class AppSettingsController {
     }
 
     func askToForget(_ settingsApp: SettingsApp) {
-        guard let window = app.window else {
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = "Forget \(settingsApp.name)?"
-        alert.informativeText = "Desktop Collections removes the app from all collections, from the links and from the statistics. The app itself stays on your Mac."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Forget")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn {
-                self?.forget(settingsApp)
-            }
+        let question = Question(
+            title: "Forget \(settingsApp.name)?",
+            losses: ["Its places in your collections", "Its name here, its links and its statistics"],
+            keeps: ["The app itself, with everything in it"],
+            answers: ["Forget App"]
+        )
+        question.ask(on: app.window) { [weak self] _ in
+            self?.forget(settingsApp)
         }
     }
 

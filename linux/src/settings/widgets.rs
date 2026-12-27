@@ -5,11 +5,11 @@ use super::menu::MenuItem;
 use super::preview::Variant;
 use super::{Settings, Tip};
 use crate::platform::{Application, Choice, OptionValue, UiCommand};
-use crate::style::{BOLD, Palette, tooltip_view};
+use crate::style::{BOLD, MEDIUM, Palette, tooltip_view};
 use gpui::{
     AccessibleAction, AnyElement, Bounds, BoxShadow, Context, Div, ElementId, EmptyView,
-    KeyUpEvent, Pixels, Rgba, Role, SharedString, Stateful, Toggled, Window, canvas, div,
-    prelude::*, px, rgb,
+    KeyUpEvent, Pixels, Rgba, Role, SharedString, Stateful, StyleRefinement, Toggled, Window,
+    canvas, div, prelude::*, px, rgb,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -95,7 +95,11 @@ pub fn divider(p: Palette) -> Div {
 
 /// A box around rows that belong together, with thin lines between them.
 pub fn group(rows: impl IntoIterator<Item = AnyElement>, p: Palette) -> Div {
-    let mut list = column().rounded(px(CORNER)).bg(p.card);
+    lines(rows, p).bg(p.card)
+}
+
+fn lines(rows: impl IntoIterator<Item = AnyElement>, p: Palette) -> Div {
+    let mut list = column().rounded(px(CORNER));
     for (index, row) in rows.into_iter().enumerate() {
         if index > 0 {
             list = list.child(divider(p));
@@ -115,6 +119,36 @@ pub fn setting(name: impl Into<SharedString>, control: impl IntoElement) -> Div 
         .py(px(8.0))
         .child(div().min_w_0().child(name.into()))
         .child(control)
+}
+
+/// Keeps everything that cannot be undone away from the other options of a page.
+pub fn danger_zone(rows: impl IntoIterator<Item = AnyElement>, p: Palette) -> Div {
+    let rows = lines(rows, p)
+        .border_1()
+        .border_color(p.red_text.alpha(0.45));
+    section("Danger zone", "", p).child(rows)
+}
+
+/// What a dangerous button does, and the button.
+pub fn danger(
+    name: impl Into<SharedString>,
+    about: impl Into<SharedString>,
+    button: impl IntoElement,
+    p: Palette,
+) -> AnyElement {
+    let text = column()
+        .min_w_0()
+        .gap(px(2.0))
+        .child(div().font_weight(MEDIUM).child(name.into()))
+        .child(note(about, p));
+    row()
+        .justify_between()
+        .gap(px(12.0))
+        .px(px(INSET))
+        .py(px(11.0))
+        .child(text)
+        .child(button)
+        .into_any_element()
 }
 
 /// Things next to each other that continue in the next line.
@@ -281,6 +315,8 @@ pub enum Kind {
     Usual,
     /// The one that most people want.
     Main,
+    /// For something that cannot be undone: red text, and red all over under the pointer.
+    Danger,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -328,6 +364,24 @@ pub fn placed_button(
                 .active(move |style| style.bg(p.ink(0.19)))
         }),
         Kind::Main => filled(button, p),
+        Kind::Danger => button
+            .px(px(10.0))
+            .font_weight(MEDIUM)
+            .bg(p.ink(0.05))
+            .border_1()
+            .border_color(p.red_text.alpha(0.35))
+            .text_color(p.red_text)
+            .when(enabled, |button| {
+                let red = |strength: f32| {
+                    move |style: StyleRefinement| {
+                        style
+                            .bg(rgb(0).blend(p.danger.alpha(strength)))
+                            .border_color(p.danger.alpha(0.0))
+                            .text_color(rgb(0xffffff))
+                    }
+                };
+                button.hover(red(1.0)).active(red(0.82))
+            }),
     };
     button.child(name)
 }

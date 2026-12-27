@@ -6,7 +6,7 @@ use super::bubbles::{
     self, BUTTON_GAP, BUTTON_HEIGHT, BUTTON_PADDING, BUTTON_SYMBOL, Bar, Bubble, Color, Content,
     Element, Event, Place, Places, State, Target,
 };
-use super::dialog::Answer;
+use super::dialog::Question;
 use super::geometry::Rect;
 use super::icons::{Symbol, symbol};
 use super::menu::MenuItem;
@@ -107,6 +107,22 @@ fn drop_command(app: &bubbles::App, target: &Places, keeps: bool) -> Option<UiCo
         quick: places.contains(&Place::Quick),
         search_only: places.contains(&Place::Search),
     })
+}
+
+/// What goes with a collection that has some apps.
+fn lost_collection(apps: usize) -> String {
+    match apps {
+        0 => "The collection".to_owned(),
+        1 => "The collection and its list with one app".to_owned(),
+        _ => format!("The collection and its list of {apps} apps"),
+    }
+}
+
+fn lost_desktops(start: &str, count: usize) -> String {
+    match count {
+        1 => format!("{start} desktop. The windows on it move to another one."),
+        _ => format!("{start} {count} desktops. The windows on them move to other ones."),
+    }
 }
 
 fn name_field_key(id: &str) -> String {
@@ -453,11 +469,12 @@ impl Settings {
             }),
             step("Move Up", -1, index > 0).separated(),
             step("Move Down", 1, index + 1 < count),
-            MenuItem::new("Remove", move |me, window, cx| {
+            MenuItem::new("Remove...", move |me, window, cx| {
                 me.ask_to_remove(&removed, window, cx);
             })
             .enabled(count > 1)
-            .separated(),
+            .separated()
+            .warning(),
         ];
         let menu = format!("collection-menu-{id}");
         self.open_menu(menu, title, target, items, window, cx);
@@ -505,86 +522,70 @@ impl Settings {
             add(self);
             return;
         }
-        let decide = |name: &'static str, on: bool| {
+        let decide = |on: bool| {
             let add = add.clone();
-            Answer::new(name, move |me, _, _| {
+            move |me: &mut Self, _: &mut Window, _: &mut Context<Self>| {
                 me.set_option("autoManageDesktops", OptionValue::Bool(on));
                 add(me);
-            })
+            }
         };
-        self.ask(
-            "Add a desktop for this collection?",
-            "Every collection can have a desktop of its own. The app then adds one for each new \
-             collection and removes it together with the collection. You can change this under \
-             Desktops.",
-            vec![
-                decide("Add Desktop", true),
-                decide("I Manage Desktops Myself", false),
-            ],
-            window,
-            cx,
-        );
+        let question = Question::new("Add a desktop for this collection?")
+            .text(
+                "Every collection can have a desktop of its own. The app then adds one for each \
+                 new collection and removes it together with the collection. You can change this \
+                 under Desktops.",
+            )
+            .answer("Add Desktop", decide(true))
+            .answer("I Manage Desktops Myself", decide(false));
+        self.ask(question, window, cx);
     }
 
-    /// Asks first if apps are in the collection, because nobody can bring it back, and before its
-    /// desktop goes for the first time.
+    /// Asks first, because nobody can bring back which apps were in the collection. An empty one goes
+    /// at once.
     fn ask_to_remove(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.data.collections.iter().find(|entry| entry.id == id) else {
             return;
         };
-        let (id, name) = (entry.id.clone(), entry.name.clone());
+        let (id, title) = (entry.id.clone(), format!("Remove {}?", entry.name));
         let decided = self.data.options.auto_manage_desktops;
         let desktops = entry.own_desktops;
         let place = Place::Collection(id.clone());
-        let has_apps = self.data.apps.iter().any(|app| is_in(app, &place));
+        let apps = self.data.apps.iter().filter(|app| is_in(app, &place));
+        let apps = apps.count();
         let remove = move |me: &mut Self| {
             me.message = None;
             me.send(UiCommand::CollectionRemove { id: id.clone() });
         };
-        let title = format!("Remove {name}?");
-        let stays = "Its apps stay on your computer and in the other collections.";
-        if decided.is_none() && desktops > 0 {
-            let decide = |name: String, on: bool| {
+        let question = Question::new(title)
+            .loses([lost_collection(apps)])
+            .keeps(["The apps themselves, also in your other collections"]);
+        let question = if decided.is_none() && desktops > 0 {
+            let decide = |on: bool| {
                 let remove = remove.clone();
-                Answer::new(name, move |me, _, _| {
+                move |me: &mut Self, _: &mut Window, _: &mut Context<Self>| {
                     me.set_option("autoManageDesktops", OptionValue::Bool(on));
                     remove(me);
-                })
-            };
-            let (desktop, windows) = match desktops {
-                1 => ("Desktop", "The windows on its desktop move to another one."),
-                _ => (
-                    "Desktops",
-                    "The windows on its desktops move to other ones.",
-                ),
-            };
-            let text =
-                format!("{stays} {windows} The app remembers your choice for the next time.");
-            let answers = vec![
-                decide(format!("Remove with Its {desktop}"), true),
-                decide(format!("Remove, Keep {desktop}"), false),
-                Answer::cancel(),
-            ];
-            self.ask(title, text, answers, window, cx);
-        } else if has_apps {
-            let desktops = match desktops {
-                1 if decided == Some(true) => {
-                    " Its desktop goes too, and the windows on it move to another one."
                 }
-                2.. if decided == Some(true) => {
-                    " Its desktops go too, and the windows on them move to other ones."
-                }
-                _ => "",
             };
-            let text = format!("{stays}{desktops}");
-            let answers = vec![
-                Answer::new("Remove", move |me, _, _| remove(me)),
-                Answer::cancel(),
-            ];
-            self.ask(title, text, answers, window, cx);
+            let desktop = if desktops == 1 { "Desktop" } else { "Desktops" };
+            question
+                .loses([lost_desktops("If you want, its", desktops)])
+                .text(
+                    "The app remembers your choice for the next time. You can change it under \
+                     Desktops.",
+                )
+                .answer(format!("Remove with Its {desktop}"), decide(true))
+                .answer(format!("Remove, Keep {desktop}"), decide(false))
         } else {
-            remove(self);
-        }
+            let lost = if decided == Some(true) { desktops } else { 0 };
+            if apps == 0 && lost == 0 {
+                return remove(self);
+            }
+            question
+                .loses((lost > 0).then(|| lost_desktops("Its", lost)))
+                .answer("Remove Collection", move |me, _, _| remove(me))
+        };
+        self.ask(question.or_cancel(), window, cx);
     }
 
     fn collection_name_field(
@@ -674,6 +675,21 @@ mod tests {
         assert_eq!(names(&shown)[3], "Hidden");
         let hidden = Places::from([Place::Hidden]);
         assert_eq!(places(&shown, "mail"), Some(hidden));
+    }
+
+    #[test]
+    fn questions_name_what_goes() {
+        let apps = [0, 1, 6].map(lost_collection);
+        let expected = [
+            "The collection",
+            "The collection and its list with one app",
+            "The collection and its list of 6 apps",
+        ];
+        assert_eq!(apps, expected);
+        let one = "Its desktop. The windows on it move to another one.";
+        assert_eq!(lost_desktops("Its", 1), one);
+        let two = "If you want, its 2 desktops. The windows on them move to other ones.";
+        assert_eq!(lost_desktops("If you want, its", 2), two);
     }
 
     #[test]

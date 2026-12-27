@@ -111,7 +111,9 @@ private struct AppOptions: View {
             MoreMenu(title: "More for \(app.name)") {
                 Button("Show in Finder") { controller.showInFinder(app) }
                 Divider()
-                Button("Forget...") { controller.askToForget(app) }
+                Button(role: .destructive) { controller.askToForget(app) } label: {
+                    Label("Forget...", systemImage: "trash")
+                }
             }
         }
     }

@@ -31,6 +31,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - Links that open together stay together in one browser.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of only failing, and opens in the editor that it was made for.
 
+- Buttons for things that nobody can undo are red and have a place of their own. Before anything goes, the app lists what goes and what stays. The factory reset also needs a typed word.
+
 ### Fixed
 
 - If the desktops change while you browse through collections, the switcher stays open above all windows. Before, it closed after the first step.

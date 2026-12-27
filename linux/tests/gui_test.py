@@ -244,8 +244,14 @@ def main():
     check.expect_collections(*COLLECTIONS, "my trip")
 
     step("Remove the collection and its desktop")
-    # Its menu starts with "Rename". The next entry with this letter is "Remove".
+    # Its menu starts with "Rename". The next entry with this letter is "Remove...".
     check.press("Menu", "Escape", "Shift+F10", "r", "Return")
+    check.wayland.handle_events(0.5)
+    check.press("Return")
+    check.wayland.handle_events(0.5)
+    assert desktop.count_desktops() == 4, "Return alone removed a desktop"
+    # "Cancel" comes first, and then the red button.
+    check.press("Tab", "Tab", "Return")
     check.expect_collections(*COLLECTIONS)
     check.close_window()
 
@@ -343,10 +349,13 @@ def main():
 
     step("Start all over again")
     check.open_settings(5)
-    # The last button of the page, and then the first answer of the question.
+    # The last button of the page. Its question needs a word.
     check.press("Shift+Tab", "Return")
     check.wayland.handle_events(0.5)
     check.press("Return")
+    check.wayland.handle_events(0.5)
+    assert SETTINGS.exists(), "Return alone deleted the settings"
+    check.press(*"reset", "Return")
     wait_for(lambda: not SETTINGS.exists(), "the reset")
     wait_for(lambda: not desktop.has_shortcut(META_TAB), "the end of the shortcuts")
     check.wayland.handle_events(1)

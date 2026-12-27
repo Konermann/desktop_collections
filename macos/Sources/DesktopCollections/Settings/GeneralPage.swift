@@ -9,6 +9,7 @@ struct GeneralPage: View {
         SettingsPage {
             start
             updating
+            restart
             reset
         }
     }
@@ -47,21 +48,31 @@ struct GeneralPage: View {
         }
     }
 
-    private var reset: some View {
-        SettingsSection("Restart and reset") {
+    private var restart: some View {
+        SettingsSection("Restart") {
             SettingsBox {
                 SettingsRow(title: "Quits the app and opens it again") {
                     Button("Restart App") { system.restart() }
                 }
-                SettingsDivider()
-                SettingsRow(title: "Sets shortcuts and options back, keeps your collections and apps") {
-                    Button("Reset Settings...", action: system.askToResetSettings)
-                }
-                SettingsDivider()
-                SettingsRow(title: "Deletes collections, settings, statistics and the log") {
-                    Button("Factory Reset...", role: .destructive, action: system.askForFactoryReset)
-                }
             }
+        }
+    }
+
+    private var reset: some View {
+        DangerZone {
+            DangerRow(
+                title: "Reset the settings",
+                detail: "Sets shortcuts and options back. Your collections and apps stay.",
+                button: "Reset Settings...",
+                ask: system.askToResetSettings
+            )
+            SettingsDivider()
+            DangerRow(
+                title: "Start all over again",
+                detail: "Deletes your collections, settings and statistics.",
+                button: "Factory Reset...",
+                ask: system.askForFactoryReset
+            )
         }
     }
 }

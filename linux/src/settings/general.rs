@@ -1,8 +1,10 @@
 //! The page General: start, look, updates and reset.
 use super::Settings;
-use super::dialog::Answer;
+use super::dialog::Question;
 use super::pictures::{Card, picture_choice};
-use super::widgets::{Help, Kind, button, column, group, note, option, section, setting, switch};
+use super::widgets::{
+    Help, Kind, button, column, danger, danger_zone, group, note, option, section, setting, switch,
+};
 use crate::platform::{Appearance, OptionValue, UiCommand};
 use crate::style::Palette;
 use gpui::{AnyElement, Context, Div, Rgba, SharedString, div, prelude::*, px};
@@ -112,7 +114,8 @@ impl Settings {
                 )
                 .child(self.updates(installed, cx)),
             )
-            .child(section("Restart and reset", "", p).child(self.resets(cx)))
+            .child(section("Restart", "", p).child(self.restarts(cx)))
+            .child(self.resets(cx))
     }
 
     fn start_options(&self, installed: bool, cx: &Context<Self>) -> Div {
@@ -213,7 +216,7 @@ impl Settings {
         group(rows, self.palette)
     }
 
-    fn resets(&self, cx: &Context<Self>) -> Div {
+    fn restarts(&self, cx: &Context<Self>) -> Div {
         let restart = button(
             "restart",
             "Restart App",
@@ -234,64 +237,82 @@ impl Settings {
             cx,
             |me, _, cx| crate::quit_app(&me.bridge, cx),
         );
+        let rows = [
+            ("Quits the app and opens it again", restart),
+            ("Quits the app until you open it again", quit),
+        ];
+        let rows = rows.map(|(text, button)| setting(text, button).into_any_element());
+        group(rows, self.palette)
+    }
+
+    fn resets(&self, cx: &Context<Self>) -> Div {
         let reset = button(
             "reset-options",
             "Reset Settings...",
-            Kind::Usual,
+            Kind::Danger,
             true,
             Help::None,
             self,
             cx,
-            |me, window, cx| {
-                let answers = vec![
-                    Answer::new("Reset Settings", |me, _, _| {
-                        me.send(UiCommand::ResetOptions)
-                    }),
-                    Answer::cancel(),
-                ];
-                me.ask(
-                    "Reset Settings?",
-                    "Sets shortcuts and options back. Your collections, apps, names and browsers \
-                     stay.",
-                    answers,
-                    window,
-                    cx,
-                );
-            },
+            |me, window, cx| me.ask(reset_question(), window, cx),
         );
         let factory = button(
             "factory-reset",
             "Factory Reset...",
-            Kind::Usual,
+            Kind::Danger,
             true,
             Help::None,
             self,
             cx,
-            |me, window, cx| {
-                let answers = vec![
-                    Answer::new("Factory Reset", |me, _, _| me.send(UiCommand::FactoryReset)),
-                    Answer::cancel(),
-                ];
-                me.ask(
-                    "Factory Reset Desktop Collections?",
-                    "Deletes all collections, settings and statistics, then shows the welcome \
-                     window again. Start at login and the default browser stay as they are.",
-                    answers,
-                    window,
-                    cx,
-                );
-            },
+            |me, window, cx| me.ask(factory_question(), window, cx),
         );
+        let p = self.palette;
         let rows = [
-            ("Quits the app and opens it again", restart),
-            ("Quits the app until you open it again", quit),
-            (
-                "Sets shortcuts and options back, keeps your collections and apps",
+            danger(
+                "Reset the settings",
+                "Sets shortcuts and options back. Your collections and apps stay.",
                 reset,
+                p,
             ),
-            ("Deletes collections, settings and statistics", factory),
+            danger(
+                "Start all over again",
+                "Deletes your collections, settings and statistics.",
+                factory,
+                p,
+            ),
         ];
-        let rows = rows.map(|(name, button)| setting(name, button).into_any_element());
-        group(rows, self.palette)
+        danger_zone(rows, p)
     }
+}
+
+fn reset_question() -> Question {
+    Question::new("Reset the settings?")
+        .loses([
+            "Your shortcuts",
+            "All options for the switcher, desktops, links and updates",
+        ])
+        .keeps([
+            "Your collections, with their apps, names and browsers",
+            "The statistics",
+        ])
+        .answer("Reset Settings", |me, _, _| {
+            me.send(UiCommand::ResetOptions);
+        })
+        .or_cancel()
+}
+
+fn factory_question() -> Question {
+    Question::new("Start all over again?")
+        .loses([
+            "Your collections and their lists of apps",
+            "All shortcuts and options",
+            "The statistics",
+        ])
+        .keeps([
+            "Your apps, windows and desktops",
+            "Start at login and the default browser",
+        ])
+        .needs_word("reset")
+        .answer("Factory Reset", |me, _, _| me.send(UiCommand::FactoryReset))
+        .or_cancel()
 }

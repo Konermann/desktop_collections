@@ -4,7 +4,7 @@ import SwiftUI
 final class CollectionsPageModel: ObservableObject {
     private unowned let app: AppCoordinator
     /// Asks on a sheet and passes on the position of the chosen answer.
-    lazy var ask: (CollectionQuestion, @escaping (Int) -> Void) -> Void = { [unowned self] question, answer in
+    lazy var ask: (Question, @escaping (Int) -> Void) -> Void = { [unowned self] question, answer in
         question.ask(on: app.window, answer: answer)
     }
     @Published private(set) var content = BubbleContent()
@@ -235,33 +235,29 @@ final class CollectionsPageModel: ObservableObject {
         app.settings.configurations.count > 1
     }
 
-    /// Asks first if apps are in the collection, because nobody can bring it back, or if a desktop would go
-    /// for the first time.
+    /// Asks first, because nobody can bring back which apps were in the collection. An empty one goes at once.
     func remove(_ id: UUID) {
         guard let bubble = content[.collection(id)] else {
             return
         }
         let actions = app.collectionActionsController
+        let appCount = content.apps(in: bubble.id).count
         let desktopCount = app.collectionDesktopsController.ownDesktops(of: id).count
         if app.settings.automaticallyManageSpacesForCollections == nil, desktopCount > 0 {
-            ask(.removeDesktops(of: bubble.name, count: desktopCount)) { [weak self] answer in
-                guard answer < 2 else {
-                    return
-                }
+            ask(.removeDesktops(of: bubble.name, appCount: appCount, count: desktopCount)) { [weak self] answer in
                 self?.app.systemController.setManagesDesktops(answer == 0)
                 actions.removeCollection(id, withDesktops: answer == 0)
             }
             return
         }
         let removesDesktops = app.settings.automaticallyManageSpacesForCollections == true
-        guard !content.apps(in: bubble.id).isEmpty else {
+        let lostDesktopCount = removesDesktops ? desktopCount : 0
+        guard appCount > 0 || lostDesktopCount > 0 else {
             actions.removeCollection(id, withDesktops: removesDesktops)
             return
         }
-        ask(.remove(bubble.name, desktopCount: removesDesktops ? desktopCount : 0)) { answer in
-            if answer == 0 {
-                actions.removeCollection(id, withDesktops: removesDesktops)
-            }
+        ask(.remove(bubble.name, appCount: appCount, desktopCount: lostDesktopCount)) { _ in
+            actions.removeCollection(id, withDesktops: removesDesktops)
         }
     }
 

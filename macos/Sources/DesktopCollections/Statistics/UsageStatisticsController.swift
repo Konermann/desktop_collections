@@ -53,17 +53,14 @@ final class UsageStatisticsController: ObservableObject {
     }
 
     func askToClear() {
-        guard let window = app.window else {
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = "Clear the statistics?"
-        alert.informativeText = "This deletes all counts for good."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Clear")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn, let self else {
+        let question = Question(
+            title: "Clear the statistics?",
+            losses: ["All counts of the apps you have opened"],
+            keeps: ["Your collections and settings"],
+            answers: ["Clear Statistics"]
+        )
+        question.ask(on: app.window) { [weak self] _ in
+            guard let self else {
                 return
             }
             app.switcherCoordinator.usageController.clearStatistics()

@@ -38,7 +38,7 @@ The **Collections** page shows every collection as a bubble with its apps. The s
 | Add a collection | Click **New Collection**, or drop an app on it. |
 | Rename a collection | Click its name twice. |
 | Change the order | Drag a collection onto another one. |
-| Remove a collection | Choose *Remove* in its menu **⋯**. |
+| Remove a collection | Choose *Remove...* in its menu **⋯**. The app first says what goes and what stays. |
 
 Some bubbles are not collections:
 
@@ -152,7 +152,7 @@ Everything belongs to your user and works without root.
 
 There is also an entry in the application menu with its icon and, if you turn them on, entries for the start at login, links and updates. If you have set `XDG_CONFIG_HOME`, `XDG_STATE_HOME` or `XDG_DATA_HOME`, the app uses these folders.
 
-Under General, **Reset Settings** keeps your collections and apps. **Factory Reset** deletes everything the app has stored.
+Red buttons are for things that nobody can undo, and each one first says what goes and what stays. Under General, **Reset Settings** keeps your collections and apps. **Factory Reset** deletes everything the app has stored, so you have to type a word first.
 
 ## Remove the app
 

@@ -38,7 +38,7 @@ final class DesktopsPageModel: ObservableObject {
 
     private unowned let app: AppCoordinator
     /// Asks on a sheet and passes on the position of the chosen answer.
-    lazy var ask: (CollectionQuestion, @escaping (Int) -> Void) -> Void = { [unowned self] question, answer in
+    lazy var ask: (Question, @escaping (Int) -> Void) -> Void = { [unowned self] question, answer in
         question.ask(on: app.window, answer: answer)
     }
     @Published private(set) var state = State()
@@ -150,10 +150,8 @@ final class DesktopsPageModel: ObservableObject {
             desktops.match()
             return
         }
-        ask(.removeLeftOverDesktops(count)) { answer in
-            if answer == 0 {
-                desktops.match()
-            }
+        ask(.removeLeftOverDesktops(count)) { _ in
+            desktops.match()
         }
     }
 
