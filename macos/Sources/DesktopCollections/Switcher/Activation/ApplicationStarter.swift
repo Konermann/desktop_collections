@@ -53,7 +53,7 @@ final class ApplicationStarter {
                 timer.invalidate()
                 return
             }
-            if application.activationPolicy == .regular {
+            if application.upToDate.activationPolicy == .regular {
                 timer.invalidate()
                 application.activate(options: [])
             }
@@ -71,9 +71,10 @@ final class ApplicationStarter {
                 timer.invalidate()
                 return
             }
+            let state = application.upToDate
             let step = start.next(
-                hasDockIcon: application.activationPolicy == .regular,
-                isReady: application.isFinishedLaunching,
+                hasDockIcon: state.activationPolicy == .regular,
+                isReady: state.isFinishedLaunching,
                 hasWindow: switcher.activationService.applicationHasVisibleNormalWindow(application)
             )
             guard step != .wait else {

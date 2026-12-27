@@ -52,8 +52,9 @@ Two apps can look the same to macOS, for example two copies of Firefox made with
 1. An app is identified by the path of its bundle. The bundle identifier and the name are only aliases.
 2. An alias counts only if exactly one app matches. Otherwise the app stays unassigned, because a wrong guess would open the wrong profile.
 3. A copy made with Parall is recognized by markers in the arguments of its process. Only the resulting identifier is kept, never the arguments.
-4. If two processes still have the same identity, each gets a temporary one that contains its process number. It is not valid after a restart.
-5. A window belongs to the process that owns it. One app can therefore have windows on several desktops.
+4. If two processes still have the same identity, each gets a temporary one that contains its process number. It is not valid after a restart. A link goes to the one with the usual data, not to one that was started with a data folder of its own.
+5. A browser that a tool runs without a window never counts as open, even if macOS lists it with a Dock icon.
+6. A window belongs to the process that owns it. One app can therefore have windows on several desktops.
 
 ## Which desktop belongs to which collection
 

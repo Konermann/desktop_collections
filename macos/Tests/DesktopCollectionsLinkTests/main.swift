@@ -342,6 +342,31 @@ let steps: [(String, () throws -> Void)] = [
             }
         }
     }),
+    ("a copy that a tool controls gets no link either if macOS lists it like any other app", {
+        try with({ $0.configurations[0].preferredBrowser = reference(to: webAppBrowser) }) {
+            wait(0.5)
+            webAppBrowser.quit()
+            wait(0.5)
+            try webAppBrowser.runWithOtherData(["--headless"])
+            for state in ["not-running", "running"] {
+                try open([link("https://example.invalid/listed/\(state)")], in: webAppBrowser)
+                try expect(webAppBrowser.processes.count == 2, "the browser itself should run once: \(state)")
+            }
+        }
+    }),
+    ("of two open browsers, the one with the usual data gets the link", {
+        try with({ $0.configurations[0].preferredBrowser = reference(to: webAppBrowser) }) {
+            wait(0.5)
+            webAppBrowser.quit()
+            wait(0.5)
+            try open([link("https://example.invalid/usual")], in: webAppBrowser)
+            try webAppBrowser.runWithOtherData()
+            for number in 1...3 {
+                try open([link("https://example.invalid/usual/\(number)"), try page("usual.html")], in: webAppBrowser)
+            }
+            try expect(webAppBrowser.processes.count == 2, "the browser itself should run once")
+        }
+    }),
     ("an app starts although a tool controls an invisible copy of it", {
         webAppBrowser.quit()
         wait(0.5)

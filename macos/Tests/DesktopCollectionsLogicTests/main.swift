@@ -41,6 +41,8 @@ do {
     try suite.run("menu bar apps count if they are in a collection", testMenuBarAppsCountIfTheyAreInACollection)
     try suite.run("nobody watches an app that is gone", testNobodyWatchesAnAppThatIsGone)
     try suite.run("a process tells how it was started", testAProcessTellsHowItWasStarted)
+    try suite.run("a browser that a tool runs without a window is no open app", testABrowserThatAToolRunsWithoutAWindowIsNoOpenApp)
+    try suite.run("of two open browsers the one with the usual data is meant", testOfTwoOpenBrowsersTheOneWithTheUsualDataIsMeant)
     try suite.run("apps that start hidden are asked for their window", testAppsThatStartHiddenAreAskedForTheirWindowOnce)
     try suite.run("unfinished edits survive newer settings", testUnfinishedEditsSurviveNewerSettings)
     try suite.run("display arrangement looks like the desk", testDisplayArrangementLooksLikeTheDesk)

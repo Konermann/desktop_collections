@@ -31,7 +31,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 - Apps that live in the menu bar, for example Bitwarden, show their window when you choose them. Before, each try started one more hidden copy.
 - A removed collection takes along its own desktop and no other one. All others keep theirs, also if you add, remove or move desktops in Mission Control.
-- Links and starts reach your Chrome, even if a web app or a tool keeps a second one running without a window.
+- Links and starts reach your Chrome, even if a web app or a tool keeps a second one running without a window. If two are open, links go to the one with your usual data.
+- A link right after the start of a browser opens at once. Before, it could take 8 seconds.
 - New windows of Safari open if you use several profiles.
 - Links no longer get lost: a message says why one did not open, and lets you copy it. A link that hangs does not hold up the next one, and several messages appear one after the other.
 - A link opens in the window of its collection, even if you see another collection by then or on a second display.

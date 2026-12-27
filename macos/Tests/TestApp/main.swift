@@ -48,6 +48,8 @@ final class TestApp: NSObject, NSApplicationDelegate {
     }
 
     private func showWindow(for duration: TimeInterval) {
+        // While the display sleeps, macOS never ends an animation, and the window would seem to stay.
+        window.animationBehavior = .none
         window.makeKeyAndOrderFront(nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [window] in window.orderOut(nil) }
     }

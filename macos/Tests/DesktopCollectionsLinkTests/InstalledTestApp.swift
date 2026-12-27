@@ -90,12 +90,23 @@ struct InstalledTestApp {
     /// Runs it without a Dock icon, as Chrome does for its web apps.
     /// - Parameter isControlledByTool: It has other data then, so it must not get the links of the user.
     func runWithoutWindow(isControlledByTool: Bool = false) throws {
+        if isControlledByTool {
+            try runWithOtherData(["--without-window", "--headless"])
+        } else {
+            try run(["--without-window"])
+        }
+    }
+
+    /// Runs it as another browser next to the one of the user.
+    func runWithOtherData(_ arguments: [String] = []) throws {
+        try run(arguments + ["--user-data-dir=/data"], environment: ["TEST_APP_LOG": logURL.path + ".other"])
+    }
+
+    private func run(_ arguments: [String], environment: [String: String]? = nil) throws {
         let process = Process()
         process.executableURL = appURL.appendingPathComponent("Contents/MacOS/TestApp")
-        process.arguments = ["--without-window"] + (isControlledByTool ? ["--headless", "--user-data-dir=/data"] : [])
-        if isControlledByTool {
-            process.environment = ["TEST_APP_LOG": logURL.path + ".tool"]
-        }
+        process.arguments = arguments
+        process.environment = environment ?? ProcessInfo.processInfo.environment
         let others = processes.count
         try process.run()
         let deadline = Date().addingTimeInterval(5)

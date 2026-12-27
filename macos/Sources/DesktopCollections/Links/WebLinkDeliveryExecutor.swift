@@ -84,7 +84,7 @@ final class WebLinkDeliveryExecutor {
         guard let runningApplication, !runningApplication.isTerminated else {
             return .notRunning
         }
-        guard runningApplication.isFinishedLaunching else {
+        guard runningApplication.upToDate.isFinishedLaunching else {
             return .launching
         }
         guard usesCollectionWindows else {

@@ -60,7 +60,7 @@ final class AppleEventURLDeliveryService {
             completion(false, true)
             return
         }
-        if application.isFinishedLaunching {
+        if application.upToDate.isFinishedLaunching {
             completion(true, false)
             return
         }
@@ -98,7 +98,7 @@ final class AppleEventURLDeliveryService {
         func evaluate() {
             if application.isTerminated {
                 finish(isReady: false, isTerminated: true)
-            } else if application.isFinishedLaunching {
+            } else if application.upToDate.isFinishedLaunching {
                 finish(isReady: true, isTerminated: false)
             }
         }
@@ -146,7 +146,7 @@ final class AppleEventURLDeliveryService {
 
         let timeoutWork = DispatchWorkItem {
             evaluate()
-            finish(isReady: application.isFinishedLaunching, isTerminated: application.isTerminated)
+            finish(isReady: application.upToDate.isFinishedLaunching, isTerminated: application.isTerminated)
         }
         timeoutWorkItem = timeoutWork
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
@@ -168,7 +168,7 @@ final class AppleEventURLDeliveryService {
         }
         let delivery = Delivery(urls: urls, application: application, appName: appName, completion: completion)
         // macOS keeps a link for an app that starts slowly, but only if it can tell which one is meant.
-        let mustBeReady = !application.isFinishedLaunching && !application.isOnlyCopy
+        let mustBeReady = !application.upToDate.isFinishedLaunching && !application.isOnlyCopy
         awaitApplicationLaunchReady(
             application,
             timeout: mustBeReady
@@ -225,7 +225,7 @@ final class AppleEventURLDeliveryService {
                     transportStatus: outcome.transportStatus,
                     replyErrorNumber: outcome.replyErrorNumber,
                     isTerminated: application.isTerminated,
-                    isFinishedLaunching: application.isFinishedLaunching
+                    isFinishedLaunching: application.upToDate.isFinishedLaunching
                 )
                 switch decision {
                 case .delivered:

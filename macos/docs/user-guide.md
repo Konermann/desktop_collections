@@ -36,7 +36,7 @@ The **Collections** page shows a card for each collection. Click it to see its d
 
 Apps that you assign to all desktops in the Dock are at home in every collection. The switcher recognizes them.
 
-*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps.
+*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps. *Forget...* removes the app from all collections, the links and the statistics.
 
 Copies of an app, for example made with [Parall](https://parall.app), are separate apps, even if they have the same name. Rename them here to tell them apart.
 
@@ -95,7 +95,7 @@ Links are checked before they are passed on, and they can never run commands. Wi
 
 ## Activity
 
-Counts how often Desktop Collections opened each app, and uses the counts to size the icons. You can turn it off, remove single apps or clear everything.
+Counts how often Desktop Collections opened each app, and uses the counts to size the icons. You can turn it off or clear everything.
 
 ## Updates
 

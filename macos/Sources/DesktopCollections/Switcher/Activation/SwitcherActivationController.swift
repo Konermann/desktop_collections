@@ -297,7 +297,7 @@ final class SwitcherActivationController {
                 "reopening running app without visible windows name=\(item.name) pid=\(application.processIdentifier)",
                 category: "Switcher"
             )
-            if application.isFinishedLaunching {
+            if application.upToDate.isFinishedLaunching {
                 _ = app.switcherCoordinator.activationService.reopenApplication(application)
             } else {
                 app.switcherCoordinator.applicationStarter.showWindowIfHidden(

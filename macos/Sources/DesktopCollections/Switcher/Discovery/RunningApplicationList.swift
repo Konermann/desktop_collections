@@ -151,8 +151,11 @@ final class RunningApplicationList {
                   application.facts.processID != ProcessInfo.processInfo.processIdentifier else {
                 return false
             }
-            return application.activationPolicy == .regular ||
-                application.isInMenuBar && application.isAt(menuBarPaths)
+            if application.activationPolicy == .regular {
+                // Now and then, macOS lists a browser that a tool runs without a window like any other app.
+                return ProcessArguments(processID: application.facts.processID)?.isHeadless != true
+            }
+            return application.isInMenuBar && application.isAt(menuBarPaths)
         }
     }
 }
@@ -161,6 +164,12 @@ extension NSRunningApplication {
     /// Whether it runs without a Dock icon but can have windows.
     var isInMenuBar: Bool {
         activationPolicy == .accessory
+    }
+
+    /// What macOS knows about it now. An object can miss a change, for example the end of the start, and then keeps
+    /// telling the old state.
+    var upToDate: NSRunningApplication {
+        NSRunningApplication(processIdentifier: processIdentifier) ?? self
     }
 
     fileprivate func isAt(_ paths: Set<String>) -> Bool {

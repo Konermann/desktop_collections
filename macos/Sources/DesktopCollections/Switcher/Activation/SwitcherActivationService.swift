@@ -52,7 +52,7 @@ final class SwitcherActivationService {
     /// Asks an app without a window to show one, as a click on its Dock icon does.
     func reopenApplication(_ application: NSRunningApplication) -> Bool {
         guard !application.isTerminated,
-              application.isFinishedLaunching else {
+              application.upToDate.isFinishedLaunching else {
             return false
         }
         if let bundleURL = application.bundleURL, application.isOnlyCopy {

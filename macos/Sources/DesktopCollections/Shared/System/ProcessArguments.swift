@@ -35,13 +35,21 @@ struct ProcessArguments {
         Self.choosesOwnData(arguments)
     }
 
+    /// Whether a tool controls it without a window.
+    var isHeadless: Bool {
+        Self.contain(Self.headlessOptions, in: arguments)
+    }
+
     static func choosesOwnData(_ arguments: [String]) -> Bool {
+        contain(ownDataOptions + headlessOptions, in: arguments)
+    }
+
+    private static func contain(_ options: [String], in arguments: [String]) -> Bool {
         arguments.contains { argument in
-            ownDataOptions.contains { argument == $0 || argument.hasPrefix("\($0)=") }
+            options.contains { argument == $0 || argument.hasPrefix("\($0)=") }
         }
     }
 
-    private static let ownDataOptions = [
-        "--user-data-dir", "--profile", "-profile", "-P", "--no-remote", "-no-remote", "--headless", "-headless"
-    ]
+    private static let headlessOptions = ["--headless", "-headless"]
+    private static let ownDataOptions = ["--user-data-dir", "--profile", "-profile", "-P", "--no-remote", "-no-remote"]
 }

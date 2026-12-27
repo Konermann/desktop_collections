@@ -101,10 +101,14 @@ final class RoutedApplicationResolver {
         let nativeRecords = records.filter { record in
             !isParallCopy(record) && !Self.isAnotherInstallation(record.application, than: resolution.launchURL)
         }
-        return app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
-            forStoredID: resolution.reference.id,
-            runningRecords: nativeRecords
-        )?.application
+        func onlyMatch(in records: [SwitcherRunningAppRecord]) -> NSRunningApplication? {
+            app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
+                forStoredID: resolution.reference.id,
+                runningRecords: records
+            )?.application
+        }
+        // If the app is open twice, the one with other data is not meant.
+        return onlyMatch(in: nativeRecords) ?? onlyMatch(in: nativeRecords.filter { !hasOwnData($0.application) })
     }
 
     /// Whether a copy of the app at this place runs, visible or not: made with Parall, or a browser with other data
@@ -140,7 +144,11 @@ final class RoutedApplicationResolver {
             shortcuts: shortcuts,
             sanitizedIdentityLine: identityLines[processID]
         )
-        return shortcut != nil || ProcessArguments(processID: processID)?.hasOwnData == true
+        return shortcut != nil || hasOwnData(process)
+    }
+
+    private func hasOwnData(_ process: NSRunningApplication) -> Bool {
+        ProcessArguments(processID: process.facts.processID)?.hasOwnData == true
     }
 
     private func parallCopyFilter() -> (SwitcherRunningAppRecord) -> Bool {

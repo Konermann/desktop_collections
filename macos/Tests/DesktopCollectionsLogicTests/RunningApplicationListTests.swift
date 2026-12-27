@@ -69,6 +69,65 @@ func testNobodyWatchesAnAppThatIsGone() throws {
     try expect(TestApplication.lostWhileWatched == 0, "the list must stop watching an app before it lets go of it")
 }
 
+/// Runs a program that does nothing but has these arguments.
+private func withProcess(_ arguments: [String], _ body: (pid_t) throws -> Void) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", "read line", "browser"] + arguments
+    // The program ends together with this pipe.
+    let input = Pipe()
+    process.standardInput = input
+    try process.run()
+    defer {
+        try? input.fileHandleForWriting.close()
+        process.waitUntilExit()
+    }
+    try body(process.processIdentifier)
+}
+
+func testABrowserThatAToolRunsWithoutAWindowIsNoOpenApp() throws {
+    let path = "/Applications/Browser.app"
+    let list = RunningApplicationList()
+    func isOpen(_ arguments: [String]) throws -> Bool {
+        var isListed = false
+        try withProcess(arguments) { processIdentifier in
+            // With a Dock icon, as macOS now and then says.
+            list.runningApplications = { [TestApplication(path: path, processIdentifier: processIdentifier)] }
+            list.refresh()
+            isListed = !list.current().isEmpty
+            list.remove(list.current())
+        }
+        return isListed
+    }
+    try expect(!isOpen(["--headless=new", "--user-data-dir=/data"]), "nobody can see it, so it must not take its place")
+    try expect(isOpen(["--user-data-dir=/data"]), "a browser with other data has windows")
+    try expect(isOpen([]), "expected the browser of the user")
+}
+
+func testOfTwoOpenBrowsersTheOneWithTheUsualDataIsMeant() throws {
+    let folder = AppPaths.support.appendingPathComponent("Two browsers", isDirectory: true)
+    let browser = try makeApplicationBundle("Browser", identifier: "example.browser", schemes: ["https"], in: folder)
+    defer {
+        runningTestApps = []
+        switcher.discoveryController.runningApplications.refresh()
+        switcher.appIdentityCacheController.clearSwitcherAppIdentityCaches()
+    }
+    switcher.appIdentityService.applicationURLByBundleID["example.browser"] = browser
+    let resolver = testApp.routedApplicationResolver
+    let target = try require(resolver.resolve(known(browser.path, "Browser")), "expected the browser")
+    func processForLinks(_ processes: [pid_t]) -> pid_t? {
+        runningTestApps = processes.map { TestApplication(path: browser.path, processIdentifier: $0) }
+        switcher.discoveryController.runningApplications.refresh()
+        return resolver.runningApplication(for: target)?.processIdentifier
+    }
+    try withProcess([]) { usual in
+        try withProcess(["--user-data-dir=/data"]) { other in
+            try expect(processForLinks([other, usual]) == usual, "links belong to the browser with the usual data")
+            try expect(processForLinks([other]) == other, "a browser with other data is still better than a second one")
+        }
+    }
+}
+
 func testAProcessTellsHowItWasStarted() throws {
     let own = try require(ProcessArguments(processID: getpid()), "expected to know the own process")
     try expect(own.arguments == CommandLine.arguments, "expected the arguments, not the environment")
