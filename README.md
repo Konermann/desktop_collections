@@ -49,7 +49,7 @@ The current collection is large, the others wait above and below. Apps used all 
 
 ### Links stay in their project
 
-One Firefox can keep a window for every collection. A link then opens in the collection where you clicked it, no matter if it was in a mail, a chat, the terminal or a folder, and if it leads to a website or a page on your computer.
+Your browser has a window for every collection, whether you use Firefox, Chrome or Safari. A link opens in the collection where you clicked it, no matter if it was in a mail, a chat, the terminal or a folder, and if it leads to a website or a page on your computer.
 
 <img src="docs/images/links.jpg" alt="Left: a link in a mail on the Work desktop opens in the Firefox window next to it. Right: a link in a PDF on the Study desktop opens in the Firefox window of Study.">
 
@@ -60,11 +60,11 @@ You can also give each collection its own browser and its own editor. The same `
 | <img src="docs/images/tile-red.png" height="200" alt="VS Code in a red frame"> | <img src="docs/images/tile-green.png" height="200" alt="WhatsApp in a green frame"> | <img src="docs/images/tile-blue.png" height="200" alt="Notes in a blue frame"> |
 | :---: | :---: | :---: |
 | **Red: open elsewhere** | **Green: a guest** | **Blue: always at hand** |
-| VS Code belongs to Work, but its window is on a Study desktop. Choose it to go there. | WhatsApp belongs to Personal, but is open right here. | A running Quick Access app. A line shows its window in this collection. |
+| VS Code belongs to Work, but its window is in Study. Choose it to go there. | WhatsApp belongs to Personal, but its window is right here. | A running Quick Access app. A line leads to its window in this collection. |
 
 ### Find anything by typing
 
-A letter or two narrows it down. Results from other collections say where they take you.
+A letter or two narrows it down. Red results say which collection they take you to.
 
 <p align="center"><img src="docs/images/search.jpg" width="520" alt="Typing fi shows Finder here, Firefox in Study and Safari in Personal."></p>
 
@@ -91,11 +91,11 @@ More shortcuts jump straight to a collection. You can change them in the setting
 | | macOS | Linux |
 | --- | :---: | :---: |
 | Collections that switch the desktops of all displays | ✅ | ✅ |
-| Desktops created and removed along with your collections | ✅ | ✅ |
+| Desktops added and removed together with your collections, if you want that | ✅ | ✅ |
 | Quick Access, hidden apps, and apps that only a search finds | ✅ | ✅ |
 | Search across all collections | ✅ | ✅ |
-| Colors for windows on another desktop | ✅ | ✅ |
-| A separate window per collection, for browsers and file managers | ✅ | ✅ |
+| Colors and words for windows in another collection | ✅ | ✅ |
+| A separate window in each collection for browsers and file managers | ✅ | ✅ |
 | Links and local web pages that open in the browser of the collection | ✅ | ✅ |
 | VS Code, VSCodium and Cursor links that open in the editor of the collection | ✅ | ✅ |
 | Copies of an app with the same name kept apart, for example made with [Parall](https://parall.app) | ✅ | if each has its own desktop entry |
@@ -144,10 +144,10 @@ If you want live window previews, choose AltTab. If you want your windows arrang
 <!-- benchmarks:start -->
 | Action | macOS | Linux |
 | --- | ---: | ---: |
-| Open the switcher | 16 ms | 3.5 ms |
-| Select the next app | 2.5 ms | 2.3 ms |
-| Show the next collection | 19 ms | 3.4 ms |
-| Type a search letter | 13 ms | 2.9 ms |
+| Open the switcher | 13 ms | 3.0 ms |
+| Select the next app | 2.6 ms | 2.1 ms |
+| Show the next collection | 17 ms | 3.0 ms |
+| Type a search letter | 13 ms | 2.8 ms |
 
 <sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.2.0: Apple M4 Pro, macOS 26.6; Linux 0.2.0: AMD Ryzen 9 7950X3D, NVIDIA GeForce RTX 3070 Ti, Fedora Linux 45, Plasma 6.8.4.</sub>
 <!-- benchmarks:end -->
