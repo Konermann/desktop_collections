@@ -22,6 +22,7 @@ enum SettingsReset {
         settings.linkRoutingUseAnyAssignedBrowserFallback = true
         settings.sanitizeIncomingAppLinks = true
         settings.automaticallyManageSpacesForCollections = nil
+        settings.turnsOnDesktopShortcuts = nil
         settings.automaticUpdatesEnabled = nil
     }
 

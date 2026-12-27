@@ -1212,6 +1212,20 @@ impl WaylandWindowStatePtr {
         }
     }
 
+    /// Asks for the keyboard after the compositor gave it to another window. KWin gives it to an exclusive
+    /// surface only at the moment in which this becomes exclusive.
+    pub(crate) fn take_keyboard(&self) {
+        let state = self.state.borrow();
+        if let Some(layer_surface) = state.surface_state.layer_surface() {
+            for interactivity in [KeyboardInteractivity::None, KeyboardInteractivity::Exclusive] {
+                layer_surface.set_keyboard_interactivity(
+                    super::layer_shell::wayland_keyboard_interactivity(interactivity),
+                );
+                state.surface.commit();
+            }
+        }
+    }
+
     pub fn matches_layer_surface(
         &self,
         layer_surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,

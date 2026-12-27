@@ -91,8 +91,11 @@ private struct SettingsSidebar: View {
         Binding(
             get: { model.selectedTab },
             set: { tab in
-                if let tab {
-                    model.selectTab(tab)
+                // The list sets it while it updates, and the pages must not change before that is over.
+                DispatchQueue.main.async {
+                    if let tab {
+                        model.selectTab(tab)
+                    }
                 }
             }
         )
@@ -101,12 +104,14 @@ private struct SettingsSidebar: View {
 
 final class SettingsDetailController: NSViewController {
     private let model: SettingsWindowModel
+    private let setup: MissingSetup
     private let pageArea = NSView()
     private var statusObservers: Set<AnyCancellable> = []
     private weak var page: NSView?
 
-    init(model: SettingsWindowModel) {
+    init(model: SettingsWindowModel, setup: MissingSetup) {
         self.model = model
+        self.setup = setup
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -116,8 +121,10 @@ final class SettingsDetailController: NSViewController {
 
     override func loadView() {
         let status = NSHostingView(rootView: SettingsStatus(model: model))
+        let missing = NSHostingView(rootView: MissingSetupView(setup: setup))
+        missing.sizingOptions = [.intrinsicContentSize]
         view = NSView()
-        for subview in [pageArea, status] {
+        for subview in [missing, pageArea, status] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
@@ -125,7 +132,10 @@ final class SettingsDetailController: NSViewController {
         NSLayoutConstraint.activate([
             pageArea.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pageArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            pageArea.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            missing.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            missing.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            missing.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            pageArea.topAnchor.constraint(equalTo: missing.bottomAnchor),
             pageArea.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             status.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             statusWidth,

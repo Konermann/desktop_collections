@@ -33,6 +33,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Fixed
 
+- If the desktops change while you browse through collections, the switcher stays open above all windows. Before, it closed after the first step.
 - The app works on older versions of Plasma 6, for example on 6.3 in Debian 13. There it used to start without ever opening the switcher.
 - A removed collection takes along its own desktop and no other one. All others keep theirs.
 - *Match Desktops* never removes a desktop that a collection uses on one of the displays, and only appears if there is something to do.

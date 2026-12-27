@@ -8,4 +8,6 @@ For `LayerShell` surfaces with `KeyboardInteractivity::Exclusive`, this backend 
 
 It also exposes small Wayland helpers (`wayland_shortcuts_inhibited`, `wayland_request_activation_token`, `wayland_activate_toplevel_with_token`) so the in-process pure-Rust controller can coordinate `xdg-activation-v1` tokens and shortcut inhibition directly with GPUI's Wayland session.
 
+`wayland_take_keyboard` asks KWin for the keyboard again, because KWin gives it to a window whenever the desktop changes, even if an exclusive layer surface is open.
+
 GPUI can only blur the background of a whole window. `wayland_set_blur_area` blurs a rounded rectangle behind the overlay and tells whether the compositor supports that.

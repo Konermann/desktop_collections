@@ -1809,6 +1809,21 @@ pub fn wayland_activate_toplevel_with_token(token: &str) -> bool {
     false
 }
 
+/// Asks for the keyboard again if the compositor gave it to another window while the layer surface is open.
+pub fn wayland_take_keyboard() {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let Some(client) = pointer.and_then(|pointer| pointer.try_get_client()) else {
+        return;
+    };
+    let state = client.borrow();
+    for window in state.windows.values() {
+        window.take_keyboard();
+    }
+    if let Some(backend) = state.wl_seat.backend().upgrade() {
+        let _ = Connection::from_backend(backend).flush();
+    }
+}
+
 static BLUR_SUPPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Blurs the desktop behind a part of the open layer surface. Returns whether the compositor can do

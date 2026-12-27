@@ -260,6 +260,23 @@ def main():
     wait_for(lambda: json.loads(SETTINGS.read_text())["appearance"] == "dark", "the new setting")
     desktop.stop_app()
 
+    step("Let the desktops follow while the switcher stays open")
+    settings = json.loads(SETTINGS.read_text())
+    SETTINGS.write_text(json.dumps(settings | {"applyWhileBrowsing": True}))
+    desktop.start_app()
+    check.open()
+    for name in ("Study", "Personal"):
+        check.press("Down")
+        check.expect_desktop(name)
+        # KWin gives the keyboard to a window there, and the switcher takes it back.
+        check.wayland.handle_events(0.4)
+        assert check.wayland.focused == "", f"{check.wayland.focused} has the keyboard"
+    check.press("Escape")
+    check.expect_desktop("Work")
+    check.wayland.wait_for(lambda: check.wayland.focused, "the last window")
+    desktop.stop_app()
+    SETTINGS.write_text(json.dumps(settings))
+
     step("Take a shortcut from KWin")
     desktop.start_app()
     assert not desktop.has_shortcut(META_CTRL_UP), "The app took a shortcut without a question"

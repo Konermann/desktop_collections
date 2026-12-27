@@ -64,15 +64,6 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
 
     // MARK: Desktops
 
-    func openKeyboardSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
-              NSWorkspace.shared.open(url) else {
-            app.setStatus("Could not open the Keyboard settings.", isError: true)
-            return
-        }
-        app.setStatus("Choose Keyboard Shortcuts, then Mission Control.")
-    }
-
     func setManagesDesktops(_ isOn: Bool) {
         app.settingsService.setAutomaticSpaceManagementEnabled(isOn)
         app.saveSettings()

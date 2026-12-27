@@ -342,6 +342,8 @@ struct AppSettings: Codable {
     var monitorNames: [String: String]? = nil
     var desktopNames: [String: String]? = nil
     var automaticallyManageSpacesForCollections: Bool? = nil
+    /// Whether the user has agreed that the app turns on the macOS shortcuts for desktops.
+    var turnsOnDesktopShortcuts: Bool? = nil
     var automaticUpdatesEnabled: Bool? = nil
 }
 

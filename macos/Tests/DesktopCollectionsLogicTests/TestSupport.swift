@@ -53,6 +53,7 @@ let testApp: AppCoordinator = {
     let app = AppCoordinator()
     app.switcherCoordinator.discoveryController.runningApplications.runningApplications = { runningTestApps }
     app.switcherCoordinator.appIdentityCacheController.applicationFolders = []
+    app.missingSetup.hasAccess = { true }
     return app
 }()
 

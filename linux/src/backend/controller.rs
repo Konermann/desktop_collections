@@ -49,6 +49,8 @@ const DESKTOPS_TIMEOUT: Duration = Duration::from_millis(2500);
 const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
 /// The first picture takes about a second without a graphics card, for example in a virtual machine.
 const FIRST_OVERLAY_TIMEOUT: Duration = Duration::from_millis(4000);
+/// How long a change of the desktops can still take the keyboard away from the open switcher.
+const FOLLOW_TIMEOUT: Duration = Duration::from_millis(1000);
 const WANT_SWITCHER_TIMEOUT: Duration = Duration::from_millis(2000);
 /// How long links wait for KWin and the list of apps.
 const LINK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -407,6 +409,8 @@ struct Controller {
     usage_save_deadline: Option<Instant>,
     settings_emit_deadline: Option<Instant>,
     focus_watchdog_deadline: Option<(Instant, i64)>,
+    /// Until then, a lost focus only means that KWin has changed the desktop for the open switcher.
+    follows_until: Option<Instant>,
     close_barrier_deadline: Option<(Instant, i64)>,
     want_switcher_deadline: Option<Instant>,
     /// Set when the first link arrives before the app is ready.
@@ -531,6 +535,7 @@ impl Controller {
             usage_save_deadline: None,
             settings_emit_deadline: None,
             focus_watchdog_deadline: None,
+            follows_until: None,
             close_barrier_deadline: None,
             want_switcher_deadline: None,
             link_deadline: None,
@@ -1351,6 +1356,7 @@ impl Controller {
                     (op.desktops.clone(), op.collection.clone())
                 };
                 if !self.desktops_reached(&targets) {
+                    self.follows_until = self.visible.then(|| Instant::now() + FOLLOW_TIMEOUT);
                     self.kwin.apply_desktops(targets);
                 }
                 self.set_collection_active(&collection);
@@ -1387,6 +1393,12 @@ impl Controller {
             self.focused = true;
             self.had_focus = true;
             self.focus_watchdog_deadline = None;
+        } else if self.follows_until.is_some_and(|end| Instant::now() < end) {
+            // With every change of the desktop, KWin gives the keyboard to a window there.
+            self.focused = false;
+            self.focus_watchdog_deadline =
+                Some((Instant::now() + OVERLAY_WATCHDOG_TIMEOUT, self.last_opened));
+            self.emit(Event::TakeKeyboard { session });
         } else if self.focused
             && !self
                 .operation
@@ -1831,7 +1843,13 @@ impl Controller {
                     ActivationKind::Focus => self.focus_operation(),
                     ActivationKind::Launch | ActivationKind::NewWindow => self.launch_operation(),
                     ActivationKind::Unavailable => {
-                        self.finish(&format!("{label} is active."), true);
+                        // The switcher shows it anyway.
+                        let text = if self.visible {
+                            String::new()
+                        } else {
+                            format!("{label} is active.")
+                        };
+                        self.finish(&text, true);
                     }
                 }
             }

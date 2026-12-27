@@ -135,7 +135,10 @@ final class CollectionDesktopsController {
     }
 
     private func finish(problems: [String]) {
-        let numbersWithoutKeys = added.compactMap(number).filter { !SpaceSwitcher.isShortcutOn(forDesktopNumber: $0) }
+        let numbers = added.compactMap(number)
+        // Who lets the app add desktops also wants to go there.
+        DesktopShortcuts.turnOn(numbers)
+        let last = DesktopShortcuts.desktops.upperBound
         let message = wishes.message
         wishes = Wishes()
         added = []
@@ -148,10 +151,9 @@ final class CollectionDesktopsController {
 
         if !problems.isEmpty {
             app.setStatus("Not all desktops could be changed. \(problems.joined(separator: " "))", isError: true)
-        } else if !numbersWithoutKeys.isEmpty {
-            let numbers = numbersWithoutKeys.sorted().map(String.init).listed
+        } else if let number = numbers.max(), number > last {
             app.setStatus(
-                "One more step: turn on \"Switch to Desktop \(numbers)\" in the Keyboard settings. The page Desktops shows how.",
+                "The app cannot switch to desktop \(number), because macOS has shortcuts for \(last) desktops only.",
                 isError: true
             )
         } else {

@@ -6,6 +6,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Added
 
+- One click turns on the macOS shortcuts that switch desktops, and new desktops get theirs by themselves. If something is still missing, the settings say so at the top. For the Accessibility permission, a small card shows which switch to turn on in the system settings.
 - Browsers and the Finder have a window of their own in each collection. You can turn it off for each app.
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
 - Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.
@@ -25,7 +26,6 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - The switcher opens faster, and the app does much less in the background.
 - Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
-- The welcome window shows the shortcuts and the one step that macOS leaves to you.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
 - Links that open together stay together in one browser.
 - Links and *reopen* no longer need the permission to control other apps, not even if two copies of an app are open.
@@ -33,6 +33,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Fixed
 
+- If the desktops change while you browse through collections, the switcher stays open above all windows. Before, it closed after the first step.
+- The app offers the 16 desktops that macOS has shortcuts for. Before, it also offered four that it could never reach.
 - Apps that live in the menu bar, for example Bitwarden, show their window when you choose them. Before, each try started one more hidden copy.
 - A removed collection takes along its own desktop and no other one. All others keep theirs, also if you add, remove or move desktops in Mission Control.
 - Links and starts reach your Chrome, even if a web app or a tool keeps a second one running without a window. If two are open, links go to the one with your usual data.

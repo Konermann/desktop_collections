@@ -92,7 +92,7 @@ If a step fails, the previous default app gets the link. If that fails too, `Lin
 
 macOS has no public way to ask which desktop a window is on. `Spaces/HammerspoonSpaces.swift` contains all such calls and looks them up at run time. If one disappears in a macOS update, the app keeps running without that information.
 
-Switching does not need them: `SpaceSwitcher` sends the *Switch to Desktop* shortcuts of macOS. Adding and removing desktops operates Mission Control through Accessibility.
+`SpaceSwitcher` switches desktops by pressing the *Switch to Desktop* shortcuts of macOS. `DesktopShortcuts` knows their keys and turns them on, both in the window server and in the settings of macOS, where they survive the next login. If macOS no longer allows that, `SettingsGuide` shows the user where to do it. Adding and removing desktops operates Mission Control through Accessibility.
 
 ## Threads
 

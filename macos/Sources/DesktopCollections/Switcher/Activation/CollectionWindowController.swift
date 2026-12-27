@@ -206,6 +206,7 @@ final class CollectionWindowController {
             }
         )
         if !displaysToSwitch.isEmpty {
+            app.missingSetup.prepare(for: plan.configuration, displays: displaysToSwitch)
             do {
                 try SpaceSwitcher.apply(configuration: plan.configuration, displays: displaysToSwitch)
             } catch {

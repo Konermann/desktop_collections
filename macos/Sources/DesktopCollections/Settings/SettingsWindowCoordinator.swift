@@ -4,7 +4,7 @@ import SwiftUI
 /// Owns the settings window. Builds each page when it is shown for the first time.
 final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private unowned let app: AppCoordinator
-    private lazy var detail = SettingsDetailController(model: model)
+    private lazy var detail = SettingsDetailController(model: model, setup: app.missingSetup)
     private var pages: [SettingsTab: NSView] = [:]
     /// Two pages share it, so that the switcher on top stays where it is.
     private lazy var switcherSetupPage = hosting(SwitcherSetupPage(
@@ -151,6 +151,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             return
         }
         lastRefresh = ProcessInfo.processInfo.systemUptime
+        app.missingSetup.refresh()
         switch selectedTab {
         case .collections:
             app.collectionsPageModel.refresh()

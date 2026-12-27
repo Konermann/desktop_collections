@@ -4,6 +4,7 @@ import Foundation
 let testFolder = FileManager.default.temporaryDirectory
     .appendingPathComponent("desktop-collections-tests-\(UUID().uuidString)", isDirectory: true)
 AppPaths.overrideDirectory = testFolder
+DesktopShortcuts.store = TestShortcuts()
 atexit { try? FileManager.default.removeItem(at: testFolder) }
 
 do {
@@ -23,7 +24,12 @@ do {
         testSettingsStoreScheduledSaveCoalescesAndClearsLoadError
     )
     try suite.run("default desktop assignments", testDefaultDesktopAssignments)
-    try suite.run("desktop shortcut descriptors", testDesktopShortcutDescriptors)
+    try suite.run("desktop shortcuts are those of macOS", testDesktopShortcutsAreThoseOfMacOS)
+    try suite.run("displays switch together if their keys fit", testDisplaysSwitchTogetherIfTheirKeysFit)
+    try suite.run("the app turns on only what is off", testTheAppTurnsOnOnlyWhatIsOff)
+    try suite.run("desktop shortcuts need one answer", testDesktopShortcutsNeedOneAnswer)
+    try suite.run("the settings show what is missing", testTheSettingsShowWhatIsMissing)
+    try suite.run("the guide stays at the system settings", testTheGuideStaysAtTheSystemSettings)
     try suite.run("direct collection shortcut numbers", testDirectCollectionShortcutNumbers)
     try suite.run("shortcut monitor with a busy main thread", testShortcutMonitorDoesNotWaitForABusyMainThread)
     try suite.run("looking at a collection does not switch to it", testLookingAtACollectionDoesNotSwitchToIt)
@@ -191,6 +197,9 @@ do {
     try suite.run("switcher search-only open windows join their collection", testSwitcherSearchOnlyOpenWindowsJoinOwningCollection)
     try suite.run("switcher search-only windowless apps remain hidden", testSwitcherSearchOnlyWindowlessAppsRemainSearchOnly)
     try suite.run("switcher search accepts letters while Option is held", testSwitcherSearchAcceptsLettersWhileOptionIsHeld)
+    try suite.run("the switcher stays open while desktops follow", testTheSwitcherStaysOpenWhileDesktopsFollow)
+    try suite.run("the switcher closes when another app gets the focus", testTheSwitcherClosesWhenAnotherAppGetsTheFocus)
+    try suite.run("the switcher takes keys but none for the desktops", testTheSwitcherTakesKeysButNoneForTheDesktops)
     try suite.run("switcher search ranks prefixes", testSwitcherSearchRanksPrefixesAndDeduplicates)
     try suite.run("switcher search across collections prefers current copy", testSwitcherSearchAcrossCollectionsPrefersCurrentCopy)
     try suite.run("switcher icon clicks ignore stale indices", testSwitcherIconClickResolutionIgnoresStaleIndices)

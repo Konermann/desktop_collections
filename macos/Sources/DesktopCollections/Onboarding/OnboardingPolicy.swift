@@ -10,6 +10,8 @@ enum OnboardingPolicy {
 
 struct OnboardingChoices {
     var requestAccessibility = true
+    /// Turns on the shortcuts of macOS for this.
+    var switchDesktops = true
     var startAtLogin = true
     /// Web links and links to editors.
     var routeLinks = true

@@ -733,7 +733,7 @@ private final class SkyLightSymbols {
         getActiveSpace = Self.load("SLSGetActiveSpace", handle: handle)
     }
 
-    private static func load<T>(_ name: String, handle: UnsafeMutableRawPointer?) -> T? {
+    static func load<T>(_ name: String, handle: UnsafeMutableRawPointer? = nil) -> T? {
         guard let symbol = dlsym(handle, name) ?? dlsym(UnsafeMutableRawPointer(bitPattern: -2), name) else {
             return nil
         }
@@ -758,5 +758,55 @@ private extension NSScreen {
 private extension HammerspoonSpaces {
     static func uuidStringForScreen(_ displayID: CGDirectDisplayID) -> String? {
         uuidString(for: displayID)
+    }
+}
+
+/// The shortcuts of macOS itself, for example for its screenshots and desktops, with the numbers that macOS
+/// uses for them. They live in the window server and in the settings, which it reads at every login.
+struct SystemShortcuts: SystemShortcutStore {
+    private typealias IsEnabledFn = @convention(c) (Int32) -> Bool
+    private typealias SetEnabledFn = @convention(c) (Int32, Bool) -> CGError
+    private typealias GetValueFn = @convention(c) (
+        Int32, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt16>, UnsafeMutablePointer<UInt32>
+    ) -> CGError
+    private typealias SetValueFn = @convention(c) (Int32, UInt16, UInt16, UInt32) -> CGError
+
+    private static let isEnabled: IsEnabledFn? = SkyLightSymbols.load("CGSIsSymbolicHotKeyEnabled")
+    private static let setEnabled: SetEnabledFn? = SkyLightSymbols.load("CGSSetSymbolicHotKeyEnabled")
+    private static let getValue: GetValueFn? = SkyLightSymbols.load("CGSGetSymbolicHotKeyValue")
+    private static let setValue: SetValueFn? = SkyLightSymbols.load("CGSSetSymbolicHotKeyValue")
+    private static let domain = "com.apple.symbolichotkeys" as CFString
+    private static let key = "AppleSymbolicHotKeys" as CFString
+
+    func shortcut(_ id: Int) -> SystemShortcut? {
+        guard let isEnabled = Self.isEnabled, let getValue = Self.getValue else {
+            return SystemShortcut(stored: stored[String(id)])
+        }
+        var character: UInt16 = 0
+        var keyCode: UInt16 = 0
+        var modifiers: UInt32 = 0
+        guard isEnabled(Int32(id)), getValue(Int32(id), &character, &keyCode, &modifiers) == .success else {
+            return nil
+        }
+        return SystemShortcut(keyCode: keyCode, modifiers: UInt64(modifiers))
+    }
+
+    func turnOn(_ shortcuts: [Int: SystemShortcut]) {
+        // Tests and tools leave this Mac as it is.
+        guard AppPaths.overrideDirectory == nil else {
+            return
+        }
+        var stored = stored
+        for (id, shortcut) in shortcuts {
+            _ = Self.setValue?(Int32(id), SystemShortcut.noCharacter, shortcut.keyCode, UInt32(shortcut.modifiers))
+            _ = Self.setEnabled?(Int32(id), true)
+            stored[String(id)] = shortcut.stored
+        }
+        CFPreferencesSetAppValue(Self.key, stored as CFDictionary, Self.domain)
+        CFPreferencesAppSynchronize(Self.domain)
+    }
+
+    private var stored: [String: Any] {
+        CFPreferencesCopyAppValue(Self.key, Self.domain) as? [String: Any] ?? [:]
     }
 }

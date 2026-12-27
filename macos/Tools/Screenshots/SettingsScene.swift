@@ -10,7 +10,18 @@ final class SettingsScene {
 
     private let app = AppCoordinator()
 
+    /// All shortcuts for desktops are on, whatever this Mac has.
+    private struct DesktopKeys: SystemShortcutStore {
+        func shortcut(_ id: Int) -> SystemShortcut? {
+            DesktopShortcuts.standard(for: id - 117)
+        }
+
+        func turnOn(_: [Int: SystemShortcut]) {}
+    }
+
     init() throws {
+        DesktopShortcuts.store = DesktopKeys()
+        app.missingSetup.hasAccess = { true }
         CloudPainter.pointsPerPixel = 0.5
         try DemoSwitcher.writeUsageCounts(identifiedBy: { DemoStory.bundleURL(for: $0).path })
         app.settings = Self.makeSettings()

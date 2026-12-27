@@ -8,7 +8,6 @@ struct DesktopsPage: View {
         SettingsPage {
             desktops
             automatic
-            keys
         }
     }
 
@@ -40,28 +39,12 @@ struct DesktopsPage: View {
                     isOn: system.managesDesktops,
                     change: system.setManagesDesktops
                 )
-                .help("A new collection gets a desktop of its own, and a removed one takes it along. Other desktops stay as they are.")
+                .help("A new collection gets a desktop of its own and its macOS shortcut, and a removed one takes the desktop along. Other desktops stay as they are.")
                 if let match = model.state.match {
                     SettingsDivider()
                     SettingsRow(title: match.text) {
                         Button("Match Desktops...", action: model.matchDesktops)
                             .help("Every collection then has exactly one desktop on each display.")
-                    }
-                }
-            }
-        }
-    }
-
-    private var keys: some View {
-        SettingsSection("Needed once", note: "macOS lets no app switch desktops without these keys.") {
-            SettingsBox(padding: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(DesktopKeys.instruction.prefix(1).uppercased() + DesktopKeys.instruction.dropFirst())
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .bottom) {
-                        DesktopKeys()
-                        Spacer(minLength: 12)
-                        Button("Open Keyboard Settings", action: system.openKeyboardSettings)
                     }
                 }
             }

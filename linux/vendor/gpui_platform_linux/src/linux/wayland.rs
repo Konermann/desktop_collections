@@ -15,7 +15,7 @@ pub mod layer_shell;
 pub(crate) use client::*;
 pub use client::{
     wayland_activate_toplevel_with_token, wayland_request_activation_token,
-    wayland_set_blur_area, wayland_shortcuts_inhibited,
+    wayland_set_blur_area, wayland_shortcuts_inhibited, wayland_take_keyboard,
 };
 
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;

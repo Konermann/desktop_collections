@@ -19,11 +19,10 @@ final class SwitcherInputSelectionController {
             recordMouseMovement: { [weak self] event in
                 self?.recordSwitcherMouseMovement(event)
             },
-            cancelFromOutsideClick: { [weak self] in
-                self?.app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+            takeFocus: { [weak self] in
+                self?.app.switcherCoordinator.activationController.refocusSwitcherPanel()
             },
-            shouldIgnoreResignActive: { false },
-            cancelFromResignActive: { [weak self] in
+            cancel: { [weak self] in
                 self?.app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
             }
         )
@@ -272,10 +271,10 @@ final class SwitcherInputSelectionController {
         if app.switcherCoordinator.searchController.isActive {
             app.switcherCoordinator.selectedIndex = 0
         }
-        if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing {
-            if app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: app.switcherCoordinator.selectedCollectionIndex) {
-                app.switcherCoordinator.didApplyCollectionWhileBrowsing = true
-            }
+        if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing,
+           app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: rowIndex) {
+            app.switcherCoordinator.didApplyCollectionWhileBrowsing = true
+            app.switcherCoordinator.inputController.desktopsWillChange()
         }
         guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return

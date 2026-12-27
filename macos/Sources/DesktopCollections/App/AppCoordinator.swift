@@ -16,6 +16,7 @@ final class AppCoordinator: NSObject {
     lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
+    lazy var missingSetup = MissingSetup(app: self)
     lazy var updateController = UpdateController(app: self)
     lazy var sessionLifecycleController = SessionLifecycleController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
@@ -129,6 +130,9 @@ final class AppCoordinator: NSObject {
         onboardingCoordinator.dismiss()
         systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
         startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
+        if choices.switchDesktops {
+            missingSetup.turnOnShortcuts()
+        }
         codeLinkRoutingController.applySetting()
         linkRoutingController.apply(isWanted: choices.routeLinks)
         settingsWindowModel.selectTab(.collections)

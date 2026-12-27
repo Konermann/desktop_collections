@@ -2,11 +2,12 @@
 
 ## Set up
 
-You need a Mac with Apple silicon and macOS 13 or newer. The welcome window helps with these steps:
+You need a Mac with Apple silicon and macOS 13 or newer. The welcome window asks what the app may do. Two steps are left to you:
 
-1. **Let macOS switch to your desktops.** In System Settings > Keyboard > Keyboard Shortcuts > Mission Control, turn on every *Switch to Desktop* entry. Use Control+1 to Control+0 for desktops 1 to 10 and Control+Option+1 to Control+Option+0 for desktops 11 to 20. An entry appears once its desktop exists.
+1. **Allow Accessibility** when macOS asks. The shortcuts and the switcher need it. A small card shows which switch to turn on.
 2. **Check two options** in System Settings > Desktop & Dock > Mission Control. *Displays have separate Spaces* must be on. *Automatically rearrange Spaces based on most recent use* should be off, so that your desktops stay in order.
-3. **Allow Accessibility** when macOS asks. Shortcuts and the switcher need it.
+
+The app turns on the macOS shortcuts *Switch to Desktop 1* to *16*, because no app can switch desktops without them. Keys that you have chosen for them stay. If something is still missing later, the settings say so at the top.
 
 If macOS refuses to open the app because it cannot check it, choose System Settings > Privacy & Security > Open Anyway. This can happen if you downloaded the ZIP file yourself or used Homebrew.
 
@@ -140,7 +141,7 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 | Problem | Solution |
 | --- | --- |
 | Shortcuts do nothing | Check the Accessibility permission. If it is on, turn it off and on again. |
-| Some displays do not switch | Check the *Switch to Desktop* shortcuts from the setup. Every desktop needs one. |
+| Some displays do not switch | Open the settings. If a desktop still needs its macOS shortcut, you can turn it on at the top. |
 | The wrong desktop appears | Press Control+Option+Down. If it stays wrong, click the display on the Desktops page and choose another desktop. |
 | Two collections share a desktop | Choose *Match Desktops...* on the Desktops page. Each collection then has its own. |
 | A link opens in the wrong app | The Links page says whether the app opens these links, and which browser and editor each collection has. |
@@ -149,5 +150,5 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 ## Limits
 
 - macOS does not let apps move windows to another desktop. The switcher shows where a window should be, and you move it yourself.
-- Collections can use the desktops 1 to 20, because macOS has shortcuts only for these.
+- Collections can use the desktops 1 to 16, because macOS has shortcuts only for these.
 - The **Diagnostics** page uses undocumented parts of macOS. A macOS update can break some of its commands. Switching collections does not depend on them.

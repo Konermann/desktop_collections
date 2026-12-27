@@ -215,6 +215,10 @@ final class SwitcherLabelField: NSTextField {
         return self
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
     override func mouseDown(with event: NSEvent) {
         if let onClick {
             onClick()

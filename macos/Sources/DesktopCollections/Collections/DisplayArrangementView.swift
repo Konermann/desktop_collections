@@ -131,10 +131,9 @@ struct DisplayPanel: View {
         }
     }
 
-    /// macOS has shortcuts for the desktops 1 to 20.
     private var desktops: [Int] {
         guard !showsAllDesktops, !display.existingDesktops.isEmpty else {
-            return Array(1...20)
+            return Array(DesktopShortcuts.desktops)
         }
         return Set(display.existingDesktops + [display.desktop]).sorted()
     }

@@ -403,6 +403,11 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         return self
     }
 
+    /// While desktops change, another app can have the focus for a moment.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
     override func mouseDown(with event: NSEvent) {
         onClick?()
     }

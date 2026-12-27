@@ -65,29 +65,3 @@ struct GeneralPage: View {
         }
     }
 }
-
-/// The keys that macOS needs, because it lets no app switch desktops in another way.
-struct DesktopKeys: View {
-    static let instruction = "turn on \"Switch to Desktop\" for each of your desktops, under Keyboard Shortcuts > Mission Control. Use these keys:"
-
-    var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
-            row("Desktop 1 to 10", first: ["⌃", "1"], last: ["⌃", "0"])
-            row("Desktop 11 to 20", first: ["⌃", "⌥", "1"], last: ["⌃", "⌥", "0"])
-        }
-        .fixedSize()
-    }
-
-    private func row(_ title: String, first: [String], last: [String]) -> some View {
-        GridRow {
-            Text(title)
-            HStack(spacing: 7) {
-                KeyCaps(keys: first)
-                Text("to")
-                KeyCaps(keys: last)
-            }
-        }
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-    }
-}

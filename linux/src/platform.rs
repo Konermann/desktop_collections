@@ -341,6 +341,10 @@ pub enum Event {
         scale: f32,
     },
     Overlay(Box<OverlayUpdate>),
+    /// KWin gave the keyboard to a window, but the switcher stays open.
+    TakeKeyboard {
+        session: i64,
+    },
     RequestActivationToken {
         serial: u64,
         app_id: Option<String>,

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Asks once what the app may do. Until then, it changes nothing.
 struct OnboardingView: View {
-    static let size = CGSize(width: 680, height: 760)
+    static let size = CGSize(width: 680, height: 680)
 
     @ObservedObject var model: OnboardingViewModel
 
@@ -11,7 +11,6 @@ struct OnboardingView: View {
             SettingsPage {
                 header
                 choices
-                desktops
                 privacy
             }
             Divider()
@@ -56,6 +55,12 @@ struct OnboardingView: View {
                 )
                 SettingsDivider()
                 choice(
+                    "Switch desktops",
+                    detail: "Turns on the macOS shortcuts Switch to Desktop 1 to 16. Without them, no app can do that.",
+                    isOn: $model.choices.switchDesktops
+                )
+                SettingsDivider()
+                choice(
                     "Start at login",
                     detail: "The app has to run for its shortcuts and links to work.",
                     isOn: $model.choices.startAtLogin
@@ -97,16 +102,6 @@ struct OnboardingView: View {
         .controlSize(.small)
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-    }
-
-    private var desktops: some View {
-        SettingsSection("What you do once", note: "In Keyboard Settings, \(DesktopKeys.instruction)") {
-            HStack(alignment: .bottom) {
-                DesktopKeys()
-                Spacer(minLength: 12)
-                Button("Open Keyboard Settings", action: model.onOpenKeyboardSettings)
-            }
-        }
     }
 
     private var privacy: some View {

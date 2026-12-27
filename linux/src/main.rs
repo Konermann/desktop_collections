@@ -316,6 +316,11 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             shell.first_start = first_start;
         }
         Event::Overlay(update) => show_overlay(shell, *update, cx).await,
+        Event::TakeKeyboard { session } => {
+            if matches!(shell.borrow().overlay, Some((shown, _)) if shown == session) {
+                cx.update(|_| gpui_platform_linux::wayland_take_keyboard());
+            }
+        }
         Event::RequestActivationToken { serial, app_id } => {
             let bridge = shell.borrow().bridge.clone();
             cx.update(|_| {

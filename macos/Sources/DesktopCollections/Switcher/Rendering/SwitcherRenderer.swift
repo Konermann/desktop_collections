@@ -140,7 +140,8 @@ final class SwitcherRenderer {
             defer: false
         )
         panel.acceptsMouseMovedEvents = true
-        panel.level = .floating
+        // Above windows that always stay in front, and above the Dock.
+        panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
