@@ -41,6 +41,14 @@ final class SwitcherUnexpectedAppsController {
             return prepared
         }
         app.switcherCoordinator.searchOnlyItems = preparedSearchOnlyItems
+        app.switcherCoordinator.unsortedItems = app.switcherCoordinator.unsortedItems.map { item in
+            var prepared = item
+            prepared.openWindowConfigurationIDs = SwitcherSearchOnlyWindowPlanner.configurationIDs(
+                containingAny: snapshot.spaceIDsByItemKey[item.dedupeKey] ?? [],
+                targetSpaceIDsByConfigurationID: snapshot.targetSpaceIDsByConfigurationID
+            )
+            return prepared
+        }
         app.switcherCoordinator.rows = SwitcherSearchOnlyWindowPlanner.addingOpenItems(
             to: app.switcherCoordinator.rows,
             searchOnlyItems: preparedSearchOnlyItems,

@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 enum SettingsWindowMetrics {
-    static let preferredContentSize = NSSize(width: 980, height: 740)
+    static let preferredContentSize = NSSize(width: 1060, height: 800)
     static let minimumContentSize = NSSize(width: 840, height: 560)
     static let sidebarWidth: CGFloat = 200
 }
@@ -25,7 +25,7 @@ final class SettingsWindowModel: ObservableObject {
         onSelectionChanged?(tab)
     }
 
-    /// Problems stay until the next message, everything else only as long as it takes to read.
+    /// Problems stay until somebody closes them, everything else only as long as it takes to read.
     func setStatus(_ message: String, isError: Bool) {
         clearing?.cancel()
         statusMessage = message
@@ -38,6 +38,10 @@ final class SettingsWindowModel: ObservableObject {
         }
         self.clearing = clearing
         DispatchQueue.main.asyncAfter(deadline: .now() + 4 + Double(message.count) / 15, execute: clearing)
+    }
+
+    func closeStatus() {
+        setStatus("", isError: false)
     }
 }
 
@@ -98,7 +102,7 @@ private struct SettingsSidebar: View {
 final class SettingsDetailController: NSViewController {
     private let model: SettingsWindowModel
     private let pageArea = NSView()
-    private var statusVisibility: AnyCancellable?
+    private var statusObservers: Set<AnyCancellable> = []
     private weak var page: NSView?
 
     init(model: SettingsWindowModel) {
@@ -117,18 +121,24 @@ final class SettingsDetailController: NSViewController {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
+        let statusWidth = status.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor)
         NSLayoutConstraint.activate([
             pageArea.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pageArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             pageArea.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             pageArea.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             status.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            status.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -2 * SettingsStyle.pageInset),
+            statusWidth,
             status.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
         ])
-        statusVisibility = model.$statusMessage.sink { [weak status] message in
+        model.$statusMessage.sink { [weak status] message in
             status?.isHidden = message.isEmpty
-        }
+        }.store(in: &statusObservers)
+        model.$selectedTab.sink { [weak statusWidth] tab in
+            // The page Collections has a button at each side.
+            let button: CGFloat = tab == .collections ? 140 : 0
+            statusWidth?.constant = -2 * (SettingsStyle.pageInset + button)
+        }.store(in: &statusObservers)
     }
 
     func show(_ newPage: NSView) {
@@ -154,19 +164,32 @@ private struct SettingsStatus: View {
     @ObservedObject var model: SettingsWindowModel
 
     var body: some View {
-        Label {
-            Text(model.statusMessage)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        } icon: {
-            Image(systemName: model.statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(model.statusIsError ? Color.red : Color.green)
+        HStack(spacing: 10) {
+            Label {
+                Text(model.statusMessage)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            } icon: {
+                Image(systemName: model.statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(model.statusIsError ? Color.red : Color.green)
+            }
+            .accessibilityElement(children: .combine)
+            if model.statusIsError {
+                Button(action: model.closeStatus) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .contentShape(Rectangle().inset(by: -6))
+                }
+                .buttonStyle(.plain)
+                .help("Close")
+                .accessibilityLabel("Close")
+            }
         }
         .font(.callout)
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.quaternary))
-        .accessibilityElement(children: .combine)
     }
 }

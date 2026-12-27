@@ -122,7 +122,8 @@ func testTilesSayWhyAnAppIsThere() throws {
 
     let guest: (inout SwitcherItem) -> Void = { $0.homeCollections = ["Study", "Personal"] }
     try check(tile(.unexpectedlyPresent, here, change: guest), "From Study, Personal", .green, "green says where it belongs")
-    try check(tile(.unexpectedlyPresent, here), "Unassigned", .green, "an app without a collection belongs nowhere")
+    try check(tile(.unsorted, here), "M1 D1", .none, "an app without a place is not a guest either")
+    try check(tile(.unsorted, elsewhere), "In Study", .none, "nobody has said that it belongs here")
     try check(tile(.unexpectedlyPresent, everywhere, change: guest), "All desktops", .none, "it is at home everywhere")
 
     let openHere: (inout SwitcherItem) -> Void = { $0.openWindowConfigurationIDs = [work] }

@@ -78,9 +78,7 @@ final class SwitcherActivationController {
         }
 
         let row = rows[rowIndex]
-        let targetRowItems = app.switcherCoordinator.searchController.isActive ?
-            app.switcherCoordinator.searchController.results(for: row) :
-            row.items
+        let targetRowItems = app.switcherCoordinator.inputSelectionController.selectableItems(in: row)
         guard let resolution = SwitcherIconClickResolver.resolve(
             target,
             rows: rows,

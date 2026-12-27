@@ -66,10 +66,17 @@ final class TestApplication: NSRunningApplication, @unchecked Sendable {
     private let path: String
     private let testProcessIdentifier: pid_t
     private let testActivationPolicy: NSApplication.ActivationPolicy
+    private let testBundleIdentifier: String?
     private var watchers = 0
 
-    init(path: String, processIdentifier: pid_t, activationPolicy: NSApplication.ActivationPolicy = .regular) {
+    init(
+        path: String,
+        processIdentifier: pid_t,
+        activationPolicy: NSApplication.ActivationPolicy = .regular,
+        bundleIdentifier: String? = nil
+    ) {
         self.path = path
+        testBundleIdentifier = bundleIdentifier
         testProcessIdentifier = processIdentifier
         testActivationPolicy = activationPolicy
         super.init()
@@ -92,7 +99,7 @@ final class TestApplication: NSRunningApplication, @unchecked Sendable {
 
     override var processIdentifier: pid_t { testProcessIdentifier }
     override var bundleURL: URL? { URL(fileURLWithPath: path) }
-    override var bundleIdentifier: String? { nil }
+    override var bundleIdentifier: String? { testBundleIdentifier }
     override var executableURL: URL? { nil }
     override var localizedName: String? { nil }
     override var isTerminated: Bool { false }

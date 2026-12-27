@@ -12,6 +12,7 @@ enum RegisteredHotKey: UInt32 {
 enum SettingsTab: String, CaseIterable, Hashable {
     case collections
     case appSwitcher
+    case desktops
     case shortcuts
     case links
     case settings
@@ -22,6 +23,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         switch self {
         case .collections: "Collections"
         case .appSwitcher: "Switcher"
+        case .desktops: "Desktops"
         case .shortcuts: "Shortcuts"
         case .links: "Links"
         case .settings: "General"
@@ -32,8 +34,9 @@ enum SettingsTab: String, CaseIterable, Hashable {
 
     var symbolName: String {
         switch self {
-        case .collections: "square.stack.3d.up"
+        case .collections: "circles.hexagongrid"
         case .appSwitcher: "square.grid.2x2"
+        case .desktops: "display"
         case .shortcuts: "keyboard"
         case .links: "link"
         case .settings: "gearshape"
@@ -44,11 +47,12 @@ enum SettingsTab: String, CaseIterable, Hashable {
 
     var helpText: String {
         switch self {
-        case .collections: "Your collections with their desktops, apps, browser and editor."
-        case .appSwitcher: "What the switcher shows, and how it looks."
+        case .collections: "Which apps belong to which collection."
+        case .appSwitcher: "How the switcher looks and what it does."
+        case .desktops: "Which desktops belong to which collection."
         case .shortcuts: "The keys for the switcher and your collections."
-        case .links: "Which links open in the app of your collection."
-        case .settings: "Start, desktops, updates and reset."
+        case .links: "Which browser and editor open your links."
+        case .settings: "Start, updates and reset."
         case .statistics: "How often you open each app."
         case .spaces: "Find out why something does not work."
         }
@@ -65,7 +69,7 @@ enum SettingsTabGroup: CaseIterable {
 
     var tabs: [SettingsTab] {
         switch self {
-        case .main: [.collections, .appSwitcher, .shortcuts, .links, .settings]
+        case .main: [.collections, .appSwitcher, .desktops, .shortcuts, .links, .settings]
         case .advanced: [.statistics, .spaces]
         }
     }

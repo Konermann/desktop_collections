@@ -250,6 +250,7 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         } else {
             app.settingsService.resetPreferences()
         }
+        app.appSettingsController.forgetUndo()
         app.saveSettings()
         app.spacesAPI.missionControlWaitTime = app.settings.spacesMissionControlWaitTime ?? 0.3
         app.hotKeyCoordinator.unregisterHotKeys()

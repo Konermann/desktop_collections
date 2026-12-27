@@ -19,7 +19,7 @@ func testSwitcherEverywhereMultiWindowAppsFollowWindows() throws {
 
     try expect(plan.rows[0].items.map(\.name) == ["Shared"], "the Everywhere row should keep the launcher")
     try expect(
-        itemNames(plan.rows[1]) == ["Alpha", "Shared", "Unknown"],
+        itemNames(plan.rows[1]) == ["Alpha", "Shared"],
         "a shared multi-window app should join a collection containing one of its windows"
     )
     try expect(

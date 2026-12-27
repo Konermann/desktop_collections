@@ -26,24 +26,37 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | Folder | Job | Start with |
 | --- | --- | --- |
 | `App` | Start, menu bar item, quitting | `AppCoordinator` |
-| `Collections` | Settings page, adding and switching collections, and which desktops they have | `CollectionActionsController`, `CollectionDesktops` |
+| `Collections` | Adding and switching collections, which desktops they have, and the pages Collections and Desktops | `CollectionActionsController`, `CollectionDesktops` |
+| `Collections/Bubbles` | The bubbles with the apps of each collection | `BubblesView`, `BubbleLayout` |
 | `Switcher` | Everything around Option+Tab, one folder per step in the picture above | `SwitcherCoordinator` |
-| `Switcher/Settings` | Switcher page with its small switcher, which the real code draws | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
+| `Switcher/Settings` | Switcher page, and the small switcher that stays above it and above the bubbles. The real code draws it. | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
 | `Spaces` | Reading and switching the desktops of macOS | `SpaceService`, `SpaceSwitcher` |
 | `Links` | Checking links, finding the visible collection and handing links to an app | `IncomingURLCoordinator`, `IncomingLinkPolicy` |
 | `Onboarding` | Welcome window | `OnboardingCoordinator` |
-| `Settings` | Settings file, settings window, General and Shortcuts page | `SettingsService`, `SettingsWindowCoordinator` |
+| `Settings` | Settings file, settings window, General and Shortcuts page, and the apps that have a place from the start | `SettingsService`, `SettingsWindowCoordinator` |
 | `Settings/Apps` | Apps with their options, used by several pages | `AppSettingsController` |
 | `Statistics` | Counting opened apps | `UsageStatisticsController` |
 | `System` | Shortcuts, login item, resets, session changes | `HotKeyCoordinator`, `SystemController` |
 | `Updates` | Optional updates | `UpdateController` |
-| `Shared` | Models, file access, log, parts of the settings pages | `Models.swift`, `UI/SettingsViews.swift` |
+| `Shared` | Models, file access, log, parts of the settings pages, and the moving pictures of the options | `Models.swift`, `UI/SettingsViews.swift` |
 
 `SettingsService` holds the only copy of the settings. Change them there and call `saveSettings()`.
 
 A settings page is a SwiftUI view with a model. The model turns the settings into a plain `State` when the page opens or something changes, and hands clicks to the controller that owns the setting. The view contains no rules.
 
 Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* only calculates, so tests can check it without a screen. A *Controller* or *Service* talks to macOS or changes something.
+
+## How the bubbles work
+
+[The rules](../../shared/specs/settings.md) are the same in both apps. Each step has a type of its own, and the first four only calculate:
+
+1. `BubbleContent` turns the settings into bubbles and apps.
+2. `BubbleLayout` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `DiscSolver` pushes the discs apart until none is where it should not be.
+3. `BubbleMotion` knows where everything is at any moment of a change.
+4. `BubbleCloud` calculates the soft edge around all discs of a bubble.
+5. `CloudPainter` draws the clouds into a small picture, which takes less than a millisecond, and the graphics card enlarges it. `FrameClock` asks for 20 pictures per second while the clouds only float, for all that the display can show during a change, and for none while the window is not in use.
+
+The pictures of the options (`Shared/UI/Pictures`) are functions of time as well. So one picture can stand still, play or be tested.
 
 ## Which app is which
 

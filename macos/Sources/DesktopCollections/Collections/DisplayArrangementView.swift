@@ -2,16 +2,18 @@ import SwiftUI
 
 /// The displays as they stand on the desk, each with the desktop of the collection.
 struct DisplayArrangementView: View {
-    @ObservedObject var model: CollectionsPageModel
+    @ObservedObject var model: DesktopsPageModel
 
     var body: some View {
         let displays = model.state.displays
         let screens = DisplayArrangement.screens(displays.map(\.frame), in: CGSize(width: 580, height: 210))
         let size = DisplayArrangement.size(of: screens)
+        let color = model.shown.map { Color($0.color) } ?? .accentColor
         ZStack(alignment: .topLeading) {
             ForEach(Array(zip(displays, screens)), id: \.0.id) { display, screen in
-                DrawnDisplay(display: display, screen: screen.size, isOpen: display.id == model.openDisplayID) {
-                    model.openDisplayID = display.id == model.openDisplayID ? nil : display.id
+                let isOpen = display.id == model.openDisplayID
+                DrawnDisplay(display: display, screen: screen.size, color: color, isOpen: isOpen) {
+                    model.openDisplayID = isOpen ? nil : display.id
                 }
                 .offset(x: screen.minX, y: screen.minY)
             }
@@ -22,8 +24,9 @@ struct DisplayArrangementView: View {
 
 /// A laptop for the built-in display, a monitor on a foot for the others.
 private struct DrawnDisplay: View {
-    let display: CollectionsPageModel.Display
+    let display: DesktopsPageModel.Display
     let screen: CGSize
+    let color: Color
     let isOpen: Bool
     let toggle: () -> Void
 
@@ -80,15 +83,15 @@ private struct DrawnDisplay: View {
             }
         }
         .frame(width: screen.width, height: screen.height)
-        .background(Color.accentColor.opacity(isOpen ? 0.22 : 0.1), in: shape)
-        .overlay(shape.strokeBorder(isOpen ? Color.accentColor : Color.secondary.opacity(0.6), lineWidth: isOpen ? 2 : 1))
+        .background(color.opacity(isOpen ? 0.3 : 0.18), in: shape)
+        .overlay(shape.strokeBorder(isOpen ? color : Color.secondary.opacity(0.6), lineWidth: isOpen ? 2 : 1))
     }
 }
 
 /// Chooses the desktop of a display and gives both a name.
 struct DisplayPanel: View {
-    let model: CollectionsPageModel
-    let display: CollectionsPageModel.Display
+    let model: DesktopsPageModel
+    let display: DesktopsPageModel.Display
     let collectionName: String
 
     @State private var showsAllDesktops = false

@@ -44,6 +44,7 @@ final class CollectionActionsController: NSObject {
             app.setStatus("Keep at least one collection.", isError: true)
             return
         }
+        app.appSettingsController.forgetUndo()
         didChangeCollections()
         app.logChange("Removed \(name).")
         if !desktops.isEmpty {
@@ -55,23 +56,6 @@ final class CollectionActionsController: NSObject {
         app.saveSettings()
         app.refreshDesktopSpaceCache()
         app.settingsWindowCoordinator.refreshSelectedPage()
-    }
-
-    // MARK: Desktops
-
-    func refreshDisplays() {
-        app.collectionsController.commitEditing()
-        app.collectionsController.reloadDisplays()
-        app.settingsWindowCoordinator.refreshSelectedPage()
-        app.setStatus("Displays refreshed.")
-    }
-
-    func resetCollectionDesktopNumbers() {
-        app.collectionsController.commitEditing()
-        app.collectionsController.reloadDisplays()
-        app.settingsService.resetDesktopAssignments(displays: app.displays, desktops: app.desktopSpaceIDByDisplayID)
-        didChangeCollections()
-        app.setStatus("The first collection has the first desktop of each display again, and so on.")
     }
 
     // MARK: Switching

@@ -20,25 +20,40 @@ A collection has one desktop on every display. With three collections and two di
 | Study | Desktop 2 | Desktop 5 |
 | Personal | Desktop 3 | Desktop 6 |
 
-On the first start, each of your desktops becomes a collection. When you add another collection, the app asks whether it may add a desktop for it. A removed collection then takes its desktop along, and all others keep theirs. You can change this under General.
+On the first start, each of your desktops becomes a collection. When you add another collection, the app asks whether it may add a desktop for it. A removed collection then takes its desktop along, and all others keep theirs. The **Desktops** page shows all of this. Click a display there to choose another desktop on it.
 
-The **Collections** page shows a card for each collection. Click it to see its desktops, its apps, and the browser and editor for its links. **+** adds a collection, and the menu **⋯** of a card renames, moves or removes it. Click a display to choose another desktop on it.
+The **Collections** page shows every collection as a bubble with its apps. The small switcher above follows each change.
 
-<p align="center"><img src="../../docs/images/settings-collections.jpg" width="640" alt="The Collections page with Work, Study and Personal. Below them the two displays and the apps of Work, with the options of VS Code."></p>
+<p align="center"><img src="../../docs/images/settings-collections.jpg" width="640" alt="The Collections page: a small switcher, and below it bubbles for Work, Study, Personal, Quick Access and Only in search. Zoom is where Work and Study overlap."></p>
 
-**Add** puts apps into the collection. Click an app to decide where it appears:
+| To | Do this |
+| --- | --- |
+| Move an app | Drag it into another bubble. |
+| Use an app in several collections | Hold Command while you drag it, or drop it where bubbles overlap. |
+| Add an app | Click **+** in the bubble, or drag the app there from the Finder. |
+| Take an app out | Drag it out of its bubble. |
+| See the options of an app | Click it. |
+| Add a collection | Click **New Collection**, or drop an app on it. |
+| Rename a collection | Click its name twice. |
+| Change the order | Drag a collection onto another one. |
+| Remove a collection | Choose *Remove* in its menu **⋯**. |
 
-- **A collection:** the app is shown there. Apps without a collection appear in the first one while they run.
-- **Quick Access:** the app is always at hand, in every collection.
-- **Only in search:** the app shows up when you type its name, or where it has a window.
+Some bubbles are not collections:
 
-**Own window in each collection** is on for browsers and the Finder: if a collection has no window of the app yet, the app opens one. Turn it on for any other app that you use in several collections.
+| Bubble | Its apps |
+| --- | --- |
+| Quick Access | Always at hand, in every collection. The Finder is there from the start. |
+| Only in search | Show up when you type their name, or where they have a window. Notes, Calendar, Calculator and System Settings are there from the start. |
+| Hidden | Never in the switcher. The button at the lower right shows this bubble. |
+| Not sorted yet | Open, but in no collection. This bubble only appears while there are such apps. |
 
-Apps that you assign to all desktops in the Dock are at home in every collection. The switcher recognizes them.
+The options of an app also say how many **windows** it has. With *One in each collection*, the app opens a window if a collection has none yet. Browsers and the Finder start with this. *The same everywhere* fits apps like a music player. To see its window on every desktop, click it in the Dock with the right button and choose Options > All Desktops. The switcher recognizes such apps.
 
-*Hide from Switcher* in the menu **⋯** of the app removes it from the switcher. The **Switcher** page lists the hidden apps. *Forget...* removes the app from all collections, the links and the statistics.
+*Forget...* in the menu **⋯** of these options removes the app from all collections, the links and the statistics.
 
-Copies of an app, for example made with [Parall](https://parall.app), are separate apps, even if they have the same name. Rename them here to tell them apart.
+All of this also works with the keyboard. Tab goes to the bubbles, and the arrow keys go through them. Space is like a click, Return renames a collection, Delete takes an app out, and Control+Return opens the menu of a collection or an app.
+
+Copies of an app, for example made with [Parall](https://parall.app), are separate apps, even if they have the same name. Rename them in their options to tell them apart.
 
 | Shortcut | What it does |
 | --- | --- |
@@ -63,6 +78,8 @@ You can change or remove all of them except the numbers on the **Shortcuts** pag
 | Return, click | Open the selected app |
 | Escape, click outside | Close the switcher |
 
+An app that is open but in no collection appears in a box of its own, **Not sorted yet**, next to the apps of the current collection. Click the title of the box to sort these apps.
+
 The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the second display.
 
 | Color | Meaning |
@@ -71,7 +88,7 @@ The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the
 | Green | The window is here, but the app belongs to another collection: *From Personal*. |
 | Blue | A Quick Access app that is running. |
 
-The **Switcher** page changes how it looks and what it finds. The small switcher at the top has your own apps and shows what an option does when the pointer is on it.
+The **Switcher** page changes how it looks and what it finds. Every option is a question with pictures as answers. Point at one: the picture plays, and the small switcher at the top shows the difference with your own apps.
 
 <p align="center"><img src="../../docs/images/settings-switcher.jpg" width="640" alt="The Switcher page. A small switcher with the apps of Work at the top, below it three ways to show Quick Access."></p>
 
@@ -89,7 +106,7 @@ The **Links** page has three independent parts:
   desktop-collections://open/<app>?url=<encoded address>
   ```
 
-You choose the browser and the editor of each collection on the Collections page. One browser is enough for all of them, because links open in its window of this collection.
+Each collection uses the browser and the editor that you have put into it. You can choose others on the same page. One browser is enough for all collections, because links open in its window of this collection.
 
 Links are checked before they are passed on, and they can never run commands. With *Check links to editors and apps*, the app also asks before a link reaches an extension of your editor, for example for a sign-in, and refuses addresses that an app has not declared. [All rules](../../shared/specs/link-routing.md)
 
@@ -124,10 +141,9 @@ Under General, **Reset Settings** keeps your collections and apps. **Factory Res
 | --- | --- |
 | Shortcuts do nothing | Check the Accessibility permission. If it is on, turn it off and on again. |
 | Some displays do not switch | Check the *Switch to Desktop* shortcuts from the setup. Every desktop needs one. |
-| The wrong desktop appears | Press Control+Option+Down. If it stays wrong, click the display on the Collections page and choose another desktop. |
-| Two collections share a desktop | Choose *Match Desktops to Collections* in the menu **⋯** next to *Desktops* on the Collections page. Each collection then has its own. |
-| A new display is missing | Choose *Refresh Displays* in the same menu. |
-| A link opens in the wrong app | The Links page says whether the app opens these links. The Collections page has the browser and the editor of each collection. |
+| The wrong desktop appears | Press Control+Option+Down. If it stays wrong, click the display on the Desktops page and choose another desktop. |
+| Two collections share a desktop | Choose *Match Desktops...* on the Desktops page. Each collection then has its own. |
+| A link opens in the wrong app | The Links page says whether the app opens these links, and which browser and editor each collection has. |
 | Anything else | Copy the log on the **Diagnostics** page. It can contain app and collection names, so read it before you share it. |
 
 ## Limits

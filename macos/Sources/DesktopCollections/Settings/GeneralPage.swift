@@ -8,7 +8,6 @@ struct GeneralPage: View {
     var body: some View {
         SettingsPage {
             start
-            desktops
             updating
             reset
         }
@@ -26,30 +25,6 @@ struct GeneralPage: View {
                         Button("Open Login Items", action: SMAppService.openSystemSettingsLoginItems)
                     }
                 }
-            }
-        }
-    }
-
-    private var desktops: some View {
-        SettingsSection("Desktops", note: "Each collection has its own desktop on every display.") {
-            SettingsBox {
-                SettingsSwitch(
-                    title: "Add and remove desktops automatically",
-                    isOn: system.managesDesktops,
-                    change: system.setManagesDesktops
-                )
-                .help("A new collection gets a desktop of its own, and a removed one takes it along. Other desktops stay as they are.")
-                SettingsDivider()
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Needed once: \(DesktopKeys.instruction)")
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .bottom) {
-                        DesktopKeys()
-                        Spacer(minLength: 12)
-                        Button("Open Keyboard Settings", action: system.openKeyboardSettings)
-                    }
-                }
-                .padding(14)
             }
         }
     }

@@ -52,12 +52,19 @@ private struct SearchFixture: Decodable {
 }
 
 private struct LayoutFixture: Decodable {
+    struct Unsorted: Decodable {
+        var beside: Bool
+        var columns: Int
+        var width: Double
+    }
+
     struct Expected: Decodable {
         var panel: [Double]
         var columns: Int
         var icon: Double
         var tile: [Double]
         var smallTile: [Double]
+        var unsorted: Unsorted?
     }
 
     struct Case: Decodable {
@@ -65,6 +72,8 @@ private struct LayoutFixture: Decodable {
         var screen: [Double]
         var rows: [Int]
         var current: Int
+        /// Running apps without a place.
+        var unsorted: Int?
         var fit: Bool
         var fitRange: [Double]
         var usageRange: [Double]
@@ -74,7 +83,7 @@ private struct LayoutFixture: Decodable {
     var cases: [Case]
 }
 
-private func fixture<Value: Decodable>(_ name: String, as type: Value.Type) throws -> Value {
+func fixture<Value: Decodable>(_ name: String, as type: Value.Type) throws -> Value {
     var folder = URL(fileURLWithPath: #filePath)
     for _ in 0..<4 {
         folder.deleteLastPathComponent()
@@ -162,7 +171,8 @@ func testSharedSearchFixtures() throws {
 
 func testSharedLayoutFixtures() throws {
     for layoutCase in try fixture("switcher-layout-cases.json", as: LayoutFixture.self).cases {
-        let rows = layoutCase.rows.map { layoutRow(itemCount: $0, name: "A") }
+        var rows = layoutCase.rows.map { layoutRow(itemCount: $0, name: "A") }
+        rows[layoutCase.current].unsortedItems = layoutRow(itemCount: layoutCase.unsorted ?? 0, name: "B").items
         let metrics = SwitcherLayoutEngine(
             visibleFrame: NSRect(x: 0, y: 0, width: layoutCase.screen[0], height: layoutCase.screen[1]),
             displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
@@ -192,6 +202,14 @@ func testSharedLayoutFixtures() throws {
         ]
         try expect(metrics.iconColumns == expected.columns, layoutCase.name)
         try expect(sizes.allSatisfy { abs(Double($0) - $1) < 0.1 }, "\(layoutCase.name): \(sizes)")
+
+        let group = metrics.unsortedPlacement
+        try expect(group?.isBeside == expected.unsorted?.beside, "\(layoutCase.name): the group is at the wrong side")
+        if let group, let expected = expected.unsorted {
+            let columns = current.grid.columns(in: group.groupWidth - 2 * group.padding)
+            try expect(columns == expected.columns, "\(layoutCase.name): \(columns) in a line")
+            try expect(abs(Double(group.groupWidth) - expected.width) < 0.1, "\(layoutCase.name): \(group.groupWidth)")
+        }
     }
 }
 

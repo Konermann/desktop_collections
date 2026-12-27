@@ -81,7 +81,7 @@ enum SwitcherUnexpectedItemPlanner {
     private static func homeCollectionsByItemKey(in rows: [SwitcherCollectionRow]) -> [String: [String]] {
         var result: [String: [String]] = [:]
         for row in rows where !row.isEverywhereRow {
-            for item in row.items where item.collectionRole == .assigned && !item.hasNoPlace {
+            for item in row.items where item.collectionRole == .assigned {
                 result[item.dedupeKey, default: []].append(row.configuration.name)
             }
         }

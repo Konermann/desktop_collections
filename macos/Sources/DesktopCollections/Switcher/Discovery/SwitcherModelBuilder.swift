@@ -10,6 +10,11 @@ struct SwitcherCollectionModel {
     var rows: [SwitcherCollectionRow]
     var everywhereItems: [SwitcherItem]
     var searchOnlyItems: [SwitcherItem] = []
+    var unsortedItems: [SwitcherItem] = []
+
+    var allItems: [SwitcherItem] {
+        rows.flatMap(\.items) + everywhereItems + searchOnlyItems + unsortedItems
+    }
 }
 
 struct SwitcherModelBuilder {
@@ -59,8 +64,11 @@ struct SwitcherModelBuilder {
             prepared.collectionRole = .searchOnly
             return prepared
         }
-        let unknownItems = runningItems.filter { runningItem in
-            !assignedRunningItemIDs.contains(runningItem.id)
+        var unsortedItemsByKey: [String: SwitcherItem] = [:]
+        for runningItem in runningItems where !assignedRunningItemIDs.contains(runningItem.id) {
+            var item = runningItem.item
+            item.collectionRole = .unsorted
+            insertItem(item, into: &unsortedItemsByKey)
         }
 
         var rows: [SwitcherCollectionRow] = []
@@ -89,14 +97,6 @@ struct SwitcherModelBuilder {
                 )
             }
 
-            if configurationIndex == 0 {
-                for runningItem in unknownItems {
-                    var item = runningItem.item
-                    item.hasNoPlace = true
-                    insertItem(item, into: &itemsByKey)
-                }
-            }
-
             rows.append(SwitcherCollectionRow(
                 configurationIndex: configurationIndex,
                 configuration: configuration,
@@ -107,7 +107,8 @@ struct SwitcherModelBuilder {
         return SwitcherCollectionModel(
             rows: rows,
             everywhereItems: sharedItems,
-            searchOnlyItems: searchOnlyItems
+            searchOnlyItems: searchOnlyItems,
+            unsortedItems: sortedItems(from: unsortedItemsByKey)
         )
     }
 

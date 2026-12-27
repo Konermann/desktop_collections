@@ -12,14 +12,18 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Changed
 
-- New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
-- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it.
+- The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Command to keep it in both. Bubbles overlap where they share apps. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
+- Open apps that are in no collection no longer land in the first one. The switcher shows them in a box of their own, *Not sorted yet*, until you sort them. Click its title to do that.
+- The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps.
+- A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
 - The switcher knows which apps are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
 - The welcome window offers links to websites as well as links to your editor. Both are on unless you change it.
-- The switcher opens faster, and the app does much less in the background. The *Switcher* page reacts at once.
-- You choose the browser and the editor for links together with the apps of a collection.
+- If you start for the first time, the Finder is in Quick Access. Notes, Calendar, Calculator and System Settings are only in search.
+- *Refresh Displays* and *Reset Desktop Numbers* are gone, because the app follows displays and desktops by itself. *Match Desktops* only appears if there is something to do.
+- The switcher opens faster, and the app does much less in the background.
+- Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - The welcome window shows the shortcuts and the one step that macOS leaves to you.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.

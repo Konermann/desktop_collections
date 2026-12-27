@@ -55,7 +55,7 @@ final class SwitcherOptionsController {
 
     func set(_ option: SwitcherOption, isOn: Bool) {
         option.set(isOn, in: &app.settings)
-        didChange("\(option.title): \(isOn ? "on" : "off").")
+        didChange("\(option.question): \(option.answer(isOn: isOn)).")
     }
 
     func setEverywhereAppsDisplayMode(_ mode: SwitcherEverywhereAppsDisplayMode) {

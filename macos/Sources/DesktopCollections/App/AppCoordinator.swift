@@ -28,6 +28,7 @@ final class AppCoordinator: NSObject {
     lazy var collectionDesktopsController = CollectionDesktopsController(app: self)
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsPageModel = CollectionsPageModel(app: self)
+    lazy var desktopsPageModel = DesktopsPageModel(app: self)
     lazy var switcherPageModel = SwitcherPageModel(app: self)
     lazy var appSettingsController = AppSettingsController(app: self)
     lazy var appleEventURLDeliveryService = AppleEventURLDeliveryService()

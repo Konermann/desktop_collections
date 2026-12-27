@@ -24,24 +24,37 @@ final class AppSettingsController {
         sorted(settingsApps(entries(in: place)))
     }
 
+    /// Every app that is somewhere.
+    func appsWithPlace() -> [SettingsApp] {
+        var known: Set<String> = []
+        return sorted(settingsApps(allPlaces.flatMap(entries).filter { known.insert($0.id).inserted }))
+    }
+
     func settingsApp(_ entry: SwitcherKnownApp) -> SettingsApp {
-        settingsApp(entry, runningRecords: runningRecords)
+        settingsApps([entry])[0]
     }
 
     private func settingsApps(_ entries: [SwitcherKnownApp]) -> [SettingsApp] {
         let records = runningRecords
-        return entries.map { settingsApp($0, runningRecords: records) }
+        var places: [String: Set<AppPlace>] = [:]
+        for place in allPlaces {
+            for entry in self.entries(in: place) {
+                places[entry.id, default: []].insert(place)
+            }
+        }
+        return entries.map { settingsApp($0, places: places[$0.id] ?? [], runningRecords: records) }
     }
 
     private func settingsApp(
         _ entry: SwitcherKnownApp,
+        places: Set<AppPlace>,
         runningRecords records: [SwitcherRunningAppRecord]
     ) -> SettingsApp {
         SettingsApp(
             entry: entry,
             name: identities.switcherDisplayName(for: entry),
             isRunning: identities.switcherRunningRecord(forStoredID: entry.id, runningRecords: records) != nil,
-            places: Set(allPlaces.filter { place in entries(in: place).contains { $0.id == entry.id } }),
+            places: places,
             opensWindowPerCollection: app.collectionWindowController.ownWindowApps.contains(
                 id: entry.id,
                 launchURL: identities.switcherLaunchURL(for: entry)
@@ -50,7 +63,11 @@ final class AppSettingsController {
         )
     }
 
-    /// Running apps without a place. The switcher shows them in the first collection.
+    func isHidden(_ id: String) -> Bool {
+        identities.currentSwitcherBlocklist.contains { $0.id == id }
+    }
+
+    /// Running apps without a place. The switcher shows them beside every collection.
     func appsWithoutPlace() -> [SettingsApp] {
         let assigned = Set(allPlaces.flatMap(entries).map(\.id))
         let records = identities.recordsNotAssigned(in: runningRecords, storedIDs: assigned)
@@ -63,6 +80,14 @@ final class AppSettingsController {
         let running = identities.recordsNotAssigned(in: runningRecords, storedIDs: Set(configured.map(\.id))).map(entry)
         let apps = settingsApps(configured + running + installedEntries(except: configured + running))
         return sorted(apps.filter(\.isRunning)) + sorted(apps.filter { !$0.isRunning })
+    }
+
+    /// An app from the Finder.
+    func app(at url: URL) -> SettingsApp? {
+        let path = url.resolvingSymlinksInPath().path
+        return knownApps().first { app in
+            identities.switcherLaunchURL(for: app.entry)?.resolvingSymlinksInPath().path == path
+        }
     }
 
     func name(of place: AppPlace) -> String {
@@ -181,6 +206,19 @@ final class AppSettingsController {
         }
     }
 
+    /// Puts an app into exactly these places. If it is hidden, it keeps the others for later.
+    func setPlaces(_ places: Set<AppPlace>, of settingsApp: SettingsApp) {
+        guard !places.contains(.hidden) else {
+            setPlace(.hidden, of: settingsApp, isOn: true)
+            return
+        }
+        let names = allPlaces.filter(places.contains).map(name)
+        let message = names.isEmpty ? "\(settingsApp.name) is in no collection." : "\(settingsApp.name) is in \(names.listed)."
+        change(settingsApp, message) {
+            app.settingsService.setSwitcherApplication(settingsApp.entry, inCollectionKeys: Set(places.compactMap(key)))
+        }
+    }
+
     func setOpensWindowPerCollection(_ isOn: Bool, for settingsApp: SettingsApp) {
         let name = settingsApp.name
         change(settingsApp, isOn ? "\(name) gets a window in each collection." : "\(name) uses the same window everywhere.") {
@@ -235,6 +273,7 @@ final class AppSettingsController {
             app.switcherCoordinator.usageController.removeStatistics(forAppIDs: [settingsApp.id])
             app.switcherCoordinator.appUsageOrder.removeValue(forKey: settingsApp.id)
         }
+        forgetUndo()
     }
 
     /// Looks for apps again, also for new copies of one.
@@ -244,12 +283,65 @@ final class AppSettingsController {
     }
 
     private func change(_ settingsApp: SettingsApp, _ message: String, _ change: () -> Void) {
+        let choices = AppChoices(app.settings)
         change()
         lastChangedApp = self.settingsApp(settingsApp.entry)
+        offerUndo(to: choices)
+        didChange(message)
+    }
+
+    private func didChange(_ message: String) {
         app.saveSettings()
         app.invalidateSwitcherPlacementStatusCache()
         app.switcherCoordinator.optionsController.refreshVisibleSwitcher(closesWithoutItems: true)
         app.settingsWindowCoordinator.refreshSelectedPage()
         app.logChange(message)
+    }
+
+    // MARK: Undo
+
+    private var undoManager: UndoManager? {
+        app.window?.undoManager
+    }
+
+    private func offerUndo(to previous: AppChoices) {
+        undoManager?.registerUndo(withTarget: self) { controller in
+            let undone = AppChoices(controller.app.settings)
+            previous.apply(to: &controller.app.settings)
+            controller.lastChangedApp = controller.lastChangedApp.map { controller.settingsApp($0.entry) }
+            // While it undoes something, the manager keeps this for Redo.
+            controller.offerUndo(to: undone)
+            controller.didChange("Went back to the apps from before.")
+        }
+    }
+
+    /// After a change that these steps know nothing about.
+    func forgetUndo() {
+        undoManager?.removeAllActions(withTarget: self)
+    }
+}
+
+/// Everything that the settings of an app can change.
+private struct AppChoices {
+    private let collectionApps: [String: [SwitcherKnownApp]]?
+    private let blocklist: [SwitcherBlockedApp]?
+    private let windowPerCollectionApps: [SwitcherKnownApp]?
+    private let sharedWindowApps: [SwitcherKnownApp]?
+    private let displayNames: [String: String]?
+
+    init(_ settings: AppSettings) {
+        collectionApps = settings.switcherCollectionApps
+        blocklist = settings.switcherBlocklist
+        windowPerCollectionApps = settings.switcherWindowPerCollectionApps
+        sharedWindowApps = settings.switcherSharedWindowApps
+        displayNames = settings.switcherAppDisplayNames
+    }
+
+    func apply(to settings: inout AppSettings) {
+        settings.switcherCollectionApps = collectionApps
+        settings.switcherBlocklist = blocklist
+        settings.switcherWindowPerCollectionApps = windowPerCollectionApps
+        settings.switcherSharedWindowApps = sharedWindowApps
+        settings.switcherAppDisplayNames = displayNames
     }
 }

@@ -58,7 +58,7 @@ final class SwitcherRenderingController {
         }
 
         let scalesByRow = app.switcherCoordinator.usageController.scalesByRow(
-            displayedRows.map(\.row.items)
+            displayedRows.map { $0.row.items + $0.row.unsortedItems }
         )
         let usageIconSizeRange = app.switcherCoordinator.optionsController.usageIconSizeRange
 
@@ -121,9 +121,12 @@ final class SwitcherRenderingController {
                 return nil
             }
             var row = app.switcherCoordinator.rows[rowIndex]
-            if rowIndex == app.switcherCoordinator.selectedCollectionIndex,
-               app.switcherCoordinator.searchController.isActive {
-                row.items = app.switcherCoordinator.items
+            if rowIndex == app.switcherCoordinator.selectedCollectionIndex {
+                if app.switcherCoordinator.searchController.isActive {
+                    row.items = app.switcherCoordinator.items
+                } else {
+                    row.unsortedItems = app.switcherCoordinator.unsortedItems(in: row)
+                }
             }
             return (row, plan.role)
         }
@@ -261,20 +264,16 @@ final class SwitcherRenderingController {
             let appearance = isCurrentRow ? metrics.currentAppearance : metrics.neighborAppearance
             let titleText = switcherCollectionTitleText(for: row)
             let titleValue = switcherCollectionTitle(for: row, appearance: appearance)
-            let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
-            let iconFlowHeight = SwitcherLayoutEngine.iconFlowHeight(
-                itemCount: max(row.items.count, 1),
-                width: metrics.iconRowWidth,
-                appearance: appearance
-            )
+            let unsortedPlacement = isCurrentRow ? metrics.unsortedPlacement : nil
 
-            rowView.titleHeight = titleHeight
+            rowView.titleHeight = appearance.titleHeight
             rowView.iconRowWidth = metrics.iconRowWidth
-            rowView.iconFlowHeight = iconFlowHeight
-            rowView.iconFlow.itemSize = appearance.itemSize
-            rowView.iconFlow.horizontalSpacing = appearance.horizontalSpacing
-            rowView.iconFlow.verticalSpacing = appearance.verticalSpacing
-            rowView.iconFlow.preferredWidth = metrics.iconRowWidth
+            rowView.iconFlowHeight = appearance.grid.height(
+                items: row.items.count,
+                in: unsortedPlacement?.ownWidth ?? metrics.iconRowWidth
+            )
+            rowView.iconFlow.grid = appearance.grid
+            rowView.unsortedPlacement = unsortedPlacement
 
             renderer.configureTitleOverlay(
                 at: slot,
@@ -288,19 +287,12 @@ final class SwitcherRenderingController {
             )
 
             var renderedIcons: [RenderedSwitcherIcon] = []
-            renderedIcons.reserveCapacity(row.items.count)
+            renderedIcons.reserveCapacity(row.items.count + row.unsortedItems.count)
 
-            if row.items.isEmpty {
-                let emptyText = isCurrentRow && app.switcherCoordinator.searchController.isActive ?
-                    "No matching apps" :
-                    "No apps"
-                rowView.iconFlow.finishTilePass(
-                    activeCount: 0,
-                    emptyMessage: emptyText,
-                    isCurrentRow: isCurrentRow
-                )
-            } else {
-                for (index, item) in row.items.enumerated() {
+            /// The numbers of the tiles go on from the apps of the collection to those without a place.
+            func renderTiles(for items: [SwitcherItem], in iconFlow: SwitcherIconFlowView, emptyMessage: String? = nil) {
+                for (position, item) in items.enumerated() {
+                    let index = renderedIcons.count
                     let usesWindowPerCollection = app.collectionWindowController
                         .usesWindowPerCollectionBehavior(item)
                     let usageScale = usageScales[index]
@@ -312,7 +304,7 @@ final class SwitcherRenderingController {
                             usageScale * quickAccessRunningScale
                         )
                     )
-                    let tile = rowView.iconFlow.dequeueTile(at: index)
+                    let tile = iconFlow.dequeueTile(at: position)
                     iconViewFactory.configureSwitcherIcon(
                         tile,
                         item: item,
@@ -335,11 +327,26 @@ final class SwitcherRenderingController {
                         usesWindowPerCollection: usesWindowPerCollection
                     ))
                 }
-                rowView.iconFlow.finishTilePass(
-                    activeCount: row.items.count,
-                    emptyMessage: nil,
+                iconFlow.finishTilePass(
+                    activeCount: items.count,
+                    emptyMessage: emptyMessage,
                     isCurrentRow: isCurrentRow
                 )
+            }
+
+            let isSearching = isCurrentRow && app.switcherCoordinator.searchController.isActive
+            renderTiles(
+                for: row.items,
+                in: rowView.iconFlow,
+                emptyMessage: isSearching ? "No matching apps" : "No apps"
+            )
+            if let unsortedPlacement {
+                let group = rowView.unsortedGroup
+                group.prepare(appearance: appearance, padding: unsortedPlacement.padding)
+                group.onTitleClick = { [weak self] in
+                    self?.app.settingsWindowCoordinator.showUnsortedApps()
+                }
+                renderTiles(for: row.unsortedItems, in: group.iconFlow)
             }
 
             return RenderedSwitcherRow(

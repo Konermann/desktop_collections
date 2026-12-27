@@ -45,12 +45,15 @@ enum SwitcherTileStatus {
         switch item.collectionRole {
         case .unexpectedlyPresent:
             let home = SwitcherPlacementStatusFormatter.summary(ofCollections: item.homeCollections)
-            status.note = home.map { "From \($0)" } ?? "Unassigned"
+            status.note = home.map { "From \($0)" } ?? status.note
             status.mark = .green
         case .searchOnly:
             let hasWindowHere = item.openWindowConfigurationIDs.contains(row.configuration.id)
             status.note = hasWindowHere ? "Only in search" : status.note
             status.mark = hasWindowHere ? .green : .none
+        case .unsorted:
+            // Wherever its window is, nobody has said that it belongs elsewhere.
+            status.mark = .none
         case .assigned, .everywhereMirror, .everywhereWindow:
             break
         }

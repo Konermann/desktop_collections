@@ -127,7 +127,9 @@ func testSwitcherPreviewLeavesNoTrace() throws {
     }
     let settings = try JSONEncoder().encode(app.settings).count
     let now = try picture(nil)
-    let options = SwitcherOption.allCases.map(SwitcherPreviewRenderer.Variant.option)
+    let options = SwitcherOption.allCases.flatMap { option in
+        [true, false].map { SwitcherPreviewRenderer.Variant.option(option, isOn: $0) }
+    }
     let modes = SwitcherEverywhereAppsDisplayMode.allCases.map(SwitcherPreviewRenderer.Variant.quickAccess)
     for variant in options + modes {
         _ = try picture(variant)
@@ -138,8 +140,55 @@ func testSwitcherPreviewLeavesNoTrace() throws {
 
     try expect(try picture(.quickAccess(.hidden)) == now, "the preview of the chosen mode looks like now")
     try expect(try picture(.quickAccess(.separateTopRow)) != now, "Quick Access should appear while the pointer is on it")
-    try expect(try picture(.option(.searchesAllCollections)) != now, "the preview should show a search")
+    try expect(try picture(.option(.searchesAllCollections, isOn: true)) != now, "the preview should show a search")
     try expect(switcher.renderer.panel == nil && !window.isVisible, "the preview does not need the real switcher")
+
+    func views(in view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap(views)
+    }
+    try expect(views(in: preview).allSatisfy { !$0.acceptsFirstResponder }, "the keyboard has nothing to do in a picture")
+}
+
+func testPicturesEndAsTheyBegin() throws {
+    func numbers(_ shape: PictureShape) -> [Double] {
+        let place: [Double] = switch shape.kind {
+        case .box(let frame, let radius), .outline(let frame, let radius, _):
+            [frame.minX, frame.minY, frame.width, frame.height, radius]
+        case .line(let start, let end, let progress): [start.x, start.y, end.x, end.y, progress * 100]
+        case .text(let text, let center): [center.x, center.y, Double(text.count) * 100]
+        }
+        return place + [shape.opacity * 100]
+    }
+    /// How different two moments look.
+    func difference(_ first: [PictureShape], _ second: [PictureShape]) -> Double {
+        let first = first.map(numbers), second = second.map(numbers)
+        guard first.map(\.count) == second.map(\.count) else {
+            return .infinity
+        }
+        return zip(first.joined(), second.joined()).map { abs($0 - $1) }.max() ?? 0
+    }
+    let answers = SwitcherOption.allCases.map { option in [true, false].map { PictureScene.option(option, isOn: $0) } } +
+        [[.windows(perCollection: true), .windows(perCollection: false)]] +
+        [SwitcherEverywhereAppsDisplayMode.allCases.map(PictureScene.quickAccess)]
+    for scenes in answers {
+        for (index, scene) in scenes.enumerated() {
+            let start = scene.shapes(at: 0)
+            try expect(difference(start, scene.shapes(at: scene.length)) < 0.5, "\(scene) should end as it begins")
+            for other in scenes[..<index] {
+                try expect(difference(start, other.shapes(at: 0)) > 10, "\(scene) and \(other) look the same")
+            }
+            var last = start
+            for step in 1...Int(scene.length * 60) {
+                let shapes = scene.shapes(at: Double(step) / 60)
+                try expect(difference(last, shapes) <= 100, "\(scene) should not jump after \(Double(step) / 60) seconds")
+                last = shapes
+                for case .box(let frame, _) in shapes.map(\.kind) {
+                    let area = CGRect(origin: .zero, size: PictureScene.size)
+                    try expect(area.contains(frame), "\(scene) should stay inside of its picture, not at \(frame)")
+                }
+            }
+        }
+    }
 }
 
 func testShortcutRecorder() throws {

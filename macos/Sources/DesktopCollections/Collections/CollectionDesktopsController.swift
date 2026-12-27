@@ -39,12 +39,32 @@ final class CollectionDesktopsController {
         } ?? []
     }
 
-    /// How many desktops would go if every collection had exactly one on each display.
-    var leftOverDesktopCount: Int {
+    /// What has to change so that every collection has exactly one desktop on each display.
+    struct Match: Equatable {
+        /// Desktops that the app adds, or gives to a collection that shares one so far.
+        var sharedDesktops: Int
+        var leftOverDesktops: Int
+    }
+
+    /// Nothing if every collection has its own desktops already.
+    var missingMatch: Match? {
         var collections = app.settings.configurations
         let desktops = app.desktopSpaceIDByDisplayID
-        _ = CollectionDesktops.separate(Set(collections.map(\.id)), of: &collections, in: desktops)
-        return CollectionDesktops.unused(beside: collections, in: desktops).values.map(\.count).reduce(0, +)
+        let before = collections
+        let added = CollectionDesktops.separate(Set(collections.map(\.id)), of: &collections, in: desktops)
+        let moved = zip(before, collections).map { old, new in
+            new.assignments.filter { old.assignments[$0.key] != $0.value }.count
+        }
+        let match = Match(
+            sharedDesktops: added.values.reduce(0, +) + moved.reduce(0, +),
+            leftOverDesktops: CollectionDesktops.unused(beside: collections, in: desktops).values.map(\.count).reduce(0, +)
+        )
+        return match == Match(sharedDesktops: 0, leftOverDesktops: 0) ? nil : match
+    }
+
+    /// How many desktops would go if every collection had exactly one on each display.
+    var leftOverDesktopCount: Int {
+        missingMatch?.leftOverDesktops ?? 0
     }
 
     // MARK: Wishes
@@ -131,7 +151,7 @@ final class CollectionDesktopsController {
         } else if !numbersWithoutKeys.isEmpty {
             let numbers = numbersWithoutKeys.sorted().map(String.init).listed
             app.setStatus(
-                "One more step: turn on \"Switch to Desktop \(numbers)\" in the Keyboard settings. The page General shows how.",
+                "One more step: turn on \"Switch to Desktop \(numbers)\" in the Keyboard settings. The page Desktops shows how.",
                 isError: true
             )
         } else {

@@ -4,7 +4,7 @@ import Foundation
 func testSwitcherRowsHiddenMode() throws {
     let rows = makeRows(mode: .hidden)
     try expect(rows.count == 2, "hidden mode should only render collection rows")
-    try expect(itemNames(rows[0]) == ["Alpha", "Unknown"], "collection 1 should show assigned and unknown apps")
+    try expect(itemNames(rows[0]) == ["Alpha"], "collection 1 should show its assigned app")
     try expect(itemNames(rows[1]) == ["Beta"], "collection 2 should show its assigned app")
 }
 
@@ -55,7 +55,7 @@ func testSwitcherIconSourcePrefersResolvedBundle() throws {
 func testSwitcherRowsMergedMode() throws {
     let rows = makeRows(mode: .mergedIntoCollections)
     try expect(rows.count == 2, "merged mode should only render collection rows")
-    try expect(itemNames(rows[0]) == ["Alpha", "Shared", "Unknown"], "collection 1 should merge shared apps")
+    try expect(itemNames(rows[0]) == ["Alpha", "Shared"], "collection 1 should merge shared apps")
     try expect(itemNames(rows[1]) == ["Beta", "Shared"], "collection 2 should merge shared apps")
 }
 
@@ -64,7 +64,7 @@ func testSwitcherRowsTopMode() throws {
     try expect(rows.count == 3, "top mode should render an extra everywhere row")
     try expect(rows[0].isEverywhereRow, "first row should be the everywhere row")
     try expect(itemNames(rows[0]) == ["Shared"], "everywhere row should contain shared apps")
-    try expect(itemNames(rows[1]) == ["Alpha", "Unknown"], "collection 1 should not duplicate shared apps")
+    try expect(itemNames(rows[1]) == ["Alpha"], "collection 1 should not duplicate shared apps")
     try expect(itemNames(rows[2]) == ["Beta"], "collection 2 should not duplicate shared apps")
 }
 
@@ -86,7 +86,7 @@ func testSwitcherQuickAccessAndCollectionRowsCoexist() throws {
 
 func testSwitcherRowsBlocklistFiltering() throws {
     let context = switcherBuilderContext()
-    let rows = makeRows(
+    let model = makeModel(
         mode: .mergedIntoCollections,
         collectionApps: [
             context.configurations[0].id.uuidString: [known("blocked", "Blocked")],
@@ -99,14 +99,15 @@ func testSwitcherRowsBlocklistFiltering() throws {
         ]
     )
 
-    try expect(rows.count == 2, "blocklist test should render collection rows")
-    try expect(rows[0].items.isEmpty, "blocked assigned apps should not be shown or re-added as unknown")
-    try expect(rows[1].items.isEmpty, "blocked shared apps should not be merged")
+    try expect(model.rows.count == 2, "blocklist test should render collection rows")
+    try expect(model.rows[0].items.isEmpty, "blocked assigned apps should not be shown")
+    try expect(model.rows[1].items.isEmpty, "blocked shared apps should not be merged")
+    try expect(model.unsortedItems.isEmpty, "blocked apps have a place, even if nobody sees them")
 }
 
 func testSwitcherRowsAliasAssignment() throws {
     let context = switcherBuilderContext()
-    let rows = makeRows(
+    let model = makeModel(
         mode: .hidden,
         collectionApps: [
             context.configurations[0].id.uuidString: [known("alias-alpha", "Stored Alpha")]
@@ -116,15 +117,16 @@ func testSwitcherRowsAliasAssignment() throws {
         ]
     )
 
-    try expect(rows.count == 2, "alias assignment should keep normal collection rows")
-    try expect(itemNames(rows[0]) == ["Alpha"], "stored alias should resolve to the running app")
-    try expect(rows[0].items.first?.id == "alpha", "resolved alias should use the running app identity")
-    try expect(rows[1].items.isEmpty, "alias-resolved app should not be re-added as unknown elsewhere")
+    try expect(model.rows.count == 2, "alias assignment should keep normal collection rows")
+    try expect(itemNames(model.rows[0]) == ["Alpha"], "stored alias should resolve to the running app")
+    try expect(model.rows[0].items.first?.id == "alpha", "resolved alias should use the running app identity")
+    try expect(model.rows[1].items.isEmpty, "alias-resolved app should not appear elsewhere")
+    try expect(model.unsortedItems.isEmpty, "alias-resolved app has a place")
 }
 
 func testSwitcherRowsStaleRuntimeAssignmentResolvesByStableAlias() throws {
     let context = switcherBuilderContext()
-    let rows = makeRows(
+    let model = makeModel(
         mode: .hidden,
         collectionApps: [
             context.configurations[1].id.uuidString: [known("old-runtime-alpha", "Stored Alpha")]
@@ -137,15 +139,15 @@ func testSwitcherRowsStaleRuntimeAssignmentResolvesByStableAlias() throws {
         }
     )
 
-    try expect(rows.count == 2, "stale runtime assignment should keep collection rows")
-    try expect(rows[0].items.isEmpty, "stable-resolved app should not appear as unknown in collection 1")
-    try expect(itemNames(rows[1]) == ["Alpha"], "stale runtime ID should resolve to the uniquely matching running app")
-    try expect(rows[1].items.first?.id == "current-alpha", "resolved stale runtime should use the current running identity")
+    try expect(model.rows.count == 2, "stale runtime assignment should keep collection rows")
+    try expect(model.rows[0].items.isEmpty && model.unsortedItems.isEmpty, "stable-resolved app should only be in its collection")
+    try expect(itemNames(model.rows[1]) == ["Alpha"], "stale runtime ID should resolve to the uniquely matching running app")
+    try expect(model.rows[1].items.first?.id == "current-alpha", "resolved stale runtime should use the current running identity")
 }
 
 func testSwitcherRowsAmbiguousStaleRuntimeAssignmentStaysUnassigned() throws {
     let context = switcherBuilderContext()
-    let rows = makeRows(
+    let model = makeModel(
         mode: .hidden,
         collectionApps: [
             context.configurations[1].id.uuidString: [known("old-runtime-code", "Stored Code")]
@@ -159,17 +161,17 @@ func testSwitcherRowsAmbiguousStaleRuntimeAssignmentStaysUnassigned() throws {
         }
     )
 
-    try expect(rows.count == 2, "ambiguous stale runtime assignment should keep collection rows")
+    try expect(model.rows.count == 2, "ambiguous stale runtime assignment should keep collection rows")
     try expect(
-        itemNames(rows[0]) == ["Code 1", "Code 2"],
-        "ambiguous stable matches should remain visibly unassigned in collection 1"
+        model.unsortedItems.map(\.name) == ["Code 1", "Code 2"],
+        "ambiguous stable matches should remain visibly unassigned"
     )
-    try expect(itemNames(rows[1]) == ["Stored Code"], "ambiguous stable match should keep the stored launch item")
+    try expect(itemNames(model.rows[1]) == ["Stored Code"], "ambiguous stable match should keep the stored launch item")
 }
 
 func testSwitcherRowsVariantAssignmentDoesNotMatchSharedTargetAlias() throws {
     let context = switcherBuilderContext()
-    let rows = makeRows(
+    let model = makeModel(
         mode: .hidden,
         collectionApps: [
             context.configurations[1].id.uuidString: [known("firefox-4", "Firefox 4")]
@@ -183,9 +185,9 @@ func testSwitcherRowsVariantAssignmentDoesNotMatchSharedTargetAlias() throws {
         }
     )
 
-    try expect(rows.count == 2, "variant assignment should keep collection rows")
-    try expect(itemNames(rows[0]) == ["Firefox 5"], "unassigned sibling variant should stay unknown in collection 1")
-    try expect(itemNames(rows[1]) == ["Firefox 4"], "assigned variant should be the only sibling in its collection")
+    try expect(model.rows.count == 2, "variant assignment should keep collection rows")
+    try expect(model.unsortedItems.map(\.name) == ["Firefox 5"], "unassigned sibling variant should have no place")
+    try expect(itemNames(model.rows[1]) == ["Firefox 4"], "assigned variant should be the only sibling in its collection")
 }
 
 func testSwitcherIdentityMatcherRejectsAmbiguousParallAliases() throws {
@@ -391,25 +393,14 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
     )
 }
 
-func testAnAppWithoutAPlaceHasNoHome() throws {
-    let model = makeModel(mode: .hidden)
-    let unknown = try require(model.rows[0].items.first { $0.name == "Unknown" }, "the first collection shows new apps")
-    try expect(unknown.hasNoPlace, "nobody has put it there")
-
-    let rows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
-        to: model.rows,
-        candidates: model.rows.flatMap(\.items),
-        everywhereItemKeys: [],
-        spaceIDsByItemKey: ["id:unknown": [20], "id:alpha": [20]],
-        targetSpaceIDsByConfigurationID: [
-            model.rows[0].configuration.id: [10],
-            model.rows[1].configuration.id: [20]
-        ],
-        sortItems: { $0.name < $1.name }
-    )
-    let guests = rows[1].items.filter { $0.collectionRole == .unexpectedlyPresent }
-    try expect(guests.map(\.name) == ["Alpha", "Unknown"], "both have a window in the second collection")
-    try expect(guests.map(\.homeCollections) == [["One"], []], "the first collection is not the home of a new app")
+func testNoCollectionTakesInAppsWithoutAPlace() throws {
+    for mode in SwitcherEverywhereAppsDisplayMode.allCases {
+        let model = makeModel(mode: mode)
+        try expect(model.unsortedItems.map(\.name) == ["Unknown"], "it runs, but nobody has put it anywhere")
+        try expect(model.unsortedItems[0].collectionRole == .unsorted, "the switcher has to know why it shows the app")
+        try expect(!model.rows.contains { itemNames($0).contains("Unknown") }, "a collection has only what somebody put there")
+        try expect(model.allItems.contains { $0.name == "Unknown" }, "the switcher needs its icon and its windows as well")
+    }
 }
 
 func testSwitcherRowsDoNotPromoteSearchOnlyAppsToUnexpectedItems() throws {

@@ -146,6 +146,9 @@ final class DemoSwitcher {
             if demoApp.isQuickAccess {
                 collectionApps[AppCoordinator.switcherQuickAccessKey, default: []].append(entry)
             }
+            if demoApp.isOnlyInSearch {
+                collectionApps[AppCoordinator.switcherSearchOnlyKey, default: []].append(entry)
+            }
         }
         return SwitcherModelBuilder(
             configurations: app.settings.configurations,

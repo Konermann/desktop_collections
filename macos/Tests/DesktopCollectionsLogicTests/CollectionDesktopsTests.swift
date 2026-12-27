@@ -93,10 +93,7 @@ private func withDesktops(
         app.appSettingsController.reload()
     }
     let page = CollectionsPageModel(app: app)
-    page.ask = { question, answer in
-        answers.questions.append(question)
-        answer(answers.next)
-    }
+    page.ask = answers.answer
     page.refresh()
     try test(desktops, page, answers)
 }
@@ -104,6 +101,11 @@ private func withDesktops(
 private final class Answers {
     var questions: [CollectionQuestion] = []
     var next = 0
+
+    func answer(_ question: CollectionQuestion, _ answer: (Int) -> Void) {
+        questions.append(question)
+        answer(next)
+    }
 }
 
 private func waitForDesktops() throws {
@@ -200,7 +202,7 @@ func testANewCollectionAsksForItsDesktop() throws {
         try waitForDesktops()
         try expect(desktops.changes.first == "add monitor", "only the monitor needs a desktop, got \(desktops.changes)")
         try expect(collections() == ["Work": [1, 5], "Study": [2, 4], "Collection 3": [3, 6]], "got \(collections())")
-        try expect(page.renamedID == page.shownID, "the new collection should wait for its name")
+        try expect(page.renamedID == page.selectedID?.collectionID, "the new collection should wait for its name")
 
         page.add()
         page.add()
@@ -276,7 +278,12 @@ func testARemovedCollectionTakesOnlyItsOwnDesktops() throws {
 
 func testMatchingDesktopsToCollections() throws {
     let shared = [(name: "Work", desktops: [2, 6]), (name: "Study", desktops: [2, 6]), (name: "Home", desktops: [4, 6])]
-    try withDesktops(["laptop": [10, 11, 12, 13], "monitor": [20, 21]], collections: shared) { desktops, page, answers in
+    try withDesktops(["laptop": [10, 11, 12, 13], "monitor": [20, 21]], collections: shared) { desktops, _, answers in
+        let page = DesktopsPageModel(app: app)
+        page.ask = answers.answer
+        page.refresh()
+        let match = try require(page.state.match, "the page should offer to repair this")
+        try expect(match.sharedDesktops > 0 && match.leftOverDesktops == 1, "got \(match)")
         answers.next = 1
         page.matchDesktops()
         try waitForDesktops()
@@ -294,6 +301,8 @@ func testMatchingDesktopsToCollections() throws {
         page.matchDesktops()
         try waitForDesktops()
         try expect(answers.questions.count == 2 && desktops.spaces["monitor"]?.count == 3, "nothing is left to do")
+        page.refresh()
+        try expect(page.state.match == nil, "the offer should go, got \(String(describing: page.state.match))")
     }
 }
 

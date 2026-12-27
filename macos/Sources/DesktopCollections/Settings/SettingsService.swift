@@ -52,24 +52,13 @@ final class SettingsService {
         store.discardDamagedFile()
     }
 
-    /// Gives the first desktop of each display to the first collection, and so on.
-    func resetDesktopAssignments(displays: [DisplayInfo], desktops: DesktopNumbers) {
-        for index in current.configurations.indices {
-            current.configurations[index].assignments = CollectionDesktops.inOrder(
-                collectionIndex: index,
-                collectionCount: current.configurations.count,
-                displays: displays,
-                desktops: desktops
-            )
-        }
-    }
-
     @discardableResult
     func addConfiguration(assignments: [String: Int]) -> DesktopConfiguration {
         let configuration = DesktopConfiguration(
             id: UUID(),
             name: "Collection \(current.configurations.count + 1)",
-            assignments: assignments
+            assignments: assignments,
+            colorNumber: DesktopConfiguration.unusedColorNumber(beside: current.configurations)
         )
         current.configurations.append(configuration)
         ensureSelectedConfiguration()

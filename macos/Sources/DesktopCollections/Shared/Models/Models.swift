@@ -74,6 +74,13 @@ struct DesktopConfiguration: Codable, Equatable {
     var assignments: [String: Int]
     var preferredBrowser: LinkBrowserReference? = nil
     var preferredCodeEditor: RoutedApplicationReference? = nil
+    /// Which color the settings give it. Stays the same when other collections come and go.
+    var colorNumber: Int? = nil
+
+    static func unusedColorNumber(beside collections: [DesktopConfiguration]) -> Int {
+        let used = Set(collections.compactMap(\.colorNumber))
+        return (0...collections.count).first { !used.contains($0) } ?? 0
+    }
 }
 
 struct KeyboardShortcut: Codable, Equatable {
@@ -360,7 +367,7 @@ enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .hidden: "Hidden"
+        case .hidden: "Only in search"
         case .mergedIntoCollections: "In every collection"
         case .separateTopRow: "Own row"
         }
@@ -368,7 +375,7 @@ enum SwitcherEverywhereAppsDisplayMode: String, Codable, CaseIterable {
 
     var help: String {
         switch self {
-        case .hidden: "You find the apps of Quick Access only by searching."
+        case .hidden: "The apps of Quick Access show up when you type their name."
         case .mergedIntoCollections: "The apps of Quick Access are part of every collection."
         case .separateTopRow: "Quick Access has its own row at the top."
         }
@@ -393,8 +400,6 @@ struct SwitcherItem {
     var iconPath: String?
     var collectionRole: SwitcherItemCollectionRole = .assigned
     var searchTargetConfigurationID: UUID?
-    /// The user has not put it anywhere, so it appears in the first collection.
-    var hasNoPlace = false
     /// Names of the collections it belongs to. Only known if it has a window in another one.
     var homeCollections: [String] = []
     var showsEverywhereOpenWindowAccent = false
@@ -418,6 +423,8 @@ enum SwitcherItemCollectionRole: Equatable {
     case everywhereWindow
     case unexpectedlyPresent
     case searchOnly
+    /// It runs, but the user has not put it anywhere.
+    case unsorted
 }
 
 struct SwitcherCollectionRow {
@@ -425,6 +432,8 @@ struct SwitcherCollectionRow {
     var configuration: DesktopConfiguration
     var items: [SwitcherItem]
     var isEverywhereRow: Bool = false
+    /// Running apps without a place. They are only next to the current collection.
+    var unsortedItems: [SwitcherItem] = []
 }
 
 struct DisplayInfo {

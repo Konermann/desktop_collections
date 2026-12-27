@@ -18,8 +18,8 @@ final class SwitcherPanel: NSPanel {
 
 final class SwitcherOverlayView: NSView {
     weak var switcherContentView: NSView?
-    /// Shows everything smaller if it does not fit, for the preview in the settings.
-    var shrinksToFit = false
+    /// For the preview in the settings. It shows everything smaller if it does not fit, and takes no keys.
+    var isPreview = false
     var panelSize = NSSize(width: 560, height: 124) {
         didSet {
             if panelSize != oldValue {
@@ -32,7 +32,7 @@ final class SwitcherOverlayView: NSView {
     var onMouseMoved: ((NSEvent) -> Void)?
 
     override var acceptsFirstResponder: Bool {
-        true
+        !isPreview
     }
 
     override func layout() {
@@ -40,7 +40,7 @@ final class SwitcherOverlayView: NSView {
         guard let switcherContentView else {
             return
         }
-        if shrinksToFit {
+        if isPreview {
             let scale = min(frame.width / panelSize.width, frame.height / panelSize.height, 1)
             let size = NSSize(width: frame.width / scale, height: frame.height / scale)
             if scale > 0, bounds.size != size {
@@ -339,10 +339,7 @@ final class SwitcherConnectionView: NSView {
 }
 
 final class SwitcherIconFlowView: NSView {
-    var itemSize = NSSize(width: 98, height: 108)
-    var horizontalSpacing: CGFloat = 14
-    var verticalSpacing: CGFloat = 8
-    var preferredWidth: CGFloat = 98
+    var grid = SwitcherTileGrid(itemSize: .zero, horizontalSpacing: 0, verticalSpacing: 0)
     private var iconPool: [SwitcherIconView] = []
     private var activeTileCount = 0
     private let emptyLabel = NSTextField(labelWithString: "")
@@ -403,7 +400,6 @@ final class SwitcherIconFlowView: NSView {
         } else if !emptyLabel.isHidden {
             emptyLabel.isHidden = true
         }
-        layoutTiles()
     }
 
     func activeTiles() -> [SwitcherIconView] {
@@ -416,7 +412,7 @@ final class SwitcherIconFlowView: NSView {
     }
 
     func layoutTiles() {
-        let width = bounds.width > 0 ? bounds.width : preferredWidth
+        let width = bounds.width
         if activeTileCount == 0 {
             if !emptyLabel.isHidden {
                 let targetFrame = NSRect(
@@ -432,32 +428,21 @@ final class SwitcherIconFlowView: NSView {
             return
         }
 
-        let columns = columnCount(for: width)
-        guard columns > 0 else {
-            return
-        }
-
-        let stepX = itemSize.width + horizontalSpacing
-        let stepY = itemSize.height + verticalSpacing
+        let columns = grid.columns(in: width)
+        let stepX = grid.itemSize.width + grid.horizontalSpacing
+        let stepY = grid.itemSize.height + grid.verticalSpacing
         for index in 0..<activeTileCount {
             let tile = iconPool[index]
             let row = index / columns
             let column = index % columns
-            let itemsInRow = min(columns, activeTileCount - row * columns)
-            let rowWidth = CGFloat(itemsInRow) * itemSize.width +
-                CGFloat(max(itemsInRow - 1, 0)) * horizontalSpacing
+            let rowWidth = grid.width(columns: min(columns, activeTileCount - row * columns))
             let x = max(0, (width - rowWidth) / 2) + CGFloat(column) * stepX
             let y = CGFloat(row) * stepY
-            let targetFrame = NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+            let targetFrame = NSRect(origin: NSPoint(x: x, y: y), size: grid.itemSize)
             if tile.frame != targetFrame {
                 tile.frame = targetFrame
             }
             tile.applyLayoutIfNeeded()
         }
-    }
-
-    private func columnCount(for width: CGFloat) -> Int {
-        let availableWidth = max(width, itemSize.width)
-        return max(1, Int((availableWidth + horizontalSpacing) / (itemSize.width + horizontalSpacing)))
     }
 }

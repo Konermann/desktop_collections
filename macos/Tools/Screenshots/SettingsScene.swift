@@ -5,12 +5,13 @@ import SwiftUI
 /// invented setup. The title and the list of pages are drawn here, because the window server adds them to
 /// a real window together with their glass.
 final class SettingsScene {
-    private static let size = NSSize(width: 980, height: 850)
+    private static let size = SettingsWindowMetrics.preferredContentSize
     private static let radius: CGFloat = 26
 
     private let app = AppCoordinator()
 
     init() throws {
+        CloudPainter.pointsPerPixel = 0.5
         try DemoSwitcher.writeUsageCounts(identifiedBy: { DemoStory.bundleURL(for: $0).path })
         app.settings = Self.makeSettings()
         app.displays = [
@@ -38,9 +39,7 @@ final class SettingsScene {
         switcher.discoveryController.runningApplications.runningApplications = { running }
         DemoPlacement.addDesktops(to: app)
         let model = switcher.discoveryController.availableSwitcherCollectionModel()
-        switcher.placementSnapshotController.cachedSnapshot = DemoPlacement.snapshot(
-            of: model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
-        )
+        switcher.placementSnapshotController.cachedSnapshot = DemoPlacement.snapshot(of: model.allItems)
 
         app.linkRoutingController = LinkRoutingController(app: app, registry: Self.linkTypes)
         app.codeLinkRoutingController = CodeLinkRoutingController(
@@ -59,11 +58,8 @@ final class SettingsScene {
         app.window.setContentSize(Self.size)
     }
 
-    /// - Parameter openApp: Its options are open on the Collections page.
-    func image(of tab: SettingsTab, openApp: String? = nil) -> CGImage {
+    func image(of tab: SettingsTab) -> CGImage {
         app.settingsWindowModel.selectTab(tab)
-        app.collectionsPageModel.openAppID = DemoStory.apps.first { $0.name == openApp }
-            .map { DemoStory.bundleURL(for: $0).path }
         app.settingsWindowCoordinator.refreshSelectedPage()
         let page = Self.picture(of: app.window.contentView!)
         let listWidth = SettingsWindowMetrics.sidebarWidth + 16
@@ -118,7 +114,8 @@ final class SettingsScene {
             SwitcherKnownApp(id: DemoStory.bundleURL(for: demoApp).path, name: demoApp.name)
         }
         var places: [String: [SwitcherKnownApp]] = [
-            AppCoordinator.switcherQuickAccessKey: DemoStory.apps.filter(\.isQuickAccess).map(entry)
+            AppCoordinator.switcherQuickAccessKey: DemoStory.apps.filter(\.isQuickAccess).map(entry),
+            AppCoordinator.switcherSearchOnlyKey: DemoStory.apps.filter(\.isOnlyInSearch).map(entry)
         ]
         for collection in DemoStory.Collection.allCases {
             places[collection.id.uuidString] = DemoStory.apps.filter { $0.collections.contains(collection) }.map(entry)

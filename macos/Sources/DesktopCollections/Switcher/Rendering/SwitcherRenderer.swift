@@ -92,7 +92,7 @@ final class SwitcherRenderer {
     }
 
     /// Attributed strings ignore the alignment of their text field, so it has to be part of the text.
-    private static func centered(_ title: NSAttributedString) -> NSAttributedString {
+    static func centered(_ title: NSAttributedString) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingTail

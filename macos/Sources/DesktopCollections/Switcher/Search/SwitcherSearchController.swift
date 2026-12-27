@@ -49,18 +49,8 @@ final class SwitcherSearchController {
     }
 
     func results(for row: SwitcherCollectionRow) -> [SwitcherItem] {
-        let orderedConfigurationIDs = app.switcherCoordinator.rows.compactMap { candidateRow in
-            candidateRow.isEverywhereRow ? nil : candidateRow.configuration.id
-        }
-        let searchOnlyItems = app.switcherCoordinator.searchOnlyItems.map { item in
-            var targetedItem = item
-            targetedItem.searchTargetConfigurationID = SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
-                for: item.openWindowConfigurationIDs,
-                currentConfigurationID: row.configuration.id,
-                orderedConfigurationIDs: orderedConfigurationIDs
-            )
-            return targetedItem
-        }
+        let searchOnlyItems = app.switcherCoordinator.searchOnlyItems.map { targeted($0, from: row) }
+        let unsortedItems = app.switcherCoordinator.unsortedItems.map { targeted($0, from: row) }
         let everywhereItems = app.switcherCoordinator.everywhereItems.map { item in
             var mirroredItem = item
             mirroredItem.collectionRole = .everywhereMirror
@@ -77,13 +67,33 @@ final class SwitcherSearchController {
             collectionItems: row.items,
             everywhereItems: everywhereItems,
             searchOnlyItems: searchOnlyItems,
+            unsortedItems: unsortedItems,
             additionalItems: additionalItems
         )
+    }
+
+    /// An app that belongs to no collection leads to the one with its window, unless there is one here.
+    private func targeted(_ item: SwitcherItem, from row: SwitcherCollectionRow) -> SwitcherItem {
+        var targetedItem = item
+        let opensWindowHere = item.collectionRole == .unsorted &&
+            app.collectionWindowController.usesWindowPerCollectionBehavior(item)
+        targetedItem.searchTargetConfigurationID = opensWindowHere ? nil :
+            SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
+                for: item.openWindowConfigurationIDs,
+                currentConfigurationID: row.configuration.id,
+                orderedConfigurationIDs: app.switcherCoordinator.rows.compactMap { candidateRow in
+                    candidateRow.isEverywhereRow ? nil : candidateRow.configuration.id
+                }
+            )
+        return targetedItem
     }
 
     func rebaseRemoteResultForActivation(_ item: SwitcherItem) -> Int? {
         let rows = app.switcherCoordinator.rows
         let currentIndex = app.switcherCoordinator.selectedCollectionIndex
+        let item = item.collectionRole == .unsorted && rows.indices.contains(currentIndex) ?
+            targeted(item, from: rows[currentIndex]) :
+            item
         let targetIndex = SwitcherSearchEngine.activationCollectionIndex(
             for: item,
             rows: rows,

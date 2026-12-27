@@ -4,20 +4,27 @@ import AppKit
 final class SwitcherPreviewRenderer {
     /// What the preview shows differently from the settings.
     enum Variant: Equatable {
-        case option(SwitcherOption)
+        case option(SwitcherOption, isOn: Bool)
         case quickAccess(SwitcherEverywhereAppsDisplayMode)
+    }
+
+    /// The rows depend on nothing else in the settings.
+    private struct RowsKey: Hashable {
+        let quickAccessMode: SwitcherEverywhereAppsDisplayMode
+        let collectionID: UUID?
     }
 
     private unowned let app: AppCoordinator
     private let views = SwitcherRenderer()
     let overlayView: SwitcherOverlayView
-    /// The rows for each way to show Quick Access. No other option changes them.
-    private var preparedContent: [SwitcherEverywhereAppsDisplayMode: SwitcherCoordinator.Content] = [:]
+    private var preparedContent: [RowsKey: SwitcherCoordinator.Content] = [:]
+    /// The bubble whose apps the preview shows. Without one, it is as the switcher would open now.
+    var focus: BubbleID?
 
     init(app: AppCoordinator) {
         self.app = app
         overlayView = views.buildOverlay(around: NSView())
-        overlayView.shrinksToFit = true
+        overlayView.isPreview = true
     }
 
     /// For changes of the apps, their windows or the collections.
@@ -46,7 +53,8 @@ final class SwitcherPreviewRenderer {
 
     private var currentPlace: String? {
         app.switcherCoordinator.renderingController.selectedSwitcherRow().map { row in
-            let apps = row.items.count == 1 ? "1 app" : "\(row.items.count) apps"
+            let count = app.switcherCoordinator.items.count
+            let apps = count == 1 ? "1 app" : "\(count) apps"
             return "\(row.configuration.name) with \(apps) on this display"
         }
     }
@@ -69,45 +77,97 @@ final class SwitcherPreviewRenderer {
         }
 
         switch variant {
-        case .option(let option): option.set(true, in: &app.settings)
+        case .option(let option, let isOn): option.set(isOn, in: &app.settings)
         case .quickAccess(let mode): app.settings.switcherEverywhereAppsDisplayMode = mode
         case nil: break
         }
         rendering.visibleFrameOverride = visibleFrame ?? screen?.visibleFrame
+        if let collectionID = focus?.collectionID {
+            app.settings.selectedConfigurationID = collectionID
+        }
         prepareRows()
-        if variant == .option(.searchesAllCollections), let search = searchExample {
-            switcher.searchQuery = search
-            switcher.inputSelectionController.refreshSelectedSwitcherItems()
+        if case .option(.searchesAllCollections, _) = variant {
+            searchHereAndElsewhere()
+        } else if variant == nil {
+            showFocus()
         }
         return body()
     }
 
+    /// Goes to Quick Access or to the apps without a place, or types the name of an app that only the search finds.
+    private func showFocus() {
+        let switcher = app.switcherCoordinator
+        let isQuickAccessShown = switcher.optionsController.currentEverywhereAppsDisplayMode != .hidden
+        switch focus {
+        case .quickAccess where isQuickAccessShown:
+            guard let row = switcher.rows.firstIndex(where: \.isEverywhereRow) else {
+                return
+            }
+            switcher.returnCollectionIndexBeforeEverywhere = switcher.selectedCollectionIndex
+            switcher.selectedCollectionIndex = row
+            switcher.inputSelectionController.refreshSelectedSwitcherItems()
+        case .quickAccess:
+            search(for: switcher.everywhereItems)
+        case .searchOnly:
+            search(for: switcher.searchOnlyItems)
+        case .unsorted:
+            if let first = switcher.items.firstIndex(where: { $0.collectionRole == .unsorted }) {
+                switcher.selectedIndex = first
+            }
+        default:
+            break
+        }
+    }
+
     private func prepareRows() {
         let switcher = app.switcherCoordinator
-        let mode = switcher.optionsController.currentEverywhereAppsDisplayMode
-        if let content = preparedContent[mode] {
+        let key = RowsKey(
+            quickAccessMode: switcher.optionsController.currentEverywhereAppsDisplayMode,
+            collectionID: app.settings.selectedConfigurationID
+        )
+        if let content = preparedContent[key] {
             switcher.content = content
             return
         }
         switcher.searchQuery = ""
         switcher.selectedIndexByCollectionID = [:]
         switcher.shouldDeferMissingPlacementStatus = !switcher.prepareRows()
-        preparedContent[mode] = switcher.content
+        preparedContent[key] = switcher.content
     }
 
-    /// The first letters of an app that only another collection has.
-    private var searchExample: String? {
+    /// Types the first letters of one of these apps.
+    private func search(for items: [SwitcherItem]) {
+        if let letters = items.lazy.map({ Self.letters(3, of: $0) }).first(where: { $0.count > 1 }) {
+            search(for: letters)
+        }
+    }
+
+    private func search(for letters: String) {
+        let switcher = app.switcherCoordinator
+        switcher.searchQuery = letters
+        switcher.inputSelectionController.refreshSelectedSwitcherItems()
+    }
+
+    private static func letters(_ count: Int, of item: SwitcherItem) -> String {
+        item.name.prefix(while: \.isLetter).prefix(count).lowercased()
+    }
+
+    /// Letters that find an app here and one in another collection show best what a wider search is good for.
+    private func searchHereAndElsewhere() {
         let switcher = app.switcherCoordinator
         guard let current = switcher.renderingController.selectedSwitcherRow() else {
-            return nil
+            return
         }
-        let ownKeys = Set((current.items + switcher.everywhereItems).map(\.dedupeKey))
-        let otherItems = switcher.rows
+        let own = switcher.items + switcher.everywhereItems
+        let ownKeys = Set(own.map(\.dedupeKey)), ownLetters = Set(own.map { Self.letters(2, of: $0) })
+        let others = switcher.rows
             .filter { !$0.isEverywhereRow && $0.configuration.id != current.configuration.id }
             .flatMap(\.items)
-        return otherItems.lazy
             .filter { !ownKeys.contains($0.dedupeKey) }
-            .map { $0.name.prefix(while: \.isLetter).prefix(3).lowercased() }
-            .first { $0.count > 1 }
+        if let shared = others.lazy.map({ Self.letters(2, of: $0) }).first(where: { $0.count == 2 && ownLetters.contains($0) }) {
+            search(for: shared)
+        } else {
+            search(for: others)
+        }
     }
 }

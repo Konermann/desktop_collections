@@ -55,7 +55,7 @@ do {
     try list.write(to: frames.appendingPathComponent("frames.txt"), atomically: true, encoding: .utf8)
 
     let settings = try SettingsScene()
-    try write(settings.image(of: .collections, openApp: "VS Code"), to: images.appendingPathComponent("settings-collections.jpg"), as: .jpeg)
+    try write(settings.image(of: .collections), to: images.appendingPathComponent("settings-collections.jpg"), as: .jpeg)
     try write(settings.image(of: .appSwitcher), to: images.appendingPathComponent("settings-switcher.jpg"), as: .jpeg)
     try? FileManager.default.removeItem(at: workspace)
 } catch {

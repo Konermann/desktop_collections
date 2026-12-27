@@ -124,9 +124,8 @@ final class SwitcherDiscoveryController {
 
     func prewarmSwitcherIcons(from model: SwitcherCollectionModel? = nil) {
         let model = model ?? availableSwitcherCollectionModel()
-        let items = model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
         SwitcherIconPictures.shared.prepare(
-            iconsAtPaths: items.compactMap { $0.iconPath ?? $0.launchURL?.path },
+            iconsAtPaths: model.allItems.compactMap { $0.iconPath ?? $0.launchURL?.path },
             isDark: NSApp.effectiveAppearance.isDark
         )
     }

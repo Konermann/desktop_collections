@@ -8,11 +8,21 @@ final class LinksPageModel: ObservableObject {
         let icon: NSImage
     }
 
+    /// The browser and the editor of a collection. Nothing for a kind of link that other apps get.
+    struct Collection: Identifiable {
+        let id: UUID
+        let name: String
+        let color: BubbleColor
+        let browsers: PopUpMenu?
+        let editors: PopUpMenu?
+    }
+
     struct State {
         var webLinks = LinkRoutingControlState(isActive: false, canChange: false, statusText: "")
         var editorLinks = LinkRoutingControlState(isActive: false, canChange: false, statusText: "")
         var preferredBrowser = PopUpMenu()
         var usesOtherBrowsersOfCollection = true
+        var collections: [Collection] = []
         var targets: [Target] = []
         var checksLinks = true
     }
@@ -38,6 +48,15 @@ final class LinksPageModel: ObservableObject {
         state.editorLinks = app.codeLinkRoutingController.controlState()
         state.preferredBrowser = preferredBrowserMenu()
         state.usesOtherBrowsersOfCollection = app.settings.linkRoutingUseAnyAssignedBrowserFallback ?? true
+        state.collections = app.settings.configurations.map { collection in
+            Collection(
+                id: collection.id,
+                name: collection.name,
+                color: BubbleColor(of: collection),
+                browsers: app.collectionLinkApps.browserMenu(for: collection),
+                editors: app.collectionLinkApps.editorMenu(for: collection)
+            )
+        }
         state.targets = (app.settings.appLinkTargets ?? []).map(target)
         state.checksLinks = app.settings.sanitizeIncomingAppLinks ?? true
         self.state = state
@@ -85,6 +104,20 @@ final class LinksPageModel: ObservableObject {
     func setEditorLinks(_ isOn: Bool) {
         app.codeLinkRoutingController.setRoutingEnabled(isOn)
         refresh()
+    }
+
+    // MARK: Collections
+
+    func setBrowser(_ id: String, of collection: Collection) {
+        if let index = app.settings.configurations.firstIndex(where: { $0.id == collection.id }) {
+            app.collectionLinkApps.setBrowser(id, collectionIndex: index)
+        }
+    }
+
+    func setEditor(_ id: String, of collection: Collection) {
+        if let index = app.settings.configurations.firstIndex(where: { $0.id == collection.id }) {
+            app.collectionLinkApps.setEditor(id, collectionIndex: index)
+        }
     }
 
     // MARK: Links to apps
@@ -170,12 +203,6 @@ final class LinksPageModel: ObservableObject {
             app.settings.sanitizeIncomingAppLinks = false
             didChange("Links to editors and apps are no longer checked.")
         }
-    }
-
-    // MARK: Other pages
-
-    func showCollectionsPage() {
-        app.settingsWindowModel.selectTab(.collections)
     }
 
     private func didChange(_ message: String) {

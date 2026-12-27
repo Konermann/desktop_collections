@@ -9,7 +9,7 @@ enum SettingsReset {
         settings.windowSwitcherShortcut = .defaultWindowSwitcher
         settings.disabledShortcuts = nil
         settings.switcherApplyCollectionWhileBrowsing = false
-        settings.switcherEverywhereAppsDisplayMode = .hidden
+        settings.switcherEverywhereAppsDisplayMode = .separateTopRow
         settings.switcherReopenRunningAppsWithoutWindows = true
         settings.switcherAdaptiveAppSizing = true
         settings.switcherFitIconSizesToAvailableSpace = true
@@ -31,11 +31,7 @@ enum SettingsReset {
         desktops: DesktopNumbers = [:],
         replacing previous: AppSettings? = nil
     ) -> AppSettings {
-        var settings = AppSettings(
-            selectedConfigurationID: nil,
-            configurations: SettingsStore.defaultConfigurations(displays: displays, desktops: desktops)
-        )
-        settings.selectedConfigurationID = settings.configurations.first?.id
+        var settings = SettingsStore.firstSettings(displays: displays, desktops: desktops)
         settings.switcherUsageTrackingEnabled = false
         // macOS may still send links here. These are the way back to the previous browser and editor.
         settings.linkRoutingFallbackBrowser = previous?.linkRoutingFallbackBrowser

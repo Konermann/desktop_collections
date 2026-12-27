@@ -12,7 +12,7 @@ struct CollectionQuestion: Equatable {
         let place = displayCount > 1 ? " on each display" : ""
         return CollectionQuestion(
             title: "Add a desktop for this collection?",
-            text: "Every collection can have a desktop of its own\(place). The app then adds one for each new collection and removes it together with the collection. You can change this under General.",
+            text: "Every collection can have a desktop of its own\(place). The app then adds one for each new collection and removes it together with the collection. You can change this under Desktops.",
             answers: ["Add Desktop", "I Manage Desktops Myself"],
             isWarning: false
         )

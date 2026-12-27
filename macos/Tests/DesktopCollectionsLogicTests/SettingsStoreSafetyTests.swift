@@ -173,6 +173,48 @@ func testUnknownChoicesFromNewerVersionsKeepTheCollections() throws {
     )
 }
 
+func testNewUsersStartWithSomeApps() throws {
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsSettingsTests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appendingPathComponent("settings.json")
+
+    let first = SettingsStore(url: url).load(displays: [display("m1")])
+    let quickAccess = first.switcherCollectionApps?[AppCoordinator.switcherQuickAccessKey] ?? []
+    try expect(quickAccess.map(\.id) == ["/System/Library/CoreServices/Finder.app"], "Finder belongs everywhere, got \(quickAccess)")
+    try expect(first.switcherEverywhereAppsDisplayMode == .separateTopRow, "Quick Access should be visible")
+    let searchOnly = first.switcherCollectionApps?[AppCoordinator.switcherSearchOnlyKey] ?? []
+    try expect(
+        searchOnly.count == 4 && searchOnly.allSatisfy { FileManager.default.fileExists(atPath: $0.id) && !$0.name.hasSuffix(".app") },
+        "small tools of macOS should only be in search, got \(searchOnly)"
+    )
+
+    let app = testApp
+    app.settings = first
+    let own = "io.github.konermann.desktopcollections"
+    runningTestApps = [
+        TestApplication(path: "/Elsewhere/Desktop Collections.app", processIdentifier: 900_010, bundleIdentifier: own),
+        TestApplication(path: "/Elsewhere/Editor.app", processIdentifier: 900_011)
+    ]
+    app.appSettingsController.reload()
+    defer {
+        runningTestApps = []
+        app.settings = AppSettings(selectedConfigurationID: nil, configurations: [])
+        app.appSettingsController.reload()
+    }
+    let running = app.appSettingsController.appsWithoutPlace().map(\.name)
+    try expect(running == ["Editor"], "Desktop Collections should be hidden wherever it is, got \(running)")
+
+    let collection = DesktopConfiguration(id: UUID(), name: "Work", assignments: ["m1": 1])
+    let old = AppSettings(selectedConfigurationID: collection.id, configurations: [collection])
+    try SecureLocalStorage.write(try JSONEncoder().encode(old), to: url)
+    let known = SettingsStore(url: url).load(displays: [display("m1")])
+    try expect(
+        known.switcherCollectionApps == nil && known.switcherBlocklist == nil && known.switcherEverywhereAppsDisplayMode == nil,
+        "an update must not move any app"
+    )
+}
+
 func testSettingsResetLevelsPreserveTheExpectedData() throws {
     let configurationID = UUID()
     let configuredApp = known("com.example.code", "Code")
@@ -204,6 +246,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherCollectionApps?["collection"] == [configuredApp], "settings reset should preserve configured apps")
     try expect(settings.switcherAppDisplayNames?[configuredApp.id] == "Editor", "settings reset should preserve app aliases")
     try expect(settings.switcherApplyCollectionWhileBrowsing == false, "settings reset should defer collection changes")
+    try expect(settings.switcherEverywhereAppsDisplayMode == .separateTopRow, "settings reset should show Quick Access")
     try expect(settings.switcherSearchAllCollections == true, "settings reset should restore global search")
     try expect(settings.switcherAdaptiveAppSizing == true, "settings reset should restore adaptive sizing")
     try expect(settings.switcherFitIconSizesToAvailableSpace == true, "settings reset should restore screen-fit icon sizing")
@@ -231,7 +274,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(factorySettings.previousEditors == settings.previousEditors, "factory reset should keep the way back to the previous editors")
     try expect(factorySettings.switcherUsageTrackingEnabled == false, "factory reset should not count anything before asking again")
     try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
-    try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")
+    try expect(factorySettings.switcherCollectionApps?["collection"] == nil, "factory reset should remove configured apps")
     try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")
     try expect(factorySettings.switcherSearchAllCollections == true, "factory reset should use global search by default")
     try expect(factorySettings.automaticallyManageSpacesForCollections == nil, "factory reset should ask about desktops again")
