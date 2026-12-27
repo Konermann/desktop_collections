@@ -290,13 +290,21 @@ final class SwitcherActivationController {
         item: SwitcherItem,
         updateStatusOnFailure: Bool = false
     ) -> Bool {
-        if app.switcherCoordinator.optionsController.shouldReopenRunningAppsWithoutWindows,
+        // A menu bar app without a window has nothing else that could come to the front.
+        if app.switcherCoordinator.optionsController.shouldReopenRunningAppsWithoutWindows || application.isInMenuBar,
            !switcherApplicationHasVisibleNormalWindow(application) {
             desktopCollectionsDebugLog(
                 "reopening running app without visible windows name=\(item.name) pid=\(application.processIdentifier)",
                 category: "Switcher"
             )
-            _ = app.switcherCoordinator.activationService.reopenApplication(application)
+            if application.upToDate.isFinishedLaunching {
+                _ = app.switcherCoordinator.activationService.reopenApplication(application)
+            } else {
+                app.switcherCoordinator.applicationStarter.showWindowIfHidden(
+                    of: application,
+                    request: app.switcherCoordinator.transitionController.generation
+                )
+            }
         }
 
         return activateApplicationForSwitcher(application, updateStatusOnFailure: updateStatusOnFailure)
@@ -316,24 +324,15 @@ final class SwitcherActivationController {
         }
         switch launchTarget.strategy {
         case .applicationBundle:
-            let applicationURL = launchTarget.launchURL
-            let configuration = NSWorkspace.OpenConfiguration()
-            let identityQuery = app.switcherCoordinator.appIdentityLookupController.switcherIdentityQuery(
-                forStoredID: item.id
-            )
-            configuration.activates = true
-            configuration.createsNewApplicationInstance = identityQuery.requiresExactApplicationInstance
             desktopCollectionsDebugLog(
-                "launching app name=\(item.name) path=\(applicationURL.path) storedPath=\(launchURL.path) exactInstance=\(configuration.createsNewApplicationInstance)",
+                "launching app name=\(item.name) path=\(launchTarget.launchURL.path) storedPath=\(launchURL.path)",
                 category: "Switcher"
             )
-            NSWorkspace.shared.openApplication(at: applicationURL, configuration: configuration) { [weak self, item] application, error in
-                DispatchQueue.main.async {
-                    if let application {
-                        self?.markSwitcherItemUsed(item, applicationOverride: application)
-                    } else if let error {
-                        self?.app.setStatus("Could not launch \(item.name): \(error.localizedDescription)", isError: true)
-                    }
+            app.switcherCoordinator.applicationStarter.start(launchTarget.launchURL) { [weak self, item] application, error in
+                if let application {
+                    self?.markSwitcherItemUsed(item, applicationOverride: application)
+                } else if let error {
+                    self?.app.setStatus("Could not launch \(item.name): \(error.localizedDescription)", isError: true)
                 }
             }
             return true

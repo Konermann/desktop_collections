@@ -7,3 +7,5 @@ Desktop Collections retains a single pooled Wayland layer surface (`wl_surface`,
 For `LayerShell` surfaces with `KeyboardInteractivity::Exclusive`, this backend also binds `zwp_keyboard_shortcuts_inhibit_manager_v1` and attaches a `zwp_keyboard_shortcuts_inhibitor_v1` while the overlay is open so KWin delivers modifier/shortcut keys (such as bare `Meta` or repeated `Meta+Tab`) directly to the overlay instead of triggering Plasma's Application Launcher, releasing inhibition automatically on dismissal.
 
 It also exposes small Wayland helpers (`wayland_shortcuts_inhibited`, `wayland_request_activation_token`, `wayland_activate_toplevel_with_token`) so the in-process pure-Rust controller can coordinate `xdg-activation-v1` tokens and shortcut inhibition directly with GPUI's Wayland session.
+
+GPUI can only blur the background of a whole window. `wayland_set_blur_area` blurs a rounded rectangle behind the overlay and tells whether the compositor supports that.

@@ -39,10 +39,7 @@ final class CollectionWindowURLDeliveryService {
                     return
                 }
                 let cleanupSession = (closeInitialBlankTabAfterDelivery && !urls.isEmpty)
-                    ? self.initialTabCleanupService.beginCleanupSession(
-                        processID: application.processIdentifier,
-                        windowIDs: targetWindowIDs
-                    )
+                    ? self.initialTabCleanupService.beginCleanupSession(for: application, windowIDs: targetWindowIDs)
                     : nil
                 self.deliverAfterWindowReady(
                     urls,

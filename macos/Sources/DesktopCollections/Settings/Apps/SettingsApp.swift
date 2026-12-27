@@ -18,7 +18,6 @@ struct SettingsApp: Identifiable {
     let isRunning: Bool
     let places: Set<AppPlace>
     let opensWindowPerCollection: Bool
-    let isOnAllDesktops: Bool
     /// Loaded when it is drawn, because the list of all apps is long.
     let icon: () -> NSImage
 

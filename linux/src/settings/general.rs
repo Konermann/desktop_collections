@@ -1,34 +1,40 @@
-//! The page General: start, look, desktops, updates and reset.
+//! The page General: start, desktops, look, updates and reset.
 use super::Settings;
+use super::dialog::Answer;
 use super::switcher::{PictureChoice, picture_choice};
 use super::widgets::{
-    Help, button, careful_button, column, command, group, label, option, row, secondary, setting,
-    switch,
+    Help, Kind, button, column, command, group, note, option, section, setting, switch,
 };
 use crate::platform::{Appearance, OptionValue, UiCommand};
 use crate::style::Palette;
-use gpui::{AnyElement, Context, Div, Rgba, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Div, Rgba, SharedString, div, prelude::*, px};
 
-/// A window with a sidebar, drawn small.
+/// Size of the pictures of a window.
+const PICTURE: (f32, f32) = (96.0, 56.0);
+const CORNER: f32 = 5.0;
+
+/// A window with a side bar, drawn small.
 fn window(palette: Palette) -> Div {
     let line = |width: f32, color: Rgba| div().w(px(width)).h(px(5.0)).rounded(px(2.5)).bg(color);
+    let strong = palette.ink(0.5);
+    let weak = palette.ink(0.18);
     div()
         .size_full()
         .flex()
-        .rounded(px(5.0))
-        .bg(palette.surface)
+        .rounded(px(CORNER))
+        .bg(palette.window)
         .child(
             column()
-                .w(px(24.0))
+                .w(px(26.0))
                 .h_full()
-                .rounded_l(px(5.0))
+                .rounded_l(px(CORNER))
                 .gap(px(4.0))
                 .pt(px(12.0))
-                .pl(px(5.0))
+                .pl(px(6.0))
                 .bg(palette.side)
-                .child(line(13.0, palette.accent))
-                .child(line(13.0, palette.track))
-                .child(line(13.0, palette.track)),
+                .child(line(14.0, palette.accent))
+                .child(line(14.0, weak))
+                .child(line(14.0, weak)),
         )
         .child(
             column()
@@ -36,79 +42,145 @@ fn window(palette: Palette) -> Div {
                 .gap(px(5.0))
                 .pt(px(12.0))
                 .pl(px(7.0))
-                .child(line(38.0, palette.dim))
-                .child(line(50.0, palette.track))
-                .child(line(44.0, palette.track)),
+                .child(line(36.0, strong))
+                .child(line(50.0, weak))
+                .child(line(44.0, weak)),
         )
 }
 
 fn appearance_picture(choice: Appearance, p: Palette) -> AnyElement {
+    let (width, height) = PICTURE;
     let frame = div()
         .relative()
-        .w(px(94.0))
-        .h(px(56.0))
-        .overflow_hidden()
-        .rounded(px(6.0))
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(CORNER + 1.0))
         .border_1()
-        .border_color(p.track);
+        .border_color(p.ink(0.2));
     match choice {
         Appearance::Light => frame.child(window(Palette::new(false))),
         Appearance::Dark => frame.child(window(Palette::new(true))),
         // Half light, half dark.
-        Appearance::System => frame.child(window(Palette::new(false))).child(
-            div()
+        Appearance::System => {
+            let half = |inside: Div| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(px(width / 2.0 - 1.0))
+                    .overflow_hidden()
+                    .child(inside)
+            };
+            let dark = div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .right_0()
-                .w(px(46.0))
-                .overflow_hidden()
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .right_0()
-                        .w(px(92.0))
-                        .child(window(Palette::new(true))),
-                ),
-        ),
+                .w(px(width - 2.0))
+                .child(window(Palette::new(true)));
+            frame.child(window(Palette::new(false))).child(half(dark))
+        }
     }
     .into_any_element()
 }
 
 impl Settings {
-    pub fn general_page(&self, cx: &Context<Self>) -> AnyElement {
+    pub fn general_page(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
-        let options = &self.data.options;
         let installed = self.setup_available && self.setup.installed;
-        let part = |name: &'static str| column().gap(px(8.0)).child(label(name, p));
-        let autostart = self.setup.autostart;
-        let start = vec![
-            switch(
-                "start-at-login",
-                "Start at login",
-                autostart,
-                installed,
-                "Shortcuts and links only work while the app runs.",
-                self,
-                cx,
-                move |me| {
-                    me.send(UiCommand::Setup {
-                        feature: "autostart".to_string(),
-                        on: !autostart,
-                    });
-                },
-            ),
-            option(
-                "keepRunningInBackground",
-                "Keep running when this window closes",
-                options.keep_running_in_background,
-                "Otherwise closing this window quits the app.",
-                self,
-                cx,
-            ),
+        let missing = (!installed).then(|| {
+            let text = "This copy is not installed, so it cannot start at login or open links.";
+            note(text, p)
+        });
+        let looks =
+            "The switcher and this window can look different from the rest of your desktop.";
+        column()
+            .child(
+                section(
+                    "Start",
+                    "The app has to run for its shortcuts and links to work.",
+                    p,
+                )
+                .child(self.start_options(installed, cx))
+                .children(missing),
+            )
+            .child(
+                section("Desktops", "Each collection has a desktop of its own.", p)
+                    .child(self.desktop_options(cx)),
+            )
+            .child(section("Appearance", looks, p).child(self.appearances(cx)))
+            .child(
+                section(
+                    "Updates",
+                    "The app contacts GitHub only if this is on or if you choose Check Now.",
+                    p,
+                )
+                .child(self.updates(installed, cx)),
+            )
+            .child(section("Restart and reset", "", p).child(self.resets(cx)))
+    }
+
+    fn start_options(&self, installed: bool, cx: &Context<Self>) -> Div {
+        let on = self.setup.autostart;
+        let autostart = switch(
+            "start-at-login",
+            "Start at login",
+            on,
+            installed,
+            Help::None,
+            self,
+            cx,
+            move |me, _, _| {
+                me.send(UiCommand::Setup {
+                    feature: "autostart".to_owned(),
+                    on: !on,
+                });
+            },
+        );
+        let background = option(
+            "keepRunningInBackground",
+            "Keep running when this window closes",
+            self.data.options.keep_running_in_background,
+            "Otherwise closing this window quits the app.",
+            self,
+            cx,
+        );
+        let rows = [autostart, background].map(IntoElement::into_any_element);
+        group(rows, self.palette)
+    }
+
+    fn desktop_options(&self, cx: &Context<Self>) -> Div {
+        // Nobody has decided anything as long as the app has not asked.
+        let on = self.data.options.auto_manage_desktops == Some(true);
+        let automatic = option(
+            "autoManageDesktops",
+            "Add and remove desktops automatically",
+            on,
+            "A new collection gets a desktop of its own, and a removed one takes it along. Other \
+             desktops stay as they are.",
+            self,
+            cx,
+        );
+        let kde = command(
+            "general-desktops",
+            "Open KDE Virtual Desktops",
+            true,
+            Help::None,
+            UiCommand::OpenKcm {
+                panel: "kcm_kwin_virtualdesktops".to_owned(),
+            },
+            self,
+            cx,
+        );
+        let rows = [
+            automatic.into_any_element(),
+            setting("Number and names of all desktops", kde).into_any_element(),
         ];
+        group(rows, self.palette)
+    }
+
+    fn appearances(&self, cx: &Context<Self>) -> impl IntoElement {
         let looks = [
             (
                 Appearance::System,
@@ -120,154 +192,141 @@ impl Settings {
             (Appearance::Dark, "dark", "Dark", "Always dark."),
         ];
         let looks = looks.map(|(look, value, name, help)| PictureChoice {
-            id: format!("appearance-{value}").into(),
+            id: SharedString::from(format!("appearance-{value}")),
             name,
-            selected: options.appearance == look,
+            selected: self.data.options.appearance == look,
             help: help.into(),
-            drawing: appearance_picture(look, p),
+            drawing: appearance_picture(look, self.palette),
             action: UiCommand::SetOption {
-                key: "appearance".to_string(),
-                value: OptionValue::Text(value.to_string()),
+                key: "appearance".to_owned(),
+                value: OptionValue::Text(value.to_owned()),
             },
         });
-        let desktops = vec![
-            option(
-                "autoManageDesktops",
-                "Add and remove desktops automatically",
-                options.auto_manage_desktops,
-                "A new collection gets a new desktop, which goes away together with the collection.",
-                self,
-                cx,
-            ),
-            setting(
-                "Number and names of the desktops",
-                command(
-                    "general-desktops",
-                    "Open KDE Virtual Desktops",
-                    true,
-                    Help::None,
-                    UiCommand::OpenKcm {
-                        panel: "kcm_kwin_virtualdesktops".to_string(),
-                    },
-                    self,
-                    cx,
-                ),
-            )
-            .into_any_element(),
-        ];
-        column()
-            .gap(px(24.0))
-            .child(
-                part("Start")
-                    .child(group(start, p))
-                    .when(!self.setup.installed, |part| {
-                        part.child(secondary(
-                            "This copy is not installed, so it cannot start at login or open links.",
-                            p,
-                        ))
-                    }),
-            )
-            .child(part("Appearance").child(picture_choice("Appearance", looks, self, cx)))
-            .child(part("Desktops").child(group(desktops, p)))
-            .child(self.updates(installed, cx))
-            .child(
-                part("Reset")
-                    .child(
-                        row()
-                            .flex_wrap()
-                            .child(button(
-                                "restart",
-                                "Restart App",
-                                false,
-                                true,
-                                "Quits Desktop Collections and opens it again.",
-                                self,
-                                cx,
-                                |_, _, cx| crate::Restart::request(cx),
-                            ))
-                            .child(command(
-                                "open-local-settings",
-                                "Open Settings Folder",
-                                true,
-                                "Opens the folder with your settings file.",
-                                UiCommand::OpenConfig,
-                                self,
-                                cx,
-                            ))
-                            .child(careful_button(
-                                "reset-options",
-                                "Reset Settings",
-                                "Confirm Reset",
-                                true,
-                                Help::None,
-                                self,
-                                cx,
-                                |me| me.send(UiCommand::ResetOptions),
-                            )),
-                    )
-                    .child(secondary(
-                        "Reset Settings keeps your collections, apps and shortcuts.",
-                        p,
-                    )),
-            )
-            .into_any_element()
+        picture_choice("Appearance", looks, self, cx)
     }
 
     fn updates(&self, installed: bool, cx: &Context<Self>) -> Div {
-        let p = self.palette;
         let on = self.setup.updates;
         let new = &self.setup.available;
-        let (id, name, line) = if new.is_empty() {
-            (
-                "check-update",
-                "Check Now".to_owned(),
-                "Look for a new version".to_owned(),
-            )
+        let automatic = switch(
+            "updates",
+            "Install updates automatically",
+            on,
+            installed,
+            "Looks for a new version once a day, checks the download, and restarts the app with it.",
+            self,
+            cx,
+            move |me, _, _| {
+                me.send(UiCommand::Setup {
+                    feature: "updates".to_owned(),
+                    on: !on,
+                });
+            },
+        );
+        let (id, name, line, kind) = if new.is_empty() {
+            let line = concat!("Version ", env!("CARGO_PKG_VERSION"));
+            ("check-update", "Check Now", line.to_owned(), Kind::Usual)
         } else {
-            (
-                "install-update",
-                format!("Install {new}"),
-                "A new version is available".to_owned(),
-            )
+            let line = format!("Version {new} is available.");
+            ("install-update", "Install Now", line, Kind::Main)
         };
-        let rows = vec![
-            switch(
-                "updates",
-                "Install updates automatically",
-                on,
-                installed,
-                "The app contacts GitHub only if this is on or if you choose Check Now.",
-                self,
-                cx,
-                move |me| {
-                    me.send(UiCommand::Setup {
-                        feature: "updates".to_string(),
-                        on: !on,
-                    });
-                },
-            ),
-            setting(
-                line,
-                command(
-                    id,
-                    name,
-                    installed,
-                    Help::None,
-                    UiCommand::Update {
-                        install: !new.is_empty(),
-                    },
-                    self,
-                    cx,
-                )
-                .when(!new.is_empty(), |button| {
-                    button.bg(p.accent).text_color(rgb(0xffffff))
-                }),
-            )
-            .into_any_element(),
+        let install = !new.is_empty();
+        let look = button(
+            id,
+            name,
+            kind,
+            installed,
+            Help::None,
+            self,
+            cx,
+            move |me, _, _| me.send(UiCommand::Update { install }),
+        );
+        let rows = [
+            automatic.into_any_element(),
+            setting(line, look).into_any_element(),
         ];
-        column()
-            .gap(px(8.0))
-            .child(label("Updates", p))
-            .child(group(rows, p))
+        group(rows, self.palette)
+    }
+
+    fn resets(&self, cx: &Context<Self>) -> Div {
+        let restart = button(
+            "restart",
+            "Restart App",
+            Kind::Usual,
+            true,
+            Help::None,
+            self,
+            cx,
+            |_, _, cx| crate::Restart::request(cx),
+        );
+        let quit = button(
+            "quit",
+            "Quit",
+            Kind::Usual,
+            true,
+            Help::None,
+            self,
+            cx,
+            |me, _, cx| crate::quit_app(&me.bridge, cx),
+        );
+        let reset = button(
+            "reset-options",
+            "Reset Settings...",
+            Kind::Usual,
+            true,
+            Help::None,
+            self,
+            cx,
+            |me, window, cx| {
+                let answers = vec![
+                    Answer::new("Reset Settings", |me, _, _| {
+                        me.send(UiCommand::ResetOptions)
+                    }),
+                    Answer::cancel(),
+                ];
+                me.ask(
+                    "Reset Settings?",
+                    "Sets shortcuts and options back. Your collections, apps, names and browsers \
+                     stay.",
+                    answers,
+                    window,
+                    cx,
+                );
+            },
+        );
+        let factory = button(
+            "factory-reset",
+            "Factory Reset...",
+            Kind::Usual,
+            true,
+            Help::None,
+            self,
+            cx,
+            |me, window, cx| {
+                let answers = vec![
+                    Answer::new("Factory Reset", |me, _, _| me.send(UiCommand::FactoryReset)),
+                    Answer::cancel(),
+                ];
+                me.ask(
+                    "Factory Reset Desktop Collections?",
+                    "Deletes all collections, settings and statistics, then shows the welcome \
+                     window again. Start at login and the default browser stay as they are.",
+                    answers,
+                    window,
+                    cx,
+                );
+            },
+        );
+        let rows = [
+            ("Quits the app and opens it again", restart),
+            ("Quits the app until you open it again", quit),
+            (
+                "Sets shortcuts and options back, keeps your collections and apps",
+                reset,
+            ),
+            ("Deletes collections, settings and statistics", factory),
+        ];
+        let rows = rows.map(|(name, button)| setting(name, button).into_any_element());
+        group(rows, self.palette)
     }
 }

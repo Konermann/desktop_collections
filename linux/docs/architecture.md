@@ -27,8 +27,9 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/main.rs` | Start, options of the program, opening and closing the two windows |
 | `src/platform.rs` | The messages between window thread and controller |
 | `src/overlay.rs` | The switcher, also the small one in the settings |
-| `src/settings/` | The settings, with one file for each page. `apps.rs` shows apps and their options on several pages, `widgets.rs` has the controls that all pages share. |
-| `src/style.rs` | Colors and icons |
+| `src/layout.rs` | Sizes and places in the switcher. It only calculates. |
+| `src/settings/` | The settings and the welcome window, with one file for each page. `apps.rs` shows apps and their options on several pages, `widgets.rs` has the controls that all pages share. |
+| `src/style.rs`, `src/icons.rs` | Colors, font and pictures of apps |
 | `src/backend/controller.rs` | The state and everything that happens to it |
 | `src/backend/model.rs` | Rows, colors, search, and which window belongs to which app. It only calculates. |
 | `src/backend/kwin.rs` | Windows, virtual desktops and displays |
@@ -39,15 +40,24 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/backend/delivery.rs` | Starting apps, and the next one if the first cannot open a link |
 | `src/backend/preferences.rs` | Files with settings and activity |
 | `setup.py` | Install, update, remove, start at login, become the default app for links |
+| `assets/fonts/` | The font Inter, with only the characters that the app needs |
 | `vendor/` | Changed copies of two GPUI crates. Their READMEs list the changes. |
 
-The settings page calls `setup.py` for everything that changes files outside of the app's own folders. So the same code can undo it, also without the app.
+The settings and the welcome window call `setup.py` for everything that changes files outside of the app's own folders. So the same code can undo it, also without the app.
+
+## Why both apps look the same
+
+The Linux app shares no code with the Mac app, but it follows the same rules: [what the switcher shows](../../shared/specs/switcher-and-search.md) and the [test cases for its sizes](../../shared/fixtures/switcher-layout-cases.json). `layout.rs` calculates these sizes, and `style.rs` has the colors of macOS. The app brings its own font, because the usual font of KDE has other widths.
+
+KWin blurs what is behind the switcher. GPUI can only blur a whole window, so `vendor/gpui_platform_linux` has a function for the rounded panel. If the compositor cannot blur, the panel is less transparent.
+
+The small switcher on the *Switcher* page is a view of its own (`settings/preview.rs`). Most of the work on this page is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them.
 
 ## Which app is which
 
 KWin gives each window an identifier, and installed apps are described by `.desktop` files. The first rule that fits decides:
 
-1. The user has set *Window identity match* for exactly one app.
+1. The user has set *Identifier of its windows* for exactly one app.
 2. There is a `.desktop` file with the name of the identifier.
 3. Exactly one `.desktop` file has it as its name or as `StartupWMClass`, if capital letters do not count.
 4. Otherwise the window counts as an app of its own, because a wrong guess would open the wrong app.
@@ -57,6 +67,8 @@ KWin gives each window an identifier, and installed apps are described by `.desk
 KDE starts this app with `--route` and the link. If the app runs already, it gets the link over D-Bus, and the new process ends.
 
 The controller keeps the link until an app was started with it. If the screen gets locked before that, the link goes back to the queue. If a desktop or a window does not do what it should, the app gets the link anyway. Before the controller ends, it opens all links that still wait. A click in this moment finds the bus name still taken but nobody who takes the link, so the new process waits and becomes the app.
+
+A browser that runs already opens a link in the window that was used last, and this can be in another collection. So the controller first focuses the window in this collection and then sends the link. If there is none, the browser has to open a new one here. Browsers based on Chrome do both in one step with `--new-window` and the link. Otherwise an empty window would stay behind.
 
 If a browser cannot start, or if it ends with an error within three seconds, `delivery.rs` gives the link to the previous browser. The same way opens links if KWin does not answer, or if there is no Wayland at all.
 
@@ -72,6 +84,7 @@ Before Plasma 6.8, KWin shows its windows only to programs that ask for it in th
 | `org_kde_plasma_virtual_desktop_management` | List, switch, create and remove desktops |
 | `kde_output_device_registry_v2`, `kde_output_order_v1` | Displays, their scale and order |
 | `zwlr_layer_shell_v1` | The panel, and invisible areas that notice clicks on other displays |
+| `ext_background_effect_manager_v1`, before that `org_kde_kwin_blur_manager` | The blurred background of the panel |
 | `org.kde.kglobalaccel` (D-Bus) | Global shortcuts |
 | `org.kde.ActivityManager`, `org.freedesktop.ScreenSaver` (D-Bus) | Current activity and lock screen |
 
@@ -99,12 +112,13 @@ toolbox create --distro fedora --release 45 desktop-collections-dev
 | `linux/scripts/cargo.sh test --manifest-path linux/Cargo.toml --locked` | Only the unit tests |
 | `python3 linux/tests/gui_test.py` | Uses the app with real key presses: switch, search, move a window, open a link, change settings, restart |
 | `python3 linux/tests/links_test.py` | Clicks links and web pages, which KDE hands to the app, and checks where they arrive |
-| `bash linux/scripts/test_on_debian.sh` | Runs these two tests in a container with the older Plasma 6.3 |
+| `python3 linux/tests/chrome_test.py` | Starts and uses a program that behaves like Chrome, which hands each start to the running one |
+| `bash linux/scripts/test_on_debian.sh` | Runs these three tests in a container with the older Plasma 6.3 |
 | `sh linux/scripts/capture_previews.sh` | Takes the pictures of the [guide](user-guide.md) again |
 | `python3 linux/scripts/benchmark.py` | Measures how long the switcher takes |
 | `./linux/rebuild.sh` | Installs the app for your user and restarts it |
 
-Only the last command changes your desktop. The five before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, PyGObject for the links and Spectacle for the pictures, so run them outside of the container after a build. The test on Debian needs only Podman or Docker.
+Only the last command changes your desktop. The six before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, PyGObject for the links and Spectacle for the pictures, so run them outside of the container after a build. The test on Debian needs only Podman or Docker.
 
 To look at a certain situation, change the invented desktop in `scripts/preview_story.py` and take the pictures.
 

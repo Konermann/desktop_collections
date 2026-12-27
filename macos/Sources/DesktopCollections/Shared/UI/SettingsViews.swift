@@ -8,7 +8,7 @@ enum SettingsStyle {
 
     /// A soft area behind options that belong together.
     static let boxColor = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        appearance.isDark
             ? NSColor(white: 1, alpha: 0.055)
             : NSColor(white: 0, alpha: 0.04)
     }

@@ -37,20 +37,6 @@ func testSwitcherSearchOnlyAppsStayOutOfNormalRows() throws {
     try expect(model.searchOnlyItems[0].collectionRole == .searchOnly, "Search Only apps should keep their visual role")
 }
 
-func testSwitcherSearchOnlyAppsRetainAllDesktopsMarker() throws {
-    let model = makeModel(
-        mode: .hidden,
-        collectionApps: ["__search__": [known("search", "Search App")]],
-        runningItems: [runningItem(id: "search", name: "Search App")],
-        allDesktopsAppIDs: ["search"]
-    )
-
-    try expect(
-        model.searchOnlyItems.first?.isAssignedToAllDesktops == true,
-        "the exact stored Search Only identity should retain its All Desktops marker"
-    )
-}
-
 func testSwitcherIconSourcePrefersResolvedBundle() throws {
     let codexPath = "/Applications/Codex.app"
     let item = SwitcherItem(
@@ -60,11 +46,10 @@ func testSwitcherIconSourcePrefersResolvedBundle() throws {
         launchURL: URL(fileURLWithPath: "/Applications/Other.app"),
         iconPath: codexPath
     )
-    let preferredPath = SwitcherIconSourceResolver.preferredPath(for: item) { path in
-        path == codexPath || path == "/Applications/Other.app"
-    }
+    let icons = [codexPath: NSImage(), "/Applications/Other.app": NSImage()]
+    let icon = SwitcherIconSourceResolver.icon(for: item) { icons[$0] }
 
-    try expect(preferredPath == codexPath, "the resolved app bundle should own the switcher icon")
+    try expect(icon === icons[codexPath], "the resolved app bundle should own the switcher icon")
 }
 
 func testSwitcherRowsMergedMode() throws {
@@ -254,7 +239,6 @@ func testSwitcherIdentityQueryKeepsBundlePathsExact() throws {
     )
 
     try expect(query.aliasIdentifiers.isEmpty, "stored app bundle paths must not use shared bundle aliases")
-    try expect(query.requiresExactApplicationInstance, "stored app bundle paths must launch an exact new instance")
     try expect(match == nil, "ChatGPT 1 must not resolve to a running ChatGPT 5 process")
 }
 
@@ -265,7 +249,7 @@ func testSwitcherIdentityQueryAllowsAliasBasedReuse() throws {
         equivalentIdentifiers: ["app.parall.mac.firefox-4", "org.mozilla.firefox"]
     )
 
-    try expect(!query.requiresExactApplicationInstance, "bundle-ID identities should continue to reuse an exact matched process")
+    try expect(query.aliasIdentifiers.contains("org.mozilla.firefox"), "an app that is stored by its identifier is found by all its names")
 }
 
 func testSwitcherRowsKeepChromeShortcutVariantsDistinct() throws {
@@ -382,10 +366,6 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
             "id:unknown": [10]
         ],
         targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
-        spaceDescriptorsBySpaceID: [
-            10: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D1", order: 1),
-            20: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D2", order: 2)
-        ],
         sortItems: { $0.name < $1.name }
     )
 
@@ -393,7 +373,7 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
         $0.collectionRole == .unexpectedlyPresent
     }
     try expect(unexpectedItems.map(\.name) == ["Beta"], "an app assigned elsewhere but physically present should be appended")
-    try expect(unexpectedItems.first?.unexpectedTargetLabels == ["M1 D2"], "unexpected apps should suggest their assigned desktop on the same monitor")
+    try expect(unexpectedItems.first?.homeCollections == ["Two"], "an unexpected app should name the collection it belongs to")
     try expect(!enrichedRows[0].items.contains(where: { $0.name == "Shared" }), "Everywhere apps should not be marked as unexpected")
     try expect(enrichedRows[1].items.allSatisfy { $0.collectionRole == .assigned }, "the assigned collection should keep the normal role")
 
@@ -403,16 +383,33 @@ func testSwitcherRowsAddUnexpectedlyPresentApps() throws {
         everywhereItemKeys: Set(model.everywhereItems.map(\.dedupeKey)),
         spaceIDsByItemKey: ["id:beta": [20]],
         targetSpaceIDsByConfigurationID: targetSpaceIDsByConfigurationID,
-        spaceDescriptorsBySpaceID: [
-            10: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D1", order: 1),
-            20: SwitcherUnexpectedSpaceDescriptor(displayID: "m1", label: "M1 D2", order: 2)
-        ],
         sortItems: { $0.name < $1.name }
     )
     try expect(
         refreshedRows[0].items.allSatisfy { $0.collectionRole == .assigned },
         "refreshing placement should remove stale unexpected items"
     )
+}
+
+func testAnAppWithoutAPlaceHasNoHome() throws {
+    let model = makeModel(mode: .hidden)
+    let unknown = try require(model.rows[0].items.first { $0.name == "Unknown" }, "the first collection shows new apps")
+    try expect(unknown.hasNoPlace, "nobody has put it there")
+
+    let rows = SwitcherUnexpectedItemPlanner.addingUnexpectedItems(
+        to: model.rows,
+        candidates: model.rows.flatMap(\.items),
+        everywhereItemKeys: [],
+        spaceIDsByItemKey: ["id:unknown": [20], "id:alpha": [20]],
+        targetSpaceIDsByConfigurationID: [
+            model.rows[0].configuration.id: [10],
+            model.rows[1].configuration.id: [20]
+        ],
+        sortItems: { $0.name < $1.name }
+    )
+    let guests = rows[1].items.filter { $0.collectionRole == .unexpectedlyPresent }
+    try expect(guests.map(\.name) == ["Alpha", "Unknown"], "both have a window in the second collection")
+    try expect(guests.map(\.homeCollections) == [["One"], []], "the first collection is not the home of a new app")
 }
 
 func testSwitcherRowsDoNotPromoteSearchOnlyAppsToUnexpectedItems() throws {
@@ -427,7 +424,6 @@ func testSwitcherRowsDoNotPromoteSearchOnlyAppsToUnexpectedItems() throws {
         everywhereItemKeys: [],
         spaceIDsByItemKey: [searchOnly.dedupeKey: [10]],
         targetSpaceIDsByConfigurationID: [context.configurations[0].id: [10]],
-        spaceDescriptorsBySpaceID: [:],
         sortItems: { $0.name < $1.name }
     )
 

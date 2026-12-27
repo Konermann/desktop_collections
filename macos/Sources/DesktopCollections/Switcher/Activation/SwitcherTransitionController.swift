@@ -94,7 +94,7 @@ final class SwitcherTransitionController {
             token: token
         )
         let order = SwitcherSpaceTransitionPolicy.transitionOrder(
-            isAssignedToAllDesktops: isAssignedToAllDesktops(item),
+            hasWindowOnAllDesktops: app.switcherCoordinator.placementController.hasWindowOnAllDesktops(application),
             isEverywhereApp: isEverywhereApp(item),
             hasTargetFullscreenSpace: !targetFullscreenByDisplay.isEmpty
         )
@@ -256,13 +256,6 @@ final class SwitcherTransitionController {
 
     func schedule(_ action: @escaping () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + pollInterval, execute: action)
-    }
-
-    private func isAssignedToAllDesktops(_ item: SwitcherItem) -> Bool {
-        if item.isAssignedToAllDesktops {
-            return true
-        }
-        return matchesConfiguredEntries(app.settings.switcherAllDesktopsApps ?? [], item: item)
     }
 
     private func isEverywhereApp(_ item: SwitcherItem) -> Bool {

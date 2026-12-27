@@ -1,4 +1,6 @@
 mod backend;
+mod icons;
+mod layout;
 mod math;
 mod overlay;
 mod platform;
@@ -11,12 +13,12 @@ use crate::backend::delivery;
 use crate::overlay::Overlay;
 use crate::platform::{APP_ID, Arguments, Connection, Event, OverlayUpdate, UiCommand};
 use crate::settings::{Page, Settings};
-use crate::style::{DesktopIcons, Palette};
+use crate::style::{BOLD, MEDIUM, Palette, SEMIBOLD};
 use gpui::{
-    App, AppContext, AsyncApp, Bounds, Context, Font, FontWeight, Global, IntoElement, QuitMode,
-    Render, TextRun, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowDecorations, WindowHandle, WindowId, WindowKind, WindowOptions, hsla, layer_shell::*,
-    point, px, size,
+    App, AppContext, AsyncApp, Bounds, Context, FontWeight, Global, IntoElement, Pixels, QuitMode,
+    Render, Size, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowDecorations, WindowHandle, WindowId, WindowKind, WindowOptions, layer_shell::*, point,
+    px, size,
 };
 use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
@@ -35,6 +37,8 @@ struct Shell {
     colors: Palette,
     theme: String,
     setup: bool,
+    /// The settings start with a few questions, and until then nothing works.
+    first_start: bool,
     metrics: bool,
     keep_running_in_background: bool,
     settings_toggled_close: bool,
@@ -88,7 +92,7 @@ impl Shell {
             self.settings = None;
             let toggled = std::mem::take(&mut self.settings_toggled_close);
             self.bridge.send(UiCommand::SettingsClosed { request });
-            if !toggled && !self.keep_running_in_background {
+            if self.first_start || !toggled && !self.keep_running_in_background {
                 quit_app(&self.bridge, cx);
                 return;
             }
@@ -256,6 +260,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         colors: Palette::new(true),
         theme: "breeze".to_string(),
         setup: args.setup.is_some(),
+        first_start: false,
         metrics: args.metrics,
         keep_running_in_background: true,
         settings_toggled_close: false,
@@ -263,9 +268,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }));
 
     gpui_platform::application()
-        .with_assets(DesktopIcons)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
+            if let Err(error) = cx.text_system().add_fonts(style::fonts()) {
+                eprintln!("Desktop Collections: {error}");
+            }
             cx.set_global(restart_request);
             let state = shell.clone();
             cx.on_window_closed(move |cx, id| {
@@ -296,11 +303,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
     match event {
-        Event::Hello { theme, dark, setup } => {
+        Event::Hello {
+            theme,
+            dark,
+            setup,
+            first_start,
+        } => {
             let mut shell = shell.borrow_mut();
             shell.colors = Palette::new(dark);
             shell.theme = theme;
             shell.setup = setup;
+            shell.first_start = first_start;
         }
         Event::Overlay(update) => show_overlay(shell, *update, cx).await,
         Event::RequestActivationToken { serial, app_id } => {
@@ -321,7 +334,9 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             scale,
         } => {
             let theme = shell.borrow().theme.clone();
-            cx.update(|app| style::warm_icons(app, &theme, &icons));
+            // The icons of the other rows, and larger ones for the current row.
+            let pixels = [37.0, 128.0].map(|points| points * scale.max(1.0));
+            cx.update(|app| icons::warm_icons(app, &theme, &icons, &pixels));
             warm_renderer(cx, width, height, scale).await;
         }
         Event::OpenSettings {
@@ -338,7 +353,7 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
                 (shell.settings, shell.overlay, shell.colors, theme_changed)
             };
             if theme_changed {
-                style::clear_icon_cache();
+                icons::forget_icons();
             }
             cx.update(|app| {
                 if let Some((_, handle)) = settings {
@@ -354,18 +369,31 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             });
         }
         other => {
+            let mut new_look = None;
             if let Event::Settings(ref state) = other {
-                shell.borrow_mut().keep_running_in_background =
-                    state.options.keep_running_in_background;
+                let mut shell = shell.borrow_mut();
+                shell.keep_running_in_background = state.options.keep_running_in_background;
+                if std::mem::replace(&mut shell.first_start, state.first_start) != state.first_start
+                {
+                    new_look = Some(settings_look(state.first_start));
+                }
             }
             let settings = shell.borrow().settings;
             if let Some((_, handle)) = settings {
                 let _ = cx.update(move |app| {
                     handle.update(app, |settings, window, cx| match other {
-                        Event::Settings(state) => settings.update(*state, window, cx),
+                        Event::Settings(state) => {
+                            if let Some(look) = new_look {
+                                window.set_window_title(look.title);
+                                if !window.is_maximized() && !window.is_fullscreen() {
+                                    window.resize(look.size);
+                                }
+                            }
+                            settings.update(*state, window, cx);
+                        }
                         Event::Diagnostics(state) => settings.set_diagnostics(state, cx),
                         Event::Setup(state) => settings.set_setup(state, cx),
-                        Event::Notice { text } => settings.set_notice(text, cx),
+                        Event::Notice(notice) => settings.take_notice(notice, cx),
                         Event::ShortcutResult(result) => {
                             settings.set_shortcut_result(result, window, cx)
                         }
@@ -426,23 +454,8 @@ async fn warm_renderer(cx: &mut AsyncApp, width: f32, height: f32, scale: f32) {
     if let Ok(handle) = task.await {
         let _ = cx.update(|cx| {
             handle.update(cx, |_, window, _| {
-                let text_system = window.text_system();
-                for weight in [FontWeight::NORMAL, FontWeight::MEDIUM, FontWeight::BOLD] {
-                    let font = Font {
-                        family: "Inter".into(),
-                        weight,
-                        ..Default::default()
-                    };
-                    let _ = text_system.resolve_font(&font);
-                    let run = TextRun {
-                        len: 1,
-                        font,
-                        color: hsla(0.0, 0.0, 1.0, 1.0),
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    let _ = text_system.shape_line("A".into(), px(12.0), &[run], None);
+                for weight in [FontWeight::NORMAL, MEDIUM, SEMIBOLD, BOLD] {
+                    overlay::text_width(window, "A", 12.0, weight);
                 }
                 window.remove_window();
             })
@@ -534,6 +547,26 @@ async fn show_overlay(shell: &Rc<RefCell<Shell>>, update: OverlayUpdate, cx: &mu
     shell.borrow().bridge.send(UiCommand::Closed { session });
 }
 
+struct Look {
+    title: &'static str,
+    size: Size<Pixels>,
+    smallest: Size<Pixels>,
+}
+
+/// The settings start as a small window with a few questions.
+fn settings_look(first_start: bool) -> Look {
+    let (title, width, height, least_width) = if first_start {
+        ("Welcome to Desktop Collections", 680.0, 640.0, 560.0)
+    } else {
+        ("Desktop Collections", 980.0, 740.0, 840.0)
+    };
+    Look {
+        title,
+        size: size(px(width), px(height)),
+        smallest: size(px(least_width), px(560.0)),
+    }
+}
+
 async fn show_settings(
     shell: &Rc<RefCell<Shell>>,
     cx: &mut AsyncApp,
@@ -542,7 +575,7 @@ async fn show_settings(
     token: Option<String>,
 ) {
     let existing = shell.borrow().settings;
-    let (bridge, palette, theme, setup, page) = {
+    let (bridge, palette, theme, setup, page, look) = {
         let shell = shell.borrow();
         (
             shell.bridge.clone(),
@@ -550,6 +583,7 @@ async fn show_settings(
             shell.theme.clone(),
             shell.setup,
             shell.page.clone(),
+            settings_look(shell.first_start),
         )
     };
     if let Some((_, handle)) = existing {
@@ -592,16 +626,14 @@ async fn show_settings(
             WindowOptions {
                 app_id: Some(APP_ID.into()),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Desktop Collections".into()),
+                    title: Some(look.title.into()),
                     ..Default::default()
                 }),
                 window_decorations: Some(WindowDecorations::Server),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(980.0), px(720.0)),
-                    cx,
+                    None, look.size, cx,
                 ))),
-                window_min_size: Some(size(px(680.0), px(450.0))),
+                window_min_size: Some(look.smallest),
                 ..Default::default()
             },
             move |window, cx| {

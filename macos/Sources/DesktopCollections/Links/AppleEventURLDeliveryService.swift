@@ -39,6 +39,11 @@ extension NSRunningApplication {
     }
 }
 
+extension NSAppleEventDescriptor.SendOptions {
+    /// An error comes back instead of a question to the user, which would hold up the app.
+    static let neverAsk = NSAppleEventDescriptor.SendOptions(rawValue: UInt(kAEDoNotPromptForUserConsent))
+}
+
 final class AppleEventURLDeliveryService {
     private let deliveryQueue = DispatchQueue(
         label: "io.github.konermann.desktopcollections.apple-event-delivery",
@@ -55,7 +60,7 @@ final class AppleEventURLDeliveryService {
             completion(false, true)
             return
         }
-        if application.isFinishedLaunching {
+        if application.upToDate.isFinishedLaunching {
             completion(true, false)
             return
         }
@@ -93,7 +98,7 @@ final class AppleEventURLDeliveryService {
         func evaluate() {
             if application.isTerminated {
                 finish(isReady: false, isTerminated: true)
-            } else if application.isFinishedLaunching {
+            } else if application.upToDate.isFinishedLaunching {
                 finish(isReady: true, isTerminated: false)
             }
         }
@@ -141,7 +146,7 @@ final class AppleEventURLDeliveryService {
 
         let timeoutWork = DispatchWorkItem {
             evaluate()
-            finish(isReady: application.isFinishedLaunching, isTerminated: application.isTerminated)
+            finish(isReady: application.upToDate.isFinishedLaunching, isTerminated: application.isTerminated)
         }
         timeoutWorkItem = timeoutWork
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
@@ -163,7 +168,7 @@ final class AppleEventURLDeliveryService {
         }
         let delivery = Delivery(urls: urls, application: application, appName: appName, completion: completion)
         // macOS keeps a link for an app that starts slowly, but only if it can tell which one is meant.
-        let mustBeReady = !application.isFinishedLaunching && !application.isOnlyCopy
+        let mustBeReady = !application.upToDate.isFinishedLaunching && !application.isOnlyCopy
         awaitApplicationLaunchReady(
             application,
             timeout: mustBeReady
@@ -181,44 +186,21 @@ final class AppleEventURLDeliveryService {
                     return
                 }
             }
-            chooseTransport(for: delivery)
+            // macOS finds a process by its app. Of several, only an event reaches the right one.
+            if application.isOnlyCopy {
+                openWithWorkspace(delivery, from: 0)
+            } else {
+                sendInTime(delivery, from: 0)
+            }
         }
     }
 
-    private func chooseTransport(for delivery: Delivery) {
-        let processID = delivery.application.processIdentifier
-        let canUseWorkspace = delivery.application.isOnlyCopy
-        deliveryQueue.async { [self] in
-            var transport = LinkDeliveryPipelinePolicy.transport(
-                permission: Self.automationPermission(for: processID, asksUser: false),
-                canUseWorkspace: canUseWorkspace
-            )
-            if transport == .askForPermission {
-                // Returns when the user has answered.
-                transport = LinkDeliveryPipelinePolicy.transport(
-                    permission: Self.automationPermission(for: processID, asksUser: true),
-                    canUseWorkspace: canUseWorkspace
-                )
-            }
-            DispatchQueue.main.async { [self] in
-                switch transport {
-                case .appleEvent:
-                    send(
-                        delivery,
-                        from: 0,
-                        deadline: Date().addingTimeInterval(LinkDeliveryPipelinePolicy.appleEventDeliveryBudget)
-                    )
-                case .workspace:
-                    openWithWorkspace(delivery, from: 0)
-                case .askForPermission, .unavailable:
-                    delivery.completion(
-                        delivery.application.isTerminated
-                            ? .processTerminated
-                            : .failed(Self.missingPermission(for: delivery.appName))
-                    )
-                }
-            }
-        }
+    private func sendInTime(_ delivery: Delivery, from index: Int) {
+        send(
+            delivery,
+            from: index,
+            deadline: Date().addingTimeInterval(LinkDeliveryPipelinePolicy.appleEventDeliveryBudget)
+        )
     }
 
     private func send(_ delivery: Delivery, from index: Int, attempt: Int = 0, deadline: Date) {
@@ -231,7 +213,9 @@ final class AppleEventURLDeliveryService {
         let url = delivery.urls[index]
         let processID = application.processIdentifier
         let timeout = min(
-            LinkDeliveryPipelinePolicy.appleEventPerAttemptTimeout,
+            url.isFileURL
+                ? LinkDeliveryPipelinePolicy.fileConfirmationTimeout
+                : LinkDeliveryPipelinePolicy.appleEventPerAttemptTimeout,
             max(0.3, deadline.timeIntervalSinceNow)
         )
         deliveryQueue.async { [self] in
@@ -241,7 +225,7 @@ final class AppleEventURLDeliveryService {
                     transportStatus: outcome.transportStatus,
                     replyErrorNumber: outcome.replyErrorNumber,
                     isTerminated: application.isTerminated,
-                    isFinishedLaunching: application.isFinishedLaunching
+                    isFinishedLaunching: application.upToDate.isFinishedLaunching
                 )
                 switch decision {
                 case .delivered:
@@ -263,6 +247,8 @@ final class AppleEventURLDeliveryService {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
                         send(delivery, from: index, attempt: attempt + 1, deadline: deadline)
                     }
+                case .notPermitted where !delivery.hasAskedUser:
+                    askForPermission(delivery, from: index)
                 case .notPermitted:
                     openWithWorkspace(
                         delivery,
@@ -277,7 +263,23 @@ final class AppleEventURLDeliveryService {
         }
     }
 
-    /// The way every other app opens links. It needs no permission, but macOS finds the process by its app.
+    /// So far, macOS lets every app hand over links and files. Should it ever refuse, only the user can allow it.
+    private func askForPermission(_ delivery: Delivery, from index: Int) {
+        var delivery = delivery
+        delivery.hasAskedUser = true
+        let target = NSAppleEventDescriptor(processIdentifier: delivery.application.processIdentifier)
+        deliveryQueue.async { [self, delivery] in
+            // Returns when the user has answered, or at once if that was before.
+            _ = target.aeDesc.map {
+                AEDeterminePermissionToAutomateTarget($0, AEEventClass(typeWildCard), AEEventID(typeWildCard), true)
+            }
+            DispatchQueue.main.async { [self] in
+                sendInTime(delivery, from: index)
+            }
+        }
+    }
+
+    /// The way every other app opens links. macOS finds the process by its app.
     private func openWithWorkspace(
         _ delivery: Delivery,
         from index: Int,
@@ -299,7 +301,13 @@ final class AppleEventURLDeliveryService {
                 delivery.log(
                     "opened links through LaunchServices succeeded=\(error == nil) elapsedMs=\(delivery.elapsedMs)"
                 )
-                delivery.completion(error.map { .failed($0.localizedDescription) } ?? .delivered)
+                guard let error else {
+                    delivery.completion(.delivered)
+                    return
+                }
+                delivery.completion(
+                    delivery.application.isTerminated ? .processTerminated : .failed(error.localizedDescription)
+                )
             }
         }
     }
@@ -309,6 +317,7 @@ final class AppleEventURLDeliveryService {
         var application: NSRunningApplication
         var appName: String
         var startTime = Date()
+        var hasAskedUser = false
         var completion: (LinkDeliveryResult) -> Void
 
         var elapsedMs: Int {
@@ -325,25 +334,6 @@ final class AppleEventURLDeliveryService {
 
     private static func missingPermission(for appName: String) -> String {
         "Allow Desktop Collections to control \(appName) in System Settings > Privacy & Security > Automation."
-    }
-
-    /// Waits for the user if macOS has to ask, so never call it on the main thread.
-    private static func automationPermission(for processID: pid_t, asksUser: Bool) -> AutomationPermission {
-        let target = NSAppleEventDescriptor(processIdentifier: processID)
-        guard let address = target.aeDesc else {
-            return .undecided
-        }
-        let status = AEDeterminePermissionToAutomateTarget(
-            address,
-            AEEventClass(typeWildCard),
-            AEEventID(typeWildCard),
-            asksUser
-        )
-        switch status {
-        case noErr: return .granted
-        case OSStatus(errAEEventNotPermitted): return .denied
-        default: return .undecided
-        }
     }
 
     private struct RawAppleEventOutcome {
@@ -375,7 +365,7 @@ final class AppleEventURLDeliveryService {
 
         do {
             let reply = try event.sendEvent(
-                options: [.waitForReply],
+                options: [.waitForReply, .neverAsk],
                 timeout: timeout
             )
             let replyError = reply.paramDescriptor(forKeyword: AEKeyword(keyErrorNumber))?.int32Value

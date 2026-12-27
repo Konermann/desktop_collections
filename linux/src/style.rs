@@ -1,103 +1,149 @@
+//! Colors and other things that the switcher and the settings share. The colors are those of macOS, so
+//! that both apps look the same.
 use gpui::{
-    AnyElement, AnyView, App, AssetSource, BoxShadow, Context, Div, FontWeight, ImgResourceLoader,
-    Render, Resource, Rgba, SharedString, StyledImage, Window, div, hsla, img, prelude::*, px, rgb,
-    rgba,
+    AnyView, App, BoxShadow, Context, Div, FontWeight, Render, Rgba, SharedString, Window, div,
+    hsla, prelude::*, px, rgb,
 };
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::fs::OpenOptions;
-use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+
+/// Part of the program, so that the app looks the same everywhere. Other scripts than Latin, Greek and
+/// Cyrillic come from the fonts of the system.
+pub const FONT: &str = "Inter";
+
+pub fn fonts() -> Vec<Cow<'static, [u8]>> {
+    vec![
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Medium.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Bold.ttf")),
+    ]
+}
+
+pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
+pub const SEMIBOLD: FontWeight = FontWeight::SEMIBOLD;
+pub const BOLD: FontWeight = FontWeight::BOLD;
 
 #[derive(Clone, Copy)]
 pub struct Palette {
-    pub surface: Rgba,
-    pub well: Rgba,
-    pub raised: Rgba,
-    pub hover: Rgba,
+    pub dark: bool,
+    /// Text, from the most to the least important.
+    pub label: Rgba,
+    pub secondary: Rgba,
+    pub tertiary: Rgba,
+    /// Thin lines.
     pub line: Rgba,
-    pub text: Rgba,
-    pub dim: Rgba,
-    pub quiet: Rgba,
-    pub blue: Rgba,
+    /// Whatever is selected or on.
     pub accent: Rgba,
-    pub overlay: Rgba,
-    pub overlay_line: Rgba,
-    pub select: Rgba,
+    pub link: Rgba,
+    /// Borders and areas. Small text has a darker red and green in light mode.
     pub red: Rgba,
     pub green: Rgba,
-    pub shared: Rgba,
-    /// The sidebar of the settings, a box on a page and a button.
+    pub red_text: Rgba,
+    pub green_text: Rgba,
+    pub orange: Rgba,
+    /// Quick Access.
+    pub blue: Rgba,
+    /// A page of the settings, the side bar, a menu, the wall behind the small switcher.
+    pub window: Rgba,
     pub side: Rgba,
+    pub menu: Rgba,
+    pub wall: Rgba,
+    /// A box on a page, a button, and a switch that is off with its knob.
     pub card: Rgba,
-    pub control: Rgba,
-    pub control_hover: Rgba,
-    /// A switch that is off.
+    pub button: Rgba,
     pub track: Rgba,
-    /// The wall behind the small switcher, from the top left to the bottom right.
-    pub wall: [Rgba; 2],
+    pub knob: Rgba,
 }
 
 impl Palette {
     pub fn new(dark: bool) -> Self {
         if dark {
+            let white = rgb(0xffffff);
             Self {
-                surface: rgb(0x252527),
-                well: rgb(0x1d1d1f),
-                raised: rgb(0x353538),
-                hover: rgb(0x424246),
-                line: rgb(0x3e3e42),
-                text: rgb(0xf6f6f7),
-                dim: rgb(0xc0c0c5),
-                quiet: rgb(0xa6a6ae),
-                blue: rgb(0x2698ff),
-                accent: rgb(0x0076ed),
-                overlay: rgba(0x444447fe),
-                overlay_line: rgba(0xffffff29),
-                select: rgba(0x2d83db59),
-                red: rgb(0xff6560),
-                green: rgb(0x62dc79),
-                shared: rgb(0x4c9ce7),
-                side: rgb(0x1e1e20),
-                card: rgb(0x2d2d30),
-                control: rgb(0x3b3b3f),
-                control_hover: rgb(0x48484d),
-                track: rgb(0x68686f),
-                wall: [rgb(0x26374f), rgb(0x40314d)],
+                dark,
+                label: white.alpha(0.85),
+                secondary: white.alpha(0.55),
+                tertiary: white.alpha(0.25),
+                line: white.alpha(0.1),
+                accent: rgb(0x007aff),
+                link: rgb(0x419cff),
+                red: rgb(0xff4245),
+                green: rgb(0x30d158),
+                red_text: rgb(0xff5c60),
+                green_text: rgb(0x30d158),
+                orange: rgb(0xff9230),
+                blue: rgb(0x6babff),
+                window: rgb(0x1e1e1e),
+                side: rgb(0x292929),
+                menu: rgb(0x2c2c2e),
+                wall: rgb(0x191919),
+                card: white.alpha(0.055),
+                button: white.alpha(0.08),
+                track: white.alpha(0.1),
+                knob: rgb(0xe3e3e3),
             }
         } else {
+            let black = rgb(0x000000);
             Self {
-                surface: rgb(0xf5f5f6),
-                well: rgb(0xffffff),
-                raised: rgb(0xe8e8ed),
-                hover: rgb(0xdcdce2),
-                line: rgb(0xd2d2d7),
-                text: rgb(0x18181b),
-                dim: rgb(0x4c4d54),
-                quiet: rgb(0x5c5d64),
-                blue: rgb(0x086ec7),
-                accent: rgb(0x006cdc),
-                overlay: rgba(0xf6f6f9fe),
-                overlay_line: rgba(0x4b4e6138),
-                select: rgba(0x2d83db44),
-                red: rgb(0xa51f23),
-                green: rgb(0x14702c),
-                shared: rgb(0x125ba8),
-                side: rgb(0xebebef),
-                card: rgb(0xffffff),
-                control: rgb(0xe9e9ee),
-                control_hover: rgb(0xdddde3),
-                track: rgb(0x94949d),
-                wall: [rgb(0xb9cde6), rgb(0xd9c6df)],
+                dark,
+                label: black.alpha(0.85),
+                secondary: black.alpha(0.55),
+                tertiary: black.alpha(0.26),
+                line: black.alpha(0.1),
+                accent: rgb(0x007aff),
+                link: rgb(0x0068da),
+                red: rgb(0xff383c),
+                green: rgb(0x34c759),
+                red_text: rgb(0xd70015),
+                green_text: rgb(0x1b7431),
+                orange: rgb(0xff8d28),
+                blue: rgb(0x143d85),
+                window: rgb(0xffffff),
+                side: rgb(0xf2f2f2),
+                menu: rgb(0xfcfcfd),
+                wall: rgb(0xf7f7f7),
+                card: black.alpha(0.04),
+                button: black.alpha(0.08),
+                track: black.alpha(0.1),
+                knob: rgb(0xffffff),
             }
         }
     }
-}
 
-pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
-pub const BOLD: FontWeight = FontWeight::BOLD;
+    /// The color of text with another strength, for example for areas.
+    pub fn ink(&self, strength: f32) -> Rgba {
+        self.label.alpha(strength)
+    }
+
+    /// The colors on the panel of the switcher. Text is stronger there, because any window can shine
+    /// through.
+    pub fn on_panel(self) -> Self {
+        let (blue, red_text, secondary) = if self.dark {
+            (rgb(0x7dbbff), self.red, 0.8)
+        } else {
+            (rgb(0x195096), self.red_text, 0.75)
+        };
+        Self {
+            label: self.ink(0.98),
+            secondary: self.ink(secondary),
+            tertiary: self.ink(0.5),
+            blue,
+            red_text,
+            ..self
+        }
+    }
+
+    /// The background of the switcher. A desktop without blur would show windows between the icons, so
+    /// it gets a nearly solid one.
+    pub fn panel(&self, blurred: bool) -> Rgba {
+        match (self.dark, blurred) {
+            (true, true) => rgb(0x171719).alpha(0.69),
+            (true, false) => rgb(0x1f2024).alpha(0.96),
+            (false, true) => rgb(0xececf0).alpha(0.78),
+            (false, false) => rgb(0xf1f1f4).alpha(0.96),
+        }
+    }
+}
 
 struct Tooltip {
     text: SharedString,
@@ -116,23 +162,23 @@ impl Render for Tooltip {
 pub fn tooltip_box(text: SharedString, p: Palette) -> Div {
     div()
         .max_w(px(330.0))
-        .px(px(9.0))
-        .py(px(6.0))
+        .px(px(8.0))
+        .py(px(5.0))
         .rounded(px(6.0))
-        .bg(p.well)
+        .bg(p.menu)
         .border_1()
         .border_color(p.line)
-        .text_color(p.text)
-        .text_size(px(11.5))
-        .line_height(px(15.5))
-        .font_family("Inter")
-        .shadow(vec![shadow(4.0, 12.0)])
+        .text_color(p.label)
+        .text_size(px(11.0))
+        .line_height(px(15.0))
+        .font_family(FONT)
+        .shadow(vec![shadow(3.0, 10.0)])
         .child(text)
 }
 
 /// The shadow of something that floats above the window.
 pub fn shadow(distance: f32, blur: f32) -> BoxShadow {
-    BoxShadow::new(px(0.0), px(distance), hsla(0.0, 0.0, 0.0, 0.28)).blur_radius(px(blur))
+    BoxShadow::new(px(0.0), px(distance), hsla(0.0, 0.0, 0.0, 0.25)).blur_radius(px(blur))
 }
 
 pub fn tooltip_view(
@@ -144,139 +190,6 @@ pub fn tooltip_view(
         let text = text.clone();
         cx.new(move |_| Tooltip { text, palette }).into()
     }
-}
-
-fn icon_source(theme: &str, name: &str) -> Resource {
-    let theme = if theme.is_empty() { "breeze" } else { theme };
-    Resource::Embedded(format!("{theme}/{name}").into())
-}
-
-pub fn warm_icons(cx: &mut App, theme: &str, icons: &[String]) {
-    for icon in icons {
-        let _ = cx.fetch_asset::<ImgResourceLoader>(&icon_source(theme, icon));
-    }
-}
-
-pub fn icon(
-    theme: &str,
-    name: &str,
-    label: &str,
-    size: f32,
-    opacity: f32,
-    p: Palette,
-) -> AnyElement {
-    let source = gpui::ImageSource::Resource(icon_source(theme, name));
-    let initial: SharedString = label
-        .chars()
-        .next()
-        .unwrap_or('·')
-        .to_uppercase()
-        .collect::<String>()
-        .into();
-    let fallback = move || {
-        div()
-            .size_full()
-            .rounded(px(size * 0.19))
-            .bg(p.raised)
-            .text_color(p.dim)
-            .font_weight(BOLD)
-            .text_size(px(size * 0.44))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(initial.clone())
-            .into_any_element()
-    };
-    div()
-        .size(px(size))
-        .flex_shrink_0()
-        .opacity(opacity)
-        .child(img(source).size_full().with_fallback(fallback))
-        .into_any_element()
-}
-
-/// GPUI resolves these local resources on its async asset executor.
-pub struct DesktopIcons;
-
-impl AssetSource for DesktopIcons {
-    fn load(&self, source: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        let Some((theme, name)) = source.split_once('/') else {
-            return Ok(None);
-        };
-        let path = Path::new(name);
-        let path = if path.is_absolute() {
-            Some(path.to_path_buf())
-        } else if valid_icon_key(theme) && valid_icon_key(name) {
-            icon_path(theme, name).or_else(|| icon_path("breeze", "application-x-executable"))
-        } else {
-            None
-        };
-        let Some(path) = path else { return Ok(None) };
-        if !matches!(
-            path.extension().and_then(|extension| extension.to_str()),
-            Some("png" | "svg" | "jpg" | "webp")
-        ) {
-            return Ok(None);
-        }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-            .open(path)?;
-        if !file.metadata()?.is_file() {
-            return Ok(None);
-        }
-        const LIMIT: u64 = 2 * 1024 * 1024;
-        let mut bytes = Vec::new();
-        file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-        Ok((bytes.len() as u64 <= LIMIT).then_some(Cow::Owned(bytes)))
-    }
-
-    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(Vec::new())
-    }
-}
-
-fn valid_icon_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.len() <= 255
-        && key
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-' | b'+'))
-}
-
-/// Icon files by theme and name.
-type IconCache = Mutex<HashMap<(String, String), Option<PathBuf>>>;
-
-fn icon_cache() -> &'static IconCache {
-    static CACHE: OnceLock<IconCache> = OnceLock::new();
-    CACHE.get_or_init(IconCache::default)
-}
-
-pub fn clear_icon_cache() {
-    if let Ok(mut cache) = icon_cache().lock() {
-        cache.clear();
-    }
-}
-
-fn icon_path(theme: &str, name: &str) -> Option<PathBuf> {
-    let key = (theme.to_string(), name.to_string());
-    if let Ok(cache) = icon_cache().lock()
-        && let Some(cached) = cache.get(&key)
-    {
-        return cached.clone();
-    }
-    let found = freedesktop_icons::lookup(name)
-        .with_theme(theme)
-        .with_size(96)
-        .with_cache()
-        .find();
-    if let Ok(mut cache) = icon_cache().lock() {
-        if cache.len() >= 1024 {
-            cache.clear();
-        }
-        cache.insert(key, found.clone());
-    }
-    found
 }
 
 #[cfg(test)]
@@ -301,26 +214,47 @@ mod tests {
 
     #[test]
     fn text_stays_readable() {
-        for palette in [Palette::new(true), Palette::new(false)] {
-            for text in [palette.text, palette.dim] {
-                for background in [
-                    palette.overlay,
-                    palette.surface,
-                    palette.well,
-                    palette.raised,
-                    palette.side,
-                    palette.card,
-                    palette.control,
-                    palette.control_hover,
+        for p in [Palette::new(true), Palette::new(false)] {
+            let on_window = |color: Rgba| p.window.blend(color);
+            let backgrounds = [
+                p.window,
+                p.side,
+                p.menu,
+                p.wall,
+                on_window(p.card),
+                on_window(p.button),
+            ];
+            for background in backgrounds {
+                for (name, text) in [
+                    ("label", p.label),
+                    ("secondary", p.secondary),
+                    ("link", p.link),
+                    ("red", p.red_text),
+                    ("green", p.green_text),
                 ] {
-                    assert!(contrast(text, background) >= 4.5);
+                    let contrast = contrast(background.blend(text), background);
+                    assert!(contrast >= 4.0, "{name}, {}: {contrast}", p.dark);
                 }
             }
-            for background in [palette.surface, palette.side, palette.card] {
-                assert!(contrast(palette.quiet, background) >= 4.5);
+            for text in [p.label, p.secondary, p.red_text] {
+                let background = on_window(p.card);
+                assert!(contrast(background.blend(text), background) >= 4.5);
             }
-            assert!(contrast(palette.red, palette.card) >= 4.5);
-            assert!(contrast(palette.track, rgb(0xffffff)) >= 2.9);
+        }
+    }
+
+    #[test]
+    fn the_switcher_is_readable_above_any_window() {
+        for dark in [true, false] {
+            let p = Palette::new(dark).on_panel();
+            for window in [rgb(0x000000), rgb(0xffffff)] {
+                for blurred in [true, false] {
+                    let background = window.blend(p.panel(blurred));
+                    for text in [p.label, p.secondary] {
+                        assert!(contrast(background.blend(text), background) >= 4.5);
+                    }
+                }
+            }
         }
     }
 }

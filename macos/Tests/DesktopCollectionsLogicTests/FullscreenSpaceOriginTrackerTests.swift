@@ -332,7 +332,7 @@ func testFullscreenSwitchTargetsFullscreenSpaceInsteadOfCollectionDesktop() thro
 
     try expect(
         SwitcherSpaceTransitionPolicy.transitionOrder(
-            isAssignedToAllDesktops: true,
+            hasWindowOnAllDesktops: true,
             isEverywhereApp: true,
             hasTargetFullscreenSpace: true
         ) == .activateThenRepairDisplays,

@@ -92,23 +92,6 @@ enum CollectionWindowPolicy {
         return isVisualStudioCode ? .commandShiftN : .commandN
     }
 
-    static func placementStatus(
-        from status: SwitcherAppPlacementStatus,
-        appName: String,
-        collectionName: String
-    ) -> SwitcherAppPlacementStatus {
-        guard status.isMisplaced else {
-            return status
-        }
-
-        let currentLocations = status.note.components(separatedBy: "\n").first ?? "Desktop unknown"
-        return SwitcherAppPlacementStatus(
-            isMisplaced: false,
-            note: "Running",
-            detail: "\(appName) already has a window on \(currentLocations), but not in \(collectionName). Activating it creates a window in this collection."
-        )
-    }
-
     static func fullscreenTargetPlan(
         displays: [DisplayInfo],
         configuration: DesktopConfiguration,

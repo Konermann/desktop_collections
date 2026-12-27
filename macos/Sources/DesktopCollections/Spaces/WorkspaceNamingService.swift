@@ -11,6 +11,10 @@ final class WorkspaceNamingService {
         WorkspaceNameFormatter.normalizedName(app.settings.monitorNames?[displayID])
     }
 
+    func displayName(_ display: DisplayInfo) -> String {
+        customMonitorName(for: display.id) ?? display.name
+    }
+
     func customDesktopName(for desktopNumber: Int) -> String? {
         WorkspaceNameFormatter.normalizedName(app.settings.desktopNames?[String(desktopNumber)])
     }

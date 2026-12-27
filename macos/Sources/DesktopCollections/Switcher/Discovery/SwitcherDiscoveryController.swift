@@ -12,10 +12,32 @@ final class SwitcherDiscoveryController {
     }
 
     private unowned let app: AppCoordinator
-    let regularApplications = RegularApplicationList()
+    let runningApplications = RunningApplicationList()
 
     init(app: AppCoordinator) {
         self.app = app
+        runningApplications.menuBarApplicationPaths = { [unowned self] in chosenApplicationPaths().programs }
+    }
+
+    func chosenApplicationPaths() -> ChosenApplicationPaths {
+        let apps = app.settings.switcherCollectionApps ?? [:]
+        let identityService = app.switcherCoordinator.appIdentityService
+        if let known = identityService.chosenApplicationPaths, known.apps == apps {
+            return known
+        }
+        let lookup = app.switcherCoordinator.appIdentityLookupController
+        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
+        let chosen = Set(apps.values.joined().compactMap { lookup.normalizedPath(lookup.switcherLaunchURL(for: $0)) })
+        let paths = ChosenApplicationPaths(
+            apps: apps,
+            chosen: chosen,
+            programs: Set(chosen.map { path in
+                let copy = shortcuts.first { $0.bundlePath == path }
+                return copy?.targetBundle.flatMap { lookup.normalizedPath($0.bundleURL) } ?? path
+            })
+        )
+        identityService.chosenApplicationPaths = paths
+        return paths
     }
 
     func availableSwitcherCollectionModel(includeBlocked: Bool = false) -> SwitcherCollectionModel {
@@ -46,7 +68,7 @@ final class SwitcherDiscoveryController {
         var usageScoreByPID: [pid_t: TimeInterval] = [:]
         usageScoreByPID.reserveCapacity(runningRecords.count)
         for record in runningRecords {
-            let pid = record.application.processIdentifier
+            let pid = record.application.facts.processID
             if let score = usageOrder[record.stableID] ?? usageOrder[record.id] {
                 usageScoreByPID[pid] = score
             }
@@ -62,7 +84,6 @@ final class SwitcherDiscoveryController {
                 everywhereMode: app.switcherCoordinator.optionsController.currentEverywhereAppsDisplayMode,
                 quickAccessKey: AppCoordinator.switcherQuickAccessKey,
                 searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
-                allDesktopsAppIDs: Set((app.settings.switcherAllDesktopsApps ?? []).map(\.id)),
                 everywhereConfiguration: everywhereSwitcherConfiguration(),
                 itemForStoredApp: { entry, runningItem in
                     if let runningItem {
@@ -80,9 +101,9 @@ final class SwitcherDiscoveryController {
                     )
                 },
                 sortItems: { lhs, rhs in
-                    let lhsUsage = lhs.application.flatMap { usageScoreByPID[$0.processIdentifier] } ??
+                    let lhsUsage = lhs.application.flatMap { usageScoreByPID[$0.facts.processID] } ??
                         usageOrder[lhs.id] ?? 0
-                    let rhsUsage = rhs.application.flatMap { usageScoreByPID[$0.processIdentifier] } ??
+                    let rhsUsage = rhs.application.flatMap { usageScoreByPID[$0.facts.processID] } ??
                         usageOrder[rhs.id] ?? 0
                     if lhsUsage != rhsUsage {
                         return lhsUsage > rhsUsage
@@ -102,31 +123,12 @@ final class SwitcherDiscoveryController {
     }
 
     func prewarmSwitcherIcons(from model: SwitcherCollectionModel? = nil) {
-        let sourceModel = model ?? availableSwitcherCollectionModel()
-        let selectedRowIndex = SwitcherRowDisplayPlanner.selectedConfigurationRowIndex(
-            rows: sourceModel.rows,
-            selectedConfigurationID: app.settings.selectedConfigurationID
+        let model = model ?? availableSwitcherCollectionModel()
+        let items = model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
+        SwitcherIconPictures.shared.prepare(
+            iconsAtPaths: items.compactMap { $0.iconPath ?? $0.launchURL?.path },
+            isDark: NSApp.effectiveAppearance.isDark
         )
-        let displayed = SwitcherRowDisplayPlanner.displayedRows(
-            rows: sourceModel.rows,
-            selectedIndex: selectedRowIndex,
-            returnIndexFromEverywhere: nil,
-            selectedConfigurationID: app.settings.selectedConfigurationID
-        )
-        var paths: [String] = []
-        for plan in displayed where sourceModel.rows.indices.contains(plan.rowIndex) {
-            for item in sourceModel.rows[plan.rowIndex].items {
-                if let path = SwitcherIconSourceResolver.preferredPath(for: item) {
-                    paths.append(path)
-                }
-            }
-        }
-        for item in sourceModel.everywhereItems {
-            if let path = SwitcherIconSourceResolver.preferredPath(for: item) {
-                paths.append(path)
-            }
-        }
-        SwitcherIconCache.shared.prewarm(filePaths: paths, maxCount: 32)
     }
 
     func everywhereSwitcherConfiguration() -> DesktopConfiguration {
@@ -144,11 +146,11 @@ final class SwitcherDiscoveryController {
         if let application = search(switcherRunningAppRecords(includeBlocked: true)) {
             return application
         }
-        return regularApplications.refresh() ? search(switcherRunningAppRecords(includeBlocked: true)) : nil
+        return runningApplications.refresh() ? search(switcherRunningAppRecords(includeBlocked: true)) : nil
     }
 
     func switcherRunningAppRecords(includeBlocked: Bool = false) -> [SwitcherRunningAppRecord] {
-        let records = makeSwitcherRunningAppRecords(from: regularApplications.current())
+        let records = makeSwitcherRunningAppRecords(from: runningApplications.current())
         guard !includeBlocked else {
             return records
         }
@@ -168,11 +170,11 @@ final class SwitcherDiscoveryController {
             ) else {
                 return
             }
-            result[application.processIdentifier] = stableID
+            result[application.facts.processID] = stableID
         }
 
         let inspectablePIDs = applications.compactMap { application -> pid_t? in
-            guard let stableID = stableIDsByPID[application.processIdentifier],
+            guard let stableID = stableIDsByPID[application.facts.processID],
                   !app.switcherCoordinator.appIdentityLookupController.parallShortcutCandidates(
                     for: application,
                     stableID: stableID,
@@ -180,7 +182,7 @@ final class SwitcherDiscoveryController {
                   ).isEmpty else {
                 return nil
             }
-            return application.processIdentifier
+            return application.facts.processID
         }
         app.switcherCoordinator.appIdentityService.retainProcessIdentityCache(
             forProcessIDs: Set(inspectablePIDs)
@@ -192,8 +194,8 @@ final class SwitcherDiscoveryController {
             )
         }
 
-        let pendingRecords = applications.compactMap { application -> PendingSwitcherRunningAppRecord? in
-            guard let stableID = stableIDsByPID[application.processIdentifier] else {
+        let pendingRecords = withoutUnwantedMenuBarApps(applications.compactMap { application in
+            guard let stableID = stableIDsByPID[application.facts.processID] else {
                 return nil
             }
 
@@ -206,7 +208,7 @@ final class SwitcherDiscoveryController {
                 for: application,
                 stableID: stableID,
                 shortcuts: parallShortcuts,
-                sanitizedIdentityLine: processIdentityLines[application.processIdentifier]
+                sanitizedIdentityLine: processIdentityLines[application.facts.processID]
             ) {
                 id = shortcut.bundleID
                 aliases.formUnion(shortcut.aliases)
@@ -227,7 +229,7 @@ final class SwitcherDiscoveryController {
                 displayNameOverride: displayNameOverride,
                 iconPathOverride: iconPathOverride
             )
-        }
+        })
 
         let idCounts = pendingRecords.reduce(into: [String: Int]()) { result, record in
             result[record.id, default: 0] += 1
@@ -249,10 +251,10 @@ final class SwitcherDiscoveryController {
             let id = usesRuntimeIdentifier ? runtimeID : record.id
 
             if let displayNameOverride = record.displayNameOverride {
-                displayNamesByPID[record.application.processIdentifier] = displayNameOverride
+                displayNamesByPID[record.application.facts.processID] = displayNameOverride
             }
             if let iconPathOverride = record.iconPathOverride {
-                iconPathsByPID[record.application.processIdentifier] = iconPathOverride
+                iconPathsByPID[record.application.facts.processID] = iconPathOverride
             }
 
             return SwitcherRunningAppRecord(
@@ -271,5 +273,21 @@ final class SwitcherDiscoveryController {
             iconPathsByPID: iconPathsByPID
         )
         return records
+    }
+
+    /// Nobody notices if a menu bar app runs twice, so one of them is enough, and none if the app is also open
+    /// with a Dock icon. Of an app and its copies made with Parall, only the chosen ones count.
+    private func withoutUnwantedMenuBarApps(
+        _ records: [PendingSwitcherRunningAppRecord]
+    ) -> [PendingSwitcherRunningAppRecord] {
+        guard records.contains(where: \.application.isInMenuBar) else {
+            return records
+        }
+        let chosenPaths = chosenApplicationPaths().chosen
+        var knownIDs = Set(records.filter { !$0.application.isInMenuBar }.map(\.id))
+        return records.filter { record in
+            !record.application.isInMenuBar ||
+                chosenPaths.contains(record.iconPathOverride ?? record.stableID) && knownIDs.insert(record.id).inserted
+        }
     }
 }

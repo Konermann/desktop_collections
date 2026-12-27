@@ -31,33 +31,10 @@ private func running(
 }
 
 func testLinksStartTheRightCopyOfAnApp() throws {
-    func strategy(
-        isParallShortcut: Bool = false,
-        isBrowser: Bool = true,
-        hasRunningCopy: Bool = false,
-        requiresExactInstance: Bool = false
-    ) -> LinkLaunchStrategy {
-        LinkDeliveryPipelinePolicy.launchStrategy(
-            isParallShortcut: isParallShortcut,
-            isBrowser: isBrowser,
-            hasRunningCopy: hasRunningCopy,
-            requiresExactInstance: requiresExactInstance
-        )
-    }
-    try expect(strategy() == .openLinks(createsNewInstance: false), "macOS starts an app and hands it the links")
-    try expect(
-        strategy(hasRunningCopy: true) == .openLinks(createsNewInstance: true),
-        "macOS would hand the link to a Parall copy that already runs the same bundle"
-    )
-    try expect(
-        strategy(requiresExactInstance: true) == .openLinks(createsNewInstance: true),
-        "an app that is stored by its path must not be replaced by another one"
-    )
-    try expect(strategy(isParallShortcut: true) == .arguments, "a browser copy reads the link from its arguments")
-    try expect(
-        strategy(isParallShortcut: true, isBrowser: false) == .startThenDeliver,
-        "an editor would take the link in its arguments for a file"
-    )
+    let strategy = LinkDeliveryPipelinePolicy.launchStrategy
+    try expect(strategy(false, true) == .openLinks, "macOS starts an app and hands it the links")
+    try expect(strategy(true, true) == .arguments, "a browser copy reads the link from its arguments")
+    try expect(strategy(true, false) == .startThenDeliver, "an editor would take the link in its arguments for a file")
 }
 
 func testLinkDeliveryPlanLaunchingAndZeroWindowRunningProcesses() throws {
@@ -227,27 +204,6 @@ func testAppleEventStatusClassificationAndRetryBackoff() throws {
                "retry backoff should increase smoothly and cap at 300ms")
 }
 
-func testLinksDoNotWaitForAPermissionDialog() throws {
-    func transport(_ permission: AutomationPermission, canUseWorkspace: Bool = true) -> LinkTransport {
-        LinkDeliveryPipelinePolicy.transport(permission: permission, canUseWorkspace: canUseWorkspace)
-    }
-    try expect(transport(.granted) == .appleEvent, "with the permission, the link goes to the exact process")
-    try expect(transport(.undecided) == .workspace, "without an answer, macOS should not have to ask")
-    try expect(transport(.denied) == .workspace, "a refused permission should not cost a link")
-    try expect(
-        transport(.granted, canUseWorkspace: false) == .appleEvent,
-        "the permission leads to the right one of two copies"
-    )
-    try expect(
-        transport(.undecided, canUseWorkspace: false) == .askForPermission,
-        "with two copies of an app, only the permission leads to the right one"
-    )
-    try expect(
-        transport(.denied, canUseWorkspace: false) == .unavailable,
-        "a link should not open in the wrong copy, but in the previous browser"
-    )
-}
-
 func testNewWindowSelectionHandlesCollectionVisibleAndFullscreenGrace() throws {
     let strictMiss = LinkDeliveryPipelinePolicy.selectNewWindowIDs(
         existingWindowIDs: [10],
@@ -341,86 +297,93 @@ func testNewWindowSelectionHandlesCollectionVisibleAndFullscreenGrace() throws {
     )
 }
 
+private struct TestMenuItem {
+    var title: String
+    var key: String?
+    var modifiers = ApplicationMenuCommandPolicy.menuNoModifiers
+    var isEnabled = true
+    var submenu: [TestMenuItem]?
+}
+
+/// What the app would choose in a menu for a new window.
+private func newWindowItem(_ items: [TestMenuItem], _ shortcut: CollectionWindowShortcut = .commandN) -> String? {
+    ApplicationMenuCommandPolicy.newWindowItem(
+        in: items,
+        shortcut: shortcut,
+        describe: {
+            MenuEntry(title: $0.title, commandChar: $0.key, commandModifiers: $0.modifiers, isEnabled: $0.isEnabled)
+        },
+        submenu: { $0.submenu }
+    )?.title
+}
+
 func testApplicationMenuCommandPolicyMatchesNewWindowAcrossLocalesAndApps() throws {
+    let shift = ApplicationMenuCommandPolicy.menuShiftModifier
+    let chrome = [
+        TestMenuItem(title: "Neuer Tab", key: "T"),
+        TestMenuItem(title: "Neues Inkognitofenster", key: "N", modifiers: shift),
+        TestMenuItem(title: "Neues Fenster", key: "N")
+    ]
+    try expect(newWindowItem(chrome) == "Neues Fenster", "the window should not be a private one")
     try expect(
-        ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-            title: "Neues Fenster",
-            commandChar: "N",
-            commandModifiers: ApplicationMenuCommandPolicy.menuNoModifiers,
-            enabled: true,
-            expectedShortcut: .commandN
-        ),
-        "localized Cmd+N New Window menu item should match"
+        newWindowItem([TestMenuItem(title: "Nowe okno", key: "N")]) == "Nowe okno",
+        "the shortcut finds the command in every language"
     )
     try expect(
-        !ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-            title: "New Incognito Window",
-            commandChar: "N",
-            commandModifiers: ApplicationMenuCommandPolicy.menuShiftModifier,
-            enabled: true,
-            expectedShortcut: .commandN
-        ),
-        "Cmd+Shift+N private/incognito window must never match standard Cmd+N"
+        newWindowItem([TestMenuItem(title: "New Private Window", key: "N")]) == nil,
+        "a private window is never right, even with the usual shortcut"
     )
     try expect(
-        !ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-            title: "New Private Window",
-            commandChar: "N",
-            commandModifiers: ApplicationMenuCommandPolicy.menuNoModifiers,
-            enabled: true,
-            expectedShortcut: .commandN
-        ),
-        "private window titles must be rejected even if shortcut metadata matches"
+        newWindowItem([TestMenuItem(title: "New Editor Window", key: "N")]) == "New Editor Window",
+        "a word may contain the name of another kind of window"
     )
     try expect(
-        ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-            title: "New Window",
-            commandChar: "N",
-            commandModifiers: ApplicationMenuCommandPolicy.menuShiftModifier,
-            enabled: true,
-            expectedShortcut: .commandShiftN
-        ),
-        "VS Code Cmd+Shift+N New Window item should match"
+        newWindowItem([TestMenuItem(title: "New Window", key: "N", isEnabled: false)]) == nil,
+        "a command that is not available cannot be used"
     )
     try expect(
-        !ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-            title: "New File...",
-            commandChar: "N",
-            commandModifiers: ApplicationMenuCommandPolicy.menuNoModifiers,
-            enabled: true,
-            expectedShortcut: .commandShiftN
-        ),
-        "VS Code Cmd+N New File item must not match New Window"
+        newWindowItem([TestMenuItem(title: "新規ウインドウ"), TestMenuItem(title: "New Tab", key: "T")]) == "新規ウインドウ",
+        "a known title is enough if the app does not tell the shortcut"
+    )
+
+    let editor = [
+        TestMenuItem(title: "New File...", key: "N"),
+        TestMenuItem(title: "New Window", key: "N", modifiers: shift)
+    ]
+    try expect(newWindowItem(editor, .commandShiftN) == "New Window", "in editors, Command+N makes a new file")
+    let shortcut = CollectionWindowPolicy.newWindowShortcut
+    try expect(
+        shortcut("com.vscodium", "VSCodium") == .commandShiftN &&
+            shortcut("com.todesktop.230313mzl4w4u92", "Cursor") == .commandShiftN,
+        "VSCodium and Cursor use the shortcut of Visual Studio Code"
+    )
+}
+
+func testNewWindowIsFoundInTheProfileMenuOfSafari() throws {
+    func safari(_ title: String, _ profiles: [TestMenuItem]) -> [TestMenuItem] {
+        [
+            TestMenuItem(title: title, submenu: profiles),
+            TestMenuItem(title: "New Private Window", key: "N", modifiers: ApplicationMenuCommandPolicy.menuShiftModifier),
+            TestMenuItem(title: "Share", submenu: [TestMenuItem(title: "Mail")])
+        ]
+    }
+    let personal = TestMenuItem(title: "New Personal Window", key: "N")
+    let work = TestMenuItem(title: "New Work Window")
+    try expect(
+        newWindowItem(safari("New Window", [work, personal])) == "New Personal Window",
+        "with several profiles, the window should have the one that Command+N uses"
     )
     try expect(
-        !ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-            title: "New Window",
-            commandChar: "N",
-            commandModifiers: ApplicationMenuCommandPolicy.menuNoModifiers,
-            enabled: false,
-            expectedShortcut: .commandN
-        ),
-        "disabled menu items must not be triggered"
+        newWindowItem(safari("New Window", [work, TestMenuItem(title: "New School Window")])) == "New Work Window",
+        "without a shortcut, the first profile will do"
     )
     try expect(
-        ApplicationMenuCommandPolicy.isNewWindowMenuItem(
-            title: "新規ウインドウ",
-            commandChar: nil,
-            commandModifiers: nil,
-            enabled: true,
-            expectedShortcut: .commandN
-        ),
-        "exact localized New Window title should match when shortcut metadata is omitted"
+        newWindowItem(safari("Nowe okno", [work, personal])) == "New Personal Window",
+        "the submenu should be found in every language"
     )
     try expect(
-        CollectionWindowPolicy.newWindowShortcut(
-            bundleIdentifier: "com.vscodium",
-            appName: "VSCodium"
-        ) == .commandShiftN &&
-            CollectionWindowPolicy.newWindowShortcut(
-                bundleIdentifier: "com.todesktop.230313mzl4w4u92",
-                appName: "Cursor"
-            ) == .commandShiftN,
-        "VSCodium and Cursor should use Command+Shift+N for New Window"
+        newWindowItem(safari("New Window", [])) == nil,
+        "an item with an empty submenu does nothing, so the shortcut has to be pressed instead"
     )
+    try expect(newWindowItem([personal, work]) == "New Personal Window", "the profiles can also be in the menu itself")
 }

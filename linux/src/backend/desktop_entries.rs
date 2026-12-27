@@ -1,4 +1,5 @@
 use super::inotify::{self, Inotify};
+use super::links::opens_like_chrome;
 use super::model::{Application, Applications, DESKTOP_FILE_ID};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
@@ -26,6 +27,25 @@ pub struct DesktopEntry {
     pub working_dir: String,
     pub terminal: bool,
     pub action_execs: HashMap<String, String>,
+}
+
+impl DesktopEntry {
+    /// The program with its arguments. Without an action, the app starts as usual.
+    pub fn command_line(&self, action: &str, url: &str) -> Vec<String> {
+        let action = self.action_execs.get(action);
+        let exec = action.unwrap_or(&self.exec);
+        let mut arguments = vec![url];
+        if url.is_empty() {
+            arguments.clear();
+        } else if action.is_some_and(|exec| !exec_accepts_url(exec)) && opens_like_chrome(&self.app)
+        {
+            // Without this, a running Chrome opens the link as a tab of the window used last, which
+            // can be on another desktop.
+            arguments.insert(0, "--new-window");
+        }
+        let (icon, name) = (&self.app.icon, &self.app.name);
+        expand_exec(exec, &arguments, icon, name, &self.path)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -102,14 +122,10 @@ impl DesktopCatalog {
         if action_id.is_empty() {
             return false;
         }
-        let Some(exec) = self
-            .entries
-            .get(app_id)
-            .and_then(|entry| entry.action_execs.get(action_id))
-        else {
-            return false;
-        };
-        exec_accepts_url(exec)
+        self.entries.get(app_id).is_some_and(|entry| {
+            let exec = entry.action_execs.get(action_id);
+            exec.is_some_and(|exec| exec_accepts_url(exec) || opens_like_chrome(&entry.app))
+        })
     }
 
     pub fn launch(
@@ -125,23 +141,7 @@ impl DesktopCatalog {
         if !entry.app.can_launch {
             return Err("This application has no launchable desktop entry.".to_string());
         }
-        let exec_template = if !action_id.is_empty() {
-            entry
-                .action_execs
-                .get(action_id)
-                .map(String::as_str)
-                .unwrap_or(&entry.exec)
-        } else {
-            &entry.exec
-        };
-        let urls: Vec<&str> = if url.is_empty() { vec![] } else { vec![url] };
-        let argv = expand_exec(
-            exec_template,
-            &urls,
-            &entry.app.icon,
-            &entry.app.name,
-            &entry.path,
-        );
+        let argv = entry.command_line(action_id, url);
         if argv.is_empty() {
             return Err(format!("Could not launch {}.", entry.app.name));
         }
@@ -587,6 +587,11 @@ pub fn parse_desktop_text(
         }
     }
 
+    let categories = main.get("Categories").map_or("", String::as_str);
+    let per_collection = categories
+        .split(';')
+        .any(|category| matches!(category.trim(), "WebBrowser" | "FileManager"));
+
     let mut actions = BTreeMap::new();
     let mut action_execs = HashMap::new();
     if let Some(action_list) = main.get("Actions") {
@@ -620,6 +625,7 @@ pub fn parse_desktop_text(
             actions,
             can_launch,
             listed,
+            per_collection,
         }),
         path: path.to_path_buf(),
         exec,

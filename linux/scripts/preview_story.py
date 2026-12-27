@@ -10,11 +10,12 @@ import json
 import math
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from virtual_desktop import OUTPUT, Desktop, run_inside, write
+from virtual_desktop import OUTPUT, SETUP, Desktop, run_inside, write
 
 WIDTH, HEIGHT, SCALE = 1280, 800, 2
 COLLECTIONS = ["Work", "Study", "Personal"]
@@ -32,9 +33,17 @@ APPS = {
     "org.kde.neochat": ("NeoChat", "org.kde.neochat", ["Personal"], 36, {}),
     "org.kde.gwenview": ("Gwenview", "gwenview", ["Personal"], 14, {}),
     "steam": ("Steam", "steam applications-games", ["Personal"], 12, {}),
-    "org.kde.dolphin": ("Dolphin", "system-file-manager", [], 52, {"quick": True, "perCollection": True}),
+    "org.kde.dolphin": ("Dolphin", "system-file-manager", [], 52, {"quick": True}),
     "org.kde.elisa": ("Elisa", "elisa", [], 28, {"quick": True}),
     "org.kde.korganizer": ("Calendar", "korganizer office-calendar", [], 9, {"quick": True}),
+}
+
+# What the desktop files say. Browsers and file managers have a window in each collection.
+KINDS = {
+    "org.mozilla.firefox": (
+        "Categories=Network;WebBrowser;\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\n"
+    ),
+    "org.kde.dolphin": "Categories=System;FileManager;\n",
 }
 
 # App, title, collection, position and size. The second screen starts at x = WIDTH.
@@ -182,9 +191,7 @@ def prepare(dark):
     for screen in range(2):
         desktop.wayland.add_background(hills, (WIDTH, HEIGHT), screen)
     for identifier, (name, icons, *_) in APPS.items():
-        web = identifier == "org.mozilla.firefox"
-        links = "MimeType=x-scheme-handler/http;x-scheme-handler/https;\n" if web else ""
-        desktop.add_application(identifier, name, icon(icons), links)
+        desktop.add_application(identifier, name, icon(icons), KINDS.get(identifier, ""))
     for app, title, collection, x, y, width, height in WINDOWS:
         desktop.wayland.add_window(app, title, width, height, picture(app, width, height, dark))
         desktop.place({title: (collection, x, y)})
@@ -218,46 +225,60 @@ def main():
     run_inside(output=output)
     dark = theme == "dark"
     desktop = prepare(dark)
-    press = desktop.wayland.press
+    wayland = desktop.wayland
+
+    def press(*keys):
+        """Press one key after the other. "Shift+Tab" is one press."""
+        for key in keys:
+            wayland.press(*key.split("+"))
+            wayland.handle_events(0.06)
 
     def capture(name, *options):
-        desktop.wayland.handle_events(0.5)
+        wayland.handle_events(0.5)
         desktop.capture(OUTPUT / f"{name}.png", *options)
 
-    press("Meta", "Tab")
+    press("Meta+Tab")
     desktop.expect("gpui first_frame_us")
     if not dark:
         capture("overlay-light", "--current")
         return desktop.close()
     capture("overlay-collection", "--current")
-    press("f")
-    press("i")
+    press("f", "i")
     capture("overlay-search", "--current")
     press("Escape")
 
+    # Links open in the apps of the collection. Nobody has put this editor into one.
+    editor = "MimeType=x-scheme-handler/vscodium;\n"
+    desktop.add_application("codium", "VSCodium", "accessories-text-editor", editor)
+    subprocess.run([SETUP, "links-enable", "web", "editor"], check=True)
     desktop.tell_app("--settings")
     time.sleep(1)
+    # As large as in the pictures of the Mac.
+    desktop.script(
+        "const settings = workspace.activeWindow, frame = settings.frameGeometry;\n"
+        "const content = settings.clientGeometry;\n"
+        "settings.frameGeometry = {x: 100, y: 0, width: 980 + frame.width - content.width,\n"
+        "    height: 850 + frame.height - content.height};\n"
+    )
 
-    def use_control(tabs, name=""):
-        """Go to a control of the settings with the Tab key, use it and take a picture."""
-        for _ in range(tabs):
-            press("Tab")
-        press("Return")
-        if name:
-            # A move of the pointer hides the frame that shows where the keyboard is.
-            for y in (450, 500):
-                desktop.wayland.move_pointer(230, y)
-            capture(name, "--activewindow")
+    def capture_settings(name):
+        # A move of the pointer hides the frame that shows where the keyboard is.
+        for y in (450, 500):
+            wayland.move_pointer(180, y)
+        capture(f"settings-{name}", "--activewindow")
 
-    # The buttons of the pages are the first controls in the window.
-    use_control(3, "settings-shortcuts")
-    # KWin has the keys for the settings. "Reassign" takes them, and the way starts at the top again.
-    use_control(19)
-    use_control(2, "settings-switcher")
-    press("Shift", "Tab")
-    use_control(0)
-    # Firefox comes after all buttons, collections and displays.
-    use_control(18, "settings-collections")
+    # The list of pages has the focus first, and Tab goes on with the page.
+    press("Down", "Down")
+    capture_settings("shortcuts")
+    # KWin has the keys for the settings. "Reassign", the last control of the page, takes them. Then
+    # this button is gone, and the way starts with the list again.
+    press("Shift+Tab", "Return")
+    wayland.handle_events(0.5)
+    press("Tab", "Up")
+    capture_settings("switcher")
+    # Firefox comes after all collections and displays.
+    press("Up", *["Tab"] * 12, "Return")
+    capture_settings("collections")
     return desktop.close()
 
 

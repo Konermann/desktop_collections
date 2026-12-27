@@ -5,7 +5,15 @@
 - **Switching** changes the desktops of all displays. If that is not possible, the app says why. On macOS, displays that can be switched still are.
 - **Restoring** shows the desktops of the current collection again after the user changed one by hand.
 - Desktops stay normal desktops of the system. macOS uses its Mission Control shortcuts and Accessibility, KDE Plasma its own interface for virtual desktops.
-- By default the app keeps as many desktops as there are collections. This can be turned off. Fullscreen apps on macOS are not counted.
+
+## Desktops that follow the collections
+
+- On the first start, each desktop becomes a collection. No desktop is added.
+- A new collection takes a desktop that no other one uses. If there is none, the app adds one.
+- A removed collection takes its desktop along, unless another collection uses it. The windows on it move to another desktop.
+- All other desktops stay as they are, and every collection keeps the desktops it had, also those that the user chose by hand.
+- The app asks before it adds or removes a desktop for the first time and remembers the answer. The user can change it in the settings. Without this, a new collection shares the desktops of another one.
+- *Match Desktops to Collections* makes as many desktops as there are collections. It asks before it removes any, and a desktop that a collection uses stays.
 
 ## Settings file
 

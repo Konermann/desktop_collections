@@ -27,6 +27,7 @@ HOME = Path("/home") / "demo"
 INSIDE = Path("/tmp/demo")
 OUTPUT = INSIDE / "output"
 STARTED = Path("/tmp/started")
+SETUP = Path.home() / ".local/bin/desktop-collections-setup"
 META_TAB = 0x11000001
 META_CTRL_UP = 0x15000013
 F12 = 0x0100003B
@@ -310,7 +311,11 @@ class Desktop:
             f"Id_{number}={self.desktops[name]}\nName_{number}={name}\n"
             for number, name in enumerate(names, 1)
         )
-        write(self.home / ".config/kwinrc", f"[Desktops]\nNumber={len(names)}\nRows=1\n{entries}")
+        # Pictures with the grain that KWin adds to blurred areas would be eight times as large.
+        write(
+            self.home / ".config/kwinrc",
+            f"[Desktops]\nNumber={len(names)}\nRows=1\n{entries}\n[Effect-blur]\nNoiseStrength=0\n",
+        )
         theme = "BreezeDark" if dark else "BreezeLight"
         write(
             self.home / ".config/kdeglobals",
@@ -411,6 +416,18 @@ class Desktop:
         command += ["org.kde.KWin.VirtualDesktopManager", "current"]
         answer = subprocess.run(command, check=True, capture_output=True, text=True).stdout
         return next((name for name, desktop in self.desktops.items() if desktop in answer), answer)
+
+    def count_desktops(self):
+        command = ["busctl", "--user", "get-property", "org.kde.KWin", "/VirtualDesktopManager"]
+        command += ["org.kde.KWin.VirtualDesktopManager", "count"]
+        answer = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+        return int(answer.split()[1])
+
+    @staticmethod
+    def setup_status():
+        """What Desktop Collections changed outside of its own files."""
+        status = subprocess.run([SETUP, "status"], check=True, capture_output=True)
+        return json.loads(status.stdout)
 
     def save_settings(self, **values):
         write(self.home / ".config/desktop-collections/settings.json", json.dumps(values))

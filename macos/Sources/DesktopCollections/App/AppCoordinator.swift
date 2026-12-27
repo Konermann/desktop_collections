@@ -25,7 +25,7 @@ final class AppCoordinator: NSObject {
     lazy var switcherCoordinator = SwitcherCoordinator(app: self)
     lazy var shortcutSettingsController = ShortcutSettingsController(app: self)
     lazy var collectionActionsController = CollectionActionsController(app: self)
-    lazy var collectionSpaceReconciler = CollectionSpaceReconciler(app: self)
+    lazy var collectionDesktopsController = CollectionDesktopsController(app: self)
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsPageModel = CollectionsPageModel(app: self)
     lazy var switcherPageModel = SwitcherPageModel(app: self)
@@ -75,7 +75,7 @@ final class AppCoordinator: NSObject {
         set { spaceService.displays = newValue }
     }
 
-    var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] {
+    var desktopSpaceIDByDisplayID: DesktopNumbers {
         get { spaceService.desktopSpaceIDByDisplayID }
         set { spaceService.desktopSpaceIDByDisplayID = newValue }
     }
@@ -100,7 +100,8 @@ final class AppCoordinator: NSObject {
         buildMenu()
         buildStatusItem()
         collectionsController.reloadDisplays(refreshSpaceCache: false)
-        settingsService.load(displays: displays)
+        _ = try? spaceService.refreshDesktopSpaceMap()
+        settingsService.load(displays: displays, desktops: desktopSpaceIDByDisplayID)
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
         if let loadProblem = settingsService.loadProblem {
@@ -119,7 +120,7 @@ final class AppCoordinator: NSObject {
 
     func completeOnboarding(with choices: OnboardingChoices) {
         settings.onboardingVersion = OnboardingPolicy.currentVersion
-        settings.codeLinkRoutingEnabled = choices.routeCodeLinks
+        settings.codeLinkRoutingEnabled = choices.routeLinks
         settings.switcherUsageTrackingEnabled = choices.storeUsageStatistics
         settings.automaticUpdatesEnabled = choices.installUpdates ? true : nil
         saveSettings()
@@ -128,6 +129,9 @@ final class AppCoordinator: NSObject {
         systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
         startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
         codeLinkRoutingController.applySetting()
+        linkRoutingController.apply(isWanted: choices.routeLinks)
+        settingsWindowModel.selectTab(.collections)
+        showDesktopCollectionsWindow()
     }
 
     func startConsentedRuntime(requestAccessibility: Bool) {
@@ -139,11 +143,8 @@ final class AppCoordinator: NSObject {
         }
 
         isConsentedRuntimeActive = true
-        let nativeOrderedDisplays = spaceService.nativeSpaceOrderedDisplays()
-        let didModifyAssignments = realignGeneratedDesktopAssignments(to: nativeOrderedDisplays)
-        if !didModifyAssignments {
-            settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
-        }
+        // The welcome window may have waited while displays or desktops came and went.
+        collectionsController.reloadDisplays()
         if settingsService.loadProblem == nil {
             saveSettings()
         }
@@ -158,16 +159,6 @@ final class AppCoordinator: NSObject {
         updateController.start()
         if requestAccessibility {
             SpaceSwitcher.requestAccessibilityPrompt()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self else {
-                return
-            }
-            if self.realignGeneratedDesktopAssignments() {
-                self.saveSettings()
-                self.settingsWindowCoordinator.refreshIfVisible()
-            }
-            self.refreshDesktopSpaceCache()
         }
         desktopCollectionsDebugLog("consented runtime prepared", category: "Lifecycle")
     }
@@ -332,13 +323,7 @@ final class AppCoordinator: NSObject {
             guard let self else {
                 return
             }
-            self.collectionsController.reloadDisplays(refreshSpaceCache: false)
-            let nativeOrderedDisplays = self.spaceService.nativeSpaceOrderedDisplays()
-            if !self.realignGeneratedDesktopAssignments(to: nativeOrderedDisplays) {
-                self.settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
-            }
-            self.saveSettings()
-            self.refreshDesktopSpaceCache()
+            self.collectionsController.reloadDisplays()
             self.settingsWindowCoordinator.refreshIfVisible()
             desktopCollectionsDebugLog("refreshed native display mapping after screen change", category: "Spaces")
         }
@@ -351,36 +336,29 @@ final class AppCoordinator: NSObject {
         updateDesktopSpaceMap()
     }
 
-    /// Follows changes made in Mission Control. Keeps the known windows when nothing changed.
+    /// Follows changes made in Mission Control, so that every collection keeps its desktops. Keeps the known
+    /// windows when nothing changed.
     func updateDesktopSpaceMap() {
+        let previousDesktops = desktopSpaceIDByDisplayID
+        var hasNewDesktops = false
         do {
-            if try spaceService.refreshDesktopSpaceMap() {
-                invalidateSwitcherPlacementStatusCache()
-            }
+            hasNewDesktops = try spaceService.refreshDesktopSpaceMap()
         } catch {
             desktopCollectionsDebugLog("could not map desktops error=\(error.localizedDescription)", category: "Spaces")
         }
-    }
-
-    @discardableResult
-    private func realignGeneratedDesktopAssignments(
-        to nativeOrderedDisplays: [DisplayInfo]? = nil
-    ) -> Bool {
-        guard settings.automaticallyManageSpacesForCollections == true else {
-            return false
+        if CollectionDesktops.follow(
+            &settings,
+            displays: displays,
+            from: previousDesktops,
+            to: desktopSpaceIDByDisplayID
+        ) {
+            saveSettings()
+            settingsWindowCoordinator.refreshIfVisible()
+            desktopCollectionsDebugLog("the desktop numbers of the collections changed", category: "Spaces")
         }
-        let nativeOrderedDisplays = nativeOrderedDisplays ?? spaceService.nativeSpaceOrderedDisplays()
-        guard NativeDesktopOrder.realignGeneratedAssignments(
-            &settingsService.current,
-            to: nativeOrderedDisplays
-        ) else {
-            return false
+        if hasNewDesktops {
+            invalidateSwitcherPlacementStatusCache()
         }
-        desktopCollectionsDebugLog(
-            "realigned generated desktop assignments to native display order",
-            category: "Spaces"
-        )
-        return true
     }
 
     func invalidateSwitcherPlacementStatusCache() {

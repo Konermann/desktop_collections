@@ -104,53 +104,16 @@ final class SwitcherDiscoveryDiagnosticsController {
 
         return app.switcherCoordinator.appIdentityService.processIdentityLines(
             forProcessIDs: processIDs,
-            fetchMissing: fetchProcessEnvironmentLines(forProcessIDs:),
+            fetchMissing: { processIDs in
+                Dictionary(uniqueKeysWithValues: processIDs.compactMap { processID in
+                    ProcessArguments(processID: processID).map { (processID, $0.line) }
+                })
+            },
             sanitizeFetchedLine: { line in
                 shortcutMarkers.compactMap { shortcut in
                     shortcut.markers.contains(where: line.contains) ? shortcut.bundleID : nil
                 }.joined(separator: " ")
             }
         )
-    }
-
-    private func fetchProcessEnvironmentLines(forProcessIDs processIDs: [pid_t]) -> [pid_t: String] {
-        guard !processIDs.isEmpty else {
-            return [:]
-        }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = [
-            "-p", processIDs.map(String.init).joined(separator: ","),
-            "-ww", "-E", "-o", "pid=,command="
-        ]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else {
-                return [:]
-            }
-            let output = String(data: data, encoding: .utf8) ?? ""
-            return output
-                .split(separator: "\n", omittingEmptySubsequences: true)
-                .reduce(into: [pid_t: String]()) { result, rawLine in
-                    let line = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let pieces = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
-                    guard pieces.count == 2,
-                          let processID = Int32(pieces[0]) else {
-                        return
-                    }
-
-                    result[processID] = String(pieces[1])
-                }
-        } catch {
-            desktopCollectionsDebugLog("ps environment inspection failed: \(error.localizedDescription)", category: "SwitcherDiscovery")
-            return [:]
-        }
     }
 }

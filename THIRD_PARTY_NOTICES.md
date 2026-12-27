@@ -47,6 +47,10 @@ If a crate offers several licenses, the permissive one applies, for example the 
 | `gpui_platform_linux` | [README](linux/vendor/gpui_platform_linux/README.md) | [LICENSE-APACHE](linux/vendor/gpui_platform_linux/LICENSE-APACHE) |
 | `gpui_renderer_wgpu` | [README](linux/vendor/gpui_renderer_wgpu/README.md) | [LICENSE-APACHE](linux/vendor/gpui_renderer_wgpu/LICENSE-APACHE) |
 
+### Inter
+
+The interface uses the font [Inter](https://github.com/rsms/inter), Copyright (c) 2016 The Inter Project Authors, under the [SIL Open Font License 1.1](linux/assets/fonts/OFL-1.1.txt). The files in `linux/assets/fonts/` contain only the characters that the app needs.
+
 ### KDE protocol descriptions
 
 The XML files in `linux/protocols/` describe the messages that KWin and other programs exchange. They contain names, numbers and data types, but no program code. They come from [plasma-wayland-protocols](https://invent.kde.org/libraries/plasma-wayland-protocols) and are shortened, as noted in each file.

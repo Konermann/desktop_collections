@@ -101,25 +101,54 @@ final class RoutedApplicationResolver {
         let nativeRecords = records.filter { record in
             !isParallCopy(record) && !Self.isAnotherInstallation(record.application, than: resolution.launchURL)
         }
-        return app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
-            forStoredID: resolution.reference.id,
-            runningRecords: nativeRecords
-        )?.application
+        func onlyMatch(in records: [SwitcherRunningAppRecord]) -> NSRunningApplication? {
+            app.switcherCoordinator.appIdentityLookupController.switcherRunningRecord(
+                forStoredID: resolution.reference.id,
+                runningRecords: records
+            )?.application
+        }
+        // If the app is open twice, the one with other data is not meant.
+        return onlyMatch(in: nativeRecords) ?? onlyMatch(in: nativeRecords.filter { !hasOwnData($0.application) })
     }
 
-    /// Whether a copy made with Parall runs the app of this original.
-    func hasRunningCopy(of resolution: RoutedApplicationResolution) -> Bool {
-        guard !resolution.isParallShortcut else {
-            return false
+    /// Whether a copy of the app at this place runs, visible or not: made with Parall, or a browser with other data
+    /// that a tool controls. macOS would show the copy, or hand it a link, instead of starting the app.
+    func hasRunningCopy(of applicationURL: URL) -> Bool {
+        processes(of: applicationURL).contains(where: isCopy)
+    }
+
+    /// The process of the app itself, visible or not. Chrome runs without a window for its web apps.
+    func process(of applicationURL: URL) -> NSRunningApplication? {
+        processes(of: applicationURL).first { !isCopy($0) }
+    }
+
+    private func processes(of applicationURL: URL) -> [NSRunningApplication] {
+        // Safari really is in another folder than the one that everybody sees.
+        let paths = [applicationURL.standardizedFileURL.path, applicationURL.resolvingSymlinksInPath().path]
+        return app.switcherCoordinator.discoveryController.runningApplications.runningApplications().filter {
+            !$0.isTerminated && $0.facts.bundlePath.map(paths.contains) == true
         }
-        let targetPath = resolution.launchURL.standardizedFileURL.path
-        let isParallCopy = parallCopyFilter()
-        return app.switcherCoordinator.discoveryController
-            .switcherRunningAppRecords(includeBlocked: true)
-            .contains { record in
-                !record.application.isTerminated && isParallCopy(record) &&
-                    record.application.bundleURL?.standardizedFileURL.path == targetPath
-            }
+    }
+
+    private func isCopy(_ process: NSRunningApplication) -> Bool {
+        let processID = process.facts.processID
+        let lookup = app.switcherCoordinator.appIdentityLookupController
+        let shortcuts = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
+        let identityLines = app.switcherCoordinator.discoveryDiagnosticsController.processIdentityLines(
+            forProcessIDs: [processID],
+            shortcuts: shortcuts
+        )
+        let shortcut = lookup.parallShortcut(
+            for: process,
+            stableID: lookup.switcherAppIdentifier(for: process) ?? "",
+            shortcuts: shortcuts,
+            sanitizedIdentityLine: identityLines[processID]
+        )
+        return shortcut != nil || hasOwnData(process)
+    }
+
+    private func hasOwnData(_ process: NSRunningApplication) -> Bool {
+        ProcessArguments(processID: process.facts.processID)?.hasOwnData == true
     }
 
     private func parallCopyFilter() -> (SwitcherRunningAppRecord) -> Bool {

@@ -4,25 +4,26 @@ use super::delivery::{self, Report, Target};
 use super::desktop_entries::{self, DesktopCatalog};
 use super::kwin::{self, KWinHandle, KWinReports, KWinSnapshot, ScreenInfo};
 use super::links::{
-    self, MAX_WEB_LINK, automatic_app, editor_scheme, is_browser, previous_apps, route_link,
+    self, MAX_WEB_LINK, automatic_app, browser_family, editor_scheme, is_browser, previous_apps,
+    route_link, without_link_choices,
 };
 use super::model::{
     self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
-    Item, Preferences as ModelPreferences, QUICK_ROW, QuickMode, Selection, SwitcherModel,
-    Workspace, build_model, build_model_with, collection_index, desktop_targets, find_collection,
-    inventory, local_window, matching_collection, plan_desktop_reconciliation,
-    reset_collection_desktop_assignments, resolve_activation, target_desktop, usage_scale,
-    visible_collection,
+    Item, MAX_DESKTOPS, Places, Preferences as ModelPreferences, QUICK_ROW, QuickMode, Selection,
+    SwitcherModel, Workspace, build_model, build_model_with, collection_index, desktop_targets,
+    extra_desktops, find_collection, free_desktop, inventory, local_window, matching_collection,
+    own_desktops, reset_collection_desktop_assignments, resolve_activation, sharing_collections,
+    spread_collections, target_desktop, visible_collection,
 };
 use super::preferences::{
     self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
 };
-use super::shortcuts::{ShortcutEvent, ShortcutsManager, key_to_show};
+use super::shortcuts::{Keys, ShortcutEvent, ShortcutsManager, key_to_show};
 use crate::platform::{
     self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
-    Count, Diagnostics, DiagnosticsWindow, Event, Link, OptionValue, Options, Output,
+    Count, Diagnostics, DiagnosticsWindow, Event, Link, Notice, OptionValue, Options, Output,
     OverlayUpdate, Preferences as UiPreferences, Preview, Row, Rule, Setup, Shortcut,
-    ShortcutResult, Tile, UiCommand, Usage as UiUsage, monotonic_micros,
+    ShortcutResult, Tile, UiCommand, Usage as UiUsage, Welcome, monotonic_micros,
 };
 use futures_lite::FutureExt;
 use jiff::Timestamp;
@@ -42,7 +43,7 @@ const FOCUS_TIMEOUT: Duration = Duration::from_millis(280);
 const LAUNCH_TIMEOUT: Duration = Duration::from_millis(8000);
 const LINK_WINDOW_TIMEOUT: Duration = Duration::from_millis(2500);
 const TOKEN_TIMEOUT: Duration = Duration::from_millis(180);
-const RECONCILE_TIMEOUT: Duration = Duration::from_millis(2500);
+const DESKTOPS_TIMEOUT: Duration = Duration::from_millis(2500);
 const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
 /// The first picture takes about a second without a graphics card, for example in a virtual machine.
 const FIRST_OVERLAY_TIMEOUT: Duration = Duration::from_millis(4000);
@@ -65,7 +66,7 @@ pub fn run_standalone_disable_shortcuts() -> Result<(), String> {
     let (tx, _rx) = async_channel::bounded(8);
     let shortcuts = ShortcutsManager::new(tx);
     shortcuts.disable();
-    if settings.error.is_empty() {
+    if settings.error.is_empty() && !settings.missing {
         preferences::write_json_atomic(&path, &preferences_json(&prefs))?;
     }
     Ok(())
@@ -194,13 +195,25 @@ struct Operation {
     focus_started: i64,
 }
 
-struct DesktopReconcile {
-    target_count: usize,
+/// Desktops that KWin adds or removes at the moment.
+struct DesktopChange {
+    /// How many there are afterwards.
+    count: usize,
     added: usize,
-    removed: usize,
-    reset_assignments: bool,
-    added_collection_id: String,
-    before_desktop_ids: HashSet<String>,
+    before: HashSet<String>,
+    then: AfterDesktops,
+}
+
+const DESKTOPS_MATCH: &str = "Every collection has a desktop of its own.";
+
+/// What happens to the collections once the desktops are there.
+enum AfterDesktops {
+    /// They keep what they have.
+    Keep,
+    /// This one gets the new desktop.
+    Give(String),
+    /// Each one gets a desktop of its own.
+    Spread,
 }
 
 enum AfterClose {
@@ -309,6 +322,9 @@ struct Controller {
     state_dir: PathBuf,
     files: LocalFiles,
     prefs: ModelPreferences,
+    /// There were no settings, and the user has not decided yet what the app may do. Until then, it
+    /// changes nothing.
+    first_start: bool,
     usage: ModelUsage,
     kwin: KWinHandle,
     kwin_snapshot: KWinSnapshot,
@@ -330,6 +346,8 @@ struct Controller {
     setup_path: Option<PathBuf>,
     setup_running: bool,
     setup_queue: VecDeque<Vec<String>>,
+    /// What the setup helper said last.
+    setup: Setup,
     metrics: bool,
 
     // Appearance state
@@ -365,12 +383,12 @@ struct Controller {
     // Operations & queues
     operation: Option<Operation>,
     operation_serial: u64,
-    desktop_reconcile: Option<DesktopReconcile>,
+    desktop_change: Option<DesktopChange>,
     previous: Option<model::WindowInfo>,
     previous_desktops: HashMap<String, String>,
     previous_collection: String,
     previous_activity: String,
-    message: String,
+    message: Notice,
     settings_error: String,
     usage_error: String,
     waiting_links: VecDeque<WaitingLink>,
@@ -379,7 +397,7 @@ struct Controller {
 
     // Deadlines (all zero-polling via smol::Timer)
     operation_deadline: Option<Instant>,
-    reconcile_deadline: Option<Instant>,
+    desktop_change_deadline: Option<Instant>,
     prefs_save_deadline: Option<Instant>,
     usage_save_deadline: Option<Instant>,
     settings_emit_deadline: Option<Instant>,
@@ -412,14 +430,17 @@ impl Controller {
         let settings = read_json(&config_dir.join("settings.json"));
         let statistics = read_json(&state_dir.join("usage.json"));
         let prefs = parse_preferences(&settings.object);
+        let first_start = settings.missing;
         let mut usage = ModelUsage::default();
         usage.load(&statistics.object);
         let settings_error = settings.error;
         let usage_error = statistics.error;
-        let message = if !settings_error.is_empty() {
-            settings_error.clone()
-        } else {
-            usage_error.clone()
+        let problem = [&settings_error, &usage_error];
+        let problem = problem.into_iter().find(|problem| !problem.is_empty());
+        let message = Notice {
+            number: 1,
+            text: problem.cloned().unwrap_or_default(),
+            problem: true,
         };
 
         let theme_info = dbus_service::read_kdeglobals_theme();
@@ -437,6 +458,7 @@ impl Controller {
             state_dir,
             files,
             prefs,
+            first_start,
             usage,
             kwin,
             kwin_snapshot: KWinSnapshot::default(),
@@ -456,6 +478,7 @@ impl Controller {
             setup_path,
             setup_running: false,
             setup_queue: VecDeque::new(),
+            setup: Setup::default(),
             metrics,
             system_dark,
             icon_theme,
@@ -483,7 +506,7 @@ impl Controller {
             highlight_started: 0,
             operation: None,
             operation_serial: 0,
-            desktop_reconcile: None,
+            desktop_change: None,
             previous: None,
             previous_desktops: HashMap::new(),
             previous_collection: String::new(),
@@ -495,7 +518,7 @@ impl Controller {
             link_answers_tx,
             shutting_down: false,
             operation_deadline: None,
-            reconcile_deadline: None,
+            desktop_change_deadline: None,
             prefs_save_deadline: None,
             usage_save_deadline: None,
             settings_emit_deadline: None,
@@ -513,11 +536,13 @@ impl Controller {
             theme: self.last_theme.clone(),
             dark: self.last_dark,
             setup: self.setup_path.is_some(),
+            first_start: self.first_start,
         });
         self.spawn_catalog_scan();
 
         let startup_token = std::mem::take(&mut self.startup_token);
-        if self.args.settings {
+        let asks_first = self.first_start && !self.args.enable_shortcuts && self.args.daemon;
+        if self.args.settings || asks_first {
             self.show_settings_with_token(&startup_token);
         }
         if self.args.switcher {
@@ -535,7 +560,7 @@ impl Controller {
             let (shortcuts, preferences) = (self.shortcuts.clone(), self.prefs.clone());
             thread::Builder::new()
                 .name("dc-shortcuts".to_string())
-                .spawn(move || smol::block_on(shortcuts.enable_async(&preferences, true)))
+                .spawn(move || smol::block_on(shortcuts.enable_async(&preferences, Keys::Kept)))
                 .ok();
         }
 
@@ -560,7 +585,7 @@ impl Controller {
                 }
                 CtrlMsg::Launched(report) => self.handle_launch_report(report),
                 CtrlMsg::SetupFinished(outcome) => self.handle_setup_outcome(outcome),
-                CtrlMsg::FileError(error) => self.set_notice(error),
+                CtrlMsg::FileError(error) => self.report_problem(error),
                 CtrlMsg::Tick => {}
             }
         }
@@ -622,7 +647,7 @@ impl Controller {
             }
         };
         consider(self.operation_deadline);
-        consider(self.reconcile_deadline);
+        consider(self.desktop_change_deadline);
         consider(self.prefs_save_deadline);
         consider(self.usage_save_deadline);
         consider(self.settings_emit_deadline);
@@ -660,7 +685,7 @@ impl Controller {
             self.focus_watchdog_deadline = None;
             if self.visible && self.last_opened == opened && !self.focused {
                 self.cancel(false);
-                self.set_notice("KWin did not give the switcher keyboard focus.");
+                self.report_problem("KWin did not give the switcher keyboard focus.");
             }
         }
         if let Some((d, session)) = self.close_barrier_deadline
@@ -670,14 +695,14 @@ impl Controller {
             if self.awaiting_close && session == self.last_opened {
                 self.after_close.clear();
                 self.awaiting_close = false;
-                self.set_notice("The switcher did not confirm that its surface closed.");
+                self.report_problem("The switcher did not confirm that its surface closed.");
             }
         }
         if self.want_switcher_deadline.is_some_and(|d| d <= now) {
             self.want_switcher_deadline = None;
             if self.want_switcher {
                 self.want_switcher = false;
-                self.set_notice("Waiting for KWin Wayland and an active output.");
+                self.report_problem("Waiting for KWin Wayland and an active output.");
                 self.show_settings_with_token("");
             }
         }
@@ -688,9 +713,8 @@ impl Controller {
             self.operation_deadline = None;
             self.timed_out();
         }
-        if self.reconcile_deadline.is_some_and(|d| d <= now) {
-            self.reconcile_deadline = None;
-            self.finish_desktop_reconciliation(true);
+        if self.desktop_change_deadline.is_some_and(|d| d <= now) {
+            self.finish_desktop_change(true);
         }
     }
 
@@ -727,7 +751,7 @@ impl Controller {
             && !self.want_switcher
             && !self.warmup_pending
             && self.operation.is_none()
-            && self.desktop_reconcile.is_none()
+            && self.desktop_change.is_none()
             && self.waiting_links.is_empty()
             && self.settings_focus_until <= monotonic_micros()
     }
@@ -778,7 +802,7 @@ impl Controller {
             ShortcutEvent::Changed => {
                 let err = self.shortcuts.last_error();
                 if !err.is_empty() {
-                    self.set_notice(err);
+                    self.report_problem(err);
                 }
                 self.schedule_settings();
             }
@@ -852,6 +876,10 @@ impl Controller {
                     self.settings_open = true;
                     if !self.settings_ready {
                         self.settings_ready = true;
+                        if !self.message.problem {
+                            // The window before this one has shown it.
+                            self.message.text.clear();
+                        }
                         self.focus_settings_window();
                         self.schedule_settings();
                         self.run_setup(&[]);
@@ -883,7 +911,8 @@ impl Controller {
             UiCommand::CollectionApply { id } => self.start_collection(&id, false),
             UiCommand::CollectionRefreshDisplays => self.refresh_displays(),
             UiCommand::CollectionResetAssignments => self.reset_desktop_assignments(),
-            UiCommand::CollectionEqualize => self.equalize_desktops(),
+            UiCommand::CollectionEqualize => self.match_desktops(),
+            UiCommand::RenameDesktop { id, name } => self.rename_desktop(&id, name),
             UiCommand::AppEdit { id, field, value } => self.edit_app(&id, &field, value),
             UiCommand::AppAssign {
                 app,
@@ -891,12 +920,14 @@ impl Controller {
                 on,
             } => self.assign_app(&app, &collection, on),
             UiCommand::SetOption { key, value } => self.set_option(&key, value),
-            UiCommand::ResetOptions => self.reset_options(),
+            UiCommand::ResetOptions => self.reset_options().await,
+            UiCommand::FactoryReset => self.factory_reset().await,
             UiCommand::ChangeShortcut { id, key, force } => {
                 self.change_shortcut(&id, &key, force).await;
             }
             UiCommand::EnableShortcuts { on } => self.enable_shortcuts(on).await,
-            UiCommand::ClearUsage { app } => self.clear_usage(&app),
+            UiCommand::ClearUsage => self.clear_usage(),
+            UiCommand::ForgetApp { app } => self.forget_app(&app),
             UiCommand::RefreshUsage => self.schedule_settings(),
             UiCommand::AddLink { app } => self.add_link(&app),
             UiCommand::RemoveLink { id } => self.remove_link(&id),
@@ -904,6 +935,7 @@ impl Controller {
             UiCommand::OpenKcm { panel } => self.open_kcm(&panel),
             UiCommand::Setup { feature, on } => self.handle_setup_command(&feature, on),
             UiCommand::Update { install } => self.update_app(install),
+            UiCommand::FinishWelcome(choices) => self.finish_welcome(choices).await,
         }
     }
 
@@ -1005,7 +1037,7 @@ impl Controller {
             self.prefs.active = matching_collection(&self.prefs, &self.work);
         }
 
-        self.continue_desktop_reconciliation();
+        self.continue_desktop_change();
 
         let started = monotonic_micros();
         self.running = inventory(
@@ -1106,6 +1138,10 @@ impl Controller {
     }
 
     fn show_switcher(&mut self) {
+        if self.first_start {
+            self.show_settings_with_token("");
+            return;
+        }
         if self.kwin_snapshot.locked && self.ready() {
             return;
         }
@@ -1152,7 +1188,7 @@ impl Controller {
         self.alt = false;
         self.control = false;
         self.focused = false;
-        self.message.clear();
+        self.message.text.clear();
         self.overlay_output = Some(screen.clone());
         self.visible = true;
 
@@ -1242,11 +1278,15 @@ impl Controller {
                 if !self.visible && self.work.activity == activity {
                     if self.prefs.apply_while_browsing && !desktops.is_empty() {
                         if !self.desktops_reached(&desktops) {
-                            self.kwin.apply_desktops(desktops);
+                            self.kwin.apply_desktops(desktops.clone());
                         }
                         self.set_collection_active(&collection);
                     }
-                    if let Some(window) = window {
+                    // A window that has moved away in the meantime would take the screen with it.
+                    let info = |id| self.kwin_snapshot.windows.get(id);
+                    if let Some(window) = window
+                        && info(&window).is_some_and(|info| info.is_on(&desktops))
+                    {
                         self.kwin.focus_window(window);
                     }
                 }
@@ -1360,8 +1400,8 @@ impl Controller {
             self.start_activation(item, None);
             return;
         }
-        self.choose_row(row);
-        if let Some(pos) = self.selected.items.iter().position(|v| v.token() == token)
+        if row == self.selected.row
+            && let Some(pos) = self.selected.items.iter().position(|v| v.token() == token)
             && self.selected.index != pos as i32
             && self.selected.select(pos as i32)
         {
@@ -1521,7 +1561,7 @@ impl Controller {
             if link.is_some() {
                 me.report_link_problem(problem);
             } else {
-                me.set_notice(problem);
+                me.report_problem(problem);
             }
         };
         let Some(collection) = find_collection(&self.prefs, &item.collection).cloned() else {
@@ -1882,21 +1922,14 @@ impl Controller {
                 if fresh.is_empty() {
                     return;
                 }
+                // A browser can open all windows of the last time again. The first one in this list
+                // had the focus last.
                 let candidates = if by_pid.is_empty() { fresh } else { by_pid };
-                if candidates.len() != 1 {
-                    if url_handed_off {
-                        self.finish(&format!("Handed the link to {label}."), true);
-                    } else {
-                        self.finish(
-                            &format!(
-                                "{label} opened several windows. Select the window you want from the switcher."
-                            ),
-                            false,
-                        );
-                    }
-                    return;
-                }
-                let target_id = candidates[0].clone();
+                let target_id = candidates
+                    .iter()
+                    .find(|id| **id == active)
+                    .unwrap_or(&candidates[0])
+                    .clone();
                 let Some(window) = self.running.windows.get(&target_id).cloned() else {
                     return;
                 };
@@ -2264,7 +2297,7 @@ impl Controller {
             return;
         };
         self.operation_deadline = None;
-        self.set_notice(status);
+        self.set_notice(status.to_owned(), !succeeded);
         if succeeded && !op.item.app.is_empty() {
             self.mark_used(&op.item.app);
         }
@@ -2300,11 +2333,11 @@ impl Controller {
             &item.move_collection
         };
         let Some(collection) = find_collection(&self.prefs, collection_id).cloned() else {
-            self.set_notice("The selected window or collection is no longer available.");
+            self.report_problem("The selected window or collection is no longer available.");
             return;
         };
         let Some(window) = self.running.windows.get(&item.window).cloned() else {
-            self.set_notice("The selected window or collection is no longer available.");
+            self.report_problem("The selected window or collection is no longer available.");
             return;
         };
         if self
@@ -2314,12 +2347,12 @@ impl Controller {
             .map(String::as_str)
             != Some(item.app.as_str())
         {
-            self.set_notice("The selected window or collection is no longer available.");
+            self.report_problem("The selected window or collection is no longer available.");
             return;
         }
         let desktop = target_desktop(&collection, &self.work, &window.output);
         if !window.movable || !self.work.has_desktop(&desktop) {
-            self.set_notice("KWin could not move the selected window.");
+            self.report_problem("KWin could not move the selected window.");
             return;
         }
         self.kwin.move_window(window.id, desktop.clone());
@@ -2341,7 +2374,7 @@ impl Controller {
             return;
         };
         let Some(window) = self.running.windows.get(&item.window) else {
-            self.set_notice("KWin could not pin the selected window.");
+            self.report_problem("KWin could not pin the selected window.");
             return;
         };
         if self
@@ -2352,7 +2385,7 @@ impl Controller {
             != Some(item.app.as_str())
             || !window.movable
         {
-            self.set_notice("KWin could not pin the selected window.");
+            self.report_problem("KWin could not pin the selected window.");
             return;
         }
         self.kwin.pin_window(item.window.clone());
@@ -2454,101 +2487,127 @@ impl Controller {
                 )
             })
             .unwrap_or_default();
-        let maximum = self.usage.maximum();
-        let output_ids = self.kwin_snapshot.ordered_screen_names();
-
         let base = &self.selected.base;
-        let selection = self
-            .selected
-            .selected
-            .as_ref()
-            .map(|item| self.build_tile(item, base, maximum, &output_ids))
-            .unwrap_or_default();
-
-        let (rows, options) = if include_rows {
-            let rows = self
-                .model
-                .visible_rows(&self.selected.row, base)
-                .into_iter()
+        let rows = include_rows.then(|| {
+            let displays = self.displays();
+            let rows = self.model.visible_rows(&self.selected.row, base);
+            rows.into_iter()
                 .map(|row| {
-                    let items = if row == self.selected.row {
-                        self.selected.items.clone()
+                    if row == self.selected.row {
+                        let is_search = !self.selected.query.trim().is_empty();
+                        let searched = is_search.then_some(base.as_str());
+                        self.build_row(row, &self.selected.items, searched, &displays)
                     } else {
-                        self.model.items(&row, base, "")
-                    };
-                    self.build_row(row, &items, base, maximum, &output_ids)
+                        let items = self.model.items(&row, base, "");
+                        self.build_row(row, &items, None, &displays)
+                    }
                 })
-                .collect();
-            (Some(rows), Some(self.ui_options()))
-        } else {
-            (None, None)
-        };
-
+                .collect()
+        });
         OverlayUpdate {
             session: self.last_opened,
             visible: true,
             screen,
             width,
             height,
-            selection,
             selected_row: self.selected.row.clone(),
             selected_index: self.selected.index,
             query: self.selected.query.clone(),
-            notice: self.message.clone(),
+            notice: self.message.text.clone(),
             highlight_at: self.highlight_started,
+            options: rows.is_some().then(|| self.ui_options()),
             rows,
-            options,
         }
     }
 
-    /// `base` is the collection that the user looks at.
+    /// Connector and name of every display, in their order.
+    fn displays(&self) -> Vec<(String, String)> {
+        let screens = &self.kwin_snapshot.screens;
+        screens
+            .iter()
+            .map(|screen| (screen.name.clone(), screen.label(screens)))
+            .collect()
+    }
+
+    /// `searched` is the collection where the user searches, if these items are results.
     fn build_row(
         &self,
         id: String,
         items: &[Item],
-        base: &str,
-        maximum: i32,
-        output_ids: &[String],
+        searched: Option<&str>,
+        displays: &[(String, String)],
     ) -> Row {
         let collection = find_collection(&self.prefs, &id);
-        let mut position = String::new();
-        if let Some(collection) = collection {
-            let mut shown = HashSet::new();
-            let mut parts = Vec::new();
-            for output in output_ids {
-                let desktop = target_desktop(collection, &self.work, output);
-                if !desktop.is_empty()
-                    && shown.insert(desktop.clone())
-                    && let Some(pos) = self.work.desktops.iter().position(|d| d.id == desktop)
-                {
-                    parts.push(format!("D{}", pos + 1));
-                }
-            }
-            if let Some(idx) = collection_index(&self.prefs, &id) {
-                position = (idx + 1).to_string();
-                if !parts.is_empty() {
-                    position.push_str(" – ");
-                    position.push_str(&parts.join(" "));
+        let mut desktops: Vec<String> = Vec::new();
+        for (output, _) in displays {
+            let desktop = collection.map(|own| target_desktop(own, &self.work, output));
+            let mut all = self.work.desktops.iter();
+            if let Some(position) = all.position(|other| Some(&other.id) == desktop.as_ref()) {
+                let number = format!("D{}", position + 1);
+                if !desktops.contains(&number) {
+                    desktops.push(number);
                 }
             }
         }
         Row {
             quick: id == QUICK_ROW,
             label: collection.map_or_else(|| "Quick Access".to_string(), |c| c.name.clone()),
+            number: collection_index(&self.prefs, &id).map_or(0, |index| index + 1),
+            desktops: desktops.join(" "),
+            items: self.build_tiles(items, &id, searched, displays),
             id,
-            position,
-            items: items
-                .iter()
-                .map(|item| self.build_tile(item, base, maximum, output_ids))
-                .collect(),
         }
+    }
+
+    fn build_tiles(
+        &self,
+        items: &[Item],
+        row: &str,
+        searched: Option<&str>,
+        displays: &[(String, String)],
+    ) -> Vec<Tile> {
+        let places = Places {
+            preferences: &self.prefs,
+            workspace: &self.work,
+            inventory: &self.running,
+            displays,
+        };
+        items
+            .iter()
+            .map(|item| {
+                let note = places.note(item, row, searched);
+                let icon = match item.icon.as_str() {
+                    "" => "application-x-executable",
+                    icon => icon,
+                };
+                Tile {
+                    token: item.token(),
+                    app: item.app.clone(),
+                    name: item.name.clone(),
+                    title: item.title.clone(),
+                    icon: icon.to_string(),
+                    note: note.text,
+                    mark: note.mark,
+                    detail: note.detail,
+                    running: item.running,
+                    quick: item.quick,
+                    per_collection: item.per_collection,
+                    // The option for larger icons is not checked here, so that the settings can show
+                    // its effect.
+                    uses: if self.prefs.track {
+                        self.usage.count(&item.app)
+                    } else {
+                        0
+                    },
+                }
+            })
+            .collect()
     }
 
     /// The rows that the switcher would show now, for the small picture in the settings.
     fn preview(&self) -> Preview {
         let base = &self.prefs.active;
-        let maximum = self.usage.maximum();
-        let output_ids = self.kwin_snapshot.ordered_screen_names();
+        let displays = self.displays();
         // Only merging changes the rows of the collections, so one more model is enough.
         let is_merged = self.prefs.quick_mode == QuickMode::Merged;
         let other_mode = if is_merged {
@@ -2567,7 +2626,7 @@ impl Controller {
 
         let row = |model: &SwitcherModel, id: String| {
             let items = model.items(&id, base, "");
-            self.build_row(id, &items, base, maximum, &output_ids)
+            self.build_row(id, &items, None, &displays)
         };
         let collections = |model: &SwitcherModel| -> Vec<Row> {
             let ids = model.visible_rows(base, base).into_iter();
@@ -2585,88 +2644,7 @@ impl Controller {
             rows,
             merged: collections(merged),
             query,
-            found: found
-                .iter()
-                .map(|item| self.build_tile(item, base, maximum, &output_ids))
-                .collect(),
-        }
-    }
-
-    fn build_tile(&self, item: &Item, base: &str, maximum: i32, output_ids: &[String]) -> Tile {
-        let location = if !item.location.is_empty() {
-            item.location.clone()
-        } else if item.running {
-            "New window".to_string()
-        } else if item.can_launch {
-            "Launch".to_string()
-        } else {
-            "Unavailable".to_string()
-        };
-        // The option for larger icons is not checked here, so that the settings can show its effect.
-        let scale = if self.prefs.track {
-            usage_scale(
-                self.usage.count(&item.app),
-                maximum,
-                self.prefs.usage_min,
-                self.prefs.usage_max,
-            ) as f32
-        } else {
-            1.0
-        };
-        let destination = if item.collection != base {
-            find_collection(&self.prefs, &item.collection)
-                .map(|c| c.name.clone())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
-        let unexpected = item.local && !item.suggested.is_empty();
-        let (compact_location, compact_suggested) =
-            if let Some(window) = self.running.windows.get(&item.window) {
-                let cl = compact_location(window, output_ids, &self.work, "");
-                let cs = if !item.suggested.is_empty() {
-                    let target_col = if item.move_collection.is_empty() {
-                        &item.collection
-                    } else {
-                        &item.move_collection
-                    };
-                    find_collection(&self.prefs, target_col)
-                        .map(|c| target_desktop(c, &self.work, &window.output))
-                        .filter(|d| !d.is_empty())
-                        .map(|d| compact_location(window, output_ids, &self.work, &d))
-                        .unwrap_or_default()
-                } else {
-                    String::new()
-                };
-                (cl, cs)
-            } else {
-                (String::new(), String::new())
-            };
-
-        Tile {
-            token: item.token(),
-            app: item.app.clone(),
-            name: item.name.clone(),
-            title: item.title.clone(),
-            icon: if item.icon.is_empty() {
-                "application-x-executable".to_string()
-            } else {
-                item.icon.clone()
-            },
-            window: item.window.clone(),
-            location,
-            compact_location,
-            collection: item.collection.clone(),
-            suggested: item.suggested.clone(),
-            compact_suggested,
-            destination,
-            can_launch: item.can_launch,
-            local: item.local,
-            running: item.running,
-            quick: item.quick,
-            per_collection: item.per_collection,
-            unexpected,
-            scale,
+            found: self.build_tiles(&found, base, Some(base), &displays),
         }
     }
 
@@ -2679,10 +2657,8 @@ impl Controller {
             },
             fit: self.prefs.fit,
             adaptive: self.prefs.adaptive,
-            usage_min: self.prefs.usage_min as f32,
-            usage_max: self.prefs.usage_max as f32,
-            icon_min: self.prefs.icon_min as f32,
-            icon_max: self.prefs.icon_max as f32,
+            usage_range: self.prefs.usage_range.map(|size| size as f32),
+            fit_range: self.prefs.fit_range.map(|size| size as f32),
             track: self.prefs.track,
             group_windows: self.prefs.group_windows,
             search_all: self.prefs.search_all,
@@ -2741,13 +2717,6 @@ impl Controller {
             .collect()
     }
 
-    fn out_of_sync(&self) -> bool {
-        let Some(collection) = find_collection(&self.prefs, &self.prefs.active) else {
-            return false;
-        };
-        self.kwin_snapshot.ready && !self.desktops_reached(&desktop_targets(collection, &self.work))
-    }
-
     fn active_name(&self) -> String {
         find_collection(&self.prefs, &self.prefs.active)
             .map(|c| c.name.clone())
@@ -2762,12 +2731,13 @@ impl Controller {
                 .cloned()
                 .unwrap_or_default()
         };
-        let previous = previous_apps(&self.state_dir);
+        let previous = self.previous_apps();
+        let undecided = without_link_choices(&self.prefs);
         let automatic = |editor: bool, collection: &str| {
             let app = automatic_app(
                 editor,
                 collection,
-                &self.prefs,
+                &undecided,
                 &self.work,
                 &self.running,
                 &previous,
@@ -2792,6 +2762,7 @@ impl Controller {
                 editor: c.editor.clone(),
                 automatic_browser: automatic(false, &c.id),
                 automatic_editor: automatic(true, &c.id),
+                own_desktops: own_desktops(&self.prefs, &self.work, &c.id).len(),
             })
             .collect();
 
@@ -2810,7 +2781,7 @@ impl Controller {
             } else {
                 rule_model.name.clone()
             };
-            let count = self.usage.count(id).max(0) as u32;
+            let count = self.usage.count(id);
             if count > 0 {
                 used.push(Count {
                     id: id.clone(),
@@ -2838,15 +2809,14 @@ impl Controller {
                 running: is_running,
                 launchable: app.can_launch,
                 browser: is_browser(app),
+                family: browser_family(app),
                 editor: editor_scheme(app).is_some(),
                 rule: Rule {
-                    name: rule_model.name,
                     identity_match: rule_model.r#match,
                     quick: rule_model.quick,
                     search_only: rule_model.search_only,
                     blocked: rule_model.blocked,
-                    per_collection: rule_model.per_collection,
-                    all_desktops: rule_model.all_desktops,
+                    per_collection: self.prefs.per_collection(app),
                     new_window_action: rule_model.new_window_action,
                     actions,
                     collections: cols,
@@ -2914,20 +2884,28 @@ impl Controller {
             active: self.prefs.active.clone(),
             visible: self.visible_collection(),
             preview: self.preview(),
-            switcher_width: self
+            switcher_size: self
                 .switcher_screen(self.kwin_snapshot.active_window())
-                .map_or(0.0, |screen| screen.geometry.width as f32),
+                .map_or((0.0, 0.0), |screen| {
+                    (screen.geometry.width as f32, screen.geometry.height as f32)
+                }),
             notice: self.message.clone(),
             ready: self.ready(),
             independent: self.work.independent_outputs,
-            out_of_sync: self.out_of_sync(),
             usage: UiUsage {
                 total: self.usage.total().max(0) as u32,
                 tracked: self.usage.tracked() as u32,
-                last: format_epoch_ms(self.usage.last_activation(), "%-d %b %Y at %H:%M"),
+                last: time_ago(
+                    self.usage.last_activation(),
+                    Timestamp::now().as_millisecond(),
+                ),
+                last_date: format_epoch_ms(self.usage.last_activation(), "%-d %b %Y at %H:%M"),
                 apps: used,
                 recent,
             },
+            first_start: self.first_start,
+            free_desktop: free_desktop(&self.prefs, &self.work).is_some(),
+            extra_desktops: extra_desktops(&self.prefs, &self.work).len(),
         }
     }
 
@@ -2996,6 +2974,9 @@ impl Controller {
     }
 
     fn save_preferences(&mut self) {
+        if self.first_start {
+            return;
+        }
         if self.settings_error.is_empty() {
             self.files.save(
                 self.config_dir.join("settings.json"),
@@ -3003,7 +2984,7 @@ impl Controller {
             );
         } else {
             let err = self.settings_error.clone();
-            self.set_notice(err);
+            self.report_problem(err);
         }
     }
 
@@ -3015,20 +2996,16 @@ impl Controller {
     }
 
     fn mark_used(&mut self, app: &str) {
-        if self.prefs.track {
+        if self.prefs.track && !self.first_start {
             self.usage.record(app);
             self.usage_save_deadline = Some(Instant::now() + USAGE_SAVE_DEBOUNCE);
             self.schedule_settings();
         }
     }
 
-    fn clear_usage(&mut self, app: &str) {
-        if app.is_empty() {
-            self.usage.clear();
-            self.usage_error.clear();
-        } else {
-            self.usage.remove(app);
-        }
+    fn clear_usage(&mut self) {
+        self.usage.clear();
+        self.usage_error.clear();
         self.usage_save_deadline = None;
         self.save_usage();
         self.schedule_settings();
@@ -3042,16 +3019,28 @@ impl Controller {
         }
     }
 
-    fn set_notice(&mut self, notice: impl Into<String>) {
-        let notice = notice.into();
-        if self.message != notice {
-            self.message = notice.clone();
-            if self.visible {
-                self.send_overlay(false);
-            }
-            if self.settings_open {
-                self.emit(Event::Notice { text: notice });
-            }
+    fn report_problem(&mut self, problem: impl Into<String>) {
+        self.set_notice(problem.into(), true);
+    }
+
+    fn say(&mut self, text: impl Into<String>) {
+        self.set_notice(text.into(), false);
+    }
+
+    fn set_notice(&mut self, text: String, problem: bool) {
+        if text.is_empty() && self.message.text.is_empty() {
+            return;
+        }
+        self.message = Notice {
+            number: self.message.number + 1,
+            text,
+            problem,
+        };
+        if self.visible {
+            self.send_overlay(false);
+        }
+        if self.settings_open {
+            self.emit(Event::Notice(self.message.clone()));
         }
     }
 
@@ -3079,171 +3068,94 @@ impl Controller {
         }
     }
 
-    fn start_desktop_reconciliation(
-        &mut self,
-        reset_assignments: bool,
-        preferred_removal: &str,
-        added_collection_id: &str,
-    ) {
-        if self.desktop_reconcile.is_some() {
-            self.set_notice("KWin still changes the virtual desktops.");
+    /// Add desktops with these names and remove those with these identifiers.
+    fn change_desktops(&mut self, names: Vec<String>, gone: Vec<String>, then: AfterDesktops) {
+        if self.desktop_change.is_some() {
+            self.report_problem("The desktops are still changing. Try again in a moment.");
             return;
         }
-        if !self.kwin_snapshot.ready || self.kwin_snapshot.locked {
-            if reset_assignments {
-                self.set_notice("Waiting for KWin before managing virtual desktops.");
-            }
+        let kwin = &self.kwin_snapshot;
+        if !kwin.ready || kwin.locked || kwin.desktop_protocol_version < 2 {
+            self.report_problem("KDE does not let the app change the desktops at the moment.");
             return;
         }
-        let ordered = self.ordered_output_ids();
-        let mut referenced = HashSet::new();
-        if !reset_assignments {
-            for col in &self.prefs.collections {
-                if !col.desktop.is_empty() {
-                    referenced.insert(col.desktop.clone());
-                }
-                for desktop in col.desktops_by_output.values() {
-                    if !desktop.is_empty() {
-                        referenced.insert(desktop.clone());
-                    }
-                }
-            }
-        }
-        let plan = plan_desktop_reconciliation(
-            &self.work,
-            self.prefs.collections.len() as i32,
-            ordered.len() as i32,
-            preferred_removal,
-            &referenced,
-        );
-        if plan.additions == 0 && plan.removals.is_empty() {
-            if reset_assignments {
-                reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
-                self.changed_preferences();
-                self.set_notice("The desktops match the collections.");
-            }
+        let before: HashSet<String> = self.work.desktops.iter().map(|d| d.id.clone()).collect();
+        let count = before.len();
+        let added = names.len().min(MAX_DESKTOPS.saturating_sub(count));
+        if added == 0 && gone.is_empty() {
+            self.tell_whether_desktops_match();
             return;
         }
-        if self.kwin_snapshot.desktop_protocol_version < 2 {
-            self.set_notice("KWin did not accept the virtual desktop changes.");
-            return;
+        for (index, name) in names.into_iter().take(added).enumerate() {
+            self.kwin.create_desktop(name, (count + index) as u32);
         }
-
-        let before_ids: HashSet<String> = self.work.desktops.iter().map(|d| d.id.clone()).collect();
-        let added_name = if !added_collection_id.is_empty() {
-            find_collection(&self.prefs, added_collection_id).map(|c| c.name.clone())
-        } else {
-            None
-        };
-
-        let mut added = 0usize;
-        let current_count = self.work.desktops.len();
-        for i in 0..(plan.additions.max(0) as usize) {
-            if current_count + added >= 20 {
-                break;
-            }
-            let name = if plan.additions == 1
-                && let Some(ref custom) = added_name
-            {
-                custom.clone()
-            } else {
-                format!("Desktop {}", current_count + i + 1)
-            };
-            self.kwin.create_desktop(name, (current_count + i) as u32);
-            added += 1;
-        }
-        let mut removed = 0usize;
-        for id in &plan.removals {
-            if current_count + added - removed <= 1 {
-                break;
-            }
-            if self.work.has_desktop(id) {
-                self.kwin.remove_desktop(id.clone());
-                removed += 1;
-            }
-        }
-        if added == 0 && removed == 0 {
-            self.set_notice("KWin did not accept the virtual desktop changes.");
-            return;
-        }
-
-        self.desktop_reconcile = Some(DesktopReconcile {
-            target_count: current_count + added - removed,
+        self.desktop_change = Some(DesktopChange {
+            count: count + added - gone.len(),
             added,
-            removed,
-            reset_assignments,
-            added_collection_id: added_collection_id.to_string(),
-            before_desktop_ids: before_ids,
+            before,
+            then,
         });
-        self.reconcile_deadline = Some(Instant::now() + RECONCILE_TIMEOUT);
-        self.set_notice("Updating KWin virtual desktops…");
+        for id in gone {
+            self.kwin.remove_desktop(id);
+        }
+        self.desktop_change_deadline = Some(Instant::now() + DESKTOPS_TIMEOUT);
     }
 
-    fn continue_desktop_reconciliation(&mut self) {
-        if let Some(ref rec) = self.desktop_reconcile
-            && self.kwin_snapshot.ready
-            && self.work.desktops.len() == rec.target_count
-        {
-            self.finish_desktop_reconciliation(false);
+    fn continue_desktop_change(&mut self) {
+        let changed = |change: &DesktopChange| {
+            let desktops = &self.work.desktops;
+            let is_new = |desktop: &&model::Desktop| !change.before.contains(&desktop.id);
+            desktops.len() == change.count && desktops.iter().filter(is_new).count() == change.added
+        };
+        if self.kwin_snapshot.ready && self.desktop_change.as_ref().is_some_and(changed) {
+            self.finish_desktop_change(false);
         }
     }
 
-    fn finish_desktop_reconciliation(&mut self, timed_out: bool) {
-        let Some(state) = self.desktop_reconcile.take() else {
+    fn finish_desktop_change(&mut self, timed_out: bool) {
+        self.desktop_change_deadline = None;
+        let Some(change) = self.desktop_change.take() else {
             return;
         };
-        self.reconcile_deadline = None;
-        let ordered = self.ordered_output_ids();
-
-        if state.reset_assignments {
-            reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
-        } else if !state.added_collection_id.is_empty() {
-            let created: Vec<String> = self
-                .work
-                .desktops
-                .iter()
-                .filter(|d| !state.before_desktop_ids.contains(&d.id))
-                .map(|d| d.id.clone())
-                .collect();
-            if let Some(idx) = collection_index(&self.prefs, &state.added_collection_id)
-                && !created.is_empty()
-            {
-                let col = &mut self.prefs.collections[idx];
-                col.desktop = created[0].clone();
-                if self.work.independent_outputs && ordered.len() > 1 {
-                    for (m, output) in ordered.iter().enumerate() {
-                        col.desktops_by_output
-                            .insert(output.clone(), created[m % created.len()].clone());
-                    }
+        match &change.then {
+            AfterDesktops::Keep => {}
+            AfterDesktops::Give(id) => {
+                let mut desktops = self.work.desktops.iter();
+                let created = desktops.find(|desktop| !change.before.contains(&desktop.id));
+                if let Some(index) = collection_index(&self.prefs, id)
+                    && let Some(created) = created
+                {
+                    self.prefs.collections[index].desktop = created.id.clone();
                 }
             }
+            AfterDesktops::Spread => spread_collections(&mut self.prefs, &self.work),
         }
         self.repair_missing_desktops();
         self.schedule_prefs_save();
 
         if timed_out {
-            self.set_notice(format!(
-                "KWin has {} virtual desktops now, but {} are necessary.",
+            self.report_problem(format!(
+                "Not all desktops could be changed. KDE has {} of them now, but {} are necessary.",
                 self.work.desktops.len(),
-                state.target_count
+                change.count
             ));
-            self.rebuild();
-            return;
-        }
-        let desktops = |count| match count {
-            1 => "1 desktop".to_owned(),
-            count => format!("{count} desktops"),
-        };
-        let summary = match (state.added, state.removed) {
-            (added, 0) => format!("Added {}.", desktops(added)),
-            (0, removed) => format!("Removed {}.", desktops(removed)),
-            (added, removed) => format!("Added {}, removed {removed}.", desktops(added)),
-        };
-        self.set_notice(if state.reset_assignments {
-            format!("The desktops match the collections. {summary}")
+        } else if matches!(change.then, AfterDesktops::Spread) {
+            self.tell_whether_desktops_match();
         } else {
-            summary
-        });
+            // The page shows a new desktop or the end of one by itself.
+            self.say("");
+        }
+        self.rebuild();
+    }
+
+    fn tell_whether_desktops_match(&mut self) {
+        if sharing_collections(&self.prefs, &self.work).is_empty() {
+            self.say(DESKTOPS_MATCH);
+        } else {
+            self.report_problem(format!(
+                "KDE has at most {MAX_DESKTOPS} desktops, so some collections share one."
+            ));
+        }
     }
 
     fn refresh_displays(&mut self) {
@@ -3269,7 +3181,7 @@ impl Controller {
         }
         self.repair_missing_desktops();
         self.changed_preferences();
-        self.set_notice("Displays refreshed.");
+        self.say("Displays refreshed.");
     }
 
     fn reset_desktop_assignments(&mut self) {
@@ -3279,52 +3191,57 @@ impl Controller {
         let ordered = self.ordered_output_ids();
         reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
         self.changed_preferences();
-        self.set_notice("The desktop numbers of all collections are reset.");
+        self.say("The desktop numbers of all collections are reset.");
     }
 
-    fn equalize_desktops(&mut self) {
+    /// Make as many desktops as there are collections. The settings ask before any go.
+    fn match_desktops(&mut self) {
         self.kwin.refresh_config();
-        self.start_desktop_reconciliation(true, "", "");
+        spread_collections(&mut self.prefs, &self.work);
+        let gone = extra_desktops(&self.prefs, &self.work);
+        let names = sharing_collections(&self.prefs, &self.work);
+        self.changed_preferences();
+        if gone.is_empty() && names.is_empty() {
+            self.say(DESKTOPS_MATCH);
+        } else {
+            self.change_desktops(names, gone, AfterDesktops::Spread);
+        }
+    }
+
+    fn rename_desktop(&mut self, id: &str, name: String) {
+        let mut desktops = self.work.desktops.iter();
+        if !name.is_empty() && desktops.any(|desktop| desktop.id == id && desktop.name != name) {
+            dbus_service::rename_desktop(id.to_owned(), name.chars().take(100).collect());
+        }
     }
 
     fn add_collection(&mut self) {
-        if self.prefs.collections.len() >= 64 {
+        let count = self.prefs.collections.len();
+        if count >= 64 {
             return;
         }
-        let used: HashSet<&str> = self
-            .prefs
-            .collections
-            .iter()
-            .map(|c| c.desktop.as_str())
-            .collect();
-        let mut desktop = self
-            .work
-            .desktops
-            .iter()
-            .find(|d| !used.contains(d.id.as_str()))
-            .map(|d| d.id.clone())
-            .unwrap_or_default();
-        if desktop.is_empty() {
-            desktop = if self.work.legacy_desktop.is_empty() {
-                self.work
-                    .desktops
-                    .first()
-                    .map(|d| d.id.clone())
-                    .unwrap_or_default()
-            } else {
-                self.work.legacy_desktop.clone()
-            };
-        }
         let id = new_id();
+        let name = format!("Collection {}", count + 1);
+        let free = free_desktop(&self.prefs, &self.work);
+        let adds_desktop = free.is_none() && self.prefs.auto_manage_desktops == Some(true);
+        let shared = || {
+            let shown = &self.work.legacy_desktop;
+            let first = self.work.desktops.first();
+            if shown.is_empty() {
+                first.map(|desktop| desktop.id.clone()).unwrap_or_default()
+            } else {
+                shown.clone()
+            }
+        };
         self.prefs.collections.push(ModelCollection {
             id: id.clone(),
-            name: format!("Collection {}", self.prefs.collections.len() + 1),
-            desktop,
+            name: name.clone(),
+            desktop: free.unwrap_or_else(shared),
             ..ModelCollection::default()
         });
         self.changed_preferences();
-        if self.prefs.auto_manage_desktops {
-            self.start_desktop_reconciliation(false, "", &id);
+        if adds_desktop {
+            self.change_desktops(vec![name], Vec::new(), AfterDesktops::Give(id));
         }
     }
 
@@ -3335,14 +3252,18 @@ impl Controller {
         let Some(idx) = collection_index(&self.prefs, id) else {
             return;
         };
-        let removed_desktop = self.prefs.collections[idx].desktop.clone();
+        let gone = if self.prefs.auto_manage_desktops == Some(true) {
+            own_desktops(&self.prefs, &self.work, id)
+        } else {
+            Vec::new()
+        };
         self.prefs.collections.remove(idx);
         for rule in self.prefs.apps.values_mut() {
             rule.collections.remove(id);
         }
         self.changed_preferences();
-        if self.prefs.auto_manage_desktops {
-            self.start_desktop_reconciliation(false, &removed_desktop, "");
+        if !gone.is_empty() {
+            self.change_desktops(Vec::new(), gone, AfterDesktops::Keep);
         }
     }
 
@@ -3350,12 +3271,9 @@ impl Controller {
         let Some(idx) = collection_index(&self.prefs, id) else {
             return;
         };
-        let target = if offset < 0 {
-            idx.checked_sub(1)
-        } else {
-            (idx + 1 < self.prefs.collections.len()).then_some(idx + 1)
-        };
-        if let Some(next) = target {
+        let last = self.prefs.collections.len() - 1;
+        let next = idx.saturating_add_signed(offset as isize).min(last);
+        if next != idx {
             let item = self.prefs.collections.remove(idx);
             self.prefs.collections.insert(next, item);
             self.changed_preferences();
@@ -3470,11 +3388,17 @@ impl Controller {
             ("quick", AppFieldValue::Bool(v)) => rule.set_quick(v),
             ("searchOnly", AppFieldValue::Bool(v)) => rule.set_search_only(v),
             ("blocked", AppFieldValue::Bool(v)) => rule.blocked = v,
-            ("perCollection", AppFieldValue::Bool(v)) => rule.per_collection = v,
-            ("allDesktops", AppFieldValue::Bool(v)) => rule.all_desktops = v,
+            ("perCollection", AppFieldValue::Bool(v)) => rule.per_collection = Some(v),
             _ => return,
         }
         self.prefs.apps.insert(id.to_string(), rule);
+        self.changed_preferences();
+    }
+
+    fn forget_app(&mut self, app: &str) {
+        self.prefs.forget(app);
+        self.usage.remove(app);
+        self.save_usage();
         self.changed_preferences();
     }
 
@@ -3511,8 +3435,8 @@ impl Controller {
             "keepRunningInBackground",
             "usageMin",
             "usageMax",
-            "iconMin",
-            "iconMax",
+            "fitMin",
+            "fitMax",
             "appearance",
         ];
         if !VALID_KEYS.contains(&key) {
@@ -3530,9 +3454,10 @@ impl Controller {
         self.changed_preferences();
     }
 
-    fn reset_options(&mut self) {
+    async fn reset_options(&mut self) {
         let mut obj = preferences_json(&self.prefs);
         for key in [
+            "shortcuts",
             "quickMode",
             "groupWindows",
             "searchAll",
@@ -3545,13 +3470,33 @@ impl Controller {
             "autoManageDesktops",
             "usageMin",
             "usageMax",
-            "iconMin",
-            "iconMax",
+            "fitMin",
+            "fitMax",
         ] {
             obj.remove(key);
         }
         self.prefs = parse_preferences(&obj);
+        if self.prefs.shortcuts_enabled {
+            self.shortcuts.enable_async(&self.prefs, Keys::Free).await;
+        }
         self.changed_preferences();
+        self.say("Shortcuts and options are as they were in the beginning.");
+    }
+
+    /// Start again like on the first day. Only what the system knows about the app stays: whether it
+    /// starts at login, looks for updates and opens links.
+    async fn factory_reset(&mut self) {
+        self.shortcuts.disable_async().await;
+        self.prefs = parse_preferences(&Map::new());
+        self.usage.clear();
+        self.settings_error.clear();
+        self.usage_error.clear();
+        self.usage_save_deadline = None;
+        self.files.remove(self.config_dir.join("settings.json"));
+        self.files.remove(self.state_dir.join("usage.json"));
+        self.first_start = true;
+        self.changed_preferences();
+        self.say("Everything is as it was in the beginning.");
     }
 
     async fn change_shortcut(&mut self, id: &str, key: &str, force: bool) {
@@ -3561,7 +3506,7 @@ impl Controller {
             .await;
         if result.ok {
             self.schedule_prefs_save();
-            self.set_notice("");
+            self.say("");
             self.schedule_settings();
         }
         if self.settings_open {
@@ -3580,15 +3525,38 @@ impl Controller {
         if self.prefs.shortcuts_enabled && enabled && self.shortcuts.is_enabled() {
             return;
         }
+        if enabled {
+            // Whoever asks for this in a terminal needs no welcome.
+            self.first_start = false;
+        }
         self.prefs.shortcuts_enabled = enabled;
         if enabled {
-            self.shortcuts.enable_async(&self.prefs, false).await;
+            self.shortcuts.enable_async(&self.prefs, Keys::Free).await;
         } else {
             self.shortcuts.disable_async().await;
         }
         self.prefs_save_deadline = None;
         self.save_preferences();
         self.schedule_settings();
+    }
+
+    /// The user decided what the app may do. The settings can change all of it later.
+    async fn finish_welcome(&mut self, choices: Welcome) {
+        if !std::mem::take(&mut self.first_start) {
+            return;
+        }
+        self.prefs.track = choices.track;
+        self.prefs.shortcuts_enabled = choices.shortcuts;
+        self.save_preferences();
+        if choices.shortcuts {
+            self.shortcuts
+                .enable_async(&self.prefs, Keys::TakenFromKde)
+                .await;
+        }
+        for step in setup_steps(choices, &self.setup) {
+            self.run_setup(step);
+        }
+        self.changed_preferences();
     }
 
     fn add_link(&mut self, app: &str) {
@@ -3598,6 +3566,8 @@ impl Controller {
         {
             self.prefs.routes.insert(new_id(), app.to_string());
             self.changed_preferences();
+            // Nobody else opens these links, so this takes nothing away.
+            self.run_setup(&["links-enable", "application"]);
         }
     }
 
@@ -3639,7 +3609,7 @@ impl Controller {
 
     /// Links are clicked in other applications, so a notice in this one may stay unseen.
     fn report_link_problem(&mut self, problem: &str) {
-        self.set_notice(problem);
+        self.report_problem(problem);
         if !self.visible {
             dbus_service::send_desktop_notification(problem);
         }
@@ -3658,8 +3628,19 @@ impl Controller {
             &self.prefs,
             &self.work,
             &self.running,
-            &previous_apps(&self.state_dir),
+            &self.previous_apps(),
         )
+    }
+
+    /// The apps that opened links before this one, by scheme.
+    fn previous_apps(&self) -> HashMap<String, String> {
+        let mut apps = previous_apps(&self.state_dir);
+        for app in apps.values_mut() {
+            if let Some(twin) = self.running.twins.get(app) {
+                app.clone_from(twin);
+            }
+        }
+        apps
     }
 
     /// The next link that can open and where it goes. Asks or tells the user about the others.
@@ -3686,12 +3667,12 @@ impl Controller {
             && self.operation.is_none()
             && let Some((waiting, route)) = self.next_link()
         {
-            let rule = self.prefs.apps.get(&route.app);
+            let app = self.running.apps.get(&route.app);
             let item = Item {
                 app: route.app.clone(),
                 name: self.app_name(&route.app),
                 collection: route.collection.clone(),
-                per_collection: rule.is_some_and(|rule| rule.per_collection),
+                per_collection: app.is_some_and(|app| self.prefs.per_collection(app)),
                 ..Item::default()
             };
             self.start_activation(item, Some((waiting, route)));
@@ -3767,7 +3748,7 @@ impl Controller {
         if self.config_dir.is_dir() {
             spawn_detached("xdg-open", &[self.config_dir.to_string_lossy().as_ref()]);
         } else {
-            self.set_notice("Local data will appear after the first settings change.");
+            self.say("Local data will appear after the first settings change.");
         }
     }
 
@@ -3789,7 +3770,7 @@ impl Controller {
 
     fn update_app(&mut self, install: bool) {
         if self.setup_path.is_some() {
-            self.set_notice(if install {
+            self.say(if install {
                 "Installing the new version…"
             } else {
                 "Looking for a new version…"
@@ -3828,13 +3809,14 @@ impl Controller {
         self.setup_running = false;
         match outcome {
             SetupOutcome::Status(setup) => {
+                self.setup.clone_from(&setup);
                 if self.settings_open {
                     self.emit(Event::Setup(setup));
                 }
             }
-            SetupOutcome::Error(message) => self.set_notice(message),
+            SetupOutcome::Error(message) => self.report_problem(message),
             SetupOutcome::Done(message) => {
-                self.set_notice(message);
+                self.say(message);
                 self.run_setup(&[]);
             }
         }
@@ -3844,6 +3826,28 @@ impl Controller {
             self.queue_setup(next);
         }
     }
+}
+
+/// What the setup helper has to do for these choices. After a factory reset, some parts are on.
+pub(super) fn setup_steps(choices: Welcome, now: &Setup) -> Vec<&'static [&'static str]> {
+    let links = [now.web, now.editor, now.application];
+    let mut steps: Vec<&'static [&'static str]> = Vec::new();
+    match (choices.autostart, now.autostart) {
+        (true, false) => steps.push(&["autostart", "on"]),
+        (false, true) => steps.push(&["autostart", "off"]),
+        _ => {}
+    }
+    if choices.links && links.contains(&false) {
+        steps.push(&["links-enable", "web", "editor", "application"]);
+    } else if !choices.links && links.contains(&true) {
+        steps.push(&["links-disable"]);
+    }
+    match (choices.updates, now.updates) {
+        (true, false) => steps.push(&["updates", "on"]),
+        (false, true) => steps.push(&["updates", "off"]),
+        _ => {}
+    }
+    steps
 }
 
 /// Run the setup helper and wait for it. Without arguments, ask for the current state.
@@ -3912,40 +3916,22 @@ fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
 
-fn compact_location(
-    window: &model::WindowInfo,
-    outputs: &[String],
-    work: &Workspace,
-    target: &str,
-) -> String {
-    let mut label = outputs
-        .iter()
-        .position(|o| o == &window.output)
-        .map(|idx| format!("M{}", idx + 1))
-        .unwrap_or_default();
-    if window.sticky && target.is_empty() {
-        return if label.is_empty() {
-            "All Desktops".to_string()
-        } else {
-            format!("{label} · All Desktops")
-        };
-    }
-    let single;
-    let ids: &[String] = if target.is_empty() {
-        &window.desktops
-    } else {
-        single = [target.to_string()];
-        &single
+/// How long ago something happened. After a week it is a date.
+pub fn time_ago(then: i64, now: i64) -> String {
+    let ago = |count: i64, unit: &str| {
+        let plural = if count == 1 { "" } else { "s" };
+        format!("{count} {unit}{plural} ago")
     };
-    for id in ids {
-        if let Some(pos) = work.desktops.iter().position(|d| d.id == *id) {
-            if !label.is_empty() {
-                label.push(' ');
-            }
-            label.push_str(&format!("D{}", pos + 1));
-        }
+    let minutes = (now - then).max(0) / 60_000;
+    match minutes {
+        _ if then <= 0 => String::new(),
+        0 => "Now".to_owned(),
+        1..60 => ago(minutes, "minute"),
+        60..1440 => ago(minutes / 60, "hour"),
+        1440..2880 => "Yesterday".to_owned(),
+        2880..10080 => ago(minutes / 1440, "day"),
+        _ => format_epoch_ms(then, "%-d %b %Y"),
     }
-    label
 }
 
 fn format_epoch_ms(ms: i64, fmt: &str) -> String {

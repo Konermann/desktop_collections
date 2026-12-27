@@ -6,12 +6,21 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Added
 
+- A welcome window asks once what the app may do: use shortcuts, start at login, open links, count how often you open each app, and install updates. Nothing changes before you choose *Continue*. If you used the app before, it does not appear.
+- Browsers and file managers have a window of their own in each collection. You can turn it off for each app.
+- *Forget...* in the menu of an app removes it from all collections, the links and the statistics. **Factory Reset** deletes everything and shows the welcome window again.
 - Web pages on your computer (`.html`) open in the browser of the collection, not only links to websites. If you use link routing already, turn web links off and on again once. An editor that you chose for these files keeps them.
 
 ### Changed
 
+- The app looks like the one for the Mac, with the same switcher and the same settings.
 - New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
-- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it.
+- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it. It reacts at once.
+- Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
+- The switcher knows which windows are on all desktops. You no longer have to set this.
+- The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
+- Icons are as large as on the Mac. Sizes that you changed stay.
+- **Reset Settings** also sets the shortcuts back.
 - You choose the browser and the editor for links together with the apps of a collection.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - A link belongs to the collection that you see, even if you got there without this app.
@@ -21,13 +30,18 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Fixed
 
 - The app works on older versions of Plasma 6, for example on 6.3 in Debian 13. There it used to start without ever opening the switcher.
+- A removed collection takes along its own desktop and no other one. All others keep theirs.
+- *Match Desktops to Collections* never removes a desktop that a collection uses on one of the displays.
+- If Chrome or Chromium has a window only in other collections, a link opens in one new window here, without an empty one next to it.
+- A search that starts in Quick Access also finds the apps of the collection.
+- If you moved the active window away with Ctrl+M, Escape stays on the desktop that you see.
 - The switcher also opens the first time without a graphics card, for example in a virtual machine.
 - Links no longer get lost: not while the screen is locked or the app starts, updates or ends, not if many arrive at once, and not if you do something else before the browser is ready.
 - If a browser or editor fails right after its start, the link opens in the app that you used before.
 - Links to files with a space in their name open in the editor.
 - With several displays, a link belongs to the one with the keyboard focus, even if the window there is not in the task bar.
 - The icon preview in the settings is exactly as large as the icons in the switcher.
-- The settings scroll to the control that you reach with the Tab key.
+- The settings scroll to the control that you reach with the Tab key. The arrow keys go through the list of pages, and Tab goes on to the page.
 
 ## [0.2.0] - 2026-12-23
 

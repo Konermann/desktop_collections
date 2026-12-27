@@ -20,13 +20,13 @@ final class BrowserInitialTabCleanupService {
 
     private static let enhancedUserInterfaceAttribute = "AXEnhancedUserInterface"
 
-    /// Prepares a brand-new browser window for blank-tab cleanup right before URL delivery:
-    /// enables `AXEnhancedUserInterface` if needed (required for Firefox/Gecko to expose
-    /// `AXTabGroup`/`AXTabs`) and captures the single initial tab title if already populated.
+    /// Prepares a new browser window for the cleanup right before it gets a link: remembers the title of its only tab
+    /// and makes Firefox show its tabs to other apps.
     func beginCleanupSession(
-        processID: pid_t,
+        for application: NSRunningApplication,
         windowIDs: Set<WindowID>
     ) -> CleanupSession {
+        let processID = application.processIdentifier
         guard AXIsProcessTrusted(), !windowIDs.isEmpty else {
             return CleanupSession(
                 processID: processID,
@@ -36,7 +36,9 @@ final class BrowserInitialTabCleanupService {
             )
         }
 
-        let enabledEnhancedUI = enableEnhancedAccessibilityIfNeeded(processID: processID)
+        // Other browsers always show their tabs, and would start to describe whole pages.
+        let enabledEnhancedUI = Self.isFirefox(application) &&
+            enableEnhancedAccessibilityIfNeeded(processID: processID)
         let initialTabTitle = captureInitialTabTitle(processID: processID, windowIDs: windowIDs)
         return CleanupSession(
             processID: processID,
@@ -90,10 +92,16 @@ final class BrowserInitialTabCleanupService {
             return nil
         }
         let tabs = inspectTabs(in: window)
-        guard tabs.count == 1 else {
-            return nil
+        // Safari has no tab bar as long as there is only one tab. The window then has the title of the tab.
+        return tabs.isEmpty ? window.string(kAXTitleAttribute) : tabs.count == 1 ? tabs[0].descriptor.title : nil
+    }
+
+    /// Whether the browser is Firefox or based on it.
+    private static func isFirefox(_ application: NSRunningApplication) -> Bool {
+        guard let programs = application.executableURL?.deletingLastPathComponent() else {
+            return false
         }
-        return tabs[0].descriptor.title
+        return FileManager.default.fileExists(atPath: programs.appendingPathComponent("XUL").path)
     }
 
     private func pollAndClose(

@@ -17,17 +17,18 @@ final class ApplicationLinkLauncher {
         opening urls: [URL],
         completion: @escaping (LinkDeliveryResult, NSRunningApplication?) -> Void
     ) {
+        let configuration = app.switcherCoordinator.applicationStarter.configuration(for: target.launchURL)
+        if configuration.createsNewApplicationInstance, !target.isParallShortcut,
+           let running = resolver.process(of: target.launchURL) {
+            // It runs without a window, and macOS could hand the links to one of its copies.
+            app.switcherCoordinator.applicationStarter.activateOnceItHasAWindow(running)
+            deliver(urls, to: running, of: target, completion: completion)
+            return
+        }
         let strategy = LinkDeliveryPipelinePolicy.launchStrategy(
             isParallShortcut: target.isParallShortcut,
-            isBrowser: target.isBrowser,
-            hasRunningCopy: resolver.hasRunningCopy(of: target),
-            requiresExactInstance: app.switcherCoordinator.appIdentityLookupController
-                .switcherIdentityQuery(forStoredID: target.reference.id)
-                .requiresExactApplicationInstance
+            isBrowser: target.isBrowser
         )
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        configuration.allowsRunningApplicationSubstitution = false
         let completionHandler: (NSRunningApplication?, Error?) -> Void = { [weak self] application, error in
             DispatchQueue.main.async {
                 self?.finish(
@@ -42,8 +43,7 @@ final class ApplicationLinkLauncher {
         }
 
         switch strategy {
-        case let .openLinks(createsNewInstance):
-            configuration.createsNewApplicationInstance = createsNewInstance
+        case .openLinks:
             guard urls.isEmpty else {
                 NSWorkspace.shared.open(
                     urls,

@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 
+/// Owns the views that show the rows, and uses them again for the next picture. The switcher has one with a
+/// panel around it, and its preview in the settings another one.
 final class SwitcherRenderer {
     static let panelCornerRadius: CGFloat = 14
 
@@ -146,14 +148,6 @@ final class SwitcherRenderer {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.onScroll = onScroll
 
-        let overlayView = SwitcherOverlayView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
-        overlayView.wantsLayer = true
-        overlayView.layer?.backgroundColor = NSColor.clear.cgColor
-        overlayView.onCancel = onCancel
-        overlayView.onScroll = onScroll
-        overlayView.onMouseMoved = onMouseMoved
-        panel.contentView = overlayView
-
         let effectView = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 560, height: 124))
         effectView.material = .hudWindow
         effectView.blendingMode = .behindWindow
@@ -168,28 +162,37 @@ final class SwitcherRenderer {
         tintView.translatesAutoresizingMaskIntoConstraints = true
         effectView.addSubview(tintView)
 
-        let connectionView = SwitcherConnectionView(frame: effectView.bounds)
-        connectionView.translatesAutoresizingMaskIntoConstraints = true
-        effectView.addSubview(connectionView)
-
-        let rowsCanvas = SwitcherRowsCanvasView(frame: effectView.bounds)
-        rowsCanvas.translatesAutoresizingMaskIntoConstraints = true
-        effectView.addSubview(rowsCanvas)
-
-        let titleOverlayView = SwitcherPassThroughOverlayView(frame: effectView.bounds)
-        titleOverlayView.wantsLayer = true
-        titleOverlayView.layer?.zPosition = 10_000
-        titleOverlayView.translatesAutoresizingMaskIntoConstraints = true
-        effectView.addSubview(titleOverlayView)
-
-        overlayView.addSubview(effectView)
-        overlayView.switcherContentView = effectView
+        let overlayView = buildOverlay(around: effectView)
+        overlayView.onCancel = onCancel
+        overlayView.onScroll = onScroll
+        overlayView.onMouseMoved = onMouseMoved
+        panel.contentView = overlayView
 
         self.panel = panel
-        self.overlayView = overlayView
         self.effectView = effectView
+    }
+
+    /// Puts the lines, the rows and their titles into a view, and that into the middle of another one.
+    func buildOverlay(around contentView: NSView) -> SwitcherOverlayView {
+        let connectionView = SwitcherConnectionView(frame: contentView.bounds)
+        let rowsCanvas = SwitcherRowsCanvasView(frame: contentView.bounds)
+        let titleOverlayView = SwitcherPassThroughOverlayView(frame: contentView.bounds)
+        titleOverlayView.wantsLayer = true
+        titleOverlayView.layer?.zPosition = 10_000
+        for view in [connectionView, rowsCanvas, titleOverlayView] {
+            view.translatesAutoresizingMaskIntoConstraints = true
+            contentView.addSubview(view)
+        }
+
+        let overlayView = SwitcherOverlayView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
+        overlayView.wantsLayer = true
+        overlayView.addSubview(contentView)
+        overlayView.switcherContentView = contentView
+
+        self.overlayView = overlayView
+        self.connectionView = connectionView
         self.rowsCanvas = rowsCanvas
         self.titleOverlayView = titleOverlayView
-        self.connectionView = connectionView
+        return overlayView
     }
 }

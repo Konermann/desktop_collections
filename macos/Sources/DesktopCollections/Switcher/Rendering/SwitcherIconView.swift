@@ -6,19 +6,16 @@ struct SwitcherIconTileConfiguration {
     var image: NSImage?
     var imageAlpha: CGFloat
     var imageSize: CGFloat
-    var placementNote: String
-    var placementFont: NSFont
-    var placementColor: NSColor
-    var placementMaxLines: Int
+    var note: String
+    var noteFont: NSFont
+    var mark: SwitcherAppPlacementStatus.Mark
     var badgeText: String?
     var badgeFont: NSFont
     var tileAlpha: CGFloat
     var isSelected: Bool
-    var isMisplaced: Bool
-    var showsGreenAccent: Bool
-    var showsEverywhereOpenWindowAccent: Bool
-    var toolTip: String
-    var accessibilityLabel: String
+    // Most of the time nobody asks for these texts.
+    var toolTip: () -> String
+    var accessibilityLabel: () -> String
     var appearance: SwitcherRowAppearance
     var onClick: (() -> Void)?
     var onHover: (() -> Void)?
@@ -29,9 +26,31 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     /// Blue for shared Quick Access apps. Follows the appearance so text, borders and connection
     /// lines stay readable on both the light and the dark panel.
     static let everywhereOpenWindowColor = NSColor(name: "switcherQuickAccess") { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ?
+        appearance.isDark ?
             NSColor(calibratedRed: 0.42, green: 0.67, blue: 1, alpha: 1) :
             NSColor(calibratedRed: 0.08, green: 0.24, blue: 0.52, alpha: 1)
+    }
+
+    /// How a mark colors the tile.
+    private struct Accent {
+        var color: NSColor
+        var fill: CGFloat
+        var selectedFill: CGFloat
+        var border: CGFloat
+        var borderWidth: CGFloat
+
+        init?(_ mark: SwitcherAppPlacementStatus.Mark) {
+            switch mark {
+            case .none:
+                return nil
+            case .red:
+                (color, fill, selectedFill, border, borderWidth) = (.systemRed, 0.18, 0.28, 0.78, 1.5)
+            case .green:
+                (color, fill, selectedFill, border, borderWidth) = (.systemGreen, 0.10, 0.16, 0.55, 1)
+            case .blue:
+                (color, fill, selectedFill, border, borderWidth) = (everywhereOpenWindowColor, 0.16, 0.24, 0.82, 1)
+            }
+        }
     }
 
     private let selectionLayer = CALayer()
@@ -40,22 +59,23 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     /// most of the time needed to open the switcher.
     let imageLayer = CALayer()
     private let nameLabel = NSTextField(labelWithString: "")
-    private let placementLabel = NSTextField(labelWithString: "")
+    private let noteLabel = NSTextField(labelWithString: "")
     private let badgeLabel = SwitcherLabelField(labelWithString: "")
 
     private var currentImage: NSImage?
-    private var imageLayerNeedsContents = true
     private var currentImageSize: CGFloat = 64
     private var currentAppearance: SwitcherRowAppearance?
     private var currentName = ""
-    private var currentPlacementNote = ""
-    private var currentPlacementMaxLines = 1
+    private var currentNote = ""
+    private var measuredNote = (text: "", font: NSFont?.none, width: CGFloat(0), lineCount: 0)
     private var currentBadgeText: String?
-    private var currentToolTip = ""
-    private var currentAccessibilityLabel = ""
+    private var currentToolTip: () -> String = { "" }
+    private var currentAccessibilityLabel: () -> String = { "" }
     private var currentTileAlpha: CGFloat = 1
     private var currentImageAlpha: CGFloat = 1
     private var lastLayoutBounds: NSRect = .zero
+    private var lastPixelsPerPoint: CGFloat = 0
+    private var lastPictureRequest = 0
     private var lastTrackingBounds: NSRect = .zero
     private var needsChildLayout = true
 
@@ -68,23 +88,10 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             }
         }
     }
-    var isMisplaced = false {
+    private var mark = SwitcherAppPlacementStatus.Mark.none {
         didSet {
-            if isMisplaced != oldValue {
-                updateHighlightLayers()
-            }
-        }
-    }
-    var showsGreenAccent = false {
-        didSet {
-            if showsGreenAccent != oldValue {
-                updateHighlightLayers()
-            }
-        }
-    }
-    var showsEverywhereOpenWindowAccent = false {
-        didSet {
-            if showsEverywhereOpenWindowAccent != oldValue {
+            if mark != oldValue {
+                noteLabel.textColor = Accent(mark)?.color ?? .secondaryLabelColor
                 updateHighlightLayers()
             }
         }
@@ -129,11 +136,11 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         nameLabel.translatesAutoresizingMaskIntoConstraints = true
         addSubview(nameLabel)
 
-        placementLabel.alignment = .center
-        placementLabel.lineBreakMode = .byTruncatingTail
-        placementLabel.maximumNumberOfLines = 1
-        placementLabel.translatesAutoresizingMaskIntoConstraints = true
-        addSubview(placementLabel)
+        noteLabel.textColor = .secondaryLabelColor
+        noteLabel.alignment = .center
+        noteLabel.cell?.truncatesLastVisibleLine = true
+        noteLabel.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(noteLabel)
 
         badgeLabel.alignment = .right
         badgeLabel.translatesAutoresizingMaskIntoConstraints = true
@@ -146,26 +153,8 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         onHover = config.onHover
         onMouseMoved = config.onMouseMoved
 
-        var highlightChanged = false
-        if isSelected != config.isSelected {
-            isSelected = config.isSelected
-            highlightChanged = true
-        }
-        if isMisplaced != config.isMisplaced {
-            isMisplaced = config.isMisplaced
-            highlightChanged = true
-        }
-        if showsGreenAccent != config.showsGreenAccent {
-            showsGreenAccent = config.showsGreenAccent
-            highlightChanged = true
-        }
-        if showsEverywhereOpenWindowAccent != config.showsEverywhereOpenWindowAccent {
-            showsEverywhereOpenWindowAccent = config.showsEverywhereOpenWindowAccent
-            highlightChanged = true
-        }
-        if highlightChanged {
-            updateHighlightLayers()
-        }
+        isSelected = config.isSelected
+        mark = config.mark
 
         if currentTileAlpha != config.tileAlpha {
             currentTileAlpha = config.tileAlpha
@@ -179,7 +168,6 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
         if currentImage !== config.image {
             currentImage = config.image
-            imageLayerNeedsContents = true
             layoutChanged = true
         }
         if currentImageSize != config.imageSize {
@@ -204,23 +192,13 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             layoutChanged = true
         }
 
-        let previousPlacementLineCount = placementLineCount
-        if currentPlacementNote != config.placementNote {
-            currentPlacementNote = config.placementNote
-            placementLabel.stringValue = config.placementNote
-        }
-        if placementLabel.font !== config.placementFont {
-            placementLabel.font = config.placementFont
+        if currentNote != config.note {
+            currentNote = config.note
+            noteLabel.stringValue = config.note
             layoutChanged = true
         }
-        if placementLabel.textColor != config.placementColor {
-            placementLabel.textColor = config.placementColor
-        }
-        if currentPlacementMaxLines != config.placementMaxLines {
-            currentPlacementMaxLines = config.placementMaxLines
-            placementLabel.maximumNumberOfLines = config.placementMaxLines
-        }
-        if placementLineCount != previousPlacementLineCount {
+        if noteLabel.font !== config.noteFont {
+            noteLabel.font = config.noteFont
             layoutChanged = true
         }
 
@@ -251,32 +229,55 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
     }
 
-    private var placementLineCount: Int {
-        guard !currentPlacementNote.isEmpty else {
+    /// A long note continues on a second line. Measuring takes time, so it happens only once.
+    private func noteLineCount(width: CGFloat) -> Int {
+        guard !currentNote.isEmpty, let font = noteLabel.font else {
             return 0
         }
-        return currentPlacementMaxLines > 1 && currentPlacementNote.contains("\n") ? 2 : 1
-    }
-
-    func applyLayoutIfNeeded() {
-        if needsChildLayout || lastLayoutBounds != bounds {
-            layout()
+        if measuredNote.text != currentNote || measuredNote.font !== font || measuredNote.width != width {
+            let labelPadding: CGFloat = 4
+            let needed = ceil((currentNote as NSString).size(withAttributes: [.font: font]).width) + labelPadding
+            let lineCount = needed > width && currentNote.contains(" ") ? 2 : 1
+            noteLabel.maximumNumberOfLines = lineCount
+            noteLabel.lineBreakMode = lineCount > 1 ? .byWordWrapping : .byTruncatingTail
+            measuredNote = (currentNote, font, width, lineCount)
         }
+        return measuredNote.lineCount
     }
 
     override func layout() {
         super.layout()
+        applyLayoutIfNeeded()
+    }
+
+    func applyLayoutIfNeeded() {
+        if needsChildLayout || lastLayoutBounds != bounds || lastPixelsPerPoint != pixelsPerPoint {
+            layoutContent()
+        }
+    }
+
+    /// Less than usual in the settings, where the switcher appears smaller.
+    private var pixelsPerPoint: CGFloat {
+        guard let window else {
+            return 2
+        }
+        return convert(NSSize(width: 1, height: 1), to: nil).width * window.backingScaleFactor
+    }
+
+    private func layoutContent() {
         guard let appearance = currentAppearance else {
             return
         }
         lastLayoutBounds = bounds
+        lastPixelsPerPoint = pixelsPerPoint
         needsChildLayout = false
 
         let spacing = appearance.contentSpacing
         let nameLineHeight = SwitcherRowAppearance.lineHeight(appearance.appNameFont)
-        let placementHeight = SwitcherRowAppearance.lineHeight(placementLabel.font ?? appearance.noteFont) *
-            CGFloat(placementLineCount)
-        let textHeight = appearance.textHeight(noteHeight: placementHeight)
+        let noteWidth = min(bounds.width - 4, appearance.placementLabelWidth)
+        let noteHeight = SwitcherRowAppearance.lineHeight(noteLabel.font ?? appearance.noteFont) *
+            CGFloat(noteLineCount(width: noteWidth))
+        let textHeight = appearance.textHeight(noteHeight: noteHeight)
         let imageSize = appearance.iconSize(
             wanted: currentImageSize,
             tileHeight: bounds.height,
@@ -290,7 +291,9 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         selectionLayer.frame = highlightFrame
         accentLayer.frame = highlightFrame
         let imageX = floor((bounds.width - imageSize) / 2)
-        showImage(in: NSRect(x: imageX, y: y, width: imageSize, height: imageSize))
+        imageLayer.frame = NSRect(x: imageX, y: y, width: imageSize, height: imageSize)
+        imageLayer.opacity = Float(currentImageAlpha)
+        showImage()
         CATransaction.commit()
         y += imageSize + spacing
 
@@ -299,9 +302,8 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         nameLabel.frame = NSRect(x: nameX, y: y, width: nameWidth, height: nameLineHeight)
         y += nameLineHeight + spacing
 
-        let placementWidth = min(bounds.width - 4, appearance.placementLabelWidth)
-        let placementX = floor((bounds.width - placementWidth) / 2)
-        placementLabel.frame = NSRect(x: placementX, y: y, width: placementWidth, height: placementHeight)
+        let noteX = floor((bounds.width - noteWidth) / 2)
+        noteLabel.frame = NSRect(x: noteX, y: y, width: noteWidth, height: noteHeight)
 
         if !badgeLabel.isHidden {
             let badgeFont = badgeLabel.font ?? NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .semibold)
@@ -316,49 +318,53 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
     }
 
-    private func showImage(in frame: NSRect) {
-        let scale = window?.backingScaleFactor ?? 2
-        if imageLayer.frame.size != frame.size || imageLayer.contentsScale != scale {
-            imageLayerNeedsContents = true
-        }
-        imageLayer.frame = frame
-        imageLayer.contentsScale = scale
-        imageLayer.opacity = Float(currentImageAlpha)
-        guard imageLayerNeedsContents else {
-            return
-        }
-        imageLayerNeedsContents = false
-        // Icons can look different in dark mode.
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            var proposedRect = NSRect(origin: .zero, size: frame.size)
-            imageLayer.contents = currentImage?.cgImage(
-                forProposedRect: &proposedRect,
-                context: nil,
-                hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: scale))]
-            )
-        }
+    private func showImage() {
+        lastPictureRequest += 1
+        let request = lastPictureRequest
+        show(currentImage.flatMap { icon in
+            SwitcherIconPictures.shared.picture(
+                of: icon,
+                pixels: imageLayer.bounds.width * lastPixelsPerPoint,
+                isDark: effectiveAppearance.isDark
+            ) { [weak self] picture in
+                // The tile may show another app or have another size by now.
+                if self?.lastPictureRequest == request {
+                    self?.show(picture)
+                }
+            }
+        })
     }
 
-    private func reloadImage() {
-        imageLayerNeedsContents = true
+    private func show(_ picture: CGImage?) {
+        guard (imageLayer.contents as AnyObject?) !== picture else {
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        imageLayer.contents = picture
+        CATransaction.commit()
+    }
+
+    private func layOutAgain() {
         needsChildLayout = true
         needsLayout = true
     }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        reloadImage()
+        layOutAgain()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateHighlightLayers()
-        reloadImage()
+        layOutAgain()
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        guard lastTrackingBounds != bounds else {
+        // The preview in the settings is only a picture.
+        guard lastTrackingBounds != bounds, window is SwitcherPanel else {
             return
         }
         lastTrackingBounds = bounds
@@ -378,7 +384,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     }
 
     override func accessibilityLabel() -> String? {
-        currentAccessibilityLabel
+        currentAccessibilityLabel()
     }
 
     func view(
@@ -387,7 +393,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         point: NSPoint,
         userData data: UnsafeMutableRawPointer?
     ) -> String {
-        currentToolTip
+        currentToolTip()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -433,35 +439,20 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         if isSelected {
             selectionLayer.isHidden = false
             selectionLayer.backgroundColor = NSColor.controlAccentColor
-                .withAlphaComponent(isMisplaced ? 0.18 : 0.22)
+                .withAlphaComponent(mark == .red ? 0.18 : 0.22)
                 .cgColor
         } else {
             selectionLayer.isHidden = true
         }
 
-        if isMisplaced {
-            accentLayer.isHidden = false
-            accentLayer.backgroundColor = NSColor.systemRed
-                .withAlphaComponent(isSelected ? 0.28 : 0.18)
+        let accent = Accent(mark)
+        accentLayer.isHidden = accent == nil
+        if let accent {
+            accentLayer.backgroundColor = accent.color
+                .withAlphaComponent(isSelected ? accent.selectedFill : accent.fill)
                 .cgColor
-            accentLayer.borderColor = NSColor.systemRed.withAlphaComponent(0.78).cgColor
-            accentLayer.borderWidth = 1.5
-        } else if showsGreenAccent {
-            accentLayer.isHidden = false
-            accentLayer.backgroundColor = NSColor.systemGreen
-                .withAlphaComponent(isSelected ? 0.16 : 0.10)
-                .cgColor
-            accentLayer.borderColor = NSColor.systemGreen.withAlphaComponent(0.55).cgColor
-            accentLayer.borderWidth = 1
-        } else if showsEverywhereOpenWindowAccent {
-            accentLayer.isHidden = false
-            accentLayer.backgroundColor = Self.everywhereOpenWindowColor
-                .withAlphaComponent(isSelected ? 0.24 : 0.16)
-                .cgColor
-            accentLayer.borderColor = Self.everywhereOpenWindowColor.withAlphaComponent(0.82).cgColor
-            accentLayer.borderWidth = 1
-        } else {
-            accentLayer.isHidden = true
+            accentLayer.borderColor = accent.color.withAlphaComponent(accent.border).cgColor
+            accentLayer.borderWidth = accent.borderWidth
         }
 
         CATransaction.commit()

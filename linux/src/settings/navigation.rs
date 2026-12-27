@@ -1,123 +1,121 @@
 //! The list of pages at the left side.
 use super::icons::{Symbol, symbol};
-use super::widgets::{Help, clear, column, control, secondary};
+use super::widgets::{column, control, row};
 use super::{Page, Settings};
-use crate::style::MEDIUM;
-use gpui::{Context, Div, Role, SharedString, prelude::*, px, rgb};
+use crate::style::BOLD;
+use gpui::{Context, Div, KeyDownEvent, Role, SharedString, div, prelude::*, px};
+
+/// The list floats above the page, with this much space around it.
+const MARGIN: f32 = 8.0;
+const WIDTH: f32 = 208.0;
+/// Where the page starts.
+pub const SIDE: f32 = MARGIN + WIDTH;
 
 /// The most important pages come first.
-const PAGES: [(Page, &str); 5] = [
-    (Page::Collections, "Collections"),
-    (Page::Switcher, "Switcher"),
-    (Page::Shortcuts, "Shortcuts"),
-    (Page::Links, "Links"),
-    (Page::General, "General"),
+const PAGES: [Page; 5] = [
+    Page::Collections,
+    Page::Switcher,
+    Page::Shortcuts,
+    Page::Links,
+    Page::General,
 ];
-const ADVANCED: [(Page, &str); 2] = [
-    (Page::Activity, "Activity"),
-    (Page::Diagnostics, "Diagnostics"),
-];
-
-/// A narrow window only has space for the icons.
-pub fn width(window: f32) -> f32 {
-    if window < 780.0 { 54.0 } else { 176.0 }
-}
+const ADVANCED: [Page; 2] = [Page::Activity, Page::Diagnostics];
 
 impl Page {
     pub fn name(self) -> &'static str {
-        PAGES
-            .iter()
-            .chain(&ADVANCED)
-            .find(|(page, _)| *page == self)
-            .map_or("", |(_, name)| name)
+        match self {
+            Self::Collections => "Collections",
+            Self::Switcher => "Switcher",
+            Self::Shortcuts => "Shortcuts",
+            Self::Links => "Links",
+            Self::General => "General",
+            Self::Activity => "Activity",
+            Self::Diagnostics => "Diagnostics",
+        }
+    }
+
+    fn help(self) -> &'static str {
+        match self {
+            Self::Collections => "Your collections with their desktops, apps, browser and editor.",
+            Self::Switcher => "What the switcher shows, and how it looks.",
+            Self::Shortcuts => "The keys for the switcher and your collections.",
+            Self::Links => "Which links open in the app of your collection.",
+            Self::General => "Start, desktops, updates and reset.",
+            Self::Activity => "How often you open each app.",
+            Self::Diagnostics => "Find out why something does not work.",
+        }
     }
 }
 
 impl Settings {
-    pub fn navigation(&self, width: f32, cx: &Context<Self>) -> impl IntoElement {
+    pub fn navigation(&self, cx: &Context<Self>) -> impl IntoElement {
         let p = self.palette;
-        let names = width > 100.0;
-        let entry = |page: Page, name: &'static str| {
+        let entry = |page: Page| {
             let selected = self.page.get() == page;
-            let help = if names {
-                Help::None
-            } else {
-                Help::Text(name.into())
-            };
             control(
-                SharedString::from(format!("page-{name}")),
-                name,
+                SharedString::from(format!("page-{}", page.name())),
+                page.name(),
                 true,
-                help,
+                page.help(),
                 p,
                 cx,
                 move |me, _, window, cx| me.show_page(page, window, cx),
             )
             .role(Role::Tab)
             .aria_selected(selected)
+            .tab_stop(selected)
+            .when(selected, |entry| entry.track_focus(&self.list))
             .h(px(32.0))
-            .px(px(9.0))
-            .gap(px(9.0))
-            .rounded(px(7.0))
-            .font_weight(MEDIUM)
-            .when(selected, |entry| {
-                entry
-                    .bg(p.accent)
-                    .text_color(rgb(0xffffff))
-                    .focus_visible(|style| style.border_color(rgb(0xffffff)))
-            })
-            .when(!selected, |entry| {
-                entry.hover(move |style| style.bg(p.control_hover.alpha(0.6)))
-            })
-            .child(symbol(Symbol::Page(page), 16.0))
-            .when(names, |entry| entry.child(name))
+            .px(px(8.0))
+            .gap(px(8.0))
+            .rounded(px(8.0))
+            .when(selected, |entry| entry.bg(p.ink(0.1)))
+            .child(
+                row()
+                    .w(px(22.0))
+                    .flex_shrink_0()
+                    .justify_center()
+                    .text_color(p.accent)
+                    .child(symbol(Symbol::Page(page), 16.0)),
+            )
+            .child(page.name())
         };
-        let quit = control(
-            "quit",
-            "Quit Desktop Collections",
-            true,
-            "Quits the app, also the switcher (Ctrl+Q).",
-            p,
-            cx,
-            |me, _, _, cx| crate::quit_app(&me.bridge, cx),
-        )
-        .h(px(32.0))
-        .px(px(9.0))
-        .gap(px(9.0))
-        .rounded(px(7.0))
-        .text_color(p.dim)
-        .hover(move |style| style.bg(p.red.alpha(0.14)).text_color(p.red))
-        .child(symbol(Symbol::Power, 16.0))
-        .when(names, |entry| entry.child("Quit"));
-        let list = |pages: &[(Page, &'static str)]| -> Div {
-            column()
-                .gap(px(2.0))
-                .children(pages.iter().map(|(page, name)| entry(*page, name)))
-        };
+        let list = |pages: &[Page]| -> Div { column().children(pages.iter().copied().map(entry)) };
+        let advanced = div()
+            .px(px(4.0))
+            .pt(px(14.0))
+            .pb(px(4.0))
+            .text_size(px(11.0))
+            .line_height(px(14.0))
+            .font_weight(BOLD)
+            .text_color(p.secondary)
+            .child("Advanced");
         column()
             .id("pages")
             .role(Role::TabList)
             .aria_label("Pages")
-            .w(px(width))
-            .h_full()
-            .flex_shrink_0()
+            .on_key_down(cx.listener(|me, event: &KeyDownEvent, window, cx| {
+                let all = [&PAGES[..], &ADVANCED].concat();
+                let shown = all.iter().position(|page| *page == me.page.get());
+                let next = match (event.keystroke.key.as_str(), shown) {
+                    ("up", Some(shown)) => shown.saturating_sub(1),
+                    ("down", Some(shown)) => (shown + 1).min(all.len() - 1),
+                    _ => return,
+                };
+                me.show_page(all[next], window, cx);
+                cx.stop_propagation();
+            }))
+            .absolute()
+            .left(px(MARGIN))
+            .top(px(MARGIN))
+            .bottom(px(MARGIN))
+            .w(px(WIDTH))
             .overflow_y_scroll()
-            .px(px(8.0))
-            .py(px(12.0))
+            .p(px(10.0))
+            .rounded(px(18.0))
             .bg(p.side)
-            .border_r_1()
-            .border_color(p.line.alpha(0.6))
             .child(list(&PAGES))
-            .child(if names {
-                secondary("Advanced", p)
-                    .px(px(10.0))
-                    .pt(px(18.0))
-                    .pb(px(5.0))
-            } else {
-                column().my(px(10.0)).mx(px(8.0)).h(px(1.0)).bg(p.line)
-            })
+            .child(advanced)
             .child(list(&ADVANCED))
-            .child(column().flex_1().min_h(px(12.0)).bg(clear()))
-            .child(quit)
     }
 }

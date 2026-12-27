@@ -1,384 +1,403 @@
 //! The displays as they stand on the desk, and the desktop that a collection shows on each.
-use super::icons::Symbol;
+use super::dialog::Answer;
+use super::icons::problem;
 use super::menu::MenuItem;
+use super::text_field::TextFieldOptions;
 use super::widgets::{
-    Help, SEMIBOLD, choice, chooser, column, control, icon_button, label, row, secondary, setting,
+    Help, Kind, button, chip, choice, chooser, column, control, flow, more_button, note, row,
+    section_with, title,
 };
-use super::{Open, Settings};
+use super::{FieldTarget, Open, Settings};
+use crate::overlay::text_width;
 use crate::platform::{Collection, Output, UiCommand};
-use gpui::{
-    AnyElement, Context, Div, PathBuilder, SharedString, canvas, div, point, prelude::*, px,
-};
+use crate::style::MEDIUM;
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
 
-/// The space for a drawn screen.
-const SCREEN: (f32, f32) = (136.0, 84.0);
-/// The foot of a monitor or the lower half of a laptop.
-const FOOT: f32 = 14.0;
-const NAME: f32 = 22.0;
-const NAME_WIDTH: f32 = 112.0;
-const GAP: f32 = 18.0;
+/// The space for the drawing of all displays.
+const SPACE: (f32, f32) = (580.0, 210.0);
+/// Below each screen are its foot and its name.
+const FOOT: f32 = 34.0;
+/// Displays touch each other in KDE, drawn ones need some space.
+const GAP: f32 = 12.0;
+const LARGEST: f32 = 176.0;
+/// Room around a drawn display for the ring of the keyboard focus.
+const RING: f32 = 4.0;
 
-/// Where a display is drawn. The foot and the name come below `height`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Drawn {
+struct Rect {
     x: f32,
     y: f32,
     width: f32,
     height: f32,
 }
 
-/// The drawing of all displays.
-struct Desk {
-    displays: Vec<Drawn>,
-    /// The space for each name.
-    name: f32,
-    width: f32,
-    height: f32,
+impl Rect {
+    fn right(self) -> f32 {
+        self.x + self.width
+    }
+
+    fn bottom(self) -> f32 {
+        self.y + self.height
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        self.x + 1.0 < other.right()
+            && other.x + 1.0 < self.right()
+            && self.y + 1.0 < other.bottom()
+            && other.y + 1.0 < self.bottom()
+    }
 }
 
-/// Puts the displays where they really are, with some space between them for feet and names. If two
-/// show the same, all of them stand in one row.
-fn arrange(outputs: &[Output], limit: f32) -> Desk {
-    let count = outputs.len().max(1) as f32;
-    let name = NAME_WIDTH
-        .min((limit - GAP * (count - 1.0)) / count)
-        .floor();
-    let rects: Vec<(f32, f32, f32, f32)> = outputs
+fn largest(values: impl Iterator<Item = f32>) -> f32 {
+    values.fold(0.0, f32::max)
+}
+
+/// The places of the displays in KDE. If two show the same, all of them stand in one row.
+fn frames(outputs: &[Output]) -> Vec<Rect> {
+    let frames: Vec<Rect> = outputs
         .iter()
-        .map(|output| {
-            (
-                output.x as f32,
-                output.y as f32,
-                output.width.max(1) as f32,
-                output.height.max(1) as f32,
-            )
+        .map(|output| Rect {
+            x: output.x as f32,
+            y: output.y as f32,
+            width: output.width.max(1) as f32,
+            height: output.height.max(1) as f32,
         })
         .collect();
-    let widest = rects.iter().map(|rect| rect.2).fold(1.0, f32::max);
-    let tallest = rects.iter().map(|rect| rect.3).fold(1.0, f32::max);
-    let mut scale = (SCREEN.0 / widest).min(SCREEN.1 / tallest);
-    let overlap = |a: usize, b: usize| {
-        let ((ax, ay, aw, ah), (bx, by, bw, bh)) = (rects[a], rects[b]);
-        a != b
-            && ax + 1.0 < bx + bw
-            && bx + 1.0 < ax + aw
-            && ay + 1.0 < by + bh
-            && by + 1.0 < ay + ah
-    };
-    let all = 0..rects.len();
-    let in_a_row = all.clone().any(|a| all.clone().any(|b| overlap(a, b)));
-    // Whether the first display is completely left of the second, or above it.
-    let left = |a: usize, b: usize| {
-        if in_a_row {
-            a < b
-        } else {
-            a != b && rects[a].0 + rects[a].2 <= rects[b].0 + 1.0
-        }
-    };
-    let above =
-        |a: usize, b: usize| !in_a_row && a != b && rects[a].1 + rects[a].3 <= rects[b].1 + 1.0;
-    let place = |scale: f32| -> Vec<Drawn> {
-        let extra = |index: usize| (name - rects[index].2 * scale).max(0.0);
-        let mut order: Vec<usize> = all.clone().collect();
-        order.sort_by(|a, b| rects[*a].0.total_cmp(&rects[*b].0));
-        if in_a_row {
-            order.sort_unstable();
-        }
-        let mut shift_x = vec![0.0_f32; rects.len()];
-        for (position, &index) in order.iter().enumerate() {
-            for &other in &order[..position] {
-                if left(other, index) {
-                    let own = if in_a_row {
-                        rects[other].2 * scale
-                    } else {
-                        0.0
-                    };
-                    shift_x[index] = shift_x[index].max(shift_x[other] + extra(other) + own + GAP);
-                }
-            }
-        }
-        order.sort_by(|a, b| rects[*a].1.total_cmp(&rects[*b].1));
-        let mut shift_y = vec![0.0_f32; rects.len()];
-        for (position, &index) in order.iter().enumerate() {
-            for &other in &order[..position] {
-                if above(other, index) {
-                    shift_y[index] = shift_y[index].max(shift_y[other] + FOOT + NAME + GAP / 2.0);
-                }
-            }
-        }
-        let mut drawn: Vec<Drawn> = all
-            .clone()
-            .map(|index| {
-                let (x, y, width, height) = rects[index];
-                let height = (height * scale).round();
-                Drawn {
-                    x: if in_a_row { 0.0 } else { x * scale } + shift_x[index] + extra(index) / 2.0,
-                    y: if in_a_row {
-                        (tallest * scale).round() - height
-                    } else {
-                        y * scale + shift_y[index]
-                    },
-                    width: (width * scale).round(),
-                    height,
-                }
-            })
-            .collect();
-        let start = |index: usize, drawn: &Drawn| drawn.x - extra(index) / 2.0;
-        let min_x = drawn
-            .iter()
-            .enumerate()
-            .map(|(index, drawn)| start(index, drawn))
-            .fold(f32::INFINITY, f32::min);
-        let min_y = drawn
-            .iter()
-            .map(|drawn| drawn.y)
-            .fold(f32::INFINITY, f32::min);
-        for drawn in &mut drawn {
-            drawn.x = (drawn.x - min_x).round();
-            drawn.y = (drawn.y - min_y).round();
-        }
-        drawn
-    };
-    let right = |drawn: &Drawn| drawn.x + drawn.width / 2.0 + drawn.width.max(name) / 2.0;
-    let width = |drawn: &[Drawn]| drawn.iter().map(right).fold(0.0, f32::max);
-    let mut displays = place(scale);
-    for _ in 0..12 {
-        if width(&displays) <= limit {
-            break;
-        }
-        scale *= 0.85;
-        displays = place(scale);
+    let is_mirror =
+        |(index, frame): (usize, &Rect)| frames[..index].iter().any(|other| frame.overlaps(*other));
+    if !frames.iter().enumerate().any(is_mirror) {
+        return frames;
     }
-    let bottoms = displays.iter().map(|drawn| drawn.y + drawn.height);
-    let height = bottoms.fold(0.0, f32::max) + FOOT + NAME;
-    Desk {
-        name,
-        width: width(&displays),
-        height,
-        displays,
+    let tallest = largest(frames.iter().map(|frame| frame.height));
+    let mut x = 0.0;
+    let in_a_row = |frame: Rect| {
+        let y = tallest - frame.height;
+        let placed = Rect { x, y, ..frame };
+        x += frame.width;
+        placed
+    };
+    frames.into_iter().map(in_a_row).collect()
+}
+
+/// How many rows of displays are above this one.
+fn level(frame: Rect, frames: &[Rect]) -> usize {
+    let above = |other: &&Rect| other.bottom() <= frame.y + 1.0 && other.y < frame.y;
+    let above = frames.iter().filter(above);
+    let levels = above.map(|other| level(*other, frames) + 1);
+    levels.max().unwrap_or(0)
+}
+
+/// Places drawn screens like the real ones on the desk.
+fn arrange(outputs: &[Output]) -> Vec<Rect> {
+    let frames = frames(outputs);
+    let left = frames.iter().map(|frame| frame.x).reduce(f32::min);
+    let top = frames.iter().map(|frame| frame.y).reduce(f32::min);
+    let (Some(left), Some(top)) = (left, top) else {
+        return Vec::new();
+    };
+    let width = largest(frames.iter().map(|frame| frame.right() - left));
+    let height = largest(frames.iter().map(|frame| frame.bottom() - top));
+    let widest = largest(frames.iter().map(|frame| frame.width));
+    let levels: Vec<f32> = frames
+        .iter()
+        .map(|frame| level(*frame, &frames) as f32)
+        .collect();
+    let feet = FOOT * (largest(levels.iter().copied()) + 1.0);
+    let scale = (SPACE.0 / width)
+        .min((SPACE.1 - feet).max(1.0) / height)
+        .min(LARGEST / widest);
+    frames
+        .iter()
+        .zip(levels)
+        .map(|(frame, level)| Rect {
+            x: (frame.x - left) * scale + GAP / 2.0,
+            y: (frame.y - top) * scale + FOOT * level,
+            width: (frame.width * scale - GAP).max(GAP),
+            height: frame.height * scale,
+        })
+        .collect()
+}
+
+/// Some names as part of a sentence.
+fn list(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [name] => (*name).to_owned(),
+        [names @ .., last] => format!("{} and {last}", names.join(", ")),
     }
 }
 
 impl Settings {
-    pub fn displays(&self, collection: &Collection, width: f32, cx: &Context<Self>) -> Option<Div> {
+    pub fn desktops(
+        &mut self,
+        collection: &Collection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let p = self.palette;
-        let outputs = &self.data.outputs;
-        if outputs.is_empty() {
+        if self.data.outputs.is_empty() {
             return None;
         }
-        let desk = arrange(outputs, width);
+        let outputs = self.data.outputs.clone();
+        let screens = arrange(&outputs);
+        let width = largest(screens.iter().map(|screen| screen.right())) + GAP / 2.0;
+        let height = largest(screens.iter().map(|screen| screen.bottom())) + FOOT;
         let open = outputs
             .iter()
-            .zip(&desk.displays)
-            .find(|(output, _)| self.open == Open::Display(output.id.clone()));
-        let middle = open.map(|(_, drawn)| drawn.x + drawn.width / 2.0);
-        let options = open.map(|(output, _)| {
-            self.display_options(collection, output, middle.unwrap_or_default(), cx)
-        });
-        Some(
-            column()
-                .gap(px(8.0))
-                .child(
-                    row()
-                        .child(label("Desktops", p).flex_1())
-                        .child(self.switch_to(collection, cx))
-                        .child(icon_button(
-                            "desktops-menu",
-                            "More for desktops",
-                            Symbol::Dots,
-                            p,
-                            cx,
-                            |me, place, window, cx| {
-                                let action = |name: &'static str, command: UiCommand| {
-                                    MenuItem::new(name, move |me: &mut Self, _, _| {
-                                        me.send(command.clone());
-                                    })
-                                };
-                                let items = vec![
-                                    action(
-                                        "Refresh Displays",
-                                        UiCommand::CollectionRefreshDisplays,
-                                    )
-                                    .enabled(me.data.ready),
-                                    action(
-                                        "Reset Desktop Numbers",
-                                        UiCommand::CollectionResetAssignments,
-                                    )
-                                    .enabled(me.data.ready),
-                                    action(
-                                        "Match Desktops to Collections",
-                                        UiCommand::CollectionEqualize,
-                                    )
-                                    .enabled(me.data.ready),
-                                    action(
-                                        "Open KDE Virtual Desktops",
-                                        UiCommand::OpenKcm {
-                                            panel: "kcm_kwin_virtualdesktops".to_string(),
-                                        },
-                                    )
-                                    .separated(),
-                                ];
-                                let name = "More for desktops";
-                                me.open_menu("desktops-menu", name, place, items, window, cx);
+            .find(|output| self.open == Open::Display(output.id.clone()));
+        let options = open.map(|output| self.display_options(collection, output, window, cx));
+        let places = outputs.iter().zip(screens);
+        let desk =
+            div().relative().w(px(width)).h(px(height)).children(
+                places.map(|(output, screen)| self.display(collection, output, screen, cx)),
+            );
+        let id = collection.id.clone();
+        let buttons = row()
+            .gap(px(6.0))
+            .child(button(
+                "collection-apply",
+                format!("Switch to {}", collection.name),
+                Kind::Usual,
+                self.data.ready,
+                format!(
+                    "Shows the {} of {} on all displays.",
+                    if self.data.independent {
+                        "desktops"
+                    } else {
+                        "desktop"
+                    },
+                    collection.name
+                ),
+                self,
+                cx,
+                move |me, _, _| me.send(UiCommand::CollectionApply { id: id.clone() }),
+            ))
+            .child(more_button(
+                "desktops-menu",
+                "More for the desktops",
+                p,
+                cx,
+                |me, place, window, cx| {
+                    let ready = me.data.ready;
+                    let action = |name: &'static str, command: UiCommand| {
+                        MenuItem::new(name, move |me, _, _| me.send(command.clone())).enabled(ready)
+                    };
+                    let items = vec![
+                        action("Refresh Displays", UiCommand::CollectionRefreshDisplays),
+                        action(
+                            "Reset Desktop Numbers",
+                            UiCommand::CollectionResetAssignments,
+                        ),
+                        MenuItem::new("Match Desktops to Collections", |me, window, cx| {
+                            me.match_desktops(window, cx);
+                        })
+                        .enabled(ready),
+                        action(
+                            "Open KDE Virtual Desktops",
+                            UiCommand::OpenKcm {
+                                panel: "kcm_kwin_virtualdesktops".to_string(),
                             },
-                        )),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .w(px(desk.width))
-                        .h(px(desk.height))
-                        .children(outputs.iter().zip(&desk.displays).map(|(output, place)| {
-                            self.display(collection, output, *place, desk.name, cx)
-                        })),
-                )
+                        )
+                        .enabled(true)
+                        .separated(),
+                    ];
+                    let name = "More for the desktops";
+                    me.open_menu("desktops-menu", name, place, items, window, cx);
+                },
+            ));
+        Some(
+            section_with("Desktops", "", buttons, p)
+                .child(desk)
                 .children(options),
         )
     }
 
-    /// The desktop that a collection shows on a display, and its number.
-    fn desktop_on(&self, collection: &Collection, output: &Output) -> (String, Option<usize>) {
+    /// Makes as many desktops as there are collections. Asks before any go.
+    fn match_desktops(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (count, them, remove) = match self.data.extra_desktops {
+            0 => return self.send(UiCommand::CollectionEqualize),
+            1 => ("one desktop".to_owned(), "it", "Remove Desktop"),
+            count => (format!("{count} desktops"), "them", "Remove Desktops"),
+        };
+        self.ask(
+            format!("Remove {count}?"),
+            format!("No collection uses {them}. The windows on {them} move to other desktops."),
+            vec![
+                Answer::new(remove, |me, _, _| me.send(UiCommand::CollectionEqualize)),
+                Answer::cancel(),
+            ],
+            window,
+            cx,
+        );
+    }
+
+    /// Which of the desktops a collection shows on a display. Nothing if it does not exist anymore.
+    fn desktop_on(&self, collection: &Collection, output: &Output) -> Option<usize> {
         let own = collection
             .assignments
             .get(&output.id)
             .filter(|_| self.data.independent);
         let id = own.unwrap_or(&collection.desktop);
         let mut desktops = self.data.desktops.iter();
-        let number = desktops.position(|desktop| desktop.id == *id);
-        let name = number.map_or_else(
-            || "no desktop".to_owned(),
-            |index| self.data.desktops[index].name.clone(),
-        );
-        (name, number.map(|index| index + 1))
+        desktops.position(|desktop| desktop.id == *id)
     }
 
+    /// A laptop for the built-in display, a monitor on a foot for the others.
     fn display(
         &self,
         collection: &Collection,
         output: &Output,
-        place: Drawn,
-        name_width: f32,
+        place: Rect,
         cx: &Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
         let open = Open::Display(output.id.clone());
         let selected = self.open == open;
-        let (desktop, number) = self.desktop_on(collection, output);
-        let group = SharedString::from(format!("display-{}", output.id));
-        let line = if selected { p.accent } else { p.quiet };
-        let built_in = output.built_in;
-        let stand = canvas(
-            |_, _, _| (),
-            move |bounds, (), window, _| {
-                let middle = bounds.center().x;
-                let top = bounds.origin.y;
-                let half = bounds.size.width / 2.0;
-                let mut path = PathBuilder::fill();
-                let corners = if built_in {
-                    let half = half + px(9.0);
-                    vec![
-                        (-half, px(2.0)),
-                        (half, px(2.0)),
-                        (half - px(5.0), px(8.0)),
-                        (px(5.0) - half, px(8.0)),
-                    ]
-                } else {
-                    let (neck, foot) = (px(7.0), px(18.0));
-                    vec![
-                        (-neck, px(0.0)),
-                        (neck, px(0.0)),
-                        (neck, px(7.0)),
-                        (foot, px(7.0)),
-                        (foot, px(10.0)),
-                        (-foot, px(10.0)),
-                        (-foot, px(7.0)),
-                        (-neck, px(7.0)),
-                    ]
-                };
-                for (index, (x, y)) in corners.into_iter().enumerate() {
-                    let corner = point(middle + x, top + y);
-                    if index == 0 {
-                        path.move_to(corner);
-                    } else {
-                        path.line_to(corner);
-                    }
-                }
-                path.close();
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, line);
-                }
-            },
-        );
-        let full = place.width.max(name_width);
+        let desktop = self.desktop_on(collection, output);
+        let number = desktop.map(|index| (index + 1).to_string());
+        let name = desktop.map(|index| self.data.desktops[index].name.clone());
+        // KDE names desktops like "Desktop 3", which the number says already.
+        let own_name = name.clone().filter(|name| {
+            let is_usual = |number: &String| name.ends_with(number.as_str());
+            !name.is_empty() && !number.as_ref().is_some_and(is_usual)
+        });
+        let screen = column()
+            .w(px(place.width))
+            .h(px(place.height))
+            .items_center()
+            .justify_center()
+            .gap(px(1.0))
+            .rounded(px(6.0))
+            .border(px(if selected { 2.0 } else { 1.0 }))
+            .border_color(if selected {
+                p.accent
+            } else {
+                p.secondary.opacity(0.6)
+            })
+            .bg(p.accent.alpha(if selected { 0.22 } else { 0.1 }))
+            .child(match &number {
+                Some(number) => div()
+                    .text_size(px(26.0))
+                    .line_height(px(31.0))
+                    .font_weight(MEDIUM)
+                    .child(number.clone()),
+                None => div().child(problem(p.orange, 24.0)),
+            })
+            .children(own_name.map(|name| {
+                div()
+                    .max_w_full()
+                    .px(px(6.0))
+                    .truncate()
+                    .text_size(px(10.0))
+                    .line_height(px(13.0))
+                    .text_color(p.secondary)
+                    .child(name)
+            }));
+        let stand = |width: f32, height: f32| {
+            div()
+                .w(px(width))
+                .h(px(height))
+                .rounded(px(height / 2.0))
+                .bg(p.tertiary)
+        };
+        let foot = if output.built_in {
+            column().pt(px(2.0)).child(stand(place.width + 10.0, 5.0))
+        } else {
+            column()
+                .items_center()
+                .child(stand(10.0, 5.0).rounded(px(0.0)))
+                .child(stand((place.width / 2.0).min(44.0), 3.0))
+        };
+        let caption = note(output.name.clone(), p)
+            .pt(px(5.0))
+            .flex_shrink_0()
+            .w(px(place.width.max(90.0)))
+            .truncate()
+            .text_center();
         control(
             SharedString::from(format!("display-{}", output.id)),
-            format!("{}, {desktop}", output.name),
+            format!(
+                "{}, {}",
+                output.name,
+                name.unwrap_or_else(|| "no desktop".to_owned())
+            ),
             true,
-            if selected {
-                Help::None
-            } else {
-                Help::from(format!(
-                    "{} × {}, {desktop}. Click to choose another desktop.",
-                    output.width, output.height
-                ))
-            },
+            "Choose the desktop of this display",
             p,
             cx,
             move |me, _, window, cx| me.toggle_open(open.clone(), window, cx),
         )
         .aria_expanded(selected)
-        .group(group.clone())
         .absolute()
-        .left(px(place.x + place.width / 2.0 - full / 2.0))
-        .top(px(place.y))
-        .w(px(full))
+        .left(px(place.x - RING))
+        .top(px(place.y - RING))
+        .w(px(place.width + 2.0 * RING))
+        .h(px(place.height + FOOT + RING))
+        .p(px(RING))
         .flex_col()
-        .rounded(px(8.0))
-        .border_0()
-        .child(
-            div()
-                .w(px(place.width))
-                .h(px(place.height))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(5.0))
-                .border(px(if selected { 2.5 } else { 1.5 }))
-                .border_color(line)
-                .bg(p.accent.alpha(if selected { 0.26 } else { 0.13 }))
-                .group_hover(group, move |style| style.bg(p.accent.alpha(0.26)))
-                .text_size(px(24.0))
-                .font_weight(SEMIBOLD)
-                .text_color(p.blue)
-                .child(number.map_or_else(|| "?".to_owned(), |number| number.to_string())),
-        )
-        .child(stand.w(px(place.width)).h(px(FOOT)))
-        .child(
-            div()
-                .w_full()
-                .h(px(NAME - 4.0))
-                .px(px(4.0))
-                .truncate()
-                .text_center()
-                .text_size(px(12.0))
-                .text_color(if selected { p.text } else { p.dim })
-                .child(output.name.clone()),
-        )
+        .rounded(px(6.0 + RING))
+        .child(screen)
+        .child(foot.flex_shrink_0())
+        .child(caption)
         .into_any_element()
     }
 
     fn display_options(
-        &self,
+        &mut self,
         collection: &Collection,
         output: &Output,
-        middle: f32,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
         let independent = self.data.independent;
-        let id = collection.id.clone();
+        let several = self.data.outputs.len() > 1;
+        let heading = if several && !independent {
+            format!("Desktop of {}", collection.name)
+        } else {
+            format!("Desktop of {} on {}", collection.name, output.name)
+        };
+        let current = self.desktop_on(collection, output);
+        let desktops = self.data.desktops.iter().enumerate();
+        let chips = desktops.map(|(index, desktop)| {
+            let others = self.data.collections.iter();
+            let users: Vec<&str> = others
+                .filter(|other| {
+                    other.id != collection.id && self.desktop_on(other, output) == Some(index)
+                })
+                .map(|other| other.name.as_str())
+                .collect();
+            let help = match users.len() {
+                0 => desktop.name.clone(),
+                1 => format!("{} uses this desktop too", users[0]),
+                _ => format!("{} use this desktop too", list(&users)),
+            };
+            let choose = if independent {
+                UiCommand::CollectionOutput {
+                    id: collection.id.clone(),
+                    output: output.id.clone(),
+                    desktop: desktop.id.clone(),
+                }
+            } else {
+                UiCommand::CollectionEdit {
+                    id: collection.id.clone(),
+                    field: "desktop".to_string(),
+                    value: desktop.id.clone(),
+                }
+            };
+            chip(
+                SharedString::from(format!("desktop-{}", desktop.id)),
+                (index + 1).to_string(),
+                current == Some(index),
+                help,
+                choose,
+                self,
+                cx,
+            )
+        });
+        let chips = flow(6.0).children(chips);
         let edit = |field: &'static str| {
-            let id = id.clone();
+            let id = collection.id.clone();
             move |me: &mut Self, value: &str| {
                 me.send(UiCommand::CollectionEdit {
                     id: id.clone(),
@@ -387,91 +406,81 @@ impl Settings {
                 });
             }
         };
-        let default = chooser(
-            format!("base-desktop-{id}"),
-            "Desktop",
-            &collection.desktop,
-            self.data.desktops.clone(),
-            Help::None,
-            self,
-            cx,
-            edit("desktop"),
-        );
-        let mut rows = Vec::new();
-        if independent {
-            let own = collection.assignments.get(&output.id);
-            let choices = std::iter::once(choice("", "Default Desktop"))
-                .chain(self.data.desktops.iter().cloned())
-                .collect();
-            let (id, output) = (id.clone(), output.id.clone());
-            rows.push(setting(
-                "Desktop on this display",
-                chooser(
-                    format!("output-{output}-{id}"),
-                    "Desktop on this display",
-                    own.map_or("", String::as_str),
-                    choices,
-                    Help::None,
-                    self,
-                    cx,
-                    move |me, desktop| {
-                        me.send(UiCommand::CollectionOutput {
-                            id: id.clone(),
-                            output: output.clone(),
-                            desktop: desktop.to_string(),
-                        });
-                    },
-                ),
-            ));
-            rows.push(setting("Default desktop, also for new displays", default));
-        } else {
-            rows.push(setting(
-                if self.data.outputs.len() > 1 {
-                    "Desktop on all displays"
-                } else {
-                    "Desktop"
-                },
-                default,
-            ));
+        let mut rows: Vec<(String, AnyElement)> = Vec::new();
+        if several && independent {
+            let default = chooser(
+                format!("base-desktop-{}", collection.id),
+                "Default desktop",
+                &collection.desktop,
+                self.data.desktops.clone(),
+                false,
+                "For displays without a choice of their own, for example new ones.",
+                self,
+                cx,
+                edit("desktop"),
+            );
+            rows.push(("Default desktop".to_owned(), default.into_any_element()));
         }
-        let screens = std::iter::once(choice("", "Display of the Active Window"))
-            .chain(
-                self.data
-                    .outputs
-                    .iter()
-                    .map(|output| choice(output.id.clone(), output.name.clone())),
-            )
-            .collect();
-        rows.push(setting(
-            format!("In {}, the switcher appears on", collection.name),
-            chooser(
-                format!("collection-display-{id}"),
+        if several {
+            let outputs = self.data.outputs.iter();
+            let screens = std::iter::once(choice("", "Display of the Active Window"))
+                .chain(outputs.map(|output| choice(output.id.clone(), output.name.clone())))
+                .collect();
+            let place = chooser(
+                format!("collection-display-{}", collection.id),
                 "The switcher appears on",
                 &collection.output,
                 screens,
+                true,
                 Help::None,
                 self,
                 cx,
                 edit("output"),
-            ),
-        ));
-        let several = !independent && self.data.outputs.len() > 1;
+            );
+            let name = format!("In {}, the switcher appears on", collection.name);
+            rows.push((name, place.into_any_element()));
+        }
+        if let Some(index) = current {
+            let desktop = self.data.desktops[index].clone();
+            let name = format!("Name of desktop {}", index + 1);
+            let field = self.field(
+                format!("desktop-name-{}", desktop.id),
+                FieldTarget::DesktopName(desktop.id),
+                &desktop.name,
+                name.clone(),
+                name.clone(),
+                TextFieldOptions {
+                    compact: true,
+                    ..TextFieldOptions::default()
+                },
+                window,
+                cx,
+            );
+            rows.insert(
+                0,
+                (name, div().w(px(240.0)).child(field).into_any_element()),
+            );
+        }
+        let names = rows.iter();
+        let widths = names.map(|(name, _)| text_width(window, name, 13.0, FontWeight::NORMAL));
+        let width = largest(widths).ceil() + 10.0;
+        let rows = rows.into_iter().map(|(name, control)| {
+            row()
+                .child(div().w(px(width)).flex_shrink_0().child(name))
+                .child(control)
+        });
         let options = column()
-            .gap(px(2.0))
-            .px(px(4.0))
-            .py(px(6.0))
-            .children(rows)
-            .when(several, |element| {
-                element.child(
-                    secondary(
-                        "KDE switches all displays together. Its settings can change that.",
-                        p,
-                    )
-                    .px(px(10.0))
-                    .pb(px(6.0)),
-                )
+            .gap(px(12.0))
+            .child(title(heading.clone()))
+            .child(chips)
+            .child(column().gap(px(8.0)).children(rows))
+            .when(several && !independent, |options| {
+                options.child(note(
+                    "KDE switches all displays together. Its settings can change that.",
+                    p,
+                ))
             });
-        self.open_box(output.name.clone(), middle, options, cx)
+        self.open_box(heading, options, None, cx)
     }
 }
 
@@ -492,16 +501,14 @@ mod tests {
     #[test]
     fn displays_stand_where_they_really_are() {
         // A laptop at the lower left of a large monitor.
-        let outputs = [output(0, 360, 1440, 900), output(1440, 0, 2560, 1440)];
-        let drawn = arrange(&outputs, 700.0).displays;
+        let drawn = arrange(&[output(0, 360, 1440, 900), output(1440, 0, 2560, 1440)]);
         assert!(drawn[0].width < drawn[1].width);
-        assert!(drawn[0].x + drawn[0].width + GAP <= drawn[1].x);
+        assert!((drawn[0].right() + GAP - drawn[1].x).abs() < 0.01);
         assert!(drawn[0].y > drawn[1].y);
         // One display above the other needs space for its foot and name.
-        let outputs = [output(0, 1080, 1920, 1080), output(0, 0, 1920, 1080)];
-        let drawn = arrange(&outputs, 700.0).displays;
+        let drawn = arrange(&[output(0, 1080, 1920, 1080), output(0, 0, 1920, 1080)]);
         assert_eq!(drawn[0].x, drawn[1].x);
-        assert!(drawn[1].y + drawn[1].height + FOOT + NAME <= drawn[0].y);
+        assert!((drawn[1].bottom() + FOOT - drawn[0].y).abs() < 0.01);
     }
 
     #[test]
@@ -509,14 +516,26 @@ mod tests {
         let many: Vec<_> = (0..7)
             .map(|index| output(index * 2560, 0, 2560, 1440))
             .collect();
-        for limit in [580.0, 780.0] {
-            assert!(arrange(&many, limit).width <= limit);
-        }
+        let drawn = arrange(&many);
+        assert!(drawn[6].right() + GAP / 2.0 <= SPACE.0 + 0.01);
+        // One display alone does not get huge.
+        let drawn = arrange(&many[..1]);
+        assert!((drawn[0].width + GAP - LARGEST).abs() < 0.01);
+        assert!(drawn[0].bottom() + FOOT <= SPACE.1);
         // Displays that show the same stand next to each other.
-        let outputs = [output(0, 0, 1920, 1080), output(0, 0, 1280, 800)];
-        let same = arrange(&outputs, 700.0).displays;
-        assert!(same[0].x + same[0].width < same[1].x);
-        assert_eq!(same[0].y + same[0].height, same[1].y + same[1].height);
-        assert!(arrange(&[], 700.0).displays.is_empty());
+        let same = arrange(&[output(0, 0, 1920, 1080), output(0, 0, 1280, 800)]);
+        assert!(same[0].right() < same[1].x);
+        assert!((same[0].bottom() - same[1].bottom()).abs() < 0.01);
+        assert!(arrange(&[]).is_empty());
+    }
+
+    #[test]
+    fn names_form_a_sentence() {
+        assert_eq!(list(&["Work"]), "Work");
+        assert_eq!(list(&["Work", "Study"]), "Work and Study");
+        assert_eq!(
+            list(&["Work", "Study", "Personal"]),
+            "Work, Study and Personal"
+        );
     }
 }

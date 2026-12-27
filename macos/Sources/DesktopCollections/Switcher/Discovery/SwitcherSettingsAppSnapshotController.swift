@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 struct SwitcherSettingsAppSnapshot {
-    var applicationSignature: [String]
+    var applications: [NSRunningApplication]
+    var chosenPaths: Set<String>
     var runningRecords: [SwitcherRunningAppRecord]
 }
 
@@ -30,31 +31,25 @@ final class SwitcherSettingsAppSnapshotController {
     }
 
     func snapshot(forceRefresh: Bool = false) -> SwitcherSettingsAppSnapshot {
-        let regularApplications = app.switcherCoordinator.discoveryController.regularApplications
+        let discovery = app.switcherCoordinator.discoveryController
         if forceRefresh {
-            regularApplications.refresh()
+            discovery.runningApplications.refresh()
         }
-        let applications = regularApplications.current()
-        let signature = applicationSignature(for: applications)
+        let applications = discovery.runningApplications.current()
+        let chosenPaths = discovery.chosenApplicationPaths().chosen
         if !forceRefresh,
            let cachedSnapshot,
-           cachedSnapshot.applicationSignature == signature {
+           cachedSnapshot.applications.elementsEqual(applications, by: ===),
+           cachedSnapshot.chosenPaths == chosenPaths {
             return cachedSnapshot
         }
 
         let snapshot = SwitcherSettingsAppSnapshot(
-            applicationSignature: signature,
-            runningRecords: app.switcherCoordinator.discoveryController.makeSwitcherRunningAppRecords(
-                from: applications
-            )
+            applications: applications,
+            chosenPaths: chosenPaths,
+            runningRecords: discovery.makeSwitcherRunningAppRecords(from: applications)
         )
         cachedSnapshot = snapshot
         return snapshot
-    }
-
-    private func applicationSignature(for applications: [NSRunningApplication]) -> [String] {
-        applications.map { application in
-            "\(application.processIdentifier):\(application.bundleIdentifier ?? ""):\(application.bundleURL?.path ?? "")"
-        }.sorted()
     }
 }

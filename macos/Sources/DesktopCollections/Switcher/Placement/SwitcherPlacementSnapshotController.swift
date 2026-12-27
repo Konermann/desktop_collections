@@ -40,7 +40,8 @@ final class SwitcherPlacementSnapshotController {
         label: "io.github.konermann.desktopcollections.switcher-placement",
         qos: .utility
     )
-    private var cachedSnapshot: SwitcherPlacementSnapshot?
+    /// The tool that draws the pictures of the settings brings its own.
+    var cachedSnapshot: SwitcherPlacementSnapshot?
     private var installedSnapshotID: UUID?
     private var lastAppliedSignature: SwitcherPlacementSnapshotSignature?
     private var scheduledRefresh: DispatchWorkItem?
@@ -153,7 +154,7 @@ final class SwitcherPlacementSnapshotController {
             return
         }
 
-        app.switcherCoordinator.discoveryController.regularApplications.checkInBackground()
+        app.switcherCoordinator.discoveryController.runningApplications.checkInBackground()
         let model = DesktopCollectionsProfiler.measure("Switcher.prewarmModel", thresholdMs: 5) {
             app.switcherCoordinator.discoveryController.availableSwitcherCollectionModel()
         }
@@ -209,15 +210,15 @@ final class SwitcherPlacementSnapshotController {
         if knownWindows.allSatisfy(\.isComplete) {
             app.spaceService.fullscreenSpaceStore.pruneClosedWindows(keeping: Set(knownWindows.flatMap(\.ids)))
         }
-        installKnownWindows(from: snapshot)
+        let hasNewWindows = installKnownWindows(from: snapshot)
         if app.switcherCoordinator.renderer.panel?.isVisible == true {
-            let needsRender = previousSignature != snapshot.signature ||
-                app.switcherCoordinator.placementController.hasMissingDisplayedPlacementStatus()
-            if needsRender {
+            if hasNewWindows || previousSignature != snapshot.signature {
                 lastAppliedSignature = snapshot.signature
                 app.switcherCoordinator.unexpectedAppsController.apply(snapshot, refreshSelection: true)
                 app.switcherCoordinator.placementController.finishVisiblePlacementRefresh()
             }
+        } else {
+            app.switcherCoordinator.drawInAdvance()
         }
         scheduleRequestedRefresh()
     }
@@ -230,14 +231,15 @@ final class SwitcherPlacementSnapshotController {
         scheduleRefresh(after: 0.4)
     }
 
-    private func installKnownWindows(from snapshot: SwitcherPlacementSnapshot) {
+    @discardableResult
+    private func installKnownWindows(from snapshot: SwitcherPlacementSnapshot) -> Bool {
         guard installedSnapshotID != snapshot.id else {
-            return
+            return false
         }
-        app.switcherCoordinator.placementService.installKnownWindowsSnapshot(
+        installedSnapshotID = snapshot.id
+        return app.switcherCoordinator.placementService.installKnownWindowsSnapshot(
             snapshot.knownWindowsByProcessID
         )
-        installedSnapshotID = snapshot.id
     }
 
     private func placementCandidates(for model: SwitcherCollectionModel) -> [Candidate] {
@@ -251,7 +253,7 @@ final class SwitcherPlacementSnapshotController {
             }
             return Candidate(
                 key: item.dedupeKey,
-                processID: application.processIdentifier,
+                processID: application.facts.processID,
                 needsOpenWindows: showsOpenWindows.contains(item.dedupeKey)
             )
         }

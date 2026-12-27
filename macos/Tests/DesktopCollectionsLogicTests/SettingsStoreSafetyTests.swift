@@ -210,7 +210,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(settings.switcherUsageIconSizeRange == .defaultUsage, "settings reset should restore the default usage icon range")
     try expect(settings.switcherFitToSpaceIconSizeRange == .defaultFitToSpace, "settings reset should restore fit-to-space sizing")
     try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
-    try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
+    try expect(settings.automaticallyManageSpacesForCollections == nil, "settings reset should ask about desktops again")
     try expect(settings.codeLinkRoutingEnabled == false, "settings reset should keep a declined VS Code link routing")
     try expect(settings.sanitizeIncomingAppLinks == true, "settings reset should restore app-link sanitization")
     try expect(
@@ -234,7 +234,7 @@ func testSettingsResetLevelsPreserveTheExpectedData() throws {
     try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")
     try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")
     try expect(factorySettings.switcherSearchAllCollections == true, "factory reset should use global search by default")
-    try expect(factorySettings.automaticallyManageSpacesForCollections == true, "factory reset should enable automatic Space management")
+    try expect(factorySettings.automaticallyManageSpacesForCollections == nil, "factory reset should ask about desktops again")
     try expect(factorySettings.codeLinkRoutingEnabled == true, "factory reset should enable VS Code link routing")
     try expect(factorySettings.onboardingVersion == nil, "factory reset should clear completed consent")
 }

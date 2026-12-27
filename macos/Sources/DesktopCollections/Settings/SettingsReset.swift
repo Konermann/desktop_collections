@@ -21,15 +21,19 @@ enum SettingsReset {
         settings.linkRoutingPreferredBrowserFamily = nil
         settings.linkRoutingUseAnyAssignedBrowserFallback = true
         settings.sanitizeIncomingAppLinks = true
-        settings.automaticallyManageSpacesForCollections = true
+        settings.automaticallyManageSpacesForCollections = nil
         settings.automaticUpdatesEnabled = nil
     }
 
     /// The welcome window asks for every permission again, so nothing is counted until then.
-    static func factorySettings(displays: [DisplayInfo], replacing previous: AppSettings? = nil) -> AppSettings {
+    static func factorySettings(
+        displays: [DisplayInfo],
+        desktops: DesktopNumbers = [:],
+        replacing previous: AppSettings? = nil
+    ) -> AppSettings {
         var settings = AppSettings(
             selectedConfigurationID: nil,
-            configurations: SettingsStore.defaultConfigurations(displays: displays)
+            configurations: SettingsStore.defaultConfigurations(displays: displays, desktops: desktops)
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
         settings.switcherUsageTrackingEnabled = false
@@ -37,7 +41,7 @@ enum SettingsReset {
         settings.linkRoutingFallbackBrowser = previous?.linkRoutingFallbackBrowser
         settings.codeLinkRoutingFallbackEditor = previous?.codeLinkRoutingFallbackEditor
         settings.codeLinkRoutingPreviousEditors = previous?.codeLinkRoutingPreviousEditors
-        SettingsStore.prepareLoadedSettings(&settings, displays: displays)
+        SettingsStore.prepareLoadedSettings(&settings, displays: displays, desktops: desktops)
         return settings
     }
 }

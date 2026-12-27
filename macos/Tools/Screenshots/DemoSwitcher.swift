@@ -14,11 +14,7 @@ final class DemoSwitcher {
             items[demoApp.name] = SwitcherItem(
                 id: demoApp.name,
                 name: demoApp.name,
-                application: demoApp.windows.isEmpty ? nil : DemoApplication(
-                    processIdentifier: pid_t(90_000 + index),
-                    bundleURL: url,
-                    name: demoApp.name
-                ),
+                application: demoApp.windows.isEmpty ? nil : DemoPlacement.application(at: index),
                 launchURL: url,
                 iconPath: url.path
             )
@@ -29,14 +25,7 @@ final class DemoSwitcher {
         app.displays = DemoStory.Display.allCases.map {
             DisplayInfo(id: $0.rawValue, name: $0.title, frame: visibleFrame)
         }
-        for display in DemoStory.Display.allCases {
-            app.managedDisplayIDByDisplayID[display.rawValue] = display.rawValue
-            app.desktopSpaceIDByDisplayID[display.rawValue] = Dictionary(
-                uniqueKeysWithValues: DemoStory.Collection.allCases.map {
-                    (display == .laptop ? $0.laptopDesktop : $0.monitorDesktop, display.spaceID(for: $0))
-                }
-            )
-        }
+        DemoPlacement.addDesktops(to: app)
 
         let switcher = app.switcherCoordinator
         switcher.renderingController.visibleFrameOverride = visibleFrame
@@ -50,7 +39,7 @@ final class DemoSwitcher {
             switcher.appUsageOrder[demoApp.name] = lastUse
             switcher.appUsageOrder[DemoStory.bundleURL(for: demoApp).path] = lastUse
         }
-        let snapshot = makeSnapshot()
+        let snapshot = DemoPlacement.snapshot(of: Array(items.values))
         switcher.placementService.installKnownWindowsSnapshot(snapshot.knownWindowsByProcessID)
         switcher.unexpectedAppsController.apply(snapshot, refreshSelection: false)
     }
@@ -86,11 +75,29 @@ final class DemoSwitcher {
     /// is added by the scene.
     func contentImage(scale: CGFloat) -> CGImage {
         let renderer = app.switcherCoordinator.renderer
-        guard let appearance = NSAppearance(named: .darkAqua),
-              let image = renderer.contentImage(scale: scale, appearance: appearance) else {
+        let layers: [NSView] = [renderer.connectionView, renderer.rowsCanvas, renderer.titleOverlayView].compactMap { $0 }
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(panelSize.width * scale),
+            pixelsHigh: Int(panelSize.height * scale),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
             fatalError("The switcher panel was not built.")
         }
-        return image
+        bitmap.size = panelSize
+        for layer in layers {
+            // Vibrant text only looks right when the window server blends it with the backdrop.
+            layer.appearance = NSAppearance(named: .darkAqua)
+            layer.cacheDisplay(in: layer.bounds, to: bitmap)
+            layer.appearance = nil
+        }
+        return bitmap.cgImage!
     }
 
     /// Frame of a tile inside the panel, with the origin at the top left.
@@ -151,7 +158,6 @@ final class DemoSwitcher {
             everywhereMode: .separateTopRow,
             quickAccessKey: AppCoordinator.switcherQuickAccessKey,
             searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
-            allDesktopsAppIDs: [],
             everywhereConfiguration: DesktopConfiguration(
                 id: AppCoordinator.switcherEverywhereRowID,
                 name: "Quick Access",
@@ -160,43 +166,6 @@ final class DemoSwitcher {
             itemForStoredApp: { [itemsByName] entry, _ in itemsByName[entry.id]! },
             sortItems: { lhs, rhs in Self.order(of: lhs) < Self.order(of: rhs) }
         ).buildModel()
-    }
-
-    private func makeSnapshot() -> SwitcherPlacementSnapshot {
-        var knownWindows: [pid_t: SwitcherKnownWindows] = [:]
-        var spaceIDs: [String: Set<SpaceID>] = [:]
-        for (index, demoApp) in DemoStory.apps.enumerated() {
-            guard let item = itemsByName[demoApp.name], let application = item.application else {
-                continue
-            }
-            var spacesByWindow: [WindowID: Set<SpaceID>] = [:]
-            for (offset, window) in demoApp.windows.enumerated() {
-                spacesByWindow[WindowID(1_000 + index * 10 + offset)] = [
-                    window.display.spaceID(for: window.collection)
-                ]
-            }
-            let allSpaces = Set(spacesByWindow.values.flatMap { $0 })
-            knownWindows[application.processIdentifier] = SwitcherKnownWindows(
-                ids: Set(spacesByWindow.keys),
-                spaceIDs: allSpaces,
-                spaceIDsByWindowID: spacesByWindow,
-                isComplete: true
-            )
-            spaceIDs[item.dedupeKey] = allSpaces
-        }
-        return SwitcherPlacementSnapshot(
-            id: UUID(),
-            capturedAt: Date(),
-            knownWindowsByProcessID: knownWindows,
-            spaceIDsByItemKey: spaceIDs,
-            openWindowSpaceIDsByItemKey: spaceIDs,
-            openWindowItemKeys: Set(spaceIDs.keys),
-            targetSpaceIDsByConfigurationID: Dictionary(
-                uniqueKeysWithValues: DemoStory.Collection.allCases.map { collection in
-                    (collection.id, Set(DemoStory.Display.allCases.map { $0.spaceID(for: collection) }))
-                }
-            )
-        )
     }
 
     private static func order(of item: SwitcherItem) -> Int {

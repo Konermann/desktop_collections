@@ -138,11 +138,7 @@ private struct AppPanel: View {
                         Chip(title: "Own window in each collection", isOn: app.opensWindowPerCollection) {
                             controller.setOpensWindowPerCollection(!app.opensWindowPerCollection, for: app)
                         }
-                        .optionHelp("For a browser or a file manager. If a collection has no window yet, the app opens one.")
-                        Chip(title: "On all desktops", isOn: app.isOnAllDesktops) {
-                            controller.setOnAllDesktops(!app.isOnAllDesktops, for: app)
-                        }
-                        .optionHelp("Its windows never count as misplaced.")
+                        .optionHelp("If a collection has no window of \(app.name) yet, the app opens one.")
                     }
                 }
             }

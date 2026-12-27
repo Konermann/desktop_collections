@@ -11,21 +11,16 @@ final class SwitcherPageModel: ObservableObject {
         var quickAccessApps: [SettingsApp] = []
         var searchOnlyApps: [SettingsApp] = []
         var hiddenApps: [SettingsApp] = []
-        /// Grows with every change, so that the preview knows when to draw again.
-        var revision = 0
     }
 
     private unowned let app: AppCoordinator
-    let previewRenderer: SwitcherPreviewRenderer
+    let preview: SwitcherPreviewModel
     @Published private(set) var state = State()
-    /// The option under the pointer or with the keyboard focus.
-    @Published private(set) var pointedVariant: SwitcherPreviewRenderer.Variant?
     @Published var openAppID: String?
-    private var pendingLeave: DispatchWorkItem?
 
     init(app: AppCoordinator) {
         self.app = app
-        previewRenderer = SwitcherPreviewRenderer(app: app)
+        preview = SwitcherPreviewModel(app: app)
     }
 
     var appSettings: AppSettingsController {
@@ -37,58 +32,42 @@ final class SwitcherPageModel: ObservableObject {
     }
 
     func refresh() {
+        preview.renderer.forgetRows()
         var state = State()
         state.optionsThatAreOn = Set(SwitcherOption.allCases.filter(options.isOn))
         state.quickAccessMode = options.currentEverywhereAppsDisplayMode
-        state.fitRange = options.fitToSpaceIconSizeRange
-        state.usageRange = options.usageIconSizeRange
-        state.iconSizes = previewRenderer.iconSizes(on: app.window?.screen) ?? self.state.iconSizes
+        showSizes(in: &state)
         state.quickAccessApps = appSettings.apps(in: .quickAccess)
         state.searchOnlyApps = appSettings.apps(in: .searchOnly)
         state.hiddenApps = appSettings.apps(in: .hidden)
-        state.revision = self.state.revision + 1
         self.state = state
+        preview.drawAgain()
     }
 
-    // MARK: Preview
-
-    var previewHelp: String {
-        switch pointedVariant {
-        case .option(let option): option.help
-        case .quickAccess(let mode): mode.help
-        case nil: "This is how it looks now."
-        }
-    }
-
-    /// Shows an option in the preview while the pointer is on it. On the way from one option to the next,
-    /// the preview does not go back in between.
-    func point(at variant: SwitcherPreviewRenderer.Variant, isPointedAt: Bool) {
-        if isPointedAt {
-            pendingLeave?.cancel()
-            pointedVariant = variant
-        } else if pointedVariant == variant {
-            let leave = DispatchWorkItem { [weak self] in
-                self?.pointedVariant = nil
-            }
-            pendingLeave = leave
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: leave)
-        }
+    private func showSizes(in state: inout State) {
+        state.fitRange = options.fitToSpaceIconSizeRange
+        state.usageRange = options.usageIconSizeRange
+        state.iconSizes = preview.renderer.iconSizes(on: app.window?.screen)
     }
 
     // MARK: Changing
 
     func set(_ option: SwitcherOption, isOn: Bool) {
         options.set(option, isOn: isOn)
+        preview.showSettings()
     }
 
     func setQuickAccessMode(_ mode: SwitcherEverywhereAppsDisplayMode) {
         options.setEverywhereAppsDisplayMode(mode)
+        preview.showSettings()
     }
 
+    /// - Parameter isFinal: False while somebody still drags the slider, which only changes the sizes.
     func setIconSizeRange(_ range: SwitcherIconSizeRange, for purpose: SwitcherIconSizingPurpose, isFinal: Bool) {
         options.setIconSizeRange(range, for: purpose, isFinal: isFinal)
         if !isFinal {
-            refresh()
+            showSizes(in: &state)
+            preview.drawAgain()
         }
     }
 }

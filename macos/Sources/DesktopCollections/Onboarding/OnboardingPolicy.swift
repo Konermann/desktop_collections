@@ -11,7 +11,8 @@ enum OnboardingPolicy {
 struct OnboardingChoices {
     var requestAccessibility = true
     var startAtLogin = true
-    var routeCodeLinks = true
+    /// Web links and links to editors.
+    var routeLinks = true
     var storeUsageStatistics = true
     var installUpdates = false
 }

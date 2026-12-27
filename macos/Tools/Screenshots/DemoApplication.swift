@@ -20,4 +20,7 @@ final class DemoApplication: NSRunningApplication, @unchecked Sendable {
     override var localizedName: String? { demoName }
     override var isTerminated: Bool { false }
     override var activationPolicy: NSApplication.ActivationPolicy { .regular }
+    // Without a real process, macOS takes all of them for the same app.
+    override var hash: Int { ObjectIdentifier(self).hashValue }
+    override func isEqual(_ object: Any?) -> Bool { object as AnyObject? === self }
 }

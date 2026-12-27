@@ -43,6 +43,10 @@ final class CollectionsPageModel: ObservableObject {
     }
 
     private unowned let app: AppCoordinator
+    /// Asks on a sheet and passes on the position of the chosen answer.
+    lazy var ask: (CollectionQuestion, @escaping (Int) -> Void) -> Void = { [unowned self] question, answer in
+        question.ask(on: app.window, answer: answer)
+    }
     @Published private(set) var state = State()
     @Published private(set) var shownID: UUID?
     @Published var renamedID: UUID?
@@ -122,7 +126,20 @@ final class CollectionsPageModel: ObservableObject {
         show(visible.id)
     }
 
+    /// The first time that a desktop would be added, the user decides about this and all later ones.
     func add() {
+        guard app.settings.automaticallyManageSpacesForCollections == nil,
+              app.collectionDesktopsController.isDesktopMissingForNextCollection else {
+            addNow()
+            return
+        }
+        ask(.addDesktop(displayCount: app.displays.count)) { [weak self] answer in
+            self?.app.systemController.setManagesDesktops(answer == 0)
+            self?.addNow()
+        }
+    }
+
+    private func addNow() {
         let id = app.collectionActionsController.addCollection(like: shownIndex)
         show(id)
         renamedID = id
@@ -169,24 +186,32 @@ final class CollectionsPageModel: ObservableObject {
         index(of: id).map { state.cards.indices.contains($0 + offset) } ?? false
     }
 
-    /// Asks first if apps are in the collection, because nobody can bring it back.
+    /// Asks first if apps are in the collection, because nobody can bring it back, or if a desktop would go
+    /// for the first time.
     func remove(_ id: UUID) {
         guard let card = state.cards.first(where: { $0.id == id }) else {
             return
         }
-        guard !card.apps.isEmpty, let window = app.window else {
-            app.collectionActionsController.removeCollection(id)
+        let actions = app.collectionActionsController
+        let desktopCount = app.collectionDesktopsController.ownDesktops(of: id).count
+        if app.settings.automaticallyManageSpacesForCollections == nil, desktopCount > 0 {
+            ask(.removeDesktops(of: card.name, count: desktopCount)) { [weak self] answer in
+                guard answer < 2 else {
+                    return
+                }
+                self?.app.systemController.setManagesDesktops(answer == 0)
+                actions.removeCollection(id, withDesktops: answer == 0)
+            }
             return
         }
-        let alert = NSAlert()
-        alert.messageText = "Remove \(card.name)?"
-        alert.informativeText = "Its apps stay on your Mac and in the other collections."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Remove")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn {
-                self?.app.collectionActionsController.removeCollection(id)
+        let removesDesktops = app.settings.automaticallyManageSpacesForCollections == true
+        guard !card.apps.isEmpty else {
+            actions.removeCollection(id, withDesktops: removesDesktops)
+            return
+        }
+        ask(.remove(card.name, desktopCount: removesDesktops ? desktopCount : 0)) { answer in
+            if answer == 0 {
+                actions.removeCollection(id, withDesktops: removesDesktops)
             }
         }
     }
@@ -245,8 +270,21 @@ final class CollectionsPageModel: ObservableObject {
         app.collectionActionsController.resetCollectionDesktopNumbers()
     }
 
+    /// Asks first if desktops would go.
     func matchDesktops() {
-        app.collectionActionsController.equalizeCollectionSpaces()
+        app.collectionsController.commitEditing()
+        app.collectionsController.reloadDisplays()
+        let desktops = app.collectionDesktopsController
+        let count = desktops.leftOverDesktopCount
+        guard count > 0 else {
+            desktops.match()
+            return
+        }
+        ask(.removeLeftOverDesktops(count)) { answer in
+            if answer == 0 {
+                desktops.match()
+            }
+        }
     }
 
     // MARK: Links

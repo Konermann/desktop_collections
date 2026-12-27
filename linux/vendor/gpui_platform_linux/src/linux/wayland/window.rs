@@ -1,7 +1,8 @@
 // Desktop Collections modification under Apache-2.0.
 // Pool reusable Wayland layer-shell surfaces and their WGPU renderers between
 // short-lived overlay opens, inhibit compositor global shortcuts while an
-// exclusive layer-shell overlay is active, and flush initial commits immediately.
+// exclusive layer-shell overlay is active, flush initial commits immediately, and
+// blur the desktop behind a part of a window.
 
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
@@ -245,6 +246,8 @@ pub struct WaylandWindowState {
     appearance: WindowAppearance,
     kde_blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
     background_effects: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
+    /// The part of the window with a blurred background, and the radius of its corners.
+    blur_area: Option<(Bounds<Pixels>, Pixels)>,
     fractional_scale: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
     viewport: Option<wp_viewport::WpViewport>,
     outputs: FxHashMap<ObjectId, Output>,
@@ -796,6 +799,7 @@ impl WaylandWindowState {
             app_id: options.app_id,
             kde_blur: None,
             background_effects: None,
+            blur_area: None,
             fractional_scale,
             viewport,
             globals,
@@ -1197,6 +1201,15 @@ impl WaylandWindowStatePtr {
     /// The layer-shell surface backing this window, if it is one. Used to anchor child popups.
     pub fn layer_surface(&self) -> Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1> {
         self.state.borrow().surface_state.layer_surface().cloned()
+    }
+
+    /// Takes effect with the next frame.
+    pub(crate) fn set_blur_area(&self, area: Bounds<Pixels>, radius: Pixels) {
+        let mut state = self.state.borrow_mut();
+        if state.blur_area != Some((area, radius)) {
+            state.blur_area = Some((area, radius));
+            update_window(state);
+        }
     }
 
     pub fn matches_layer_surface(
@@ -2817,12 +2830,20 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
         state.surface.set_opaque_region(None);
     }
 
+    let blur = match state.blur_area {
+        Some((area, radius)) => Some((area.map(|value| value.to_i32()), Corners::all(radius))),
+        None if state.background_appearance == WindowBackgroundAppearance::Blurred => {
+            Some((area, state.client_corner_radii))
+        }
+        None => None,
+    };
+
     // Prefer the ext-background-effect protocol, as it is DE agnostic and
     // replaces the deprecated kde-blur protocol, which is no longer supported
     // since KDE Plasma 6.7.
     // https://invent.kde.org/plasma/kwin/-/commit/7f9e0aa1cd2c2ab4fea1097800893b6f780089eb
     if let Some(ref background_effects_manager) = state.globals.background_effects_manager {
-        if state.background_appearance == WindowBackgroundAppearance::Blurred {
+        if let Some((area, radii)) = blur {
             if state.background_effects.is_none() {
                 log::debug!("Using ext-background-effect protocol");
                 let background_effects = background_effects_manager.get_background_effect(
@@ -2833,7 +2854,7 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
                 state.background_effects = Some(background_effects);
             }
 
-            add_rounded_rect(area, state.client_corner_radii, |x, y, width, height| {
+            add_rounded_rect(area, radii, |x, y, width, height| {
                 region.add(x, y, width, height);
             });
 
@@ -2846,13 +2867,20 @@ fn update_window(mut state: RefMut<WaylandWindowState>) {
             background_effects.destroy();
         }
     } else if let Some(ref blur_manager) = state.globals.kde_blur_manager {
-        if state.background_appearance == WindowBackgroundAppearance::Blurred {
+        if let Some((area, radii)) = blur {
             if state.kde_blur.is_none() {
                 log::debug!("Using kde-blur protocol");
                 let blur = blur_manager.create(&state.surface, &state.globals.qh, ());
                 state.kde_blur = Some(blur);
             }
-            state.kde_blur.as_ref().unwrap().commit();
+            let kde_blur = state.kde_blur.as_ref().unwrap();
+            if state.blur_area.is_some() {
+                add_rounded_rect(area, radii, |x, y, width, height| {
+                    region.add(x, y, width, height);
+                });
+                kde_blur.set_region(Some(&region));
+            }
+            kde_blur.commit();
         } else {
             blur_manager.unset(&state.surface);
             if let Some(b) = state.kde_blur.take() {

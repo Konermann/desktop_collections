@@ -41,6 +41,16 @@ enum SpaceSwitcher {
         return (shortcut.keyCode, shortcut.usesOption)
     }
 
+    /// macOS has the shortcut of a new desktop turned off.
+    static func isShortcutOn(forDesktopNumber desktopNumber: Int) -> Bool {
+        let shortcuts = CFPreferencesCopyAppValue(
+            "AppleSymbolicHotKeys" as CFString,
+            "com.apple.symbolichotkeys" as CFString
+        ) as? [String: Any]
+        let shortcut = shortcuts?[String(117 + desktopNumber)] as? [String: Any]
+        return (shortcut?["enabled"] as? NSNumber)?.boolValue ?? false
+    }
+
     /// Displays whose shortcuts share the same modifiers, so they can be pressed together.
     /// Leaves out displays on desktops that have no shortcut.
     static func modifierSeparatedDisplayBatches(

@@ -16,11 +16,11 @@ Desktop Collections has no account, no analytics, no ads and no server of its ow
 | Activity | in the same folder | `~/.local/state/desktop-collections/` |
 | Log | `~/Library/Logs/Desktop Collections/` | messages in the system journal |
 
-You can turn off activity, delete single apps from it or clear it on the Activity page.
+You can turn off activity or clear it on the Activity page. *Forget...* in the menu **⋯** of an app deletes only this app from it.
 
 ## What it reads while it runs
 
-To show and switch apps, it reads your displays, desktops, running apps, windows and window titles. To tell apart copies of an app made with Parall, the macOS app also looks at the arguments of their processes and keeps only which copy it is. None of this is stored or sent.
+To show and switch apps, it reads your displays, desktops, running apps, windows and window titles. If one app runs several times, for example as copies made with Parall, the macOS app also looks at the arguments of these processes and keeps only which copy it is. None of this is stored or sent.
 
 ## When it goes online
 
@@ -32,10 +32,10 @@ Links that you open go to your browser or app, which follow their own privacy ru
 
 | Permission | Why |
 | --- | --- |
-| Accessibility | Notice the shortcuts, bring windows to the front and add desktops in Mission Control. Key presses are neither stored nor sent. |
-| Automation | Hand a link to the right copy if an app is open twice, for example with Parall. macOS asks only then. |
+| Accessibility | Notice the shortcuts, bring windows to the front, and add or remove desktops in Mission Control if you agree. Key presses are neither stored nor sent. |
+| Automation | Only a fallback: hand a link to the right one of two open copies of an app, should macOS ever stop allowing this by itself. |
 | Login item | Start when you log in, if you want that |
-| Default app for web links, web pages, and links to VS Code, VSCodium and Cursor | Only if you turn on these links. Turning them off gives them back to the previous app. |
+| Default app for web links, web pages, and links to VS Code, VSCodium and Cursor | Open links in the app of the collection. The welcome window asks you, and turning this off gives them back to the previous app. |
 
 ## Delete everything
 

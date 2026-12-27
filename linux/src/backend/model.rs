@@ -1,3 +1,4 @@
+use crate::platform::Mark;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -99,6 +100,16 @@ pub struct WindowInfo {
     pub movable: bool,
 }
 
+impl WindowInfo {
+    /// Whether one of these desktops has the window. They are given for each display.
+    pub fn is_on(&self, desktops: &HashMap<String, String>) -> bool {
+        self.sticky
+            || desktops
+                .values()
+                .any(|desktop| self.desktops.contains(desktop))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Application {
     pub id: String,
@@ -109,6 +120,8 @@ pub struct Application {
     pub actions: BTreeMap<String, String>,
     pub can_launch: bool,
     pub listed: bool,
+    /// Browsers and file managers open a window in each collection unless the user turns it off.
+    pub per_collection: bool,
 }
 
 impl Default for Application {
@@ -122,6 +135,7 @@ impl Default for Application {
             actions: BTreeMap::new(),
             can_launch: false,
             listed: true,
+            per_collection: false,
         }
     }
 }
@@ -151,6 +165,17 @@ impl Applications {
         }
         result
     }
+
+    /// The visible entry of the same program, if this one is hidden. Google Chrome and VS Code install
+    /// both, and the name of a window can lead to the hidden one.
+    fn visible_twin(&self, app: &Application) -> Option<&String> {
+        if app.listed || app.startup_class.is_empty() {
+            return None;
+        }
+        let same_class = self.by_class.get(&identity(&app.startup_class))?;
+        let mut twins = same_class.iter().filter(|id| self.by_id[*id].listed);
+        twins.next().filter(|_| twins.next().is_none())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -173,8 +198,8 @@ pub struct AppRule {
     pub quick: bool,
     pub search_only: bool,
     pub blocked: bool,
-    pub per_collection: bool,
-    pub all_desktops: bool,
+    /// Nothing if the user has not decided. Then it depends on the app.
+    pub per_collection: Option<bool>,
 }
 
 /// An app that is only found by searching is in no other place. Choosing a place also shows an app
@@ -297,13 +322,18 @@ pub struct Preferences {
     pub shortcuts_enabled: bool,
     pub browser_fallback: bool,
     pub sanitize: bool,
-    pub auto_manage_desktops: bool,
+    /// Whether a new collection adds a desktop and a removed one takes its desktop along. Nothing if
+    /// the user was not asked yet.
+    pub auto_manage_desktops: Option<bool>,
     pub keep_running_in_background: bool,
-    pub usage_min: f64,
-    pub usage_max: f64,
-    pub icon_min: i32,
-    pub icon_max: i32,
+    /// Size of rarely and often used icons compared to usual ones.
+    pub usage_range: [f64; 2],
+    /// How small and large icons get to fill the display.
+    pub fit_range: [f64; 2],
 }
+
+pub const USAGE_RANGE: [f64; 2] = [0.7, 1.3];
+pub const FIT_RANGE: [f64; 2] = [1.0, 2.0];
 
 impl Default for Preferences {
     fn default() -> Self {
@@ -327,14 +357,45 @@ impl Default for Preferences {
             shortcuts_enabled: false,
             browser_fallback: true,
             sanitize: true,
-            auto_manage_desktops: true,
+            auto_manage_desktops: None,
             keep_running_in_background: true,
-            usage_min: 0.8,
-            usage_max: 1.25,
-            icon_min: 32,
-            icon_max: 56,
+            usage_range: USAGE_RANGE,
+            fit_range: FIT_RANGE,
         }
     }
+}
+
+impl Preferences {
+    /// Whether an app opens a window of its own in every collection.
+    pub fn per_collection(&self, app: &Application) -> bool {
+        let decision = self.apps.get(&app.id).and_then(|rule| rule.per_collection);
+        decision.unwrap_or(app.per_collection)
+    }
+
+    /// Removes an app from all collections and links.
+    pub fn forget(&mut self, app: &str) {
+        self.apps.remove(app);
+        self.routes.retain(|_, id| id != app);
+        for collection in &mut self.collections {
+            for choice in [&mut collection.browser, &mut collection.editor] {
+                if choice == app {
+                    choice.clear();
+                }
+            }
+        }
+    }
+}
+
+/// Why an app is in a row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reason {
+    /// It belongs to the collection.
+    #[default]
+    Member,
+    /// It is in Quick Access.
+    Quick,
+    /// It only has a window here.
+    Guest,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -346,16 +407,13 @@ pub struct Item {
     pub window: String,
     pub title: String,
     pub collection: String,
-    pub location: String,
-    pub suggested: String,
+    /// The collection that the window belongs to, if that is another one.
     pub move_collection: String,
+    pub reason: Reason,
     pub running: bool,
-    pub local: bool,
     pub per_collection: bool,
-    pub all_desktops: bool,
     pub can_launch: bool,
     pub quick: bool,
-    pub can_move: bool,
 }
 
 impl Item {
@@ -377,6 +435,8 @@ pub struct Inventory {
     pub windows: HashMap<String, WindowInfo>,
     pub app_for_window: HashMap<String, String>,
     pub windows_for_app: HashMap<String, Vec<String>>,
+    /// Hidden entries and the visible ones that stand for the same program.
+    pub twins: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -403,6 +463,11 @@ impl SwitcherModel {
         };
         if query.trim().is_empty() {
             return candidates;
+        }
+        if row_id == QUICK_ROW
+            && let Some(row) = self.row(base)
+        {
+            candidates.extend(row.items.iter().cloned());
         }
         if let Some(items) = self.quick.get(base) {
             candidates.extend(items.iter().cloned());
@@ -613,23 +678,6 @@ pub struct Activation {
     pub error: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DesktopReconciliationPlan {
-    pub target_count: i32,
-    pub additions: i32,
-    pub removals: Vec<String>,
-}
-
-impl Default for DesktopReconciliationPlan {
-    fn default() -> Self {
-        Self {
-            target_count: 1,
-            additions: 0,
-            removals: Vec::new(),
-        }
-    }
-}
-
 fn take_chars(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
@@ -715,27 +763,6 @@ fn display_name(app: &Application, rule: &AppRule) -> String {
     }
 }
 
-fn location_text(window: &WindowInfo, workspace: &Workspace) -> String {
-    let mut locales = Vec::new();
-    if window.sticky {
-        locales.push("All Desktops".to_string());
-    } else {
-        for id in &window.desktops {
-            locales.push(workspace.desktop_name(id));
-        }
-    }
-    let desktop = if locales.is_empty() {
-        "Desktop unknown".to_string()
-    } else {
-        locales.join(", ")
-    };
-    if window.output.is_empty() {
-        desktop
-    } else {
-        format!("{desktop} · {}", window.output)
-    }
-}
-
 fn on_activity(window: &WindowInfo, workspace: &Workspace) -> bool {
     workspace.activity.is_empty()
         || window.activities.is_empty()
@@ -748,9 +775,11 @@ fn grouped_items(
     collection: &Collection,
     workspace: &Workspace,
     inventory: &Inventory,
-    only_local: bool,
+    reason: Reason,
     group_windows: bool,
 ) -> Vec<Item> {
+    let only_local = reason == Reason::Guest;
+    let per_collection = rule.per_collection.unwrap_or(app.per_collection);
     let ids = inventory
         .windows_for_app
         .get(&app.id)
@@ -776,18 +805,14 @@ fn grouped_items(
         window: String::new(),
         title: String::new(),
         collection: collection.id.clone(),
-        location: String::new(),
-        suggested: String::new(),
         move_collection: String::new(),
+        reason,
         running: !ids.is_empty(),
-        local: false,
-        per_collection: rule.per_collection,
-        all_desktops: rule.all_desktops,
+        per_collection,
         can_launch: app.can_launch,
         quick: rule.quick,
-        can_move: false,
     };
-    if only_local || rule.per_collection {
+    if only_local || per_collection {
         remote.clear();
     }
     local.extend(remote);
@@ -804,14 +829,6 @@ fn grouped_items(
         }
         result.window = window.id.clone();
         result.title = window.title.clone();
-        result.location = location_text(window, workspace);
-        result.local = local_window(window, collection, workspace);
-        let desktop = target_desktop(collection, workspace, &window.output);
-        result.can_move = window.movable && !result.local && workspace.has_desktop(&desktop);
-        result.all_desktops = rule.all_desktops || window.sticky;
-        if !result.local && workspace.has_desktop(&desktop) {
-            result.suggested = workspace.desktop_name(&desktop);
-        }
         if result.icon.is_empty() {
             result.icon = window.icon.clone();
         }
@@ -873,12 +890,15 @@ pub fn resolve_app(
         return exact;
     }
 
-    let aliases: BTreeSet<&str> = classes
+    let mut aliases: BTreeSet<&str> = classes
         .iter()
         .filter_map(|class| entries.by_class.get(*class))
         .flatten()
         .map(String::as_str)
         .collect();
+    if aliases.iter().any(|id| entries.by_id[*id].listed) {
+        aliases.retain(|id| entries.by_id[*id].listed);
+    }
     if overrides.is_empty()
         && let Some(id) = only(&aliases)
     {
@@ -901,7 +921,16 @@ pub fn inventory(
         windows: windows.clone(),
         app_for_window: HashMap::new(),
         windows_for_app: HashMap::new(),
+        twins: HashMap::new(),
     };
+    for app in entries.by_id.values() {
+        // Whoever has set up the hidden entry keeps it.
+        if !preferences.apps.contains_key(&app.id)
+            && let Some(twin) = entries.visible_twin(app)
+        {
+            result.twins.insert(app.id.clone(), twin.clone());
+        }
+    }
     let assigned = assigned_classes(entries, &preferences.apps);
     let mut ordered: Vec<&WindowInfo> = windows
         .values()
@@ -915,6 +944,7 @@ pub fn inventory(
 
     for window in ordered {
         let id = resolve_app(window, entries, &assigned);
+        let id = result.twins.get(&id).cloned().unwrap_or(id);
         result.app_for_window.insert(window.id.clone(), id.clone());
         result
             .windows_for_app
@@ -1131,59 +1161,58 @@ pub fn build_model_with(
                 .any(|id| collection_ids.contains(id.as_str()));
             let unknown = !rule.quick && !rule.search_only && !has_valid_membership;
             let keep_unknown = unknown && running && collection.id == first_collection_id;
-            let collect = |target: &Collection, only_local: bool| {
+            let collect = |target: &Collection, reason: Reason| {
                 grouped_items(
                     app,
                     rule,
                     target,
                     workspace,
                     inventory,
-                    only_local,
+                    reason,
                     preferences.group_windows,
                 )
             };
 
             if rule.quick {
-                quick.extend(collect(collection, false));
+                quick.extend(collect(collection, Reason::Quick));
             }
             if rule.search_only {
                 let mut search_collection = collection;
-                if collect(collection, true).is_empty()
-                    && !rule.all_desktops
+                if collect(collection, Reason::Guest).is_empty()
                     && let Some(remote) = preferences
                         .collections
                         .iter()
-                        .find(|other| !collect(other, true).is_empty())
+                        .find(|other| !collect(other, Reason::Guest).is_empty())
                 {
                     search_collection = remote;
                 }
-                search.extend(collect(search_collection, false));
+                search.extend(collect(search_collection, Reason::Member));
             }
-            let merge = rule.quick && !rule.per_collection && quick_mode == QuickMode::Merged;
-            if assigned || keep_unknown || merge || (rule.all_desktops && running) {
-                row.items.extend(collect(collection, false));
-            } else if running && (!rule.quick || rule.per_collection || rule.search_only) {
-                let mut items = collect(collection, true);
-                if !rule.quick {
-                    for item in &mut items {
-                        if let Some(window) = inventory.windows.get(&item.window) {
-                            for assigned_collection in &preferences.collections {
-                                if !rule.collections.contains(&assigned_collection.id)
-                                    || local_window(window, assigned_collection, workspace)
-                                {
-                                    continue;
-                                }
-                                let desktop =
-                                    target_desktop(assigned_collection, workspace, &window.output);
-                                if !workspace.has_desktop(&desktop) {
-                                    continue;
-                                }
-                                item.suggested = workspace.desktop_name(&desktop);
-                                item.move_collection = assigned_collection.id.clone();
-                                item.can_move = window.movable;
-                                break;
-                            }
-                        }
+            let per_collection = rule.per_collection.unwrap_or(app.per_collection);
+            if assigned || keep_unknown {
+                row.items.extend(collect(collection, Reason::Member));
+            } else if rule.quick && quick_mode == QuickMode::Merged {
+                row.items.extend(collect(collection, Reason::Quick));
+            } else if running && (!rule.quick || per_collection || rule.search_only) {
+                let mut items = collect(collection, Reason::Guest);
+                for item in &mut items {
+                    let Some(window) = inventory.windows.get(&item.window) else {
+                        continue;
+                    };
+                    let home = preferences.collections.iter().find(|home| {
+                        rule.collections.contains(&home.id)
+                            && !local_window(window, home, workspace)
+                            && workspace.has_desktop(&target_desktop(
+                                home,
+                                workspace,
+                                &window.output,
+                            ))
+                    });
+                    if rule.quick {
+                        // Quick Access belongs to every collection.
+                        item.reason = Reason::Member;
+                    } else if let Some(home) = home {
+                        item.move_collection = home.id.clone();
                     }
                 }
                 row.items.extend(items);
@@ -1197,6 +1226,237 @@ pub fn build_model_with(
         model.rows.push(row);
     }
     model
+}
+
+/// What a tile says about its app.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Note {
+    pub text: String,
+    pub mark: Mark,
+    /// The exact desktops, for the text that appears when the pointer rests on the app.
+    pub detail: String,
+}
+
+/// Knows where windows are and which collection they belong to.
+pub struct Places<'a> {
+    pub preferences: &'a Preferences,
+    pub workspace: &'a Workspace,
+    pub inventory: &'a Inventory,
+    /// Connector and name of every display.
+    pub displays: &'a [(String, String)],
+}
+
+/// One or two names, or how many there are.
+fn names(names: &[&str]) -> Option<String> {
+    match names {
+        [] => None,
+        [name] => Some((*name).to_string()),
+        [first, second] => Some(format!("{first}, {second}")),
+        more => Some(format!("{} collections", more.len())),
+    }
+}
+
+impl Places<'_> {
+    /// The note of an app in a row. The table is in `shared/specs/switcher-and-search.md`.
+    /// `searched` is the collection where the user searches, if the app was found there.
+    pub fn note(&self, item: &Item, row: &str, searched: Option<&str>) -> Note {
+        let note = |text: &str, mark: Mark, detail: String| Note {
+            text: text.to_string(),
+            mark,
+            detail,
+        };
+        let one = [item.window.clone()];
+        let ids: &[String] = if self.preferences.group_windows && !item.window.is_empty() {
+            &one
+        } else {
+            self.inventory
+                .windows_for_app
+                .get(&item.app)
+                .map_or(&[], Vec::as_slice)
+        };
+        let windows: Vec<&WindowInfo> = ids
+            .iter()
+            .filter_map(|id| self.inventory.windows.get(id))
+            .collect();
+        let home = find_collection(self.preferences, &item.collection);
+        if let Some(home) = home
+            && searched.is_some_and(|base| base != home.id)
+        {
+            let mut detail = format!("In {}.", home.name);
+            if !windows.is_empty() {
+                detail.push_str(&format!(" On {}.", self.exact(&windows)));
+            }
+            return note(&format!("Switch to {}", home.name), Mark::Red, detail);
+        }
+        if windows.is_empty() {
+            let text = match (item.can_launch, item.reason) {
+                (false, _) => "Unavailable",
+                (true, Reason::Quick) if row == QUICK_ROW => "Quick Access",
+                (true, _) => "Not running",
+            };
+            return note(text, Mark::None, String::new());
+        }
+
+        let mut on = format!("On {}.", self.exact(&windows));
+        let here: Vec<&WindowInfo> = windows
+            .iter()
+            .filter(|window| home.is_some_and(|home| self.is_in(window, home)))
+            .copied()
+            .collect();
+        if here.is_empty() && item.per_collection {
+            on.push_str(" Choosing it opens a window here.");
+        }
+        if item.reason == Reason::Quick {
+            return note("Running", Mark::Blue, on);
+        }
+        if here.is_empty() {
+            if item.per_collection {
+                return note("Running", Mark::None, on);
+            }
+            let detail = self.with_move(on, item, home);
+            return note(&self.elsewhere(&windows), Mark::Red, detail);
+        }
+        let at_home = |window: &&WindowInfo| {
+            window.sticky || self.own(item).any(|home| self.is_in(window, home))
+        };
+        if item.reason == Reason::Guest && !here.iter().any(at_home) {
+            let own: Vec<&str> = self.own(item).map(|home| home.name.as_str()).collect();
+            let text = match names(&own) {
+                Some(own) => format!("From {own}"),
+                None if self.is_search_only(item) => "Only in search".to_string(),
+                None => "Unassigned".to_string(),
+            };
+            let target = find_collection(self.preferences, &item.move_collection);
+            return note(&text, Mark::Green, self.with_move(on, item, target));
+        }
+        note(&self.codes(&here, home), Mark::None, on)
+    }
+
+    fn is_in(&self, window: &WindowInfo, collection: &Collection) -> bool {
+        local_window(window, collection, self.workspace)
+    }
+
+    fn is_search_only(&self, item: &Item) -> bool {
+        let rule = self.preferences.apps.get(&item.app);
+        rule.is_some_and(|rule| rule.search_only)
+    }
+
+    /// The collections that an app belongs to.
+    fn own(&self, item: &Item) -> impl Iterator<Item = &Collection> {
+        let rule = self.preferences.apps.get(&item.app);
+        self.preferences
+            .collections
+            .iter()
+            .filter(move |home| rule.is_some_and(|rule| rule.collections.contains(&home.id)))
+    }
+
+    fn number(&self, desktop: &str) -> Option<usize> {
+        let mut desktops = self.workspace.desktops.iter();
+        Some(desktops.position(|other| other.id == desktop)? + 1)
+    }
+
+    /// The collections that have these windows, or only the desktops if no collection uses them.
+    fn elsewhere(&self, windows: &[&WindowInfo]) -> String {
+        let collections = self.preferences.collections.iter();
+        let found: Vec<&str> = collections
+            .filter(|other| windows.iter().any(|window| self.is_in(window, other)))
+            .map(|other| other.name.as_str())
+            .collect();
+        if let Some(found) = names(&found) {
+            return format!("In {found}");
+        }
+        let numbers: BTreeSet<usize> = windows
+            .iter()
+            .flat_map(|window| &window.desktops)
+            .filter_map(|desktop| self.number(desktop))
+            .collect();
+        let list: Vec<String> = numbers.iter().map(ToString::to_string).collect();
+        match list.len() {
+            0 => "Desktop unknown".to_string(),
+            1 => format!("On desktop {}", list[0]),
+            _ => format!("On desktops {}", list.join(", ")),
+        }
+    }
+
+    /// Display and desktop in short, for example "M1 D2".
+    fn codes(&self, windows: &[&WindowInfo], home: Option<&Collection>) -> String {
+        if windows.iter().any(|window| window.sticky) {
+            return "All desktops".to_string();
+        }
+        let places: BTreeSet<(Option<usize>, Option<usize>)> = windows
+            .iter()
+            .map(|window| {
+                let mut displays = self.displays.iter();
+                let display = displays.position(|(name, _)| *name == window.output);
+                let desktop = home
+                    .map(|home| target_desktop(home, self.workspace, &window.output))
+                    .and_then(|desktop| self.number(&desktop));
+                (display, desktop)
+            })
+            .collect();
+        let codes: Vec<String> = places
+            .into_iter()
+            .map(|(display, desktop)| {
+                let display = display.map(|index| format!("M{}", index + 1));
+                let desktop = desktop.map(|number| format!("D{number}"));
+                let parts: Vec<String> = display.into_iter().chain(desktop).collect();
+                parts.join(" ")
+            })
+            .collect();
+        match codes.len() {
+            0..=2 => codes.join(", "),
+            count => format!("{} +{}", codes[..2].join(", "), count - 2),
+        }
+    }
+
+    /// Desktops and displays with their names.
+    fn exact(&self, windows: &[&WindowInfo]) -> String {
+        let mut places: Vec<String> = Vec::new();
+        for window in windows {
+            let desktops = if window.sticky {
+                "all desktops".to_string()
+            } else {
+                let desktops = window.desktops.iter();
+                let names: Vec<_> = desktops
+                    .map(|desktop| self.workspace.desktop_name(desktop))
+                    .collect();
+                names.join(", ")
+            };
+            let display = self
+                .displays
+                .iter()
+                .find(|(name, _)| self.displays.len() > 1 && *name == window.output);
+            let place =
+                display.map_or(desktops.clone(), |(_, name)| format!("{desktops} · {name}"));
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+        let more = places.len().saturating_sub(3);
+        places.truncate(3);
+        let list = places.join(", ");
+        match more {
+            0 => list,
+            more => format!("{list} and {more} more"),
+        }
+    }
+
+    /// Says that a window can move to the collection that it belongs to.
+    fn with_move(&self, text: String, item: &Item, home: Option<&Collection>) -> String {
+        let can_move = home.is_some_and(|home| {
+            self.inventory
+                .windows
+                .get(&item.window)
+                .is_some_and(|window| {
+                    let desktop = target_desktop(home, self.workspace, &window.output);
+                    window.movable && self.workspace.has_desktop(&desktop)
+                })
+        });
+        match home {
+            Some(home) if can_move => format!("{text} Ctrl+M moves it to {}.", home.name),
+            _ => text,
+        }
+    }
 }
 
 struct PreparedQuery {
@@ -1400,76 +1660,114 @@ pub fn resolve_activation(
     }
 }
 
-pub fn plan_desktop_reconciliation(
+/// KWin has at most this many desktops.
+pub const MAX_DESKTOPS: usize = 20;
+
+/// The desktops that a collection uses.
+fn used_desktops(collection: &Collection) -> impl Iterator<Item = &String> {
+    std::iter::once(&collection.desktop)
+        .chain(collection.desktops_by_output.values())
+        .filter(|desktop| !desktop.is_empty())
+}
+
+/// The first desktop that no collection uses.
+pub fn free_desktop(preferences: &Preferences, workspace: &Workspace) -> Option<String> {
+    let collections = preferences.collections.iter();
+    let used: HashSet<&String> = collections.flat_map(used_desktops).collect();
+    let mut desktops = workspace.desktops.iter();
+    let free = desktops.find(|desktop| !used.contains(&desktop.id))?;
+    Some(free.id.clone())
+}
+
+/// The desktops that go together with a collection. Another collection keeps the ones that it uses,
+/// and one desktop always stays.
+pub fn own_desktops(
+    preferences: &Preferences,
     workspace: &Workspace,
-    collection_count: i32,
-    output_count: i32,
-    preferred_removal_desktop: &str,
-    referenced_desktops: &HashSet<String>,
-) -> DesktopReconciliationPlan {
-    let outputs = if workspace.independent_outputs {
-        output_count.max(1)
+    collection: &str,
+) -> Vec<String> {
+    let (own, others): (Vec<_>, Vec<_>) = preferences
+        .collections
+        .iter()
+        .partition(|other| other.id == collection);
+    let others: HashSet<&String> = others.into_iter().flat_map(used_desktops).collect();
+    let own: HashSet<&String> = own
+        .into_iter()
+        .flat_map(used_desktops)
+        .filter(|desktop| !others.contains(desktop))
+        .collect();
+    let desktops = workspace.desktops.iter();
+    let own: Vec<String> = desktops
+        .map(|desktop| &desktop.id)
+        .filter(|id| own.contains(id))
+        .cloned()
+        .collect();
+    let most = workspace.desktops.len().saturating_sub(1);
+    own.into_iter().take(most).collect()
+}
+
+/// The desktops that go so that there are as many as collections, always from the end. First come those
+/// that no collection uses. If all displays switch together, the choices for single displays count for
+/// nothing, so their desktops can go too.
+pub fn extra_desktops(preferences: &Preferences, workspace: &Workspace) -> Vec<String> {
+    let wanted = preferences.collections.len().clamp(1, MAX_DESKTOPS);
+    let extra = workspace.desktops.len().saturating_sub(wanted);
+    let mut kept: Vec<&String> = Vec::new();
+    let collections = &preferences.collections;
+    let main = collections.iter().map(|collection| &collection.desktop);
+    let others = collections.iter().flat_map(used_desktops);
+    let all = workspace.desktops.iter().map(|desktop| &desktop.id);
+    for desktop in main.chain(others).chain(all) {
+        if workspace.has_desktop(desktop) && !kept.contains(&desktop) {
+            kept.push(desktop);
+        }
+    }
+    let used: HashSet<&String> = if workspace.independent_outputs {
+        collections.iter().flat_map(used_desktops).collect()
     } else {
-        1
+        HashSet::new()
     };
-    let target = (collection_count.max(1) * outputs).clamp(1, 20);
-    let mut plan = DesktopReconciliationPlan {
-        target_count: target,
-        additions: 0,
-        removals: Vec::new(),
-    };
-    let current = workspace.desktops.len() as i32;
-    if current < target {
-        plan.additions = target - current;
-        return plan;
-    }
-    let needed = current - target;
-    if needed <= 0 || current <= 1 {
-        return plan;
-    }
+    let gone = kept.into_iter().rev().take(extra);
+    let gone: HashSet<&String> = gone.filter(|desktop| !used.contains(desktop)).collect();
+    let desktops = workspace.desktops.iter().map(|desktop| &desktop.id);
+    desktops.filter(|id| gone.contains(id)).cloned().collect()
+}
 
-    let mut active: HashSet<&str> = HashSet::new();
-    for desktop_id in workspace.visible_desktops.values() {
-        if !desktop_id.is_empty() {
-            active.insert(desktop_id.as_str());
+/// Give every collection a desktop of its own, as far as there are enough. Collections keep what they
+/// have.
+pub fn spread_collections(preferences: &mut Preferences, workspace: &Workspace) {
+    let mut taken: HashSet<String> = HashSet::new();
+    for index in 0..preferences.collections.len() {
+        let desktop = preferences.collections[index].desktop.clone();
+        if workspace.has_desktop(&desktop) && taken.insert(desktop) {
+            continue;
+        }
+        let later: HashSet<&String> = preferences.collections[index + 1..]
+            .iter()
+            .map(|collection| &collection.desktop)
+            .collect();
+        let free = workspace
+            .desktops
+            .iter()
+            .map(|desktop| &desktop.id)
+            .find(|id| !taken.contains(*id) && !later.contains(id));
+        if let Some(free) = free.cloned() {
+            taken.insert(free.clone());
+            preferences.collections[index].desktop = free;
         }
     }
-    if !workspace.legacy_desktop.is_empty() {
-        active.insert(workspace.legacy_desktop.as_str());
-    }
+}
 
-    let mut candidates: Vec<String> = Vec::new();
-    let mut add_candidate = |id: &str| {
-        if !id.is_empty()
-            && workspace.has_desktop(id)
-            && !candidates.iter().any(|existing| existing == id)
-        {
-            candidates.push(id.to_string());
-        }
-    };
-    if !preferred_removal_desktop.is_empty()
-        && !active.contains(preferred_removal_desktop)
-        && !referenced_desktops.contains(preferred_removal_desktop)
-    {
-        add_candidate(preferred_removal_desktop);
-    }
-    for desktop in workspace.desktops.iter().rev() {
-        if !active.contains(desktop.id.as_str()) && !referenced_desktops.contains(&desktop.id) {
-            add_candidate(&desktop.id);
+/// The names of the collections without a desktop of their own.
+pub fn sharing_collections(preferences: &Preferences, workspace: &Workspace) -> Vec<String> {
+    let mut taken: HashSet<&str> = HashSet::new();
+    let mut sharing = Vec::new();
+    for collection in &preferences.collections {
+        if !workspace.has_desktop(&collection.desktop) || !taken.insert(&collection.desktop) {
+            sharing.push(collection.name.clone());
         }
     }
-    for desktop in workspace.desktops.iter().rev() {
-        if !active.contains(desktop.id.as_str()) {
-            add_candidate(&desktop.id);
-        }
-    }
-    for desktop in workspace.desktops.iter().rev() {
-        add_candidate(&desktop.id);
-    }
-
-    let removable = needed.min(current - 1) as usize;
-    plan.removals = candidates.into_iter().take(removable).collect();
-    plan
+    sharing
 }
 
 pub fn reset_collection_desktop_assignments(
@@ -1494,12 +1792,4 @@ pub fn reset_collection_desktop_assignments(
             }
         }
     }
-}
-
-pub fn usage_scale(count: i32, maximum: i32, minimum_scale: f64, maximum_scale: f64) -> f64 {
-    if maximum <= 0 {
-        return 1.0;
-    }
-    let ratio = f64::from(count.max(0)).ln_1p() / f64::from(maximum.max(10)).ln_1p();
-    (minimum_scale + (maximum_scale - minimum_scale) * ratio).min(maximum_scale)
 }

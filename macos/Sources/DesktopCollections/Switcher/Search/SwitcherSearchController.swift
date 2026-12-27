@@ -56,11 +56,15 @@ final class SwitcherSearchController {
             var targetedItem = item
             targetedItem.searchTargetConfigurationID = SwitcherSearchOnlyWindowPlanner.targetConfigurationID(
                 for: item.openWindowConfigurationIDs,
-                isAssignedToAllDesktops: item.isAssignedToAllDesktops,
                 currentConfigurationID: row.configuration.id,
                 orderedConfigurationIDs: orderedConfigurationIDs
             )
             return targetedItem
+        }
+        let everywhereItems = app.switcherCoordinator.everywhereItems.map { item in
+            var mirroredItem = item
+            mirroredItem.collectionRole = .everywhereMirror
+            return mirroredItem
         }
         let additionalItems = app.switcherCoordinator.optionsController.shouldSearchAllCollections ?
             SwitcherSearchEngine.additionalItems(
@@ -71,7 +75,7 @@ final class SwitcherSearchController {
         return SwitcherSearchEngine.results(
             query: query,
             collectionItems: row.items,
-            everywhereItems: app.switcherCoordinator.everywhereItems,
+            everywhereItems: everywhereItems,
             searchOnlyItems: searchOnlyItems,
             additionalItems: additionalItems
         )

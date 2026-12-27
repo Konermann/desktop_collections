@@ -2,6 +2,7 @@
 name = "desktop-collections"
 version = "0.2.0"
 edition = "2024"
+repository = "https://github.com/Konermann/desktop_collections"
 license = "MIT"
 publish = false
 default-run = "desktop-collections"
@@ -14,6 +15,7 @@ futures-lite = "2"
 gpui = { version = "=0.3.0", default-features = false, features = ["wayland"] }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["wayland"] }
 gpui_platform_linux = { version = "=0.3.0", default-features = false, features = ["wayland"] }
+image = { version = "0.25", default-features = false }
 jiff = "0.2"
 libc = "0.2"
 libm = "0.2"

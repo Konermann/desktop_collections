@@ -51,7 +51,7 @@ func expectThrows<Failure: Error & Equatable>(
 /// Lives as long as the tests, like the real one, because its parts refer to it without keeping it alive.
 let testApp: AppCoordinator = {
     let app = AppCoordinator()
-    app.switcherCoordinator.discoveryController.regularApplications.runningApplications = { runningTestApps }
+    app.switcherCoordinator.discoveryController.runningApplications.runningApplications = { runningTestApps }
     app.switcherCoordinator.appIdentityCacheController.applicationFolders = []
     return app
 }()
@@ -61,13 +61,33 @@ var runningTestApps: [NSRunningApplication] = []
 
 /// Stands in for a running app.
 final class TestApplication: NSRunningApplication, @unchecked Sendable {
+    /// How many went away while somebody still watched them. AppKit crashes later if this happens to a real one.
+    private(set) static var lostWhileWatched = 0
     private let path: String
     private let testProcessIdentifier: pid_t
+    private let testActivationPolicy: NSApplication.ActivationPolicy
+    private var watchers = 0
 
-    init(path: String, processIdentifier: pid_t) {
+    init(path: String, processIdentifier: pid_t, activationPolicy: NSApplication.ActivationPolicy = .regular) {
         self.path = path
         testProcessIdentifier = processIdentifier
+        testActivationPolicy = activationPolicy
         super.init()
+    }
+
+    deinit {
+        Self.lostWhileWatched += watchers > 0 ? 1 : 0
+    }
+
+    // AppKit knows nothing about an app that does not really run.
+    override func addObserver(
+        _ observer: NSObject, forKeyPath keyPath: String, options: NSKeyValueObservingOptions, context: UnsafeMutableRawPointer?
+    ) {
+        watchers += 1
+    }
+
+    override func removeObserver(_ observer: NSObject, forKeyPath keyPath: String, context: UnsafeMutableRawPointer?) {
+        watchers -= 1
     }
 
     override var processIdentifier: pid_t { testProcessIdentifier }
@@ -76,11 +96,22 @@ final class TestApplication: NSRunningApplication, @unchecked Sendable {
     override var executableURL: URL? { nil }
     override var localizedName: String? { nil }
     override var isTerminated: Bool { false }
-    override var activationPolicy: NSApplication.ActivationPolicy { .regular }
+    override var activationPolicy: NSApplication.ActivationPolicy { testActivationPolicy }
+    // Without a real process, macOS takes all of them for the same app.
+    override var hash: Int { Int(testProcessIdentifier) }
+    override func isEqual(_ object: Any?) -> Bool {
+        (object as? TestApplication)?.testProcessIdentifier == testProcessIdentifier
+    }
 }
 
-/// Writes the part of an app that says who it is and which links it opens.
-func makeApplicationBundle(_ name: String, identifier: String, schemes: [String], in folder: URL) throws -> URL {
+/// Writes the part of an app that says who it is, which links it opens and what else belongs into its `Info.plist`.
+func makeApplicationBundle(
+    _ name: String,
+    identifier: String,
+    schemes: [String],
+    info additions: [String: Any] = [:],
+    in folder: URL
+) throws -> URL {
     let bundle = folder.appendingPathComponent("\(name).app", isDirectory: true)
     let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
     try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
@@ -90,7 +121,8 @@ func makeApplicationBundle(_ name: String, identifier: String, schemes: [String]
         "CFBundlePackageType": "APPL",
         "CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]
     ]
-    try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+    try PropertyListSerialization
+        .data(fromPropertyList: info.merging(additions) { $1 }, format: .xml, options: 0)
         .write(to: contents.appendingPathComponent("Info.plist"))
     return bundle
 }
@@ -111,35 +143,11 @@ func itemNames(_ row: SwitcherCollectionRow) -> Set<String> {
     Set(row.items.map(\.name))
 }
 
-func makePlacementFormatter() -> SwitcherPlacementStatusFormatter {
-    let locations: [SpaceID: SwitcherSpaceLocation] = [
-        10: SwitcherSpaceLocation(displayIndex: 0, desktopNumber: 1, spaceID: 10, label: "M1 D1"),
-        20: SwitcherSpaceLocation(displayIndex: 0, desktopNumber: 2, spaceID: 20, label: "M1 D2"),
-        30: SwitcherSpaceLocation(displayIndex: 1, desktopNumber: 5, spaceID: 30, label: "M2 D5")
-    ]
-    return SwitcherPlacementStatusFormatter { locations[$0] }
-}
-
-func placement(
-    windowID: WindowID,
-    spaceIDs: [SpaceID],
-    expectedSpaceIDs: [SpaceID] = [],
-    suggestedTargetSpaceID: SpaceID? = nil
-) -> SwitcherWindowPlacementSummary {
-    SwitcherWindowPlacementSummary(
-        windowID: windowID,
-        spaceIDs: spaceIDs,
-        expectedSpaceIDs: expectedSpaceIDs,
-        suggestedTargetSpaceID: suggestedTargetSpaceID
-    )
-}
-
 func makeRows(
     mode: SwitcherEverywhereAppsDisplayMode,
     collectionApps: [String: [SwitcherKnownApp]]? = nil,
     blockedIDs: Set<String> = [],
     runningItems: [SwitcherModelRunningItem]? = nil,
-    allDesktopsAppIDs: Set<String> = [],
     equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] },
     identityQueryForStoredID: ((String) -> SwitcherIdentityQuery)? = nil
 ) -> [SwitcherCollectionRow] {
@@ -148,7 +156,6 @@ func makeRows(
         collectionApps: collectionApps,
         blockedIDs: blockedIDs,
         runningItems: runningItems,
-        allDesktopsAppIDs: allDesktopsAppIDs,
         equivalentStoredIDs: equivalentStoredIDs,
         identityQueryForStoredID: identityQueryForStoredID
     ).rows
@@ -159,7 +166,6 @@ func makeModel(
     collectionApps: [String: [SwitcherKnownApp]]? = nil,
     blockedIDs: Set<String> = [],
     runningItems: [SwitcherModelRunningItem]? = nil,
-    allDesktopsAppIDs: Set<String> = [],
     equivalentStoredIDs: @escaping (String) -> Set<String> = { [$0] },
     identityQueryForStoredID: ((String) -> SwitcherIdentityQuery)? = nil
 ) -> SwitcherCollectionModel {
@@ -173,7 +179,6 @@ func makeModel(
         everywhereMode: mode,
         quickAccessKey: "__every__",
         searchOnlyKey: "__search__",
-        allDesktopsAppIDs: allDesktopsAppIDs,
         everywhereConfiguration: context.everywhereConfiguration,
         itemForStoredApp: { entry, runningItem in
             runningItem?.item ?? item(entry.id, entry.name)
