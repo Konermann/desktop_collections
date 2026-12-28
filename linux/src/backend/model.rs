@@ -1359,8 +1359,8 @@ impl Places<'_> {
         let is_unsorted = item.reason == Reason::Unsorted;
         let is_from_nowhere = is_unsorted && row == UNSORTED_ROW;
         let searched = searched.filter(|_| !is_from_nowhere);
-        let home = find_collection(self.preferences, &item.collection);
-        let home = home.filter(|_| !is_from_nowhere);
+        let on_screen = find_collection(self.preferences, &item.collection);
+        let home = on_screen.filter(|_| !is_from_nowhere);
         if let Some(home) = home
             && searched.is_some_and(|base| base != home.id)
         {
@@ -1380,19 +1380,24 @@ impl Places<'_> {
         }
 
         let mut on = format!("On {}.", self.exact(&windows));
+        let is_in = |window: &WindowInfo, collection: Option<&Collection>| {
+            collection.map_or(window.sticky, |collection| self.is_in(window, collection))
+        };
         let here: Vec<&WindowInfo> = windows
             .iter()
-            .filter(|window| home.map_or(window.sticky, |home| self.is_in(window, home)))
+            .filter(|window| is_in(window, home))
             .copied()
             .collect();
-        if here.is_empty() && item.per_collection {
+        let opens_window =
+            item.per_collection && !windows.iter().any(|window| is_in(window, on_screen));
+        if opens_window {
             on.push_str(" Choosing it opens a window here.");
         }
         if item.reason == Reason::Quick {
             return note("Running", Mark::Blue, on);
         }
         if here.is_empty() {
-            if item.per_collection {
+            if opens_window {
                 return note("Running", Mark::None, on);
             }
             let detail = self.with_move(on, item, home);

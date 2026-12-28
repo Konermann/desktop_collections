@@ -877,6 +877,17 @@ fn an_app_without_a_place_is_never_in_the_wrong_one() {
         assert_eq!((text.as_str(), mark), ("Running", Mark::None));
         assert!(detail.ends_with(" Choosing it opens a window here."));
     }
+
+    // It does not need another one in the collection on the screen.
+    notes.open(NOTES_ID, "DP-1", &["one"]);
+    for query in ["", "notes"] {
+        let (text, mark, detail) = notes.note(UNSORTED_ROW, query);
+        assert_eq!((text.as_str(), mark), ("In Studio", Mark::None));
+        assert!(!detail.contains("Choosing"), "{detail}");
+    }
+    // In the collection itself, it is a guest.
+    let (text, mark, _) = notes.note("alpha", "notes");
+    assert_eq!((text.as_str(), mark), ("Not sorted yet", Mark::Green));
 }
 
 #[test]
