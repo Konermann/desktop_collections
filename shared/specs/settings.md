@@ -8,6 +8,7 @@
 
 - Every collection, Quick Access and *Only in search* is a bubble with its name, its apps and a button that adds one. Apps that run without a place are in *Not sorted yet*. A button shows and hides the bubble with the hidden apps.
 - Bubbles overlap where they share apps. An app is inside exactly the bubbles that it belongs to.
+- If bubbles are too far apart for that, a narrow way connects each of them with the shared apps. It goes around other bubbles. These move aside a bit for it, or apps get up to a fifth smaller, but never lose their names. If nothing helps, the way goes behind the other bubble, and a drop there only counts for the one in front.
 - Where an app is dropped decides where it belongs:
 
 | Dropped on | Result |

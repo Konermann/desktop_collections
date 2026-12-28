@@ -75,26 +75,46 @@ impl Cloud {
         self.lobes.push(Lobe { disc, waves });
     }
 
-    /// Goes around two discs in straight lines. The farther they are apart, the thinner it gets.
+    /// Goes around two discs in straight lines. The farther they are apart, the narrower it gets.
     pub fn connect(&mut self, first: Disc, second: Disc) {
         let free = first.center.distance(second.center) - first.radius - second.radius;
-        let thinness = smootherstep(free / 40.0);
+        let narrowness = smootherstep(free / 40.0);
         let neck = first.radius.min(second.radius) * 0.5;
         let thinned = |disc: Disc| {
             let radius = disc.radius * 0.94;
             Disc {
                 center: disc.center,
-                radius: radius + (neck - radius) * thinness,
+                radius: radius + (neck - radius) * narrowness,
             }
         };
-        self.bridges
-            .extend(Bridge::new(thinned(first), thinned(second)));
+        let bridge = Bridge::new(thinned(first), thinned(second), narrowness);
+        self.bridges.extend(bridge);
+    }
+
+    /// Whether some of its discs are so far apart that the bridge between them gets narrow.
+    pub fn is_stretched(&self) -> bool {
+        self.bridges.iter().any(|bridge| bridge.narrowness > 0.0)
+    }
+
+    /// Lets narrow bridges go behind a disc of another bubble, so that nothing there seems to belong to
+    /// this one.
+    pub fn cover(&mut self, disc: Disc, waves: impl Fn() -> Waves) {
+        for bridge in self
+            .bridges
+            .iter_mut()
+            .filter(|bridge| bridge.is_near(disc))
+        {
+            let waves = waves();
+            bridge.covers.push(Lobe { disc, waves });
+        }
     }
 
     /// How far a point is inside. Less than 0 for a point outside.
     pub fn depth(&self, point: Point) -> f64 {
         let lobes = self.lobes.iter().map(|lobe| lobe.depth(point));
-        let bridges = self.bridges.iter().map(|bridge| bridge.depth(point));
+        let bridges = self.bridges.iter();
+        let bridges = bridges.filter(|bridge| !bridge.is_covered(point));
+        let bridges = bridges.map(|bridge| bridge.depth(point));
         // The larger one of two depths, but without an edge where they meet.
         lobes.chain(bridges).fold(-1000.0, |first: f64, second| {
             let near = (JOINT - (first - second).abs()).max(0.0) / JOINT;
@@ -114,19 +134,22 @@ impl Cloud {
         numbers.push([red, green, blue, self.emphasis as f32]);
         numbers.push(four([direction.x, direction.y, self.seed, 0.0]));
         numbers.push(four(self.frame(GLOW + light.pull)));
-        let counts = [self.lobes.len(), self.bridges.len()].map(|count| count as f64);
-        numbers.push(four([counts[0], counts[1], 0.0, 0.0]));
-        for Lobe { disc, waves } in &self.lobes {
-            let Waves { two, three, five } = waves;
-            numbers.push(four([disc.center.x, disc.center.y, disc.radius, 0.0]));
-            numbers.push(four([two.x, two.y, three.x, three.y]));
-            numbers.push(four([five.x, five.y, 0.0, 0.0]));
+        let covers = self.bridges.iter().map(|bridge| bridge.covers.len()).sum();
+        let counts = [self.lobes.len(), self.bridges.len(), covers, 0];
+        numbers.push(four(counts.map(|count| count as f64)));
+        for lobe in &self.lobes {
+            numbers.extend(lobe.numbers([0.0, 0.0]));
         }
         for bridge in &self.bridges {
             let (start, way, slope) = (bridge.start, bridge.way, bridge.slope);
             let radii = (bridge.start_radius, bridge.end_radius);
             numbers.push(four([start.x, start.y, way.x, way.y]));
             numbers.push(four([slope.x, slope.y, radii.0, radii.1]));
+        }
+        for (index, bridge) in self.bridges.iter().enumerate() {
+            for cover in &bridge.covers {
+                numbers.extend(cover.numbers([index as f64, bridge.narrowness]));
+            }
         }
     }
 
@@ -184,6 +207,15 @@ struct Lobe {
 }
 
 impl Lobe {
+    fn numbers(&self, more: [f64; 2]) -> [Four; 3] {
+        let (Disc { center, radius }, Waves { two, three, five }) = (self.disc, &self.waves);
+        [
+            four([center.x, center.y, radius, 0.0]),
+            four([two.x, two.y, three.x, three.y]),
+            four([five.x, five.y, more[0], more[1]]),
+        ]
+    }
+
     /// The direction of the light, with a length of 1.
     fn light(&self, light: &Light) -> Point {
         let way = light.pointer - self.disc.center;
@@ -221,11 +253,16 @@ struct Bridge {
     start_radius: f64,
     end_radius: f64,
     slope: Point,
+    /// 0 between discs that touch, and 1 as soon as it is as narrow as it gets.
+    narrowness: f64,
+    /// Discs of other bubbles that are in front of it. The narrower it is, the less of it is visible
+    /// there.
+    covers: Vec<Lobe>,
 }
 
 impl Bridge {
     /// Nothing if one disc is inside the other one.
-    fn new(first: Disc, second: Disc) -> Option<Self> {
+    fn new(first: Disc, second: Disc, narrowness: f64) -> Option<Self> {
         let way = second.center - first.center;
         let difference = first.radius - second.radius;
         let square = way.dot(way) - difference * difference;
@@ -235,7 +272,18 @@ impl Bridge {
             start_radius: first.radius,
             end_radius: second.radius,
             slope: Point::new(square.sqrt(), difference),
+            narrowness,
+            covers: Vec::new(),
         })
+    }
+
+    /// Whether it is narrow, and goes across a disc with its waves.
+    fn is_near(&self, disc: Disc) -> bool {
+        self.narrowness > 0.0 && self.depth(disc.center) > -1.1 * disc.radius
+    }
+
+    fn is_covered(&self, point: Point) -> bool {
+        self.narrowness > 0.5 && self.covers.iter().any(|cover| cover.depth(point) > 0.0)
     }
 
     fn depth(&self, point: Point) -> f64 {
@@ -285,7 +333,7 @@ mod tests {
         assert!(cloud.depth(above(72.0, 20.0)) > 0.0);
         assert!(cloud.depth(above(72.0, 60.0)) < 0.0);
 
-        // It gets thinner if both go apart.
+        // It gets narrower if both go apart.
         let mut apart = Cloud::default();
         let shared = disc(150.0, 30.0);
         apart.add(home, calm(1.0));
@@ -293,7 +341,30 @@ mod tests {
         apart.connect(home, shared);
         assert!(apart.depth(above(90.0, 8.0)) > 0.0 && apart.depth(above(90.0, 25.0)) < 0.0);
         // There is none around a disc inside of another one.
-        assert!(Bridge::new(disc(0.0, 60.0), disc(10.0, 20.0)).is_none());
+        assert!(Bridge::new(disc(0.0, 60.0), disc(10.0, 20.0), 0.0).is_none());
+    }
+
+    #[test]
+    fn narrow_bridges_go_behind_other_bubbles() {
+        let connected = |shared: Disc| {
+            let mut cloud = Cloud::default();
+            let home = disc(0.0, 60.0);
+            cloud.add(home, calm(1.0));
+            cloud.add(shared, calm(2.0));
+            cloud.connect(home, shared);
+            cloud
+        };
+        let mut far = connected(disc(300.0, 30.0));
+        let is_inside =
+            |cloud: &Cloud| [90.0, 160.0, 230.0].map(|x| cloud.depth(Point::new(x, 0.0)) > 0.0);
+        assert_eq!(is_inside(&far), [true; 3]);
+        far.cover(disc(160.0, 40.0), || calm(3.0));
+        assert_eq!(is_inside(&far), [true, false, true]);
+        // Discs that touch belong together, no matter what is in front of them.
+        let mut near = connected(disc(90.0, 30.0));
+        let depth = near.depth(Point::new(60.0, 0.0));
+        near.cover(disc(60.0, 40.0), || calm(3.0));
+        assert!(!near.is_stretched() && near.depth(Point::new(60.0, 0.0)) == depth);
     }
 
     #[test]
@@ -332,6 +403,7 @@ mod tests {
         cloud.add(home, calm(1.0));
         cloud.add(shared, calm(8.0));
         cloud.connect(home, shared);
+        cloud.cover(disc(155.0, 20.0), || calm(3.0));
         let light = Light {
             pointer: Point::new(100.0, 500.0),
             share: 1.0,
@@ -340,12 +412,16 @@ mod tests {
         };
         let clouds = [cloud, Cloud::default()];
         let numbers = numbers(&clouds, &light, Size::new(800.0, 500.0), 2.0);
-        // Three for the page, five for each bubble, three for each disc, and two for the bridge.
-        assert_eq!(numbers.len(), 3 + 5 + 2 * 3 + 2 + 5);
+        // Three for the page, five for each bubble, three for each disc, two for the bridge, and three for
+        // the disc in front of it.
+        assert_eq!(numbers.len(), 3 + 5 + 2 * 3 + 2 + 3 + 5);
         assert_eq!(numbers[0], [800.0, 500.0, 100.0, 500.0]);
         assert_eq!((numbers[2][1], numbers[3][3]), (2.0, 0.5));
         assert_eq!(numbers[6], [-14.0, -114.0, 286.5, 114.0]);
-        assert_eq!(numbers[7], [2.0, 1.0, 0.0, 0.0]);
+        assert_eq!(numbers[7], [2.0, 1.0, 1.0, 0.0]);
+        assert_eq!(numbers[16], [155.0, 0.0, 20.0, 0.0]);
+        // It belongs to the first bridge, which is halfway to its narrowest shape.
+        assert_eq!(numbers[18][2..], [0.0, 0.5]);
         // The light comes from the pointer far below.
         assert!(numbers[5][1] > 0.95, "{:?}", numbers[5]);
     }

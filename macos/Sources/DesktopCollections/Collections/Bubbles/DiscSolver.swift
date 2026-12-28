@@ -69,21 +69,28 @@ struct DiscSolver {
     /// Otherwise, bubbles that share apps attract each other, and there is the same space on all sides.
     private let isFree: Bool
     private let held: Held
+    /// Whether a connection may cover other bubbles if there is no way past them.
+    private let mayCross: Bool
     private var nodes: [Node] = []
     /// The bubbles that each disc is a part of.
     private var members: [Set<Int>] = []
     /// For every pair of discs, whether one is the home of a bubble that the other one is a part of.
     private var belongTogether: [Bool] = []
+    /// Every home with a disc that it shares, and the discs of other bubbles. The way between the two goes past those.
+    private var connections: [(home: Int, shared: Int, others: [Int])] = []
     /// How large the discs are at the moment, as a part of their real size.
     private var growth = 1.0
     private(set) var strain = 0.0
     private(set) var distanceToShared = 0.0
+    /// How deep a connection covers a disc of another bubble.
+    private(set) var crossing = 0.0
 
-    init(area: Area, scale: BubbleLayout.Scale, isFree: Bool = false, held: Held = .none) {
+    init(area: Area, scale: BubbleLayout.Scale, isFree: Bool = false, held: Held = .none, mayCross: Bool = false) {
         self.area = area
         self.scale = scale
         self.isFree = isFree
         self.held = held
+        self.mayCross = mayCross
     }
 
     /// Whether there is any hope for discs of these sizes. Discs never fill an area completely.
@@ -127,6 +134,7 @@ struct DiscSolver {
     /// - Parameter bubbles: The homes that it has to touch. Without any, it stays away from all of them.
     private func gap(for radius: Double, between bubbles: [Int]) -> CGPoint {
         var best = (place: CGPoint.zero, cost: Double.infinity)
+        let homes = bubbles.map { (home: disc($0), others: others(than: $0).map(disc)) }
         for index in 0..<(Self.columns * Self.rows) {
             let point = CGPoint(
                 x: area.size.width * (Double(index % Self.columns) + 0.5) / Double(Self.columns),
@@ -143,6 +151,11 @@ struct DiscSolver {
             if bubbles.isEmpty, cost == 0 {
                 cost = -space
             }
+            for (home, others) in homes where cost < best.cost {
+                if let connection = Connection(from: home, to: .init(center: place, radius: radius)) {
+                    cost = others.reduce(cost) { $0 + 2 * max(connection.crossing($1).depth + scale.gap, 0) }
+                }
+            }
             if cost < best.cost {
                 best = (place, cost)
             }
@@ -157,21 +170,34 @@ struct DiscSolver {
                 (nodes[first].start != nil) != (nodes[second].start != nil) && !members[first].isDisjoint(with: members[second])
             }
         }
+        for shared in nodes.indices where isFree && nodes[shared].start == nil {
+            for home in members[shared].sorted() {
+                connections.append((home, shared, others(than: home)))
+            }
+        }
+        let pairs = nodes.indices.flatMap { first in
+            nodes.indices.filter { $0 > first && !(isHeld(first) && isHeld($0)) }.map { (first, $0) }
+        }
         if growing {
             // Slightly up and down, so that discs that do not fit next to each other leave the row.
             for index in nodes.indices where nodes[index].start != nil {
                 nodes[index].center.y += index.isMultiple(of: 2) ? 2 : -2
             }
         }
+        // Between chosen places, shared apps do not push others aside on their way.
+        let attraction = isFree ? 0.02 : 0.25
         for step in 0..<Self.steps {
             let progress = Double(step) / Double(Self.steps)
             growth = growing ? min(0.5 + progress * 1.2, 1) : 1
             pullToStart(0.05 * max(0, 1 - progress * 1.6))
             // In the end, only the distances count that keep apps out of the wrong bubble.
-            let pull = 0.25 * max(0, min(1, (1 - progress) * 5 - 0.4))
-            for first in nodes.indices {
-                for second in nodes.indices where second > first {
-                    correct(first, second, pull: pull)
+            let fading = max(0, min(1, (1 - progress) * 5 - 0.4))
+            for (first, second) in pairs {
+                correct(first, second, pull: attraction * fading)
+            }
+            for (home, shared, others) in connections {
+                for other in others {
+                    keepClear(home, shared, other, strength: mayCross ? fading : 1)
                 }
             }
             if !isFree, progress < 0.9 {
@@ -180,6 +206,16 @@ struct DiscSolver {
             keepInside()
         }
         measure()
+    }
+
+    /// A disc as large as it is at the moment.
+    private func disc(_ index: Int) -> BubbleLayout.Disc {
+        .init(center: nodes[index].center, radius: nodes[index].radius * growth)
+    }
+
+    /// The discs that a bubble is not a part of.
+    private func others(than bubble: Int) -> [Int] {
+        nodes.indices.filter { !members[$0].contains(bubble) }
     }
 
     private func isHeld(_ index: Int) -> Bool {
@@ -229,6 +265,27 @@ struct DiscSolver {
         nodes[second].center.y += y * move * secondShare
     }
 
+    /// Moves another disc and the connection between a home and a shared disc apart. Each one stays on its side.
+    private mutating func keepClear(_ home: Int, _ shared: Int, _ other: Int, strength: Double) {
+        guard let crossing = Connection(from: disc(home), to: disc(shared))?.crossing(disc(other)),
+              crossing.depth + scale.gap > 0 else {
+            return
+        }
+        // The smaller ones move more, and an end of the connection only as far as the other disc is close to it.
+        let toShared = crossing.part, toHome = 1 - toShared
+        let homeShare = isHeld(home) ? 0 : toHome / nodes[home].radius
+        let sharedShare = toShared / nodes[shared].radius
+        let otherShare = isHeld(other) ? 0 : 1 / nodes[other].radius
+        let sum = homeShare * max(toHome, 0.25) + sharedShare * max(toShared, 0.25) + otherShare
+        guard sum > 0 else {
+            return
+        }
+        let move = (crossing.depth + scale.gap) * 0.5 * strength / sum
+        nodes[home].center = nodes[home].center.moved(x: -crossing.x * move * homeShare, y: -crossing.y * move * homeShare)
+        nodes[shared].center = nodes[shared].center.moved(x: -crossing.x * move * sharedShare, y: -crossing.y * move * sharedShare)
+        nodes[other].center = nodes[other].center.moved(x: crossing.x * move * otherShare, y: crossing.y * move * otherShare)
+    }
+
     private mutating func keepInside() {
         for index in nodes.indices where !isHeld(index) {
             nodes[index].center = area.nearest(to: nodes[index].center, radius: nodes[index].radius * growth + scale.margin)
@@ -268,6 +325,54 @@ struct DiscSolver {
                 distanceToShared = max(distanceToShared, -shortage)
             }
         }
+        for (home, shared, others) in connections {
+            if let connection = Connection(from: disc(home), to: disc(shared)) {
+                crossing = others.reduce(crossing) { max($0, connection.crossing(disc($1)).depth) }
+            }
+        }
+    }
+}
+
+/// The narrow part of a bubble between its home and apps that it shares, if both are too far apart to touch.
+private struct Connection {
+    struct Crossing {
+        /// How deep it covers another disc. Less than 0 if there is space between them.
+        var depth: Double
+        /// Where that is, as a part of the way.
+        var part: Double
+        /// The direction from there to the other disc, with a length of 1.
+        var x: Double
+        var y: Double
+    }
+
+    private let start: CGPoint
+    private let x: Double
+    private let y: Double
+    private let length: Double
+    /// Half of its width. It is as narrow as `BubbleCloud` draws it between discs that are far apart.
+    private let thickness: Double
+
+    init?(from home: BubbleLayout.Disc, to shared: BubbleLayout.Disc) {
+        start = home.center
+        x = shared.center.x - start.x
+        y = shared.center.y - start.y
+        length = (x * x + y * y).squareRoot()
+        thickness = min(home.radius, shared.radius) / 2
+        guard length > home.radius + shared.radius else {
+            return nil
+        }
+    }
+
+    func crossing(_ other: BubbleLayout.Disc) -> Crossing {
+        let toOther = (x: other.center.x - start.x, y: other.center.y - start.y)
+        let part = min(max((toOther.x * x + toOther.y * y) / (length * length), 0), 1)
+        let way = (x: toOther.x - x * part, y: toOther.y - y * part)
+        let distance = (way.x * way.x + way.y * way.y).squareRoot()
+        let depth = other.radius + thickness - distance
+        // A disc exactly in the middle of the way goes to one side.
+        return distance > 1e-6
+            ? Crossing(depth: depth, part: part, x: way.x / distance, y: way.y / distance)
+            : Crossing(depth: depth, part: part, x: -y / length, y: x / length)
     }
 }
 

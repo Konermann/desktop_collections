@@ -332,10 +332,11 @@ impl Scene {
             (0.0..width).contains(&place.x) && (0.0..height).contains(&place.y)
         });
         let layout = places.find_map(|place| {
-            let layout = now.moving(index, place, &homes).settled(index);
+            let moved = now.moving(index, place, &homes);
+            let layout = moved.settled(index);
             let way = (layout.homes[index].center - homes[index]).dot(direction);
             let keeps_size = layout.scale().app_size() >= now.scale().app_size();
-            (way > NUDGE / 2.0 && keeps_size).then_some(layout)
+            (way > NUDGE / 2.0 && (keeps_size || !moved.is_tight())).then_some(layout)
         })?;
         self.rearrange(layout, time);
         Some(self.arrangement.places())
@@ -566,35 +567,58 @@ impl Scene {
     /// - `wobble`: the time for the motion of its outline, whose waves are as high as the user wants them
     /// - `swelling`: how much larger it is than usual
     pub fn cloud(&self, place: &Place, time: f64, wobble: f64, swelling: f64) -> Option<Cloud> {
-        let home = self.pose(&Part::Home(place.clone()), time)?;
         let seed = *self.seeds.get(place)?;
-        if home.size <= 0.0 {
-            return None;
-        }
-        let height = Kind::Wave.strength();
-        let waves = |seed: f64, disc: DiscId| {
-            let state = self.physics.state(&disc);
-            Waves::new(seed, wobble, height, &state)
-        };
         let mut cloud = Cloud::new(seed);
-        let disc = Disc {
-            center: home.center,
-            radius: home.size + swelling,
-        };
-        cloud.add(disc, waves(seed, DiscId::Home(place.clone())));
+        let home = self.disc(&Part::Home(place.clone()), time, swelling)?;
+        cloud.add(home, self.waves(place, None, wobble));
         for (part, group) in self.motion.branches(place) {
-            let branch = self.pose(part, time).filter(|branch| branch.size > 0.0);
-            if let Some(branch) = branch {
-                let shared = Disc {
-                    center: branch.center,
-                    radius: branch.size + swelling / 2.0,
-                };
-                let seed = seed * 7.0 + f64::from(group);
-                cloud.add(shared, waves(seed, DiscId::Shared(group)));
-                cloud.connect(disc, shared);
+            if let Some(shared) = self.disc(part, time, swelling / 2.0) {
+                cloud.add(shared, self.waves(place, Some(group), wobble));
+                cloud.connect(home, shared);
+            }
+        }
+        if !cloud.is_stretched() {
+            return Some(cloud);
+        }
+        // The ways to shared apps go behind everything that is not in this bubble.
+        let own: Vec<u32> = self
+            .motion
+            .branches(place)
+            .map(|(_, group)| group)
+            .collect();
+        let others = self.bubbles.iter().map(|shown| &shown.bubble.place);
+        for other in others.filter(|other| *other != place) {
+            let home = Part::Home(other.clone());
+            let shared = self.motion.branches(other);
+            let shared = shared.filter(|(_, group)| !own.contains(group));
+            let shared = shared.map(|(part, group)| (part, Some(group)));
+            for (part, group) in [(&home, None)].into_iter().chain(shared) {
+                if let Some(disc) = self.disc(part, time, 0.0) {
+                    cloud.cover(disc, || self.waves(other, group, wobble));
+                }
             }
         }
         Some(cloud)
+    }
+
+    /// The home of a bubble, or the disc with apps that it shares.
+    fn disc(&self, part: &Part, time: f64, swelling: f64) -> Option<Disc> {
+        let pose = self.pose(part, time).filter(|pose| pose.size > 0.0)?;
+        Some(Disc {
+            center: pose.center,
+            radius: pose.size + swelling,
+        })
+    }
+
+    /// The waves around the home of a bubble, or around the apps of a group that it shares.
+    fn waves(&self, place: &Place, group: Option<u32>, time: f64) -> Waves {
+        let seed = self.seeds.get(place).copied().unwrap_or_default();
+        let (seed, disc) = match group {
+            Some(group) => (seed * 7.0 + f64::from(group), DiscId::Shared(group)),
+            None => (seed, DiscId::Home(place.clone())),
+        };
+        let state = self.physics.state(&disc);
+        Waves::new(seed, time, Kind::Wave.strength(), &state)
     }
 }
 

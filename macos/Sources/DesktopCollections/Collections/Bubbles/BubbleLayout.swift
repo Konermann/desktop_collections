@@ -64,6 +64,12 @@ struct BubbleLayout {
                 : CGSize(width: icon * 1.24, height: icon * 1.24)
         }
 
+        /// This one and the smaller ones, as long as names do not disappear.
+        /// - Parameter part: How much smaller the apps may get.
+        func andSmaller(downTo part: Double = 0) -> [Scale] {
+            Self.all.drop { $0 != self }.filter { $0.showsNames == showsNames && $0.appSize > appSize * part }
+        }
+
         /// From generous to tight. The first one that fits is used.
         static let all = [
             Scale(icon: 48, padding: 26, gap: 18, showsNames: true),
@@ -86,10 +92,13 @@ struct BubbleLayout {
     private static let tolerance = 2.5
     /// From here on, it looks as if there was not enough room.
     private static let crowding = 10.0
-    /// A bubble may end up this far away from where somebody has let go of it. Otherwise, smaller icons are better.
+    /// A bubble may end up this far away from its place, and from where somebody has let go of it. Otherwise, smaller
+    /// icons are better.
     private static let longestWay = 40.0
     /// Bubbles may move this far for larger icons, and as far as they grow by that.
     private static let shortWay = 16.0
+    /// Apps may get this much smaller, so that the way between two bubbles that share apps does not go across another one.
+    private static let sizeForConnections = 0.8
     /// Apps may be slightly larger than before if the window gets a bit smaller, but never as large as in the next scale.
     private static let sizeTolerance = 1.06
 
@@ -106,6 +115,8 @@ struct BubbleLayout {
     private(set) var strain = 0.0
     /// The longest way from a home to apps that it shares.
     private(set) var distanceToShared = 0.0
+    /// How deep the way from a home to such apps covers another bubble.
+    private(set) var crossing = 0.0
 
     /// - Parameters:
     ///   - obstacles: Parts of the area that are not free.
@@ -124,11 +135,11 @@ struct BubbleLayout {
             }
             // They push each other away. If icons get much smaller by that, they pass each other.
             self = arranged(growing: false)
-            if strain >= Self.tolerance || scale.appSize < appSize * 0.72 {
+            if isTight || scale.appSize < appSize * 0.72 {
                 let mixed = arranged(growing: true)
                 self = mixed.isBetter(than: self) ? mixed : self
             }
-            if strain < Self.tolerance {
+            if !isTight {
                 return
             }
         }
@@ -153,6 +164,11 @@ struct BubbleLayout {
         }
     }
 
+    /// Whether discs overlap that should not.
+    var isTight: Bool {
+        strain >= Self.tolerance
+    }
+
     /// Whether nothing has changed that could need another arrangement.
     func isMade(for bubbles: [Bubble], in size: CGSize, beside obstacles: [CGRect]) -> Bool {
         self.bubbles == bubbles && area == DiscSolver.Area(size: size, obstacles: obstacles)
@@ -166,14 +182,17 @@ struct BubbleLayout {
         var starts = places
         let place = area.nearest(to: place, radius: homes[index].radius + scale.margin)
         starts[index] = place
-        func arranged(_ held: DiscSolver.Held) -> Self {
-            Self(bubbles, groups, from: starts, isFree: true, held: held, scale: scale, in: area)
+        func arranged(_ held: DiscSolver.Held, mayCross: Bool) -> Self {
+            Self(bubbles, groups, from: starts, isFree: true, held: held, mayCross: mayCross, scale: scale, in: area)
         }
-        let free = arranged(.all)
-        guard free.strain >= Self.tolerance else {
-            return free
+        // Nobody makes room if the way to shared apps has to go across another bubble anyway.
+        for (held, mayCross) in [(DiscSolver.Held.all, false), (.one(index), false), (.all, true)] {
+            let layout = arranged(held, mayCross: mayCross)
+            if !layout.isTight {
+                return layout
+            }
         }
-        let pushed = arranged(.one(index))
+        let pushed = arranged(.one(index), mayCross: true)
         // If the one in the way has no room behind it, it goes to where the other one has come from.
         let others = homes.indices.filter { $0 != index }
         guard pushed.strain > Self.crowding,
@@ -181,7 +200,7 @@ struct BubbleLayout {
             return pushed
         }
         starts[closest] = places[index]
-        let exchanged = arranged(.one(index))
+        let exchanged = arranged(.one(index), mayCross: true)
         return exchanged.strain < pushed.strain / 2 ? exchanged : pushed
     }
 
@@ -194,8 +213,8 @@ struct BubbleLayout {
     /// - Parameter index: The bubble that should stay where it is.
     func settled(_ index: Int) -> Self {
         let places = homes.map(\.center)
-        func arranged(_ scale: Scale, _ held: DiscSolver.Held, growing: Bool = false) -> Self {
-            Self(bubbles, groups, from: places, growing: growing, isFree: true, held: held, scale: scale, in: area)
+        func arranged(_ scale: Scale, _ held: DiscSolver.Held, growing: Bool = false, mayCross: Bool) -> Self {
+            Self(bubbles, groups, from: places, growing: growing, isFree: true, held: held, mayCross: mayCross, scale: scale, in: area)
         }
         /// Whether bubbles only move because they need more room now.
         func isClose(_ layout: Self) -> Bool {
@@ -205,31 +224,36 @@ struct BubbleLayout {
         }
         // Icons grow again as soon as there is enough room. Their names are worth any way.
         for larger in Scale.all.prefix(while: { $0 != scale }) {
-            let layout = arranged(larger, .one(index))
-            if layout.strain < Self.tolerance, larger.showsNames != scale.showsNames || isClose(layout) {
-                return layout.confirmed()
+            let bringsNames = larger.showsNames != scale.showsNames
+            for mayCross in bringsNames ? [false, true] : [false] {
+                let layout = arranged(larger, .one(index), mayCross: mayCross)
+                if !layout.isTight, bringsNames || isClose(layout) {
+                    return layout.confirmed()
+                }
             }
-        }
-        guard strain >= Self.tolerance else {
-            return confirmed()
         }
         // If it is too tight, the bubble gives way a bit, or all icons get smaller. Names should stay.
-        let scales = Scale.all.drop { $0 != scale }.filter { $0.showsNames == scale.showsNames }
-        for smaller in scales {
-            let held = arranged(smaller, .one(index))
-            if held.strain < Self.tolerance {
-                return held.confirmed()
+        let scales = scale.andSmaller()
+        for (scales, mayCross) in [(scale.andSmaller(downTo: Self.sizeForConnections), false), (scales, true)] {
+            if !isTight, mayCross || crossing < Self.tolerance {
+                return confirmed()
             }
-            let relaxed = arranged(smaller, .none)
-            if relaxed.strain < Self.tolerance, relaxed.homes[index].center.distance(to: places[index]) < Self.longestWay {
-                return relaxed.confirmed()
+            for smaller in scales {
+                let held = arranged(smaller, .one(index), mayCross: mayCross)
+                if !held.isTight {
+                    return held.confirmed()
+                }
+                let relaxed = arranged(smaller, .none, mayCross: mayCross)
+                if !relaxed.isTight, relaxed.homes[index].center.distance(to: places[index]) < Self.longestWay {
+                    return relaxed.confirmed()
+                }
             }
         }
         // The others pass each other, and in the end this one too.
         for held in [DiscSolver.Held.one(index), .none] {
             for smaller in scales {
-                let mixed = arranged(smaller, held, growing: true)
-                if mixed.strain < Self.tolerance {
+                let mixed = arranged(smaller, held, growing: true, mayCross: true)
+                if !mixed.isTight {
                     return mixed.confirmed()
                 }
             }
@@ -240,9 +264,11 @@ struct BubbleLayout {
     /// What somebody sees who opens the page the next time, so that nothing has moved until then.
     private func confirmed() -> Self {
         var layout = self
-        for _ in 0..<3 {
+        for round in 1...8 {
+            // Rarely, bubbles never come to rest. Slightly smaller apps give them more room.
+            let smaller = round.isMultiple(of: 4) ? layout.scale.andSmaller().first { $0.appSize < layout.scale.appSize } : nil
             let next = Self(
-                bubbles, in: area.size, beside: area.obstacles, near: layout.homes.map(\.center), appSize: layout.scale.appSize
+                bubbles, in: area.size, beside: area.obstacles, near: layout.homes.map(\.center), appSize: (smaller ?? layout.scale).appSize
             )
             defer { layout = next }
             if next.homes == layout.homes {
@@ -254,7 +280,7 @@ struct BubbleLayout {
 
     /// Only a clearly better arrangement is worth it that bubbles leave their places.
     private func isNearly(as best: Self) -> Bool {
-        strain < Self.tolerance && scale.icon >= best.scale.icon * 0.72 && (scale.showsNames || !best.scale.showsNames) &&
+        !isTight && scale.icon >= best.scale.icon * 0.72 && (scale.showsNames || !best.scale.showsNames) &&
             distanceToShared <= max(best.distanceToShared * 1.5, 24)
     }
 
@@ -262,7 +288,7 @@ struct BubbleLayout {
         guard let other else {
             return true
         }
-        if strain >= Self.tolerance || other.strain >= Self.tolerance {
+        if isTight || other.isTight {
             return strain < other.strain
         }
         // Between equally large icons, the one counts whose shared apps are closer.
@@ -282,20 +308,39 @@ struct BubbleLayout {
         atLeast smallest: Scale? = nil,
         upTo appSize: Double = .infinity
     ) -> Self {
-        var layout: Self?
+        // Nobody has to move as long as there is a gap for all shared apps.
+        let held = isFree && !growing ? [DiscSolver.Held.all, .none] : [.none]
+        var last = Self()
+        func fitting(_ scale: Scale, mayCross: Bool) -> Self? {
+            for held in held {
+                last = Self(
+                    bubbles, groups, from: starts, growing: growing, isFree: isFree, held: held, mayCross: mayCross, scale: scale, in: area
+                )
+                // Nobody goes far away only for the way to shared apps.
+                let isNear = zip(starts, last.homes).allSatisfy { ($0 ?? $1.center).distance(to: $1.center) < longestWay }
+                if !last.isTight, mayCross || !isFree || isNear {
+                    return last
+                }
+            }
+            return nil
+        }
         for scale in Scale.all where scale.appSize < appSize * sizeTolerance || scale == Scale.all.last {
-            if let layout, layout.strain < tolerance || layout.scale == smallest {
+            if let layout = fitting(scale, mayCross: false) {
+                return layout
+            }
+            if isFree, let layout = fitting(scale, mayCross: true) {
+                for smaller in scale.andSmaller(downTo: sizeForConnections).dropFirst() {
+                    if let better = fitting(smaller, mayCross: false) {
+                        return better
+                    }
+                }
+                return layout
+            }
+            if scale == smallest {
                 break
             }
-            if isFree, !growing {
-                // Nobody has to move as long as there is a gap for all shared apps.
-                layout = Self(bubbles, groups, from: starts, isFree: true, held: .all, scale: scale, in: area)
-            }
-            if layout.map({ $0.strain >= tolerance || $0.scale != scale }) ?? true {
-                layout = Self(bubbles, groups, from: starts, growing: growing, isFree: isFree, scale: scale, in: area)
-            }
         }
-        return layout ?? Self()
+        return last
     }
 
     private init() {}
@@ -307,6 +352,7 @@ struct BubbleLayout {
         growing: Bool = false,
         isFree: Bool,
         held: DiscSolver.Held = .none,
+        mayCross: Bool = false,
         scale: Scale,
         in area: DiscSolver.Area
     ) {
@@ -326,7 +372,7 @@ struct BubbleLayout {
         }
         let groupRows = groups.map { DiscRows(cells: $0.apps.count, cell: scale.cell, title: .zero, padding: scale.padding * 0.7) }
 
-        var solver = DiscSolver(area: area, scale: scale, isFree: isFree, held: held)
+        var solver = DiscSolver(area: area, scale: scale, isFree: isFree, held: held, mayCross: mayCross)
         guard scale == Scale.all.last || solver.canHold((homeRows + groupRows).map(\.radius)) else {
             strain = .infinity
             return
@@ -338,6 +384,7 @@ struct BubbleLayout {
         solver.solve(growing: growing)
         strain = solver.strain
         distanceToShared = solver.distanceToShared
+        crossing = solver.crossing
 
         homes = zip(solver.centers, homeRows).map { Disc(center: $0, radius: $1.radius) }
         for (index, rows) in homeRows.enumerated() {

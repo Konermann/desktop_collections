@@ -15,11 +15,14 @@ use std::collections::BTreeMap;
 const TOLERANCE: f64 = 2.5;
 /// From here on, it looks as if there was not enough room.
 const CROWDING: f64 = 10.0;
-/// A bubble may end up this far away from where somebody has let go of it. Otherwise, smaller icons are
-/// better.
+/// A bubble may end up this far away from its place, and from where somebody has let go of it. Otherwise,
+/// smaller icons are better.
 const LONGEST_WAY: f64 = 40.0;
 /// Bubbles may move this far for larger icons, and as far as they grow by that.
 const SHORT_WAY: f64 = 16.0;
+/// Apps may get this much smaller, so that the way between two bubbles that share apps does not go across
+/// another one.
+const SIZE_FOR_CONNECTIONS: f64 = 0.8;
 /// Apps may be slightly larger than before if the window gets a bit smaller, but never as large as in
 /// the next scale.
 const SIZE_TOLERANCE: f64 = 1.06;
@@ -130,6 +133,16 @@ static SCALES: [Scale; 13] = [
     Scale::new(16.0, 4.0, 8.0, false),
 ];
 
+/// A scale and the smaller ones, as long as names do not disappear. Apps may get smaller down to this
+/// `part`.
+fn and_smaller(number: usize, part: f64) -> impl Iterator<Item = usize> + Clone {
+    let scale = &SCALES[number];
+    (number..SCALES.len()).filter(move |&smaller| {
+        let smaller = &SCALES[smaller];
+        smaller.shows_names == scale.shows_names && smaller.app_size() > scale.app_size() * part
+    })
+}
+
 /// How an arrangement comes about.
 #[derive(Clone, Copy)]
 struct Way {
@@ -138,6 +151,8 @@ struct Way {
     /// Whether somebody has chosen the places.
     is_free: bool,
     held: Held,
+    /// Whether the way to shared apps may go across other bubbles.
+    may_cross: bool,
 }
 
 impl Way {
@@ -147,14 +162,16 @@ impl Way {
             is_growing,
             is_free: false,
             held: Held::Nothing,
+            may_cross: false,
         }
     }
 
-    fn chosen(is_growing: bool, held: Held) -> Self {
+    fn chosen(is_growing: bool, held: Held, may_cross: bool) -> Self {
         Self {
             is_growing,
             is_free: true,
             held,
+            may_cross,
         }
     }
 }
@@ -175,6 +192,8 @@ pub struct Layout {
     strain: f64,
     /// The longest way from a home to apps that it shares.
     distance_to_shared: f64,
+    /// How deep the way from a home to such apps covers another bubble.
+    crossing: f64,
 }
 
 impl Layout {
@@ -196,18 +215,18 @@ impl Layout {
         let is_known = places.len() == bubbles.len();
         if let Some(app_size) = app_size.filter(|_| is_known) {
             let arranged = |is_growing| {
-                let way = Way::chosen(is_growing, Held::Nothing);
+                let way = Way::chosen(is_growing, Held::Nothing, false);
                 largest(places, way, None, app_size)
             };
             // They push each other away. If icons get much smaller by that, they pass each other.
             let mut layout = arranged(false);
-            if layout.strain >= TOLERANCE || layout.scale().app_size() < app_size * 0.72 {
+            if layout.is_tight() || layout.scale().app_size() < app_size * 0.72 {
                 let mixed = arranged(true);
                 if mixed.is_better(&layout) {
                     layout = mixed;
                 }
             }
-            if layout.strain < TOLERANCE {
+            if !layout.is_tight() {
                 return layout;
             }
         }
@@ -241,6 +260,11 @@ impl Layout {
         &SCALES[self.scale]
     }
 
+    /// Whether discs overlap that should not.
+    pub fn is_tight(&self) -> bool {
+        self.strain >= TOLERANCE
+    }
+
     /// Whether nothing has changed that could need another arrangement.
     pub fn is_made_for(&self, bubbles: &[Bubble], area: &Area) -> bool {
         self.bubbles == bubbles && self.area == *area
@@ -253,8 +277,8 @@ impl Layout {
         let radius = self.homes[index].radius + self.scale().margin();
         let place = self.area.nearest(place, radius);
         starts[index] = place;
-        let arranged = |starts: &[Point], held| {
-            let way = Way::chosen(false, held);
+        let arranged = |starts: &[Point], held, may_cross| {
+            let way = Way::chosen(false, held, may_cross);
             Self::with_scale(
                 &self.bubbles,
                 &self.groups,
@@ -264,11 +288,15 @@ impl Layout {
                 &self.area,
             )
         };
-        let free = arranged(&starts, Held::All);
-        if free.strain < TOLERANCE {
-            return free;
+        let held = Held::One(index);
+        // Nobody makes room if the way to shared apps has to go across another bubble anyway.
+        for (held, may_cross) in [(Held::All, false), (held, false), (Held::All, true)] {
+            let layout = arranged(&starts, held, may_cross);
+            if !layout.is_tight() {
+                return layout;
+            }
         }
-        let pushed = arranged(&starts, Held::One(index));
+        let pushed = arranged(&starts, held, true);
         if pushed.strain <= CROWDING {
             return pushed;
         }
@@ -286,7 +314,7 @@ impl Layout {
             return pushed;
         };
         starts[closest] = places[index];
-        let exchanged = arranged(&starts, Held::One(index));
+        let exchanged = arranged(&starts, held, true);
         if exchanged.strain < pushed.strain / 2.0 {
             exchanged
         } else {
@@ -312,35 +340,40 @@ impl Layout {
         let shows_names = self.scale().shows_names;
         // Icons grow again as soon as there is enough room. Their names are worth any way.
         for (larger, scale) in SCALES.iter().enumerate().take(self.scale) {
-            let layout = arranged(larger, Way::chosen(false, held));
-            let is_worth_it = scale.shows_names != shows_names || is_close(&layout);
-            if layout.strain < TOLERANCE && is_worth_it {
-                return layout.confirmed();
+            let brings_names = scale.shows_names != shows_names;
+            for may_cross in [false, true] {
+                if may_cross && !brings_names {
+                    break;
+                }
+                let layout = arranged(larger, Way::chosen(false, held, may_cross));
+                if !layout.is_tight() && (brings_names || is_close(&layout)) {
+                    return layout.confirmed();
+                }
             }
-        }
-        if self.strain < TOLERANCE {
-            return self.clone().confirmed();
         }
         // If it is too tight, the bubble gives way a bit, or all icons get smaller. Names should stay.
-        let scales = self.scale..SCALES.len();
-        let scales = scales.filter(|&scale| SCALES[scale].shows_names == shows_names);
-        for smaller in scales.clone() {
-            let layout = arranged(smaller, Way::chosen(false, held));
-            if layout.strain < TOLERANCE {
-                return layout.confirmed();
+        for (part, may_cross) in [(SIZE_FOR_CONNECTIONS, false), (0.0, true)] {
+            if !self.is_tight() && (may_cross || self.crossing < TOLERANCE) {
+                return self.clone().confirmed();
             }
-            let relaxed = arranged(smaller, Way::chosen(false, Held::Nothing));
-            let dropped = self.homes[index].center;
-            let is_near = |home: &Disc| home.center.distance(dropped) < LONGEST_WAY;
-            if relaxed.strain < TOLERANCE && relaxed.homes.get(index).is_some_and(is_near) {
-                return relaxed.confirmed();
+            for smaller in and_smaller(self.scale, part) {
+                let layout = arranged(smaller, Way::chosen(false, held, may_cross));
+                if !layout.is_tight() {
+                    return layout.confirmed();
+                }
+                let relaxed = arranged(smaller, Way::chosen(false, Held::Nothing, may_cross));
+                let dropped = self.homes[index].center;
+                let is_near = |home: &Disc| home.center.distance(dropped) < LONGEST_WAY;
+                if !relaxed.is_tight() && relaxed.homes.get(index).is_some_and(is_near) {
+                    return relaxed.confirmed();
+                }
             }
         }
         // The others pass each other, and in the end this one too.
         for held in [held, Held::Nothing] {
-            for smaller in scales.clone() {
-                let mixed = arranged(smaller, Way::chosen(true, held));
-                if mixed.strain < TOLERANCE {
+            for smaller in and_smaller(self.scale, 0.0) {
+                let mixed = arranged(smaller, Way::chosen(true, held, true));
+                if !mixed.is_tight() {
                     return mixed.confirmed();
                 }
             }
@@ -351,9 +384,13 @@ impl Layout {
     /// What somebody sees who opens the page the next time, so that nothing has moved until then.
     fn confirmed(self) -> Self {
         let mut layout = self;
-        for _ in 0..3 {
+        for round in 1..=8 {
             let places: Vec<_> = layout.homes.iter().map(|home| Some(home.center)).collect();
-            let app_size = Some(layout.scale().app_size());
+            let app_size = layout.scale().app_size();
+            // Rarely, bubbles never come to rest. Slightly smaller apps give them more room.
+            let smaller = and_smaller(layout.scale, 0.0).filter(|_| round % 4 == 0);
+            let mut smaller = smaller.map(|number| SCALES[number].app_size());
+            let app_size = smaller.find(|size| *size < app_size).or(Some(app_size));
             let next = Self::new(&layout.bubbles, &layout.area, &places, app_size);
             let is_final = next.homes == layout.homes;
             layout = next;
@@ -366,14 +403,14 @@ impl Layout {
 
     /// Only a clearly better arrangement is worth it that bubbles leave their places.
     fn is_nearly_as_good(&self, best: &Self) -> bool {
-        self.strain < TOLERANCE
+        !self.is_tight()
             && self.scale().icon >= best.scale().icon * 0.72
             && self.scale().shows_names >= best.scale().shows_names
             && self.distance_to_shared <= (best.distance_to_shared * 1.5).max(24.0)
     }
 
     fn is_better(&self, other: &Self) -> bool {
-        if self.strain >= TOLERANCE || other.strain >= TOLERANCE {
+        if self.is_tight() || other.is_tight() {
             return self.strain < other.strain;
         }
         // Between equally large icons, the one counts whose shared apps are closer.
@@ -395,24 +432,56 @@ impl Layout {
         smallest: Option<usize>,
         app_size: f64,
     ) -> Self {
-        let with_scale = |way, scale| Self::with_scale(bubbles, groups, starts, way, scale, area);
-        let mut layout = Self::default();
+        // An arrangement, and whether everything fits.
+        let arranged = |number, may_cross| {
+            // Nobody has to move as long as there is a gap for all shared apps.
+            let all = (way.is_free && !way.is_growing).then_some(Held::All);
+            let mut last = (Self::default(), false);
+            for held in all.into_iter().chain([way.held]) {
+                let way = Way {
+                    held,
+                    may_cross,
+                    ..way
+                };
+                let layout = Self::with_scale(bubbles, groups, starts, way, number, area);
+                // Nobody goes far away only for the way to shared apps.
+                let mut homes = starts.iter().zip(&layout.homes);
+                let is_near = homes.all(|(start, home)| {
+                    start.is_none_or(|start| start.distance(home.center) < LONGEST_WAY)
+                });
+                let fits = !layout.is_tight() && (may_cross || !way.is_free || is_near);
+                last = (layout, fits);
+                if fits {
+                    break;
+                }
+            }
+            last
+        };
+        let mut last = Self::default();
         for (number, scale) in SCALES.iter().enumerate() {
             if scale.app_size() >= app_size * SIZE_TOLERANCE && number + 1 < SCALES.len() {
                 continue;
             }
-            // Nobody has to move as long as there is a gap for all shared apps.
-            let stays = way.is_free && !way.is_growing;
-            let held = stays.then(|| with_scale(Way::chosen(false, Held::All), number));
-            layout = match held {
-                Some(held) if held.strain < TOLERANCE => held,
-                _ => with_scale(way, number),
-            };
-            if layout.strain < TOLERANCE || smallest == Some(number) {
+            let (layout, fits) = arranged(number, false);
+            if fits {
+                return layout;
+            }
+            last = layout;
+            if way.is_free {
+                let (layout, fits) = arranged(number, true);
+                if fits {
+                    let smaller = and_smaller(number, SIZE_FOR_CONNECTIONS).skip(1);
+                    let mut smaller = smaller.map(|smaller| arranged(smaller, false));
+                    let better = smaller.find(|(_, fits)| *fits);
+                    return better.map_or(layout, |(better, _)| better);
+                }
+                last = layout;
+            }
+            if smallest == Some(number) {
                 break;
             }
         }
-        layout
+        last
     }
 
     fn with_scale(
@@ -448,7 +517,7 @@ impl Layout {
         });
         let shared: Vec<DiscRows> = shared.collect();
 
-        let mut solver = DiscSolver::new(area, scale, way.is_free, way.held);
+        let mut solver = DiscSolver::new(area, scale, way.is_free, way.held, way.may_cross);
         let radii = homes.iter().chain(&shared).map(|rows| rows.radius);
         if number + 1 < SCALES.len() && !solver.can_hold(radii) {
             layout.strain = f64::INFINITY;
@@ -461,6 +530,7 @@ impl Layout {
         solver.solve(way.is_growing);
         layout.strain = solver.strain;
         layout.distance_to_shared = solver.distance_to_shared;
+        layout.crossing = solver.crossing;
 
         let centers = solver.centers();
         let (of_homes, of_groups) = centers.split_at(homes.len());
@@ -527,7 +597,7 @@ pub mod tests {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct Fixture {
-        layout_cases: Vec<Case>,
+        pub layout_cases: Vec<Case>,
         move_cases: Vec<Case>,
         pub key_cases: Vec<Case>,
     }
@@ -538,9 +608,12 @@ pub mod tests {
         pub name: String,
         pub size: [f64; 2],
         pub obstacles: Vec<[f64; 4]>,
-        places: Option<Vec<Option<[f64; 2]>>>,
-        app_size: Option<f64>,
+        pub places: Option<Vec<Option<[f64; 2]>>>,
+        pub app_size: Option<f64>,
         pub bubbles: Vec<Contents>,
+        /// Whether the way to a shared app has to go across another bubble.
+        #[serde(default)]
+        pub crosses: bool,
         expected: Option<Expected>,
         /// For bubbles that somebody moves.
         pub moved: Option<usize>,
@@ -664,6 +737,65 @@ pub mod tests {
                 );
             }
         }
+
+        /// How many apps, names and buttons are under the ways from other bubbles to their shared apps.
+        fn covered_things(&self, layout: &Layout) -> usize {
+            let mut count = 0;
+            for group in &layout.groups {
+                for &index in &group.bubbles {
+                    let (home, shared) = (layout.homes[index], group.disc);
+                    let way = shared.center - home.center;
+                    if way.length() <= home.radius + shared.radius {
+                        continue;
+                    }
+                    let reach = (home.radius.min(shared.radius) + layout.scale().icon) / 2.0;
+                    let is_covered = |place: &&Point| {
+                        let from = **place - home.center;
+                        let share = (from.dot(way) / way.dot(way)).clamp(0.0, 1.0);
+                        (from - way * share).length() < reach
+                    };
+                    let others = 0..self.bubbles.len();
+                    for other in others.filter(|other| !group.bubbles.contains(other)) {
+                        let apps = self.bubbles[other].apps.iter();
+                        let apps = apps.filter(|app| !self.bubbles[index].apps.contains(app));
+                        let apps = apps.filter_map(|app| layout.apps.get(app));
+                        let name = [&layout.titles[other]];
+                        let things = apps.chain(name).chain(&layout.add_buttons[other]);
+                        count += things.filter(is_covered).count();
+                    }
+                }
+            }
+            count
+        }
+
+        /// Nothing may look as if it also belonged to another bubble.
+        pub fn check_ways(&self, layout: &Layout) {
+            let count = self.covered_things(layout);
+            assert_eq!(
+                count > 0,
+                self.crosses,
+                "{}: {count} things are under the way to a shared app",
+                self.name
+            );
+        }
+
+        /// Nobody should find anything somewhere else after opening the page again.
+        fn check_next_time(&self, layout: &Layout, moment: &str) {
+            let centers = layout.homes.iter().map(|home| home.center);
+            let later = Case {
+                places: Some(centers.map(|center| Some([center.x, center.y])).collect()),
+                app_size: Some(layout.scale().app_size()),
+                ..self.clone()
+            };
+            let again = later.layout();
+            assert!(
+                again.homes == layout.homes && again.apps == layout.apps,
+                "{}{moment}: bubbles are at {:?} instead of {:?}",
+                self.name,
+                again.homes,
+                layout.homes
+            );
+        }
     }
 
     fn centers(discs: &[Disc]) -> Vec<Point> {
@@ -677,6 +809,7 @@ pub mod tests {
             let layout = case.layout();
             case.check(&layout, case.expected.as_ref(), "");
             case.check_apps(&layout);
+            case.check_ways(&layout);
         }
         assert!(cases.iter().any(|case| case.places.is_some()));
         assert!(cases.iter().any(|case| case.app_size.is_some()));
@@ -693,11 +826,12 @@ pub mod tests {
             let settled = held.settled(index);
             case.check(&settled, case.afterwards.as_ref(), ", afterwards");
             case.check_apps(&settled);
+            case.check_ways(&settled);
+            case.check_next_time(&settled, "");
         }
-        assert!(cases.len() >= 5);
+        assert!(cases.len() >= 6);
     }
 
-    /// Nobody should find anything somewhere else after opening the page again.
     #[test]
     fn chosen_places_never_change_by_themselves() {
         let case = fixture().move_cases.remove(0);
@@ -707,29 +841,20 @@ pub mod tests {
             random = (random * 1_103_515_245 + 12_345) % 2_147_483_648;
             random as f64 / 2_147_483_648.0 * limit
         };
+        let mut crossings = 0;
         for drag in 0..60 {
             let moved = next(layout.homes.len() as f64) as usize;
             let goal = Point::new(next(case.size[0]), next(case.size[1]));
             let held = layout.moving(moved, goal, &centers(&layout.homes));
             layout = held.settled(moved);
             case.check_apps(&layout);
-            let places = layout
-                .homes
-                .iter()
-                .map(|home| Some([home.center.x, home.center.y]));
-            let later = Case {
-                places: Some(places.collect()),
-                app_size: Some(layout.scale().app_size()),
-                ..case.clone()
-            };
-            let again = later.layout();
-            assert!(
-                again.homes == layout.homes && again.apps == layout.apps,
-                "after drag {drag}, bubbles are at {:?} instead of {:?}",
-                again.homes,
-                layout.homes
-            );
+            crossings += usize::from(case.covered_things(&layout) > 0);
+            case.check_next_time(&layout, &format!(" after drag {drag}"));
         }
+        assert!(
+            crossings <= 1,
+            "{crossings} of 60 drags left something under the way to a shared app"
+        );
     }
 
     #[test]

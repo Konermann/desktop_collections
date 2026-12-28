@@ -16,7 +16,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Changed
 
-- The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Command to keep it in both. Bubbles overlap where they share apps. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
+- The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Command to keep it in both. Bubbles overlap where they share apps, and stay connected if you pull them apart. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
 - Arrange the bubbles as you like: drag them, throw them, push others aside, or move them with Option and the arrow keys. They stay where you leave them, and Command-Z takes it back. The order in the switcher only changes with *Move Up* and *Move Down* in the menu of a collection.
 - Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
 - The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps, and its text stays large enough to read.

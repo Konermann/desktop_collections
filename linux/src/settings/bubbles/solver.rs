@@ -1,6 +1,6 @@
 //! Moves discs until none is where it should not be.
 use super::geometry::{Point, Rect, Size};
-use super::layout::Scale;
+use super::layout::{Disc, Scale};
 use std::f64::consts::PI;
 
 const STEPS: usize = 600;
@@ -85,6 +85,8 @@ pub struct DiscSolver<'a> {
     /// sides.
     is_free: bool,
     held: Held,
+    /// Whether a connection may cover other bubbles if there is no way past them.
+    may_cross: bool,
     nodes: Vec<Node>,
     /// For every pair of discs, whether one is the home of a bubble that the other one is a part of.
     belong_together: Vec<bool>,
@@ -94,20 +96,34 @@ pub struct DiscSolver<'a> {
     pub strain: f64,
     /// The longest way from a home to apps that it shares.
     pub distance_to_shared: f64,
+    /// How deep a connection covers a disc of another bubble.
+    pub crossing: f64,
 }
 
+/// A home, a disc that it shares, and the discs of other bubbles. The way between the first two goes past
+/// all others.
+type Neighbors = (usize, usize, Vec<usize>);
+
 impl<'a> DiscSolver<'a> {
-    pub fn new(area: &'a Area, scale: &'a Scale, is_free: bool, held: Held) -> Self {
+    pub fn new(
+        area: &'a Area,
+        scale: &'a Scale,
+        is_free: bool,
+        held: Held,
+        may_cross: bool,
+    ) -> Self {
         Self {
             area,
             scale,
             is_free,
             held,
+            may_cross,
             nodes: Vec::new(),
             belong_together: Vec::new(),
             growth: 1.0,
             strain: 0.0,
             distance_to_shared: 0.0,
+            crossing: 0.0,
         }
     }
 
@@ -175,6 +191,11 @@ impl<'a> DiscSolver<'a> {
     fn gap(&self, radius: f64, bubbles: &[usize]) -> Point {
         let (sink, gap) = (self.scale.sink(), self.scale.gap);
         let Size { width, height } = self.area.size;
+        let homes = bubbles.iter().map(|&bubble| {
+            let others = self.others(bubble).map(|other| self.disc(other));
+            (self.disc(bubble), others.collect())
+        });
+        let homes: Vec<(Disc, Vec<Disc>)> = homes.collect();
         let mut best = (Point::default(), f64::INFINITY);
         for index in 0..COLUMNS * ROWS {
             let point = Point::new(
@@ -197,6 +218,17 @@ impl<'a> DiscSolver<'a> {
             if bubbles.is_empty() && cost == 0.0 {
                 cost = -space;
             }
+            for (home, others) in &homes {
+                let shared = Disc {
+                    center: place,
+                    radius,
+                };
+                let connection = Connection::new(*home, shared).filter(|_| cost < best.1);
+                if let Some(connection) = connection {
+                    let depths = others.iter().map(|other| connection.crossing(other).depth);
+                    cost = depths.fold(cost, |cost, depth| cost + 2.0 * (depth + gap).max(0.0));
+                }
+            }
             if cost < best.1 {
                 best = (place, cost);
             }
@@ -216,6 +248,7 @@ impl<'a> DiscSolver<'a> {
                 first.start.is_some() != second.start.is_some() && first.bubbles.iter().any(share)
             })
             .collect();
+        let connections = self.connections();
         if growing {
             // Slightly up and down, so that discs that do not fit next to each other leave the row.
             for (index, node) in self.nodes.iter_mut().enumerate() {
@@ -224,6 +257,8 @@ impl<'a> DiscSolver<'a> {
                 }
             }
         }
+        // Between chosen places, shared apps do not push others aside on their way.
+        let attraction = if self.is_free { 0.02 } else { 0.25 };
         for step in 0..STEPS {
             let progress = step as f64 / STEPS as f64;
             self.growth = if growing {
@@ -233,10 +268,16 @@ impl<'a> DiscSolver<'a> {
             };
             self.pull_to_start(0.05 * (1.0 - progress * 1.6).max(0.0));
             // In the end, only the distances count that keep apps out of the wrong bubble.
-            let pull = 0.25 * ((1.0 - progress) * 5.0 - 0.4).clamp(0.0, 1.0);
+            let fading = ((1.0 - progress) * 5.0 - 0.4).clamp(0.0, 1.0);
             for first in 0..self.nodes.len() {
                 for second in first + 1..self.nodes.len() {
-                    self.correct(first, second, pull);
+                    self.correct(first, second, attraction * fading);
+                }
+            }
+            let strength = if self.may_cross { fading } else { 1.0 };
+            for (home, shared, others) in &connections {
+                for &other in others {
+                    self.keep_clear(*home, *shared, other, strength);
                 }
             }
             if !self.is_free && progress < 0.9 {
@@ -244,7 +285,34 @@ impl<'a> DiscSolver<'a> {
             }
             self.keep_inside();
         }
-        self.measure();
+        self.measure(&connections);
+    }
+
+    /// A disc as large as it is at the moment.
+    fn disc(&self, index: usize) -> Disc {
+        let Node { center, radius, .. } = self.nodes[index];
+        Disc {
+            center,
+            radius: radius * self.growth,
+        }
+    }
+
+    /// The discs that a bubble is not a part of.
+    fn others(&self, bubble: usize) -> impl Iterator<Item = usize> {
+        let nodes = self.nodes.iter().enumerate();
+        let others = nodes.filter(move |(_, node)| !node.bubbles.contains(&bubble));
+        others.map(|(index, _)| index)
+    }
+
+    /// If nobody has chosen the places, bubbles are always next to the apps that they share.
+    fn connections(&self) -> Vec<Neighbors> {
+        let shared = self.nodes.iter().enumerate();
+        let shared = shared.filter(|(_, node)| self.is_free && node.start.is_none());
+        let connections = shared.flat_map(|(index, node)| {
+            let homes = node.bubbles.iter();
+            homes.map(move |&home| (home, index, self.others(home).collect()))
+        });
+        connections.collect()
     }
 
     fn is_held(&self, index: usize) -> bool {
@@ -310,6 +378,40 @@ impl<'a> DiscSolver<'a> {
         shift(second, rest);
     }
 
+    /// Moves another disc and the connection between a home and a shared disc apart. Each one stays on its
+    /// side.
+    fn keep_clear(&mut self, home: usize, shared: usize, other: usize, strength: f64) {
+        let Some(connection) = Connection::new(self.disc(home), self.disc(shared)) else {
+            return;
+        };
+        let Crossing { depth, part, way } = connection.crossing(&self.disc(other));
+        let depth = depth + self.scale.gap;
+        if depth <= 0.0 {
+            return;
+        }
+        // The smaller ones move more, and an end of the connection only as far as the other disc is close
+        // to it.
+        let (to_home, to_shared) = (1.0 - part, part);
+        let share = |index: usize, part: f64| {
+            if self.is_held(index) {
+                0.0
+            } else {
+                part / self.nodes[index].radius
+            }
+        };
+        let of_home = share(home, to_home);
+        let of_shared = share(shared, to_shared);
+        let of_other = share(other, 1.0);
+        let sum = of_home * to_home.max(0.25) + of_shared * to_shared.max(0.25) + of_other;
+        if sum <= 0.0 {
+            return;
+        }
+        let way = way * (depth * 0.5 * strength / sum);
+        self.nodes[home].center -= way * of_home;
+        self.nodes[shared].center -= way * of_shared;
+        self.nodes[other].center += way * of_other;
+    }
+
     fn keep_inside(&mut self) {
         for index in 0..self.nodes.len() {
             if !self.is_held(index) {
@@ -343,7 +445,7 @@ impl<'a> DiscSolver<'a> {
         }
     }
 
-    fn measure(&mut self) {
+    fn measure(&mut self, connections: &[Neighbors]) {
         let Size { width, height } = self.area.size;
         for (first, Node { center, radius, .. }) in self.nodes.iter().enumerate() {
             let radius = radius + self.scale.margin();
@@ -366,6 +468,62 @@ impl<'a> DiscSolver<'a> {
                 self.strain = self.strain.max(shortage);
                 self.distance_to_shared = self.distance_to_shared.max(-shortage);
             }
+        }
+        for (home, shared, others) in connections {
+            if let Some(connection) = Connection::new(self.disc(*home), self.disc(*shared)) {
+                let others = others.iter().map(|&other| self.disc(other));
+                let depths = others.map(|other| connection.crossing(&other).depth);
+                self.crossing = depths.fold(self.crossing, f64::max);
+            }
+        }
+    }
+}
+
+/// The narrow part of a bubble between its home and apps that it shares, if both are too far apart to
+/// touch.
+struct Connection {
+    start: Point,
+    way: Point,
+    length: f64,
+    /// Half of its width. It is as narrow as `Cloud` draws it between discs that are far apart.
+    thickness: f64,
+}
+
+struct Crossing {
+    /// How deep the connection covers another disc. Less than 0 if there is space between them.
+    depth: f64,
+    /// Where that is, as a part of its way.
+    part: f64,
+    /// The direction from there to the other disc, with a length of 1.
+    way: Point,
+}
+
+impl Connection {
+    fn new(home: Disc, shared: Disc) -> Option<Self> {
+        let way = shared.center - home.center;
+        let length = way.length();
+        (length > home.radius + shared.radius).then(|| Self {
+            start: home.center,
+            way,
+            length,
+            thickness: home.radius.min(shared.radius) / 2.0,
+        })
+    }
+
+    fn crossing(&self, other: &Disc) -> Crossing {
+        let to_other = other.center - self.start;
+        let part = (to_other.dot(self.way) / (self.length * self.length)).clamp(0.0, 1.0);
+        let way = to_other - self.way * part;
+        let distance = way.length();
+        Crossing {
+            depth: other.radius + self.thickness - distance,
+            part,
+            // A disc exactly in the middle of the way goes to one side.
+            way: if distance > 1e-6 {
+                way * (1.0 / distance)
+            } else {
+                Point::new(-self.way.y, self.way.x) * (1.0 / self.length)
+            },
         }
     }
 }

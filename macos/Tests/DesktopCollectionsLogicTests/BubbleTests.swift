@@ -23,6 +23,8 @@ struct BubbleFixture: Decodable {
         /// How large apps were when somebody has chosen these places.
         var appSize: Double?
         var bubbles: [Bubble]
+        /// Whether the way to a shared app has to go across another bubble.
+        var crosses: Bool?
         var expected: Expected?
         /// The bubble that somebody moves to a point.
         var moved: Int?
@@ -32,11 +34,12 @@ struct BubbleFixture: Decodable {
         /// The arrow keys that move it.
         var keys: [String]?
 
+        private func size(_ sides: [Double]?) -> CGSize {
+            sides.map { CGSize(width: $0[0], height: $0[1]) } ?? .zero
+        }
+
         func layout() -> BubbleLayout {
-            func size(_ sides: [Double]?) -> CGSize {
-                sides.map { CGSize(width: $0[0], height: $0[1]) } ?? .zero
-            }
-            return BubbleLayout(
+            BubbleLayout(
                 bubbles.map {
                     .init(title: size($0.title), note: size($0.note), apps: $0.apps, hasAddButton: $0.hasAddButton ?? true)
                 },
@@ -45,6 +48,59 @@ struct BubbleFixture: Decodable {
                 near: (places ?? []).map { $0.map { CGPoint(x: $0[0], y: $0[1]) } },
                 appSize: appSize
             )
+        }
+
+        /// The same as the settings show it, and the identifiers of its bubbles.
+        func scene() -> (scene: BubbleScene, ids: [BubbleID]) {
+            let ids = bubbles.map { _ in BubbleID.collection(UUID()) }
+            let apps = Set(bubbles.flatMap(\.apps)).sorted().map { number in
+                let app = SettingsApp(
+                    entry: known("\(number)", "App"), name: "App", isRunning: false, places: [], opensWindowPerCollection: false,
+                    icon: { NSImage() }
+                )
+                return BubbleContent.App(app: app, bubbles: Set(zip(ids, bubbles).filter { $1.apps.contains(number) }.map(\.0)))
+            }
+            let area = CGRect(origin: .zero, size: size(self.size))
+            var chosen = ChosenPlaces()
+            if let appSize {
+                chosen.appSize = appSize / (area.width * area.height).squareRoot()
+                for (id, place) in zip(ids, places ?? []) {
+                    chosen.middles[id] = place.map { CGPoint(x: $0[0] / area.width, y: $0[1] / area.height) }
+                }
+            }
+            var scene = BubbleScene()
+            scene.show(
+                BubbleContent(bubbles: ids.map { .init(id: $0, name: "Bubble", color: .quickAccess) }, apps: apps),
+                titles: Dictionary(uniqueKeysWithValues: zip(ids, bubbles.map { BubbleTitle(name: size($0.title), note: size($0.note)) })),
+                in: area,
+                beside: obstacles.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) },
+                places: chosen,
+                at: nil
+            )
+            return (scene, ids)
+        }
+
+        /// How many apps, names and buttons are under the ways from other bubbles to their shared apps.
+        func coveredThings(in layout: BubbleLayout) -> Int {
+            layout.groups.reduce(0) { count, group in
+                count + group.bubbles.reduce(0) { count, index in
+                    let home = layout.homes[index], end = group.disc.center, reach = min(home.radius, group.disc.radius) / 2
+                    let way = CGPoint(x: end.x - home.center.x, y: end.y - home.center.y), length = home.center.distance(to: end)
+                    guard length > home.radius + group.disc.radius else {
+                        return count
+                    }
+                    let others = bubbles.indices.filter { !group.bubbles.contains($0) }.flatMap { other in
+                        [layout.titles[other], layout.addButtons[other]].compactMap { $0 }
+                            + Set(bubbles[other].apps).subtracting(bubbles[index].apps).compactMap { layout.apps[$0] }
+                    }
+                    return count + others.filter { place in
+                        let from = CGPoint(x: place.x - home.center.x, y: place.y - home.center.y)
+                        let share = min(max((from.x * way.x + from.y * way.y) / (length * length), 0), 1)
+                        let nearest = home.center.moved(x: way.x * share, y: way.y * share)
+                        return nearest.distance(to: place) < reach + layout.scale.icon / 2
+                    }.count
+                }
+            }
         }
     }
 
@@ -84,6 +140,7 @@ func testBubblesAreArrangedLikeOnLinux() throws {
         let layout = example.layout()
         try check(layout, example.expected, example.name)
         try checkApps(of: example, in: layout)
+        try checkWays(of: example, in: layout)
     }
 }
 
@@ -91,49 +148,34 @@ func testBubblesMakeRoomLikeOnLinux() throws {
     for example in try fixture("bubble-cases.json", as: BubbleFixture.self).moveCases {
         let before = example.layout(), moved = try require(example.moved, "\(example.name): nothing moves")
         let place = try require(example.to.map { CGPoint(x: $0[0], y: $0[1]) }, "\(example.name): it has no goal")
-        let held = before.moving(moved, to: place, from: before.homes.map(\.center))
+        let held = before.moving(moved, to: place, from: before.homes.map(\.center)), settled = held.settled(moved)
         try check(held, example.whileHeld, "\(example.name), while somebody holds it")
-        try check(held.settled(moved), example.afterwards, "\(example.name), afterwards")
-        try checkApps(of: example, in: held.settled(moved))
+        try check(settled, example.afterwards, "\(example.name), afterwards")
+        try checkApps(of: example, in: settled)
+        try checkWays(of: example, in: settled)
+        try checkNextTime(of: example, after: settled)
     }
 }
 
 func testKeysDoTheSameAsOnLinux() throws {
     let directions: [String: SIMD2<Double>] = ["left": [-1, 0], "right": [1, 0], "up": [0, -1], "down": [0, 1]]
     for example in try fixture("bubble-cases.json", as: BubbleFixture.self).keyCases {
-        let ids = example.bubbles.map { _ in BubbleID.collection(UUID()) }
-        func size(_ sides: [Double]?) -> CGSize {
-            sides.map { CGSize(width: $0[0], height: $0[1]) } ?? .zero
-        }
-        let apps = Set(example.bubbles.flatMap(\.apps)).sorted().map { number in
-            let app = SettingsApp(
-                entry: known("\(number)", "App"), name: "App", isRunning: false, places: [], opensWindowPerCollection: false,
-                icon: { NSImage() }
-            )
-            return BubbleContent.App(app: app, bubbles: Set(zip(ids, example.bubbles).filter { $1.apps.contains(number) }.map(\.0)))
-        }
-        var scene = BubbleScene()
-        scene.show(
-            BubbleContent(bubbles: ids.map { .init(id: $0, name: "Bubble", color: .quickAccess) }, apps: apps),
-            titles: Dictionary(uniqueKeysWithValues: zip(ids, example.bubbles.map { BubbleTitle(name: size($0.title), note: size($0.note)) })),
-            in: CGRect(origin: .zero, size: size(example.size)),
-            beside: example.obstacles.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) },
-            at: nil
-        )
-
+        var (scene, ids) = example.scene()
+        let count = 2 * ids.count + scene.content.apps.count
         var reached: [BubbleScene.Element] = [.title(ids[0])], index = 0
         while index < reached.count {
             let next = directions.values.compactMap { BubbleKeyboard.next(from: reached[index], toward: $0, in: scene) }
             reached += Set(next).filter { !reached.contains($0) }
             index += 1
         }
-        try expect(reached.count == 2 * ids.count + apps.count, "\(example.name): only \(reached.count) elements can be reached")
+        try expect(reached.count == count, "\(example.name): only \(reached.count) of \(count) elements can be reached")
 
         let moved = ids[try require(example.moved, "\(example.name): nothing moves")]
         for key in example.keys ?? [] {
             _ = scene.nudge(moved, toward: directions[key] ?? .zero, at: nil)
         }
         try check(scene.layout, example.afterwards, example.name)
+        try checkWays(of: example, in: scene.layout)
     }
 }
 
@@ -141,7 +183,7 @@ func testKeysDoTheSameAsOnLinux() throws {
 func testChosenPlacesNeverChangeByThemselves() throws {
     let example = try require(try fixture("bubble-cases.json", as: BubbleFixture.self).moveCases.first, "expected a case")
     var layout = example.layout()
-    var random = 7
+    var random = 7, crossings = 0
     func next(_ limit: Double) -> Double {
         random = (random * 1_103_515_245 + 12_345) % 2_147_483_648
         return Double(random) / 2_147_483_648 * limit
@@ -150,15 +192,28 @@ func testChosenPlacesNeverChangeByThemselves() throws {
         let moved = Int(next(Double(layout.homes.count))), goal = CGPoint(x: next(example.size[0]), y: next(example.size[1]))
         layout = layout.moving(moved, to: goal, from: layout.homes.map(\.center)).settled(moved)
         try checkApps(of: example, in: layout)
-        var later = example
-        later.places = layout.homes.map { [$0.center.x, $0.center.y] }
-        later.appSize = layout.scale.appSize
-        let again = later.layout()
-        try expect(
-            again.homes == layout.homes && again.apps == layout.apps,
-            "after drag \(drag), everything should be there again, but bubbles are at \(again.homes) instead of \(layout.homes)"
-        )
+        crossings += example.coveredThings(in: layout) > 0 ? 1 : 0
+        try checkNextTime(of: example, after: layout, " after drag \(drag)")
     }
+    try expect(crossings <= 1, "\(crossings) of 60 drags left something under the way to a shared app")
+}
+
+/// Nobody should find anything somewhere else after opening the page again.
+private func checkNextTime(of example: BubbleFixture.LayoutCase, after layout: BubbleLayout, _ moment: String = "") throws {
+    var later = example
+    later.places = layout.homes.map { [$0.center.x, $0.center.y] }
+    later.appSize = layout.scale.appSize
+    let again = later.layout()
+    try expect(
+        again.homes == layout.homes && again.apps == layout.apps,
+        "\(example.name)\(moment): everything should be there again, but bubbles are at \(again.homes) instead of \(layout.homes)"
+    )
+}
+
+/// Nothing may look as if it also belonged to another bubble.
+private func checkWays(of example: BubbleFixture.LayoutCase, in layout: BubbleLayout) throws {
+    let count = example.coveredThings(in: layout)
+    try expect((count > 0) == (example.crosses ?? false), "\(example.name): \(count) things are under the way to a shared app")
 }
 
 /// Every app has to be in exactly the bubbles that it belongs to, and none may hide another one.
@@ -276,22 +331,70 @@ func testCloudsGoAroundTheirDiscs() throws {
     for point in [CGPoint(x: 100, y: 180), CGPoint(x: 190, y: 160), CGPoint(x: 320, y: 100)] {
         try expect(cloud.depth(at: point) < 0, "\(point) should be outside")
     }
-    // What the graphics card draws has to end where the pointer thinks that it ends. Some machines for tests have none.
+    try checkPicture(of: cloud, size: CGSize(width: 330, height: 200))
+}
+
+/// What the graphics card draws has to end where the pointer thinks that it ends. Some machines for tests have none.
+private func checkPicture(of cloud: BubbleCloud, size: CGSize) throws {
     guard let renderer = CloudRenderer.shared else {
         return
     }
+    var cloud = cloud
     cloud.color = BubbleColor(hex: 0xff0000)
-    let picture = try require(renderer.picture(of: [cloud], .init(), size: CGSize(width: 330, height: 200), scale: 1), "expected a picture")
+    let picture = try require(renderer.picture(of: [cloud], .init(), size: size, scale: 1), "expected a picture")
     let bytes = try require(picture.dataProvider?.data as Data?, "expected its pixels")
-    for x in stride(from: 5, to: 330, by: 9) {
-        for y in stride(from: 5, to: 200, by: 9) {
-            let depth = cloud.depth(at: CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5))
+    for x in stride(from: 5, to: Int(size.width), by: 9) {
+        for y in stride(from: 5, to: Int(size.height), by: 9) {
+            // Behind another bubble, it ends from one pixel to the next.
+            let depths = [(0.5, 0.5), (-1, 0.5), (2, 0.5), (0.5, -1), (0.5, 2)].map { way in
+                cloud.depth(at: CGPoint(x: Double(x) + way.0, y: Double(y) + way.1))
+            }
             let red = bytes[y * picture.bytesPerRow + x * 4 + 2], alpha = bytes[y * picture.bytesPerRow + x * 4 + 3]
-            if depth > 3 {
+            if let depth = depths.min(), depth > 3 {
                 try expect(red > 30 && alpha > 30, "\(x), \(y) is \(depth) inside, but its color is only \(red) of \(alpha)")
-            } else if depth < -29 {
+            } else if let depth = depths.max(), depth < -29 {
                 try expect(alpha == 0, "\(x), \(y) is \(-depth) outside, but not empty")
             }
         }
     }
+}
+
+func testWaysToSharedAppsGoBehindOtherBubbles() throws {
+    let cases = try fixture("bubble-cases.json", as: BubbleFixture.self).layoutCases
+    let example = try require(cases.first { $0.crosses == true }, "expected a case")
+    let (scene, ids) = example.scene()
+    func disc(_ part: BubblePart) throws -> BubbleLayout.Disc {
+        let pose = try require(scene.pose(of: part, at: nil), "expected \(part)")
+        return .init(center: pose.center, radius: pose.size)
+    }
+    let first = try disc(.home(ids[0])), between = try disc(.home(ids[1]))
+    let shared = try require(scene.layout.groups.first?.disc, "expected a shared app")
+
+    // Everything in the bubble between them only belongs to that one.
+    for x in stride(from: between.center.x - between.radius, through: between.center.x + between.radius, by: 7) {
+        for y in stride(from: between.center.y - between.radius, through: between.center.y + between.radius, by: 7) {
+            let point = CGPoint(x: x, y: y)
+            if between.center.distance(to: point) < between.radius - 6 {
+                try expect(scene.bubbles(at: point, time: 0) == [ids[1]], "\(point) belongs to \(scene.bubbles(at: point, time: 0).count) bubbles")
+            }
+        }
+    }
+    // The way is still there on both sides of it.
+    try expect(scene.bubbles(at: shared.center, time: 0) == [ids[0], ids[2]], "two bubbles should share the app")
+    let share = (first.radius + 30) / first.center.distance(to: shared.center)
+    let start = CGPoint(
+        x: first.center.x + (shared.center.x - first.center.x) * share, y: first.center.y + (shared.center.y - first.center.y) * share
+    )
+    try expect(scene.bubbles(at: start, time: 0) == [ids[0]], "the way to the shared app should start at \(start)")
+    let cloud = try require(scene.cloud(of: ids[0], at: 0, wobble: 0), "expected the bubble")
+    try checkPicture(of: cloud, size: scene.area.size)
+
+    // Discs that touch belong together, no matter what is in front of them.
+    var close = BubbleCloud()
+    let home = BubbleLayout.Disc(center: CGPoint(x: 100, y: 100), radius: 50)
+    let neighbor = BubbleLayout.Disc(center: CGPoint(x: 180, y: 100), radius: 30)
+    close.connect(home, neighbor)
+    let corner = CGPoint(x: 150, y: 125), depth = close.depth(at: corner)
+    close.cover(with: .init(center: corner, radius: 20), waves: CloudWaves(seed: 1, time: 0))
+    try expect(depth > 0 && close.depth(at: corner) == depth, "nothing should hide the bridge between two discs that touch")
 }

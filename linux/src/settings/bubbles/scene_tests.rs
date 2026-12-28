@@ -1,5 +1,6 @@
 use super::super::content::Color;
 use super::super::geometry::Size;
+use super::super::layout::tests::{Case, fixture};
 use super::*;
 
 pub fn work() -> Place {
@@ -65,6 +66,66 @@ pub fn show_at(scene: &mut Scene, content: Content, places: &ChosenPlaces, time:
 
 pub fn show(scene: &mut Scene, content: Content, time: Option<f64>) {
     show_at(scene, content, &ChosenPlaces::default(), time);
+}
+
+/// The place of a bubble in one of the shared cases.
+pub fn case_place(index: usize) -> Place {
+    Place::Collection(index.to_string())
+}
+
+/// A shared case as the settings show it.
+pub fn case_scene(case: &Case) -> Scene {
+    let bubbles = (0..case.bubbles.len()).map(|index| Bubble {
+        place: case_place(index),
+        name: "Bubble".to_owned(),
+        note: "",
+        color: Color::QUICK,
+        is_visible: false,
+    });
+    let mut content = Content {
+        bubbles: bubbles.collect(),
+        apps: Vec::new(),
+    };
+    for (index, bubble) in case.bubbles.iter().enumerate() {
+        for app in &bubble.apps {
+            let id = app.to_string();
+            let known = content.apps.iter().position(|app| app.id == id);
+            let known = known.unwrap_or_else(|| {
+                content.apps.push(App {
+                    id,
+                    ..App::default()
+                });
+                content.apps.len() - 1
+            });
+            content.apps[known].places.insert(case_place(index));
+        }
+    }
+    let titles = case.bubbles.iter().map(|bubble| Title {
+        name: Size::new(bubble.title[0], bubble.title[1]),
+        note: Size::default(),
+    });
+    let obstacles = case.obstacles.iter();
+    let obstacles = obstacles.map(|[x, y, width, height]| Rect::new(*x, *y, *width, *height));
+    let [width, height] = case.size;
+    let chosen = case.app_size.map(|app_size| {
+        let places = case.places.iter().flatten().enumerate();
+        let middle = |[x, y]: [f64; 2]| Point::new(x / width, y / height);
+        let middles =
+            places.filter_map(|(index, place)| Some((case_place(index), middle((*place)?))));
+        ChosenPlaces {
+            middles: middles.collect(),
+            app_size: app_size / (width * height).sqrt(),
+        }
+    });
+    let space = Space {
+        area: Rect::new(0.0, 0.0, width, height),
+        obstacles: &obstacles.collect::<Vec<_>>(),
+        places: &chosen.unwrap_or_default(),
+    };
+    let mut scene = Scene::default();
+    let titles: Vec<_> = titles.collect();
+    scene.show(content, &titles, &space, None, |_| None);
+    scene
 }
 
 /// The bubbles as a display with 120 pictures per second shows them.
@@ -192,6 +253,30 @@ fn the_pointer_finds_everything() {
     let home = scene.frame(&Element::Bubble(work()), 0.0).unwrap();
     let above = Point::new(home.center().x, home.y + 5.0);
     assert_eq!(scene.element(above, 0.0), Some(Element::Bubble(work())));
+}
+
+#[test]
+fn ways_to_shared_apps_go_behind_other_bubbles() {
+    let cases = fixture().layout_cases;
+    let scene = case_scene(cases.iter().find(|case| case.crosses).unwrap());
+    let home = |index: usize| scene.pose(&Part::Home(case_place(index)), 0.0).unwrap();
+    let (first, between, shared) = (home(0), home(1), scene.layout().groups[0].disc);
+    // Everything in the bubble between them only belongs to that one.
+    let steps = || (0..40).map(|step| (f64::from(step) / 20.0 - 1.0) * between.size);
+    for (x, y) in steps().flat_map(|x| steps().map(move |y| (x, y))) {
+        if x.hypot(y) < between.size - 6.0 {
+            let point = between.center + Point::new(x, y);
+            let expected = Places::from([case_place(1)]);
+            assert_eq!(scene.bubbles_at(point, 0.0), expected, "at {point:?}");
+        }
+    }
+    // The way is still there on both sides of it.
+    let both = Places::from([case_place(0), case_place(2)]);
+    assert_eq!(scene.bubbles_at(shared.center, 0.0), both);
+    let way = shared.center - first.center;
+    let start = first.center + way * ((first.size + 30.0) / way.length());
+    let only = Places::from([case_place(0)]);
+    assert_eq!(scene.bubbles_at(start, 0.0), only, "at {start:?}");
 }
 
 #[test]

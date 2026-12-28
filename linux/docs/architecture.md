@@ -74,7 +74,7 @@ Parts that change on their own, such as a moving picture, are views of their own
 [The rules](../../shared/specs/settings.md) are the same in both apps. In `settings/bubbles/`, only `mod.rs` and `drawing.rs` need a window. All others only calculate, so tests can check them:
 
 1. `content.rs` turns the settings into bubbles and apps.
-2. `layout.rs` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `solver.rs` pushes the discs apart until none is where it should not be. `arrangement.rs` knows which icons and names go along with which disc.
+2. `layout.rs` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `solver.rs` pushes the discs apart until none is where it should not be, and keeps the ways to shared apps free. `arrangement.rs` knows which icons and names go along with which disc.
 3. `motion.rs` knows where everything is at any moment while apps change their places.
 4. `physics.rs` moves the discs. It only knows how far each one is away from its place and how fast it is, so at rest everything is exactly where the layout has put it. A new place for a disc becomes such a distance, and a critically damped spring closes it.
 5. `scene.rs` puts all of this together for one moment, and `cloud.rs` describes the outline around all discs of a bubble in a few numbers.

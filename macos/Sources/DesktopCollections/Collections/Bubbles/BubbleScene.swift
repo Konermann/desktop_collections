@@ -217,7 +217,8 @@ struct BubbleScene {
         return arrangement.places
     }
 
-    /// Moves a bubble without a pointer. If another one is in the way, it goes past that one.
+    /// Moves a bubble without a pointer. If another one is in the way, it goes past that one. Apps only get smaller to make
+    /// room for the way to shared apps.
     /// - Returns: Where all bubbles are from now on. Nothing if this one cannot go any farther.
     mutating func nudge(_ id: BubbleID, toward direction: SIMD2<Double>, at time: Double?) -> ChosenPlaces? {
         guard let index = content.bubbles.firstIndex(where: { $0.id == id }) else {
@@ -226,9 +227,9 @@ struct BubbleScene {
         let now = layout, homes = now.homes.map(\.center), step = direction * Self.nudge
         var place = homes[index].moved(x: step.x, y: step.y)
         while CGRect(origin: .zero, size: area.size).contains(place) {
-            let layout = now.moving(index, to: place, from: homes).settled(index)
+            let moved = now.moving(index, to: place, from: homes), layout = moved.settled(index)
             let way = SIMD2(layout.homes[index].center) - SIMD2(homes[index])
-            if (way * direction).sum() > Self.nudge / 2, layout.scale.appSize >= now.scale.appSize {
+            if (way * direction).sum() > Self.nudge / 2, !moved.isTight || layout.scale.appSize >= now.scale.appSize {
                 rearrange(layout, at: time)
                 return arrangement.places
             }
@@ -400,22 +401,38 @@ struct BubbleScene {
     ///   - wobble: The time for the motion of its outline. The waves are as high as the user wants them.
     ///   - swelling: How much larger it is than usual.
     func cloud(of id: BubbleID, at time: Double, wobble: Double, swelling: Double = 0) -> BubbleCloud? {
-        guard let home = pose(of: .home(id), at: time), home.size > 0, let seed = seeds[id] else {
+        guard let home = disc(of: id, at: time, swelling: swelling), let seed = seeds[id] else {
             return nil
         }
         var cloud = BubbleCloud()
         cloud.seed = Float(seed)
-        let disc = BubbleLayout.Disc(center: home.center, radius: home.size + swelling), height = Motion[.wave].strength
-        cloud.add(disc, waves: CloudWaves(seed: seed, time: wobble, strength: height, physics[.home(id)]))
-        for group in motion.branches[id] ?? [] {
-            guard let branch = pose(of: .branch(id, group: group), at: time), branch.size > 0 else {
-                continue
+        cloud.add(home, waves: waves(of: id, at: wobble))
+        let groups = motion.branches[id] ?? []
+        for group in groups {
+            if let shared = disc(of: id, group: group, at: time, swelling: swelling / 2) {
+                cloud.add(shared, waves: waves(of: id, group: group, at: wobble))
+                cloud.connect(home, shared)
             }
-            let shared = BubbleLayout.Disc(center: branch.center, radius: branch.size + swelling / 2)
-            let seed = seed * 7 + Double(group)
-            cloud.add(shared, waves: CloudWaves(seed: seed, time: wobble, strength: height, physics[.shared(group)]))
-            cloud.connect(disc, shared)
+        }
+        // The ways to shared apps go behind everything that is not in this bubble.
+        for other in bubbles where cloud.isStretched && other != id {
+            for group in [nil] + (motion.branches[other] ?? []).filter({ !groups.contains($0) }) {
+                if let disc = disc(of: other, group: group, at: time) {
+                    cloud.cover(with: disc, waves: waves(of: other, group: group, at: wobble))
+                }
+            }
         }
         return cloud
+    }
+
+    /// The home of a bubble, or the disc with the apps of a group that it shares.
+    private func disc(of id: BubbleID, group: Int? = nil, at time: Double, swelling: Double = 0) -> BubbleLayout.Disc? {
+        let pose = pose(of: group.map { .branch(id, group: $0) } ?? .home(id), at: time)
+        return pose.flatMap { $0.size > 0 ? .init(center: $0.center, radius: $0.size + swelling) : nil }
+    }
+
+    private func waves(of id: BubbleID, group: Int? = nil, at time: Double) -> CloudWaves {
+        let seed = seeds[id] ?? 0, motion = physics[group.map(BubbleDisc.shared) ?? .home(id)]
+        return CloudWaves(seed: group.map { seed * 7 + Double($0) } ?? seed, time: time, strength: Motion[.wave].strength, motion)
     }
 }

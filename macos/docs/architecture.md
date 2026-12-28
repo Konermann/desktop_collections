@@ -59,7 +59,7 @@ Views that react to the pointer keep that to themselves. If it reached the model
 [The rules](../../shared/specs/settings.md) are the same in both apps. Each step has a type of its own, and all but the last one only calculate:
 
 1. `BubbleContent` turns the settings into bubbles and apps.
-2. `BubbleLayout` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `DiscSolver` pushes the discs apart until none is where it should not be. `BubbleArrangement` knows which icons and names go along with which disc.
+2. `BubbleLayout` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `DiscSolver` pushes the discs apart until none is where it should not be, and keeps the ways to shared apps free. `BubbleArrangement` knows which icons and names go along with which disc.
 3. `BubbleMotion` knows where everything is at any moment while apps change their places.
 4. `BubblePhysics` moves the discs. It only knows how far each one is away from its place and how fast it is, so at rest everything is exactly where `BubbleLayout` has put it. A new place for a disc becomes such a distance, and a critically damped spring closes it.
 5. `BubbleScene` puts all of this together for one moment, and `BubbleCloud` describes the outline around all discs of a bubble in a few numbers.

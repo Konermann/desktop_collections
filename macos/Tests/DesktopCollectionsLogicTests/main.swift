@@ -51,6 +51,7 @@ do {
     try suite.run("nothing stays behind after a quick drag", testNothingStaysBehindAfterAQuickDrag)
     try suite.run("branches of a bubble stay until they are gone", testBranchesStayUntilTheyAreGone)
     try suite.run("clouds go around their discs", testCloudsGoAroundTheirDiscs)
+    try suite.run("ways to shared apps go behind other bubbles", testWaysToSharedAppsGoBehindOtherBubbles)
     try suite.run("dragging apps between bubbles", testDraggingAppsBetweenBubbles)
     try suite.run("hidden apps stay aside", testHiddenAppsStayAside)
     try suite.run("undo while the options of an app are open", testUndoWhileTheOptionsOfAnAppAreOpen)

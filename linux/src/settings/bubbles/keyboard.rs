@@ -62,11 +62,8 @@ pub fn neighbor(content: &Content, id: &str) -> Option<Element> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::arrangement::{ChosenPlaces, Space, Title};
-    use super::super::content::{App, Bubble, Color};
-    use super::super::geometry::{Rect, Size};
-    use super::super::layout::tests::{Case, fixture};
-    use super::super::scene::tests::{content, show, work};
+    use super::super::layout::tests::fixture;
+    use super::super::scene::tests::{case_place, case_scene, content, show, work};
     use super::*;
 
     /// Everything that the arrow keys reach from a name.
@@ -83,62 +80,24 @@ mod tests {
         reached
     }
 
-    fn scene(case: &Case, place: impl Fn(usize) -> Place) -> Scene {
-        let bubbles = (0..case.bubbles.len()).map(|index| Bubble {
-            place: place(index),
-            name: "Bubble".to_owned(),
-            note: "",
-            color: Color::QUICK,
-            is_visible: false,
-        });
-        let mut content = Content {
-            bubbles: bubbles.collect(),
-            apps: Vec::new(),
-        };
-        for (index, bubble) in case.bubbles.iter().enumerate() {
-            for app in &bubble.apps {
-                let id = app.to_string();
-                let known = content.apps.iter().position(|app| app.id == id);
-                let known = known.unwrap_or_else(|| {
-                    content.apps.push(App {
-                        id,
-                        ..App::default()
-                    });
-                    content.apps.len() - 1
-                });
-                content.apps[known].places.insert(place(index));
-            }
-        }
-        let titles = case.bubbles.iter().map(|bubble| Title {
-            name: Size::new(bubble.title[0], bubble.title[1]),
-            note: Size::default(),
-        });
-        let obstacles = case.obstacles.iter();
-        let obstacles = obstacles.map(|[x, y, width, height]| Rect::new(*x, *y, *width, *height));
-        let space = Space {
-            area: Rect::new(0.0, 0.0, case.size[0], case.size[1]),
-            obstacles: &obstacles.collect::<Vec<_>>(),
-            places: &ChosenPlaces::default(),
-        };
-        let mut scene = Scene::default();
-        let titles: Vec<_> = titles.collect();
-        scene.show(content, &titles, &space, None, |_| None);
-        scene
-    }
-
     #[test]
     fn both_apps_do_the_same_with_keys() {
         let cases = fixture().key_cases;
         for case in &cases {
-            let place = |index: usize| Place::Collection(index.to_string());
-            let mut scene = scene(case, place);
+            let mut scene = case_scene(case);
             let count = 2 * case.bubbles.len() + scene.content().apps.len();
-            assert_eq!(reached(&scene, &place(0)).len(), count, "{}", case.name);
+            assert_eq!(
+                reached(&scene, &case_place(0)).len(),
+                count,
+                "{}",
+                case.name
+            );
             for key in &case.keys {
-                let moved = place(case.moved.unwrap());
+                let moved = case_place(case.moved.unwrap());
                 scene.nudge(&moved, arrow(key).unwrap(), None);
             }
             case.check(scene.layout(), case.afterwards.as_ref(), "");
+            case.check_ways(scene.layout());
         }
         assert!(cases.len() >= 3);
     }

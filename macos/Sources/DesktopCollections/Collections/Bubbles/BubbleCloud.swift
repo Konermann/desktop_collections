@@ -22,24 +22,36 @@ struct BubbleCloud {
         lobes.append(CloudLobe(disc, waves))
     }
 
-    /// Goes around two discs in straight lines. The farther they are apart, the thinner it gets.
+    /// Goes around two discs in straight lines. The farther they are apart, the narrower it gets.
     mutating func connect(_ first: BubbleLayout.Disc, _ second: BubbleLayout.Disc) {
         let free = first.center.distance(to: second.center) - first.radius - second.radius
-        let thinness = Smootherstep.value(free / 40)
+        let narrowness = Smootherstep.value(free / 40)
         let neck = min(first.radius, second.radius) * 0.5
         func thinned(_ disc: BubbleLayout.Disc) -> BubbleLayout.Disc {
             let radius = disc.radius * 0.94
-            return .init(center: disc.center, radius: radius + (neck - radius) * thinness)
+            return .init(center: disc.center, radius: radius + (neck - radius) * narrowness)
         }
-        if let bridge = CloudBridge(thinned(first), thinned(second)) {
+        if let bridge = CloudBridge(thinned(first), thinned(second), narrowness: Float(narrowness)) {
             bridges.append(bridge)
+        }
+    }
+
+    /// Whether some of its discs are so far apart that the bridge between them gets narrow.
+    var isStretched: Bool {
+        bridges.contains { $0.narrowness > 0 }
+    }
+
+    /// Lets narrow bridges go behind a disc of another bubble, so that nothing there seems to belong to this one.
+    mutating func cover(with disc: BubbleLayout.Disc, waves: @autoclosure () -> CloudWaves) {
+        for index in bridges.indices where bridges[index].isNear(disc) {
+            bridges[index].covers.append(CloudLobe(disc, waves()))
         }
     }
 
     /// How far a point is inside. Less than 0 for a point outside.
     func depth(at point: CGPoint) -> Double {
         let point = SIMD2(Float(point.x), Float(point.y))
-        let depths = lobes.map { $0.depth(at: point) } + bridges.map { $0.depth(at: point) }
+        let depths = lobes.map { $0.depth(at: point) } + bridges.filter { !$0.isCovered(at: point) }.map { $0.depth(at: point) }
         return Double(depths.reduce(-1000, Self.joined))
     }
 
@@ -59,12 +71,19 @@ struct BubbleCloud {
         numbers.append(SIMD4(color.turned(by: Int(seed).isMultiple(of: 2) ? 0.45 : -0.45), emphasis))
         numbers.append(SIMD4(direction.x, direction.y, seed, 0))
         numbers.append(SIMD4(Float(frame.minX), Float(frame.minY), Float(frame.maxX), Float(frame.maxY)))
-        numbers.append(SIMD4(Float(lobes.count), Float(bridges.count), 0, 0))
+        numbers.append(SIMD4(Float(lobes.count), Float(bridges.count), Float(bridges.map(\.covers.count).reduce(0, +)), 0))
         for lobe in lobes {
             numbers += lobe.numbers
         }
         for bridge in bridges {
             numbers += bridge.numbers
+        }
+        for (index, bridge) in bridges.enumerated() {
+            for cover in bridge.covers {
+                numbers += cover.numbers
+                numbers[numbers.count - 1].z = Float(index)
+                numbers[numbers.count - 1].w = bridge.narrowness
+            }
         }
     }
 }
@@ -146,9 +165,14 @@ struct CloudBridge {
     private let startRadius: Float
     private let endRadius: Float
     private let slope: SIMD2<Float>
+    /// 0 between discs that touch, and 1 as soon as it is as narrow as it gets.
+    fileprivate let narrowness: Float
+    /// Discs of other bubbles that are in front of it. The narrower it is, the less of it is visible there.
+    fileprivate var covers: [CloudLobe] = []
 
     /// Nothing if one disc is inside the other one.
-    fileprivate init?(_ first: BubbleLayout.Disc, _ second: BubbleLayout.Disc) {
+    fileprivate init?(_ first: BubbleLayout.Disc, _ second: BubbleLayout.Disc, narrowness: Float) {
+        self.narrowness = narrowness
         start = SIMD2(Float(first.center.x), Float(first.center.y))
         way = SIMD2(Float(second.center.x), Float(second.center.y)) - start
         square = way.x * way.x + way.y * way.y
@@ -163,6 +187,15 @@ struct CloudBridge {
 
     fileprivate var numbers: [SIMD4<Float>] {
         [SIMD4(start.x, start.y, way.x, way.y), SIMD4(slope.x, slope.y, startRadius, endRadius)]
+    }
+
+    /// Whether it is narrow, and goes across a disc with its waves.
+    fileprivate func isNear(_ disc: BubbleLayout.Disc) -> Bool {
+        narrowness > 0 && depth(at: SIMD2(Float(disc.center.x), Float(disc.center.y))) > -1.1 * Float(disc.radius)
+    }
+
+    fileprivate func isCovered(at point: SIMD2<Float>) -> Bool {
+        narrowness > 0.5 && covers.contains { $0.depth(at: point) > 0 }
     }
 
     fileprivate func depth(at point: SIMD2<Float>) -> Float {
