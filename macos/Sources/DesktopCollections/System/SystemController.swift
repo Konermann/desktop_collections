@@ -11,20 +11,33 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         target: self,
         action: #selector(toggleStartAtLogin(_:))
     )
+    /// An answer from macOS that came later than a newer one must not count.
+    private var loginItemRequest = 0
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
     func refreshSettings() {
-        refreshStartAtLogin()
         managesDesktops = app.settings.automaticallyManageSpacesForCollections == true
+        // Often takes longer than all the rest of a page, so the page does not wait for it.
+        loginItemRequest += 1
+        let request = loginItemRequest
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status = SMAppService.mainApp.status
+            DispatchQueue.main.async {
+                if let self, self.loginItemRequest == request {
+                    self.showLoginItem(status)
+                }
+            }
+        }
     }
 
     /// What a problem report needs to know about this Mac.
     func logStart() {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let startAtLogin = switch SMAppService.mainApp.status {
+        refreshStartAtLogin()
+        let startAtLogin = switch loginItemStatus {
         case .enabled: "on"
         case .requiresApproval: "needs approval"
         default: "off"
@@ -52,9 +65,16 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    func clearLog() {
-        DesktopCollectionsDebugLog.shared.clear()
-        app.setStatus("Cleared the log.")
+    func askToClearLog() {
+        let question = Question(
+            title: "Clear the log?",
+            losses: ["Everything the app has noted so far. A problem from before then leaves no trace."],
+            answers: ["Clear Log"]
+        )
+        question.ask(on: app.window) { [weak self] _ in
+            DesktopCollectionsDebugLog.shared.clear()
+            self?.app.setStatus("Cleared the log.")
+        }
     }
 
     func showSettingsFileInFinder() {
@@ -63,15 +83,6 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
     }
 
     // MARK: Desktops
-
-    func openKeyboardSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
-              NSWorkspace.shared.open(url) else {
-            app.setStatus("Could not open the Keyboard settings.", isError: true)
-            return
-        }
-        app.setStatus("Choose Keyboard Shortcuts, then Mission Control.")
-    }
 
     func setManagesDesktops(_ isOn: Bool) {
         app.settingsService.setAutomaticSpaceManagementEnabled(isOn)
@@ -133,8 +144,15 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
     }
 
     private func refreshStartAtLogin() {
-        loginItemStatus = SMAppService.mainApp.status
-        startAtLoginMenuItem.title = switch loginItemStatus {
+        loginItemRequest += 1
+        showLoginItem(SMAppService.mainApp.status)
+    }
+
+    private func showLoginItem(_ status: SMAppService.Status) {
+        if loginItemStatus != status {
+            loginItemStatus = status
+        }
+        startAtLoginMenuItem.title = switch status {
         case .enabled: "Disable Start at Login"
         case .requiresApproval: "Start at Login Requires Approval"
         default: "Enable Start at Login"
@@ -199,44 +217,14 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
     // MARK: Reset
 
     func askToResetSettings() {
-        confirmReset(
-            title: "Reset Settings?",
-            message: "Sets shortcuts and options back. Your collections, apps, names and browsers stay.",
-            buttonTitle: "Reset Settings",
-            factoryReset: false
-        )
+        Question.resetSettings.ask(on: app.window) { [weak self] _ in
+            self?.performReset(factoryReset: false)
+        }
     }
 
     func askForFactoryReset() {
-        confirmReset(
-            title: "Factory Reset Desktop Collections?",
-            message: "Deletes all collections, settings, statistics and the log, then shows the welcome window again. The login item and the default browser stay as they are.",
-            buttonTitle: "Factory Reset",
-            factoryReset: true
-        )
-    }
-
-    private func confirmReset(
-        title: String,
-        message: String,
-        buttonTitle: String,
-        factoryReset: Bool
-    ) {
-        guard let window = app.window else {
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: buttonTitle)
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn,
-                  let self else {
-                return
-            }
-            self.performReset(factoryReset: factoryReset)
+        Question.factoryReset.ask(on: app.window) { [weak self] _ in
+            self?.performReset(factoryReset: true)
         }
     }
 
@@ -250,6 +238,8 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         } else {
             app.settingsService.resetPreferences()
         }
+        // No step from before fits to what is there now.
+        app.window?.undoManager?.removeAllActions()
         app.saveSettings()
         app.spacesAPI.missionControlWaitTime = app.settings.spacesMissionControlWaitTime ?? 0.3
         app.hotKeyCoordinator.unregisterHotKeys()
@@ -257,10 +247,32 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         app.invalidateSwitcherPlacementStatusCache()
         app.refreshDesktopSpaceCache()
         app.updateController.applySetting()
+        app.motionSettingsController.apply()
         app.settingsWindowCoordinator.refreshSelectedPage()
         app.setStatus(factoryReset ? "Everything is as it was in the beginning." : "Shortcuts and options are as they were in the beginning.")
         if factoryReset {
             app.onboardingCoordinator.show()
         }
     }
+}
+
+extension Question {
+    static let resetSettings = Question(
+        title: "Reset the settings?",
+        losses: ["Your shortcuts", "All options for the switcher, desktops, links and updates"],
+        keeps: ["Your collections, with their apps, names and browsers", "The statistics"],
+        answers: ["Reset Settings"]
+    )
+
+    static let factoryReset = Question(
+        title: "Start all over again?",
+        losses: [
+            "Your collections and their lists of apps",
+            "All shortcuts and options",
+            "The statistics and the log"
+        ],
+        keeps: ["Your apps, windows and desktops", "The login item and the default browser"],
+        word: "reset",
+        answers: ["Factory Reset"]
+    )
 }

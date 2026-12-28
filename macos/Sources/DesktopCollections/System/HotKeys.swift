@@ -35,9 +35,6 @@ final class HotKeyCoordinator {
             app.setStatus("Could not install the global shortcuts. Try restarting Desktop Collections.", isError: true)
         }
         installCollectionShortcuts()
-        if !directCollectionHotKeyMonitor.isInstalled {
-            app.setStatus("Grant Accessibility access to choose collections with Control+Option+1 to 0.", isError: true)
-        }
     }
 
     /// These need Accessibility access, which may be granted long after the start, so this is called often.

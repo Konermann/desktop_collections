@@ -8,9 +8,8 @@ struct LinksPage: View {
         SettingsPage {
             webLinks
             editorLinks
-            HStack(spacing: 12) {
-                Text("Each collection can have its own browser and editor.").foregroundStyle(.secondary)
-                Button("Choose Them in Collections", action: model.showCollectionsPage)
+            if model.state.collections.contains(where: { $0.browsers != nil || $0.editors != nil }) {
+                collections
             }
             linksToApps
             safety
@@ -83,6 +82,44 @@ struct LinksPage: View {
         }
     }
 
+    private var collections: some View {
+        SettingsSection(
+            "Browser and editor of each collection",
+            note: "Automatic takes the one that you have put into the collection."
+        ) {
+            SettingsBox {
+                ForEach(model.state.collections) { collection in
+                    row(collection)
+                    if collection.id != model.state.collections.last?.id {
+                        SettingsDivider()
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ collection: LinksPageModel.Collection) -> some View {
+        HStack(spacing: 8) {
+            BubbleDot(color: collection.color)
+            Text(collection.name).lineLimit(1)
+            Spacer(minLength: 12)
+            if let browsers = collection.browsers {
+                PopUpMenuButton(title: "Browser of \(collection.name)", menu: browsers) {
+                    model.setBrowser($0, of: collection)
+                }
+            }
+            if let editors = collection.editors {
+                PopUpMenuButton(title: "Editor of \(collection.name)", menu: editors) {
+                    model.setEditor($0, of: collection)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 40)
+        .leaning(1, 0)
+        .rowHighlight()
+    }
+
     private var linksToApps: some View {
         SettingsSection(
             title: "Links to apps",
@@ -126,12 +163,14 @@ struct LinksPage: View {
             } label: {
                 Image(systemName: "xmark.circle")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.livelySymbol)
             .help("Links can no longer open \(target.name).")
             .accessibilityLabel("Remove \(target.name)")
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
+        .leaning(1, 0)
+        .rowHighlight()
     }
 
     private var safety: some View {

@@ -25,10 +25,15 @@ enum DemoStory {
         var monitorDesktop: Int { rawValue + 1 + Collection.allCases.count }
 
         var configuration: DesktopConfiguration {
-            DesktopConfiguration(id: id, name: title, assignments: [
-                Display.laptop.rawValue: laptopDesktop,
-                Display.monitor.rawValue: monitorDesktop
-            ])
+            DesktopConfiguration(
+                id: id,
+                name: title,
+                assignments: [
+                    Display.laptop.rawValue: laptopDesktop,
+                    Display.monitor.rawValue: monitorDesktop
+                ],
+                colorNumber: rawValue
+            )
         }
     }
 
@@ -63,6 +68,7 @@ enum DemoStory {
         /// Collections the app is assigned to.
         var collections: [Collection] = []
         var isQuickAccess = false
+        var isOnlyInSearch = false
         /// Quick Access apps that keep a separate window for every collection.
         var opensWindowPerCollection = false
         /// Where the app has windows right now. Empty means it is not running.
@@ -125,10 +131,12 @@ enum DemoStory {
             ],
             uses: 34
         ),
-        App(name: "Zoom", bundles: ["zoom.us", "FaceTime"], collections: [.work], uses: 4),
+        // For meetings and for lectures.
+        App(name: "Zoom", bundles: ["zoom.us", "FaceTime"], collections: [.work, .study], uses: 4),
         App(
             name: "Music",
             bundles: ["Spotify", "Music"],
+            collections: [.personal],
             isQuickAccess: true,
             windows: [Window(display: .monitor, collection: .personal)],
             uses: 24
@@ -170,7 +178,9 @@ enum DemoStory {
             uses: 16
         ),
         App(name: "Steam", bundles: ["Steam", "Games", "Chess"], collections: [.personal], uses: 10),
-        App(name: "Maps", bundles: ["Maps"], collections: [.personal], uses: 5)
+        App(name: "Maps", bundles: ["Maps"], collections: [.personal], uses: 5),
+        App(name: "Calculator", bundles: ["Calculator"], isOnlyInSearch: true, uses: 3),
+        App(name: "System Settings", bundles: ["System Settings"], isOnlyInSearch: true, uses: 2)
     ]
 
     static func bundleURL(for app: App) -> URL {

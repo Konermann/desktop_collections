@@ -84,7 +84,6 @@ final class SwitcherDiscoveryController {
                 everywhereMode: app.switcherCoordinator.optionsController.currentEverywhereAppsDisplayMode,
                 quickAccessKey: AppCoordinator.switcherQuickAccessKey,
                 searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
-                everywhereConfiguration: everywhereSwitcherConfiguration(),
                 itemForStoredApp: { entry, runningItem in
                     if let runningItem {
                         return runningItem.item
@@ -124,18 +123,9 @@ final class SwitcherDiscoveryController {
 
     func prewarmSwitcherIcons(from model: SwitcherCollectionModel? = nil) {
         let model = model ?? availableSwitcherCollectionModel()
-        let items = model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
         SwitcherIconPictures.shared.prepare(
-            iconsAtPaths: items.compactMap { $0.iconPath ?? $0.launchURL?.path },
+            iconsAtPaths: model.allItems.compactMap { $0.iconPath ?? $0.launchURL?.path },
             isDark: NSApp.effectiveAppearance.isDark
-        )
-    }
-
-    func everywhereSwitcherConfiguration() -> DesktopConfiguration {
-        DesktopConfiguration(
-            id: AppCoordinator.switcherEverywhereRowID,
-            name: "Quick Access",
-            assignments: [:]
         )
     }
 

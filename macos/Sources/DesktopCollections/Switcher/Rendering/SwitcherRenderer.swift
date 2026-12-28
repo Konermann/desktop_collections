@@ -58,8 +58,9 @@ final class SwitcherRenderer {
         at slot: Int,
         text: String,
         attributedTitle: NSAttributedString,
-        fontSize: CGFloat,
+        appearance: SwitcherRowAppearance,
         isCurrent: Bool,
+        toolTip: String?,
         onClick: (() -> Void)?
     ) {
         guard let titleOverlayView else {
@@ -75,7 +76,7 @@ final class SwitcherRenderer {
             titleOverlayView.addSubview(title)
             titleOverlayPool.append(title)
         }
-        let title = titleOverlayPool[slot]
+        let title = titleOverlayPool[slot], fontSize = appearance.titleFont.pointSize
         if title.isHidden {
             title.isHidden = false
         }
@@ -86,9 +87,14 @@ final class SwitcherRenderer {
             titleFontSizeCacheBySlot[slot] = fontSize
             titleIsCurrentCacheBySlot[slot] = isCurrent
             title.attributedStringValue = Self.centered(attributedTitle)
-            title.alphaValue = isCurrent ? 1 : 0.36
+            title.alphaValue = isCurrent ? 1 : appearance.dimmed
         }
         title.onClick = onClick
+        // Beside the title of the current row, a click closes the switcher.
+        title.clickWidth = isCurrent && onClick != nil ? ceil(attributedTitle.size().width) + 16 : nil
+        if title.toolTip != toolTip {
+            title.toolTip = toolTip
+        }
     }
 
     /// Attributed strings ignore the alignment of their text field, so it has to be part of the text.
@@ -119,6 +125,8 @@ final class SwitcherRenderer {
         }
         rowsCanvas?.activeRows = Array(rowPool.prefix(activeRowCount))
         rowsCanvas?.activeTitles = Array(titleOverlayPool.prefix(activeRowCount))
+        rowsCanvas?.spacing = metrics.spacing
+        connectionView?.lineWidth = metrics.spacing.line
         overlayView?.panelSize = NSSize(width: metrics.panelWidth, height: metrics.panelHeight)
         overlayView?.layout()
         rowsCanvas?.layoutRowsAndTitles()
@@ -140,7 +148,8 @@ final class SwitcherRenderer {
             defer: false
         )
         panel.acceptsMouseMovedEvents = true
-        panel.level = .floating
+        // Above windows that always stay in front, and above the Dock.
+        panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false

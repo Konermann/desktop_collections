@@ -28,7 +28,14 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/platform.rs` | The messages between window thread and controller |
 | `src/overlay.rs` | The switcher, also the small one in the settings |
 | `src/layout.rs` | Sizes and places in the switcher. It only calculates. |
-| `src/settings/` | The settings and the welcome window, with one file for each page. `apps.rs` shows apps and their options on several pages, `widgets.rs` has the controls that all pages share. |
+| `src/motion.rs` | The curves and times of all animations. The sliders on the page Diagnostics change them. |
+| `src/settings/` | The settings and the welcome window, with one file for each page. `widgets.rs` has the controls that all pages share. |
+| `src/settings/bubbles/` | The bubbles with the apps of each collection |
+| `src/settings/pictures/` | The moving pictures of the options |
+| `src/settings/keyboard/` | The drawn keyboard on the page Shortcuts. `plan.rs` knows where the keys are, `actions.rs` which of them are lit, and `keycap.rs` paints one. |
+| `src/settings/activity/` | The page Activity. `summary.rs` calculates what its charts show. |
+| `src/settings/lively/` | Lets everything react to the pointer |
+| `src/activity.rs` | What is known about opened apps, for both threads |
 | `src/style.rs`, `src/icons.rs` | Colors, font and pictures of apps |
 | `src/backend/controller.rs` | The state and everything that happens to it |
 | `src/backend/model.rs` | Rows, colors, search, and which window belongs to which app. It only calculates. |
@@ -38,7 +45,10 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/backend/desktop_entries.rs` | Finding apps and what starts them |
 | `src/backend/links.rs` | Checking links and choosing an app for them |
 | `src/backend/delivery.rs` | Starting apps, and the next one if the first cannot open a link |
-| `src/backend/preferences.rs` | Files with settings and activity |
+| `src/backend/preferences.rs` | Files with settings and counts, and the thread that saves them |
+| `src/backend/journal.rs` | A line for each opened app |
+| `src/backend/starting_apps.rs` | The apps that have a place from the start |
+| `src/backend/steps.rs` | What Ctrl+Z takes back in the settings |
 | `setup.py` | Install, update, remove, start at login, become the default app for links |
 | `assets/fonts/` | The font Inter, with only the characters that the app needs |
 | `vendor/` | Changed copies of two GPUI crates. Their READMEs list the changes. |
@@ -51,7 +61,29 @@ The Linux app shares no code with the Mac app, but it follows the same rules: [w
 
 KWin blurs what is behind the switcher. GPUI can only blur a whole window, so `vendor/gpui_platform_linux` has a function for the rounded panel. If the compositor cannot blur, the panel is less transparent.
 
-The small switcher on the *Switcher* page is a view of its own (`settings/preview.rs`). Most of the work on this page is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them.
+The small switcher above the pages *Collections* and *Switcher* is a view of its own (`settings/preview.rs`). Most of the work on these pages is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them. It has a layout of its own (`Layout::small`), because the text of a scaled one would be too small. When it changes, the old and the new picture are in the window for a moment, and each one fades on its own.
+
+## How the settings follow the pointer
+
+GPUI draws a page again if anything on it changes, which takes far too long for each move of the pointer. So the pages only leave marks in their picture: rectangles that nobody can see, whose color says for example "this row leans". Right before a picture is shown, `vendor/gpui_platform_linux` passes a copy of it to `settings/lively/effects.rs`. The effect finds the marks, colors the row below the pointer and moves whatever leans. The page itself stays as it is.
+
+Parts that change on their own, such as a moving picture, are views of their own. `embed` in `settings/mod.rs` keeps the picture of such a view until it changes. But if GPUI draws a view again, it also draws all views inside of it again. So whatever lies around a moving part goes in with `put` instead.
+
+## How the bubbles work
+
+[The rules](../../shared/specs/settings.md) are the same in both apps. In `settings/bubbles/`, only `mod.rs` and `drawing.rs` need a window. All others only calculate, so tests can check them:
+
+1. `content.rs` turns the settings into bubbles and apps.
+2. `layout.rs` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `solver.rs` pushes the discs apart until none is where it should not be, and keeps the ways to shared apps free. `arrangement.rs` knows which icons and names go along with which disc.
+3. `motion.rs` knows where everything is at any moment while apps change their places.
+4. `physics.rs` moves the discs. It only knows how far each one is away from its place and how fast it is, so at rest everything is exactly where the layout has put it. A new place for a disc becomes such a distance, and a critically damped spring closes it.
+5. `scene.rs` puts all of this together for one moment, and `cloud.rs` describes the outline around all discs of a bubble in a few numbers.
+6. `drawing.rs` draws each icon, name and button once, where it rests, and leaves a mark for it. `stage.rs` tells the effects how far away from there each of them is right now, so nobody has to draw the page again while something moves.
+7. The effects also pass on the numbers of the outlines. The graphics card calculates every pixel of the glass with them (`bubbles.wgsl`).
+
+There are up to 120 pictures per second while something moves, 20 while the outlines only float, and none while the window is not in use or if animations are off in the settings of KDE. Without a graphics card, the outlines stand still.
+
+The pictures of the options (`settings/pictures/`) are functions of time as well. So one picture can stand still, play or be tested.
 
 ## Which app is which
 

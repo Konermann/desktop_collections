@@ -14,18 +14,25 @@ final class SwitcherPlacementController {
         in row: SwitcherCollectionRow,
         opensWindowPerCollection: Bool
     ) -> SwitcherAppPlacementStatus {
-        let searchTarget = item.searchTargetConfigurationID.flatMap { id in
-            app.settings.configurations.first { $0.id == id }
+        let here = app.switcherCoordinator.collectionID(of: row)
+        let target = item.searchTargetConfigurationID.flatMap { id in
+            app.switcherCoordinator.rows.first { $0.isCollection && $0.configuration.id == id }
         }
-        // Quick Access belongs to no collection, so its apps are seen from the current one.
-        let currentID = row.isEverywhereRow ? app.settings.selectedConfigurationID : nil
-        let collectionID = searchTarget?.id ?? currentID ?? row.configuration.id
+        let isElsewhere = target.map { $0.configuration.id != here } ?? false
+        func windows(seenFrom collectionID: UUID) -> SwitcherAppPlacementStatus? {
+            item.application.map { windowStatus(of: $0, in: collectionID) }
+        }
+        // Choosing an app without a place leads to its window, unless it opens another one here.
+        // Seen from nowhere, it names the collection with that window.
+        let hasNoPlace = row.kind == .unsorted && item.collectionRole == .unsorted
+        let opensWindow = opensWindowPerCollection && (!hasNoPlace || windows(seenFrom: here)?.mark == .red)
+        let viewpoint = target?.configuration.id ?? (hasNoPlace && !opensWindow ? row.configuration.id : here)
         return SwitcherTileStatus.status(
             for: item,
-            in: row,
-            windows: item.application.map { windowStatus(of: $0, in: collectionID) },
-            searchTarget: searchTarget?.name,
-            opensWindowPerCollection: opensWindowPerCollection
+            in: isElsewhere ? row : target ?? row,
+            windows: windows(seenFrom: viewpoint),
+            searchTarget: isElsewhere ? target?.configuration.name : nil,
+            opensWindowPerCollection: opensWindow
         )
     }
 
@@ -85,11 +92,14 @@ final class SwitcherPlacementController {
     }
 
     func hasWindowOnAllDesktops(_ application: NSRunningApplication) -> Bool {
-        let windows = app.switcherCoordinator.placementService.knownWindows(
+        areOnAllDesktops(app.switcherCoordinator.placementService.knownWindows(
             for: application,
             context: switcherPlacementContext()
-        )
-        return windows.spaceIDsByWindowID.values.contains(where: statusFormatter().isOnAllDesktops)
+        ))
+    }
+
+    func areOnAllDesktops(_ windows: SwitcherKnownWindows) -> Bool {
+        windows.spaceIDsByWindowID.values.contains(where: statusFormatter().isOnAllDesktops)
     }
 
     func switcherWindowPresence(

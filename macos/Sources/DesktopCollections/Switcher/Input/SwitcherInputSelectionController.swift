@@ -19,11 +19,10 @@ final class SwitcherInputSelectionController {
             recordMouseMovement: { [weak self] event in
                 self?.recordSwitcherMouseMovement(event)
             },
-            cancelFromOutsideClick: { [weak self] in
-                self?.app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+            takeFocus: { [weak self] in
+                self?.app.switcherCoordinator.activationController.refocusSwitcherPanel()
             },
-            shouldIgnoreResignActive: { false },
-            cancelFromResignActive: { [weak self] in
+            cancel: { [weak self] in
                 self?.app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
             }
         )
@@ -272,10 +271,10 @@ final class SwitcherInputSelectionController {
         if app.switcherCoordinator.searchController.isActive {
             app.switcherCoordinator.selectedIndex = 0
         }
-        if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing {
-            if app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: app.switcherCoordinator.selectedCollectionIndex) {
-                app.switcherCoordinator.didApplyCollectionWhileBrowsing = true
-            }
+        if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing,
+           app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: rowIndex) {
+            app.switcherCoordinator.didApplyCollectionWhileBrowsing = true
+            app.switcherCoordinator.inputController.desktopsWillChange()
         }
         guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
             return
@@ -339,6 +338,13 @@ final class SwitcherInputSelectionController {
         return min(restoredIndex, max(row.items.count - 1, 0))
     }
 
+    /// What the user can choose while this row is selected.
+    func selectableItems(in row: SwitcherCollectionRow) -> [SwitcherItem] {
+        app.switcherCoordinator.searchController.isActive ?
+            app.switcherCoordinator.searchController.results(for: row) :
+            row.items
+    }
+
     func refreshSelectedSwitcherItems() {
         guard app.switcherCoordinator.rows.indices.contains(app.switcherCoordinator.selectedCollectionIndex) else {
             app.switcherCoordinator.items = []
@@ -347,9 +353,7 @@ final class SwitcherInputSelectionController {
         }
 
         let row = app.switcherCoordinator.rows[app.switcherCoordinator.selectedCollectionIndex]
-        app.switcherCoordinator.items = app.switcherCoordinator.searchController.isActive ?
-            app.switcherCoordinator.searchController.results(for: row) :
-            row.items
+        app.switcherCoordinator.items = selectableItems(in: row)
         if app.switcherCoordinator.items.isEmpty {
             app.switcherCoordinator.selectedIndex = 0
         } else {

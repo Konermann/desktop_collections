@@ -38,47 +38,6 @@ func testDefaultDesktopAssignments() throws {
     try expect(configurations[2].assignments == ["m1": 3, "m2": 6, "m3": 9], "collection 3 should map to 3+6+9")
 }
 
-func testDesktopShortcutDescriptors() throws {
-    let desktop1 = try requireShortcut(1)
-    let desktop10 = try requireShortcut(10)
-    let desktop11 = try requireShortcut(11)
-    let desktop20 = try requireShortcut(20)
-
-    try expect(desktop1.keyCode == 18 && !desktop1.usesOption, "desktop 1 should use Control+1")
-    try expect(desktop10.keyCode == 29 && !desktop10.usesOption, "desktop 10 should use Control+0")
-    try expect(desktop11.keyCode == 18 && desktop11.usesOption, "desktop 11 should use Control+Option+1")
-    try expect(desktop20.keyCode == 29 && desktop20.usesOption, "desktop 20 should use Control+Option+0")
-    try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 0) == nil, "desktop 0 should not be supported")
-    try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 21) == nil, "desktop 21 should not be supported")
-
-    let displays = [display("1"), display("2"), display("3")]
-    let work = DesktopConfiguration(
-        id: UUID(),
-        name: "Work",
-        assignments: ["1": 2, "2": 7, "3": 12]
-    )
-    let batches = SpaceSwitcher.modifierSeparatedDisplayBatches(
-        configuration: work,
-        displays: displays
-    )
-    try expect(
-        batches.map { batch in batch.map { $0.id } } == [["1", "2"], ["3"]],
-        "Control and Control+Option desktops should be dispatched as separate batches"
-    )
-
-    var large = work
-    large.assignments["3"] = 21
-    try expect(
-        SpaceSwitcher.modifierSeparatedDisplayBatches(configuration: large, displays: displays)
-            .map { batch in batch.map(\.id) } == [["1", "2"]],
-        "a desktop without a shortcut should not stop the other displays from switching"
-    )
-    try expect(
-        SpaceSwitcher.unreachableDesktops(configuration: large, displays: displays) == [21],
-        "the desktop without a shortcut should be reported"
-    )
-}
-
 func testActivityDaysFollowTheLocalCalendar() throws {
     let justAfterMidnight = Calendar.current.startOfDay(for: Date()).addingTimeInterval(60)
     var archive = UsageStatisticsArchive()
@@ -91,13 +50,6 @@ func testActivityDaysFollowTheLocalCalendar() throws {
     let localDay = Calendar.current.dateComponents([.year, .month, .day], from: justAfterMidnight)
     try expect(today.activationCount == 1, "today's use should be counted today")
     try expect(shownDay.day == localDay.day && shownDay.month == localDay.month, "days should change at local midnight")
-}
-
-func requireShortcut(_ desktopNumber: Int) throws -> (keyCode: CGKeyCode, usesOption: Bool) {
-    guard let descriptor = SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: desktopNumber) else {
-        throw TestFailure(description: "missing shortcut for desktop \(desktopNumber)")
-    }
-    return descriptor
 }
 
 func testSettingsDefaultsAreBackfilled() throws {
@@ -142,6 +94,20 @@ func testSettingsDefaultsAreBackfilled() throws {
         SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
         try expect(settings.automaticallyManageSpacesForCollections == choice, "an answer about desktops should be kept")
     }
+}
+
+func testImpossibleDesktopNumbersCountAsMissing() throws {
+    let desktops: DesktopNumbers = ["m1": [1: 101, 2: 102, 3: 103]]
+    let numbers = [Int.min, 2, .max]
+    var settings = AppSettings(
+        selectedConfigurationID: nil,
+        configurations: numbers.map { DesktopConfiguration(id: UUID(), name: "Work", assignments: ["m1": $0]) }
+    )
+    SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1")], desktops: desktops)
+    try expect(
+        settings.configurations.map { $0.assignments["m1"] } == [1, 2, 3],
+        "a number that no Mac has should not stop the app: \(settings.configurations)"
+    )
 }
 
 func testLoadedShortcutConflictsAreDisabledDeterministically() throws {

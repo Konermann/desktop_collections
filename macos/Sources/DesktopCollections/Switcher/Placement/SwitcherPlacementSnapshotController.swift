@@ -163,7 +163,7 @@ final class SwitcherPlacementSnapshotController {
         let context = app.switcherCoordinator.placementController.switcherPlacementContext()
         let targetSpaceIDsByConfigurationID = Dictionary(uniqueKeysWithValues:
             model.rows
-                .filter { !$0.isEverywhereRow }
+                .filter(\.isCollection)
                 .map { row in
                     (
                         row.configuration.id,
@@ -243,10 +243,9 @@ final class SwitcherPlacementSnapshotController {
     }
 
     private func placementCandidates(for model: SwitcherCollectionModel) -> [Candidate] {
-        let items = model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
         let showsOpenWindows = Set((model.everywhereItems + model.searchOnlyItems).map(\.dedupeKey))
         var seen = Set<String>()
-        return items.compactMap { item in
+        return model.allItems.compactMap { item in
             guard let application = item.application,
                   seen.insert(item.dedupeKey).inserted else {
                 return nil

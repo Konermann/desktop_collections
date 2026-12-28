@@ -18,7 +18,8 @@ struct AddAppsList: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($isSearching)
                 .onSubmit {
-                    if let first = results.first {
+                    // Without a search, nobody expects that this adds the first app.
+                    if !words.isEmpty, let first = results.first {
                         choose(first)
                     }
                 }
@@ -30,6 +31,7 @@ struct AddAppsList: View {
                     section("Other apps", results.filter { !$0.isRunning })
                 }
                 .padding(6)
+                .rowGroup()
             }
             .overlay {
                 if results.isEmpty {
@@ -45,9 +47,12 @@ struct AddAppsList: View {
         }
     }
 
+    private var words: String {
+        search.trimmingCharacters(in: .whitespaces)
+    }
+
     private var results: [SettingsApp] {
-        let search = search.trimmingCharacters(in: .whitespaces)
-        return search.isEmpty ? apps : apps.filter { $0.name.localizedStandardContains(search) }
+        words.isEmpty ? apps : apps.filter { $0.name.localizedStandardContains(words) }
     }
 
     @ViewBuilder
@@ -65,7 +70,10 @@ struct AddAppsList: View {
                 }
                 .contextMenu {
                     Button("Show in Finder") { controller.showInFinder(app) }
-                    Button("Forget...") { controller.askToForget(app) }
+                    Divider()
+                    Button(role: .destructive) { controller.askToForget(app) } label: {
+                        Label("Forget...", systemImage: "trash")
+                    }
                 }
             }
         }
@@ -89,7 +97,6 @@ private struct AddAppsRow: View {
     let places: String?
     let isAdded: Bool
     let choose: () -> Void
-    @State private var isPointedAt = false
 
     var body: some View {
         Button(action: choose) {
@@ -112,14 +119,9 @@ private struct AddAppsRow: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 36)
-            .background(
-                Color.primary.opacity(isPointedAt ? 0.07 : 0),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onPointing { isPointedAt = $0 }
+        .buttonStyle(.row)
+        .rowHighlight()
         .accessibilityAddTraits(isAdded ? .isSelected : [])
     }
 }

@@ -9,7 +9,8 @@ struct SubpixelSpriteFragmentOutput {
 
 @fragment
 fn fs_subpixel_sprite(input: MonoSpriteVarying) -> SubpixelSpriteFragmentOutput {
-    var sample = textureSample(t_sprite, s_sprite, input.tile_position).rgb;
+    let place = clamp(input.tile_position, input.tile_limits.xy, input.tile_limits.zw);
+    var sample = textureSample(t_sprite, s_sprite, place).rgb;
     if (gamma_params.is_bgr != 0u) {
         sample = sample.bgr;
     }

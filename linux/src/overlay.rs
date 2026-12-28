@@ -1,9 +1,9 @@
 //! The switcher: a window over the whole display with a panel in the middle. The settings draw a small
 //! one with the same code.
-use crate::icons::icon;
-use crate::layout::{EDGE, LINE, Layout, Space, TileParts, icon_scales, line_height, title_height};
+use crate::icons::{icon, sharp_icon};
+use crate::layout::{LINE, Layout, RowStyle, Space, TileParts, icon_scales};
 use crate::platform::{
-    Connection, Mark, Options, OverlayUpdate, Row, Tile, UiCommand, monotonic_micros,
+    Connection, Mark, Options, OverlayUpdate, Row, RowKind, Tile, UiCommand, monotonic_micros,
 };
 use crate::style::{FONT, MEDIUM, Palette, SEMIBOLD, tooltip_view};
 use gpui::{
@@ -132,8 +132,7 @@ impl Overlay {
             palette: self.palette,
             theme: &self.theme,
             blurred,
-            bare: false,
-            scale: 1.0,
+            room: None,
         }
     }
 
@@ -185,12 +184,28 @@ impl Overlay {
             .into_any_element()
     }
 
-    /// Lets the pointer and screen readers use the title of another row.
+    /// Lets the pointer and screen readers use the title of another row, and the one that leads to the
+    /// page where the user sorts apps.
     fn live_title(&self, element: Stateful<Div>, row: &Row) -> AnyElement {
+        let (session, bridge) = (self.session, self.bridge.clone());
+        if self.picture(false).leads_to_settings(row) {
+            let sort = Rc::new(move || bridge.send(UiCommand::SortApps { session }));
+            let (click, accessible) = (sort.clone(), sort);
+            return element
+                .role(Role::Button)
+                .aria_label(row.label.clone())
+                .tooltip(tooltip_view(
+                    "Open, but in no collection. Click to sort them.".to_owned(),
+                    self.palette,
+                ))
+                .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                .on_click(move |_, _, _| click())
+                .on_a11y_action(AccessibleAction::Click, move |_, _, _| accessible())
+                .into_any_element();
+        }
         if row.id == self.state.selected_row {
             return element.into_any_element();
         }
-        let (session, bridge) = (self.session, self.bridge.clone());
         let id = row.id.clone();
         element
             .role(Role::Button)
@@ -338,7 +353,7 @@ pub fn text_width(window: &Window, text: &str, size: f32, weight: FontWeight) ->
     line.width().into()
 }
 
-fn text_run(len: usize, weight: FontWeight, color: Rgba) -> TextRun {
+pub fn text_run(len: usize, weight: FontWeight, color: Rgba) -> TextRun {
     TextRun {
         len,
         font: Font {
@@ -353,15 +368,11 @@ fn text_run(len: usize, weight: FontWeight, color: Rgba) -> TextRun {
     }
 }
 
-/// Radius of the corners of the panel and of a tile, and how far a selected tile stays away from its
-/// neighbors.
+/// Radius of the corners of the panel.
 const CORNER: f32 = 14.0;
-const TILE_CORNER: f32 = 12.0;
-const TILE_INSET: f32 = 3.0;
-/// How visible the rows are that are not selected.
-const DIMMED: f32 = 0.36;
-/// Space for a message or the title of a window.
+/// Space for a message or the title of a window, and the size of its font.
 const LAST_LINE: f32 = 22.0;
+const LAST_LINE_FONT: f32 = 11.0;
 
 /// What the switcher looks like.
 pub struct Picture<'a> {
@@ -373,13 +384,11 @@ pub struct Picture<'a> {
     pub theme: &'a str,
     /// Whether the desktop behind the panel is blurred.
     pub blurred: bool,
-    /// Without a background of its own, for a place that has one.
-    pub bare: bool,
-    /// 1 is the size on the display.
-    pub scale: f32,
+    /// The space for the small one in the settings, which has no background of its own.
+    pub room: Option<(f32, f32)>,
 }
 
-/// The size of the switcher and the places of its parts before it is scaled.
+/// The size of the switcher and the places of its parts.
 pub struct Geometry {
     layout: Layout,
     tiles: Vec<Vec<TileShape>>,
@@ -422,9 +431,9 @@ fn note_weight(tile: &Tile) -> FontWeight {
 /// The title of a row. Its parts have different colors.
 struct Title {
     text: String,
-    /// Where the desktops and the search text start.
+    /// Where the desktops and the end start, which is what the user types or an arrow.
     desktops: usize,
-    search: usize,
+    end: usize,
 }
 
 impl Picture<'_> {
@@ -444,11 +453,17 @@ impl Picture<'_> {
             let title = self.title_text(row);
             measure(&title.text, style.title, self.title_weight(row))
         });
+        let layout = match self.room {
+            Some(room) => layout.small(space.usage, room),
+            None => layout,
+        };
         let shapes = |(number, row): (usize, &Row)| {
             let style = layout.style(number);
             let shape = |(tile, scale): (&Tile, f32)| {
                 let measure = |text: &str| measure(text, style.note, note_weight(tile));
-                let second_line = second_line(&tile.note, style.note, style.label, measure);
+                let second_line = (style.note_lines > 1)
+                    .then(|| second_line(&tile.note, style.note, style.label, measure))
+                    .flatten();
                 let lines = usize::from(!tile.note.is_empty()) + usize::from(second_line.is_some());
                 TileShape {
                     parts: style.parts(scale, lines),
@@ -473,7 +488,7 @@ impl Picture<'_> {
         live_tile: impl Fn(Stateful<Div>, &Row, usize) -> AnyElement,
         live_title: impl Fn(Stateful<Div>, &Row) -> AnyElement,
     ) -> Stateful<Div> {
-        let p = if self.bare {
+        let p = if self.room.is_some() {
             self.palette
         } else {
             self.palette.on_panel()
@@ -495,65 +510,70 @@ impl Picture<'_> {
                     .tile(row, (number, index), geometry, p)
                     .id(("switcher-item", number * 1000 + index))
                     .absolute()
-                    .left(self.length(left))
-                    .top(self.length(top - hidden));
+                    .left(px(left))
+                    .top(px(top - hidden));
                 parts.push(live_tile(tile, row, index));
             }
         }
         for (number, row) in self.rows.iter().enumerate() {
-            let size = layout.style(number).title;
+            let style = layout.style(number);
             let title = self
-                .title(row, size, p)
+                .title(row, style, p)
                 .id(("switcher-title", number))
+                .h_full()
+                .max_w_full()
+                // A click beside a title that leads somewhere else closes the switcher.
+                .when(!self.leads_to_settings(row), |title| title.w_full());
+            let place = div()
                 .absolute()
-                .left(self.length(CORNER))
-                .right(self.length(CORNER))
-                .top(self.length(layout.title_top(number) - hidden))
-                .h(self.length(title_height(size)));
-            parts.push(live_title(title, row));
+                .left(px(CORNER))
+                .right(px(CORNER))
+                .top(px(layout.title_top(number) - hidden))
+                .h(px(style.title_height()))
+                .flex()
+                .justify_center()
+                .child(live_title(title, row));
+            parts.push(place.into_any_element());
         }
         let lines = self.connections(layout, hidden);
         div()
             .id("switcher-panel")
-            .w(self.length(geometry.width))
-            .h(self.length(geometry.height))
+            .w(px(geometry.width))
+            .h(px(geometry.height))
             .overflow_hidden()
             .text_color(p.label)
-            .when(!self.bare, |element| {
+            .when(self.room.is_none(), |element| {
                 let edge = div()
                     .absolute()
                     .inset_0()
-                    .rounded(self.length(CORNER))
+                    .rounded(px(CORNER))
                     .border_1()
                     .border_color(p.ink(if p.dark { 0.14 } else { 0.08 }));
                 element
-                    .rounded(self.length(CORNER))
+                    .rounded(px(CORNER))
                     .bg(self.palette.panel(self.blurred))
                     .child(edge)
             })
             .when(!lines.is_empty(), |element| {
-                element.child(draw_lines(lines, p, self.scale))
+                element.child(draw_lines(lines, layout.spacing.line, p))
             })
             .children(parts)
             .when_some(self.last_line().map(str::to_owned), |element, line| {
+                let edge = layout.spacing.edge;
                 element.child(
                     div()
                         .absolute()
-                        .left(self.length(EDGE))
-                        .right(self.length(EDGE))
-                        .top(self.length(layout.height - EDGE + 5.0))
+                        .left(px(edge))
+                        .right(px(edge))
+                        .top(px(layout.height - edge + 5.0))
                         .truncate()
                         .text_center()
                         .text_color(p.secondary)
-                        .text_size(self.length(11.0))
-                        .line_height(self.length(line_height(11.0)))
+                        .text_size(px(LAST_LINE_FONT))
+                        .line_height(px(LAST_LINE - 7.0))
                         .child(line),
                 )
             })
-    }
-
-    fn length(&self, value: f32) -> Pixels {
-        px(value * self.scale)
     }
 
     fn is_current(&self, row: &Row) -> bool {
@@ -561,8 +581,12 @@ impl Picture<'_> {
     }
 
     /// A message, or the title of the selected window if the switcher shows them one by one. The line
-    /// stays there without a title, so that the panel keeps its size.
+    /// stays there without a title, so that the panel keeps its size. The small switcher has no room for
+    /// it.
     fn last_line(&self) -> Option<&str> {
+        if self.room.is_some() {
+            return None;
+        }
         if !self.state.notice.is_empty() {
             return Some(&self.state.notice);
         }
@@ -572,23 +596,32 @@ impl Picture<'_> {
         self.options.group_windows.then_some(title)
     }
 
+    /// Whether a click on the title goes to the settings: from the apps that wait for a place, unless the
+    /// user is typing.
+    fn leads_to_settings(&self, row: &Row) -> bool {
+        row.kind == RowKind::Unsorted && self.is_current(row) && self.state.query.is_empty()
+    }
+
     fn title_text(&self, row: &Row) -> Title {
         let mut text = row.label.clone();
-        if !row.quick {
+        let is_collection = row.kind == RowKind::Collection;
+        if is_collection {
             text.push_str(&format!(" – {}", row.number));
         }
         let desktops = text.len();
-        if !row.quick && !row.desktops.is_empty() {
+        if is_collection && !row.desktops.is_empty() {
             text.push_str(&format!(" – {}", row.desktops));
         }
-        let search = text.len();
-        if self.is_current(row) && !self.state.query.is_empty() {
+        let end = text.len();
+        if self.leads_to_settings(row) {
+            text.push_str(" ›");
+        } else if self.is_current(row) && !self.state.query.is_empty() {
             text.push_str(&format!("  Search: {}", self.state.query));
         }
         Title {
             text,
             desktops,
-            search,
+            end,
         }
     }
 
@@ -600,13 +633,18 @@ impl Picture<'_> {
         }
     }
 
-    fn title(&self, row: &Row, size: f32, p: Palette) -> Div {
+    fn title(&self, row: &Row, style: &RowStyle, p: Palette) -> Div {
         let title = self.title_text(row);
         let weight = self.title_weight(row);
+        let end = if self.leads_to_settings(row) {
+            p.tertiary
+        } else {
+            p.accent
+        };
         let parts = [
             (title.desktops, p.label),
-            (title.search - title.desktops, p.secondary),
-            (title.text.len() - title.search, p.accent),
+            (title.end - title.desktops, p.secondary),
+            (title.text.len() - title.end, end),
         ];
         let runs = parts.into_iter().filter(|(length, _)| *length > 0);
         let runs = runs.map(|(length, color)| text_run(length, weight, color));
@@ -614,9 +652,11 @@ impl Picture<'_> {
         div()
             .truncate()
             .text_center()
-            .text_size(self.length(size))
-            .line_height(self.length(LINE * size))
-            .when(!self.is_current(row), |element| element.opacity(DIMMED))
+            .text_size(px(style.title))
+            .line_height(px(LINE * style.title))
+            .when(!self.is_current(row), |element| {
+                element.opacity(style.dimmed)
+            })
             .child(text)
     }
 
@@ -630,19 +670,20 @@ impl Picture<'_> {
         p: Palette,
     ) -> AnyElement {
         let layout = &geometry.layout;
-        let height = layout.style(number).tile.1;
+        let style = layout.style(number);
+        let height = style.tile.1;
         let current = self.is_current(row);
         div()
             .absolute()
             .left_0()
             .right_0()
-            .top(self.length(layout.icons_top(number) - hidden))
-            .h(self.length(height))
-            .line_height(self.length(height))
+            .top(px(layout.icons_top(number) - hidden))
+            .h(px(height))
+            .line_height(px(height))
             .text_center()
-            .text_size(self.length(11.0))
+            .text_size(px(style.message))
             .text_color(p.tertiary)
-            .when(!current, |element| element.opacity(DIMMED))
+            .when(!current, |element| element.opacity(style.dimmed))
             .child(if current && !self.state.query.is_empty() {
                 "No matching apps"
             } else {
@@ -668,14 +709,14 @@ impl Picture<'_> {
         let text = |top: f32, size: f32| {
             div()
                 .absolute()
-                .left(self.length(parts.label.0))
-                .top(self.length(top))
-                .w(self.length(parts.label.1))
-                .h(self.length(line_height(size)))
+                .left(px(parts.label.0))
+                .top(px(top))
+                .w(px(parts.label.1))
+                .h(px(style.line_height(size)))
                 .truncate()
                 .text_center()
-                .text_size(self.length(size))
-                .line_height(self.length(LINE * size))
+                .text_size(px(size))
+                .line_height(px(LINE * size))
         };
         let note_color = match tile.mark {
             Mark::None => p.secondary,
@@ -689,6 +730,7 @@ impl Picture<'_> {
                 .text_color(note_color)
                 .child(content.to_owned())
         };
+        let number = number_key(index, current).filter(|_| style.has_names);
         let (first, second) = match second_line {
             Some(start) => (tile.note[..*start].trim_end(), Some(&tile.note[*start..])),
             None => (tile.note.as_str(), None),
@@ -706,22 +748,27 @@ impl Picture<'_> {
         let frame = || {
             div()
                 .absolute()
-                .inset(self.length(TILE_INSET))
-                .rounded(self.length(TILE_CORNER))
+                .inset(px(style.border))
+                .rounded(px(style.corner))
         };
         let open = tile.running || tile.mark == Mark::Blue;
+        let icon = if self.room.is_some() {
+            sharp_icon
+        } else {
+            icon
+        };
         let icon = icon(
             self.theme,
             &tile.icon,
             &tile.name,
-            parts.icon * self.scale,
+            parts.icon,
             if open { 1.0 } else { 0.55 },
             p,
         );
         div()
-            .w(self.length(width))
-            .h(self.length(height))
-            .opacity(strength(row, tile, current))
+            .w(px(width))
+            .h(px(height))
+            .opacity(strength(row, tile, current, style.dimmed))
             .when(selected, |element| {
                 let strength = if tile.mark == Mark::Red { 0.18 } else { 0.22 };
                 element.child(frame().bg(p.accent.alpha(strength)))
@@ -730,35 +777,38 @@ impl Picture<'_> {
                 element.child(
                     frame()
                         .bg(color.alpha(area))
-                        .border(self.length(width))
+                        .border(px(width))
                         .border_color(color.alpha(border)),
                 )
             })
             .child(
                 div()
                     .absolute()
-                    .left(self.length(((width - parts.icon) / 2.0).floor()))
-                    .top(self.length(parts.icon_top))
+                    .left(px(((width - parts.icon) / 2.0).floor()))
+                    .top(px(parts.icon_top))
                     .child(icon),
             )
-            .child(
-                text(parts.name_top, style.name)
-                    .font_weight(MEDIUM)
-                    .child(tile.name.clone()),
-            )
-            .child(note(0, first))
-            .children(second.map(|second| note(1, second)))
-            .when_some(number_key(index, current), |element, number| {
+            .when(style.has_names, |element| {
+                element
+                    .child(
+                        text(parts.name_top, style.name)
+                            .font_weight(MEDIUM)
+                            .child(tile.name.clone()),
+                    )
+                    .child(note(0, first))
+                    .children(second.map(|second| note(1, second)))
+            })
+            .when_some(number, |element, number| {
                 let size = (style.note - 0.5).max(8.0);
                 element.child(
                     div()
                         .absolute()
-                        .top(self.length(4.0))
-                        .right(self.length(8.0))
-                        .w(self.length(18.0))
+                        .top(px(style.border + 1.0))
+                        .right(px(style.border + 5.0))
+                        .w(px(18.0))
                         .text_right()
-                        .text_size(self.length(size))
-                        .line_height(self.length(LINE * size))
+                        .text_size(px(size))
+                        .line_height(px(LINE * size))
                         .font_weight(SEMIBOLD)
                         .font_features(FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)])))
                         .text_color(p.ink(if selected { 0.98 } else { 0.85 }))
@@ -770,15 +820,17 @@ impl Picture<'_> {
     /// Lines from apps of Quick Access to the same apps in the collection. Only apps with a window of
     /// their own in every collection have one.
     fn connections(&self, layout: &Layout, hidden: f32) -> Vec<Line> {
-        let quick = self.rows.iter().position(|row| row.quick);
+        let quick = self.rows.iter().position(is_quick);
         let quick = quick.filter(|_| self.options.connect_duplicates);
-        let is_quick = |row: &Row| self.is_current(row) && row.quick;
         // With Quick Access selected, there is only the collection that one came from.
-        let from_quick = self.rows.iter().any(is_quick);
+        let from_quick = self
+            .rows
+            .iter()
+            .any(|row| self.is_current(row) && is_quick(row));
         let home = self
             .rows
             .iter()
-            .position(|row| !row.quick && (from_quick || self.is_current(row)));
+            .position(|row| !is_quick(row) && (from_quick || self.is_current(row)));
         let (Some(quick), Some(home)) = (quick, home) else {
             return Vec::new();
         };
@@ -806,14 +858,18 @@ impl Picture<'_> {
     }
 }
 
+fn is_quick(row: &Row) -> bool {
+    row.kind == RowKind::Quick
+}
+
 /// Everything except for the current row steps back.
-fn strength(row: &Row, tile: &Tile, current: bool) -> f32 {
-    match (row.quick, tile.mark) {
+fn strength(row: &Row, tile: &Tile, current: bool, dimmed: f32) -> f32 {
+    match (is_quick(row), tile.mark) {
         (true, Mark::Blue) => 1.0,
         (true, _) if tile.running => 0.76,
         (true, _) => 0.48,
         (false, _) if current => 1.0,
-        (false, _) => DIMMED,
+        (false, _) => dimmed,
     }
 }
 
@@ -823,16 +879,16 @@ struct Line {
     to: (f32, f32),
 }
 
-fn draw_lines(lines: Vec<Line>, p: Palette, scale: f32) -> impl IntoElement {
+fn draw_lines(lines: Vec<Line>, width: f32, p: Palette) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
             let place = |x: f32, y: f32| {
                 let origin = bounds.origin;
-                point(origin.x + px(x * scale), origin.y + px(y * scale))
+                point(origin.x + px(x), origin.y + px(y))
             };
             let mut curves = PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
-                line_width: 2.5 * scale,
+                line_width: width,
                 line_cap: LineCap::Round,
                 ..StrokeOptions::default()
             }));
@@ -875,7 +931,11 @@ mod tests {
             label: id.to_owned(),
             number,
             desktops: "D1 D4".to_owned(),
-            quick: number == 0,
+            kind: if number == 0 {
+                RowKind::Quick
+            } else {
+                RowKind::Collection
+            },
             items,
         };
         vec![
@@ -921,8 +981,7 @@ mod tests {
             palette: Palette::new(true),
             theme: "",
             blurred: false,
-            bare: false,
-            scale: 1.0,
+            room: None,
         };
         // About as wide as with a real font.
         let measure = |text: &str, size: f32, _| text.chars().count() as f32 * size * 0.6;
@@ -935,8 +994,8 @@ mod tests {
             check(&rows(), state, &Options::default(), |picture, _| {
                 let title = picture.title_text(&picture.rows[row]);
                 let (name, rest) = title.text.split_at(title.desktops);
-                let (desktops, search) = rest.split_at(title.search - title.desktops);
-                [name, desktops, search].map(str::to_owned)
+                let (desktops, end) = rest.split_at(title.end - title.desktops);
+                [name, desktops, end].map(str::to_owned)
             })
         };
         let mut state = state("Work");
@@ -945,6 +1004,24 @@ mod tests {
         state.query = "fi".to_owned();
         assert_eq!(title(&state, 2), ["Work – 1", " – D1 D4", "  Search: fi"]);
         assert_eq!(title(&state, 1), ["Study – 3", " – D1 D4", ""]);
+    }
+
+    #[test]
+    fn apps_without_a_place_lead_to_the_page_that_sorts_them() {
+        let mut rows = rows();
+        rows[1].kind = RowKind::Unsorted;
+        let title = |state: &OverlayUpdate| {
+            check(&rows, state, &Options::default(), |picture, _| {
+                let row = &picture.rows[1];
+                (picture.title_text(row).text, picture.leads_to_settings(row))
+            })
+        };
+        // Small, a click only selects the row.
+        assert_eq!(title(&state("Work")), ("Study".to_owned(), false));
+        let mut state = state("Study");
+        assert_eq!(title(&state), ("Study ›".to_owned(), true));
+        state.query = "fi".to_owned();
+        assert_eq!(title(&state), ("Study  Search: fi".to_owned(), false));
     }
 
     #[test]
@@ -1014,7 +1091,7 @@ mod tests {
             start.map(|start| text.split_at(start))
         }
         assert_eq!(lines("M1 D2"), None);
-        assert_eq!(lines("Unassigned"), None);
+        assert_eq!(lines("In Travels"), None);
         assert_eq!(lines("Switch to Study"), Some(("Switch to ", "Study")));
         assert_eq!(
             lines("In Study, International Projects"),
@@ -1048,9 +1125,9 @@ mod tests {
     fn rows_that_are_not_selected_step_back() {
         let rows = rows();
         let strength = |row: usize, index: usize, current| {
-            strength(&rows[row], &rows[row].items[index], current)
+            strength(&rows[row], &rows[row].items[index], current, 0.36)
         };
         assert_eq!([strength(0, 0, false), strength(0, 1, false)], [1.0, 0.76]);
-        assert_eq!([strength(1, 0, false), strength(1, 0, true)], [DIMMED, 1.0]);
+        assert_eq!([strength(1, 0, false), strength(1, 0, true)], [0.36, 1.0]);
     }
 }

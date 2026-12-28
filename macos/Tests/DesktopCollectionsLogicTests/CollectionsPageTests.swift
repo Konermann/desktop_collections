@@ -5,25 +5,32 @@ private let work = DesktopConfiguration(id: UUID(), name: "Work", assignments: [
 private let study = DesktopConfiguration(id: UUID(), name: "Study", assignments: ["left": 2, "right": 5])
 private let home = DesktopConfiguration(id: UUID(), name: "Home", assignments: ["left": 3, "right": 6])
 
-private func makePage(showing collection: DesktopConfiguration) -> CollectionsPageModel {
+private func addCollections() {
     app.displays = [display("left"), display("right", name: "Monitor")]
     app.settings = AppSettings(selectedConfigurationID: work.id, configurations: [work, study, home])
+}
+
+private func makePage() -> CollectionsPageModel {
+    addCollections()
     let page = CollectionsPageModel(app: app)
     page.refresh()
-    page.show(collection.id)
     return page
 }
 
 func testLookingAtACollectionDoesNotSwitchToIt() throws {
-    let page = makePage(showing: study)
-    try expect(page.state.displays.map(\.desktop) == [2, 5], "the page should show the desktops of the chosen card")
-    try expect(app.settings.selectedConfigurationID == work.id, "a click on a card must not change the current collection")
+    let bubbles = makePage()
+    let page = DesktopsPageModel(app: app)
+    page.refresh()
+    page.show(study.id)
+    bubbles.select(.collection(study.id))
+    try expect(page.state.displays.map(\.desktop) == [2, 5], "the page should show the desktops of the chosen collection")
+    try expect(app.settings.selectedConfigurationID == work.id, "looking at a collection must not change the current one")
 
     page.setDesktop(7, displayID: "left")
     page.setDesktopName("Writing", desktop: 5)
     page.setDisplayName("Desk", displayID: "right")
-    page.rename(study.id, to: "  Thesis ")
-    page.rename(work.id, to: "   ")
+    bubbles.rename(study.id, to: "  Thesis ")
+    bubbles.rename(work.id, to: "   ")
     let collections = app.settings.configurations
     try expect(collections.map(\.name) == ["Work", "Thesis", "Home"], "names should be trimmed, and an empty one refused")
     try expect(collections[1].assignments == ["left": 7, "right": 5], "only the chosen display should change")
@@ -36,24 +43,20 @@ func testLookingAtACollectionDoesNotSwitchToIt() throws {
     try expect(page.collections(using: 1, displayID: "left") == ["Work"], "the page should say who shares a desktop")
 }
 
-func testCollectionCardsMove() throws {
-    let page = makePage(showing: work)
+func testCollectionsChangeTheirOrder() throws {
+    let page = makePage()
     let names = { app.settings.configurations.map(\.name) }
-    try expect(!page.canMove(work.id, by: -1) && page.canMove(work.id, by: 1), "the first card can only go right")
+    try expect(!page.canMove(work.id, by: -1) && page.canMove(work.id, by: 1), "the first one can only go down")
 
     page.move(work.id, by: 1)
-    try expect(names() == ["Study", "Work", "Home"], "expected one step to the right, got \(names())")
+    try expect(names() == ["Study", "Work", "Home"], "expected one step down, got \(names())")
     page.move(work.id, by: -1)
-    try expect(names() == ["Work", "Study", "Home"], "expected one step to the left, got \(names())")
-    page.move(work.id, onto: home.id)
-    try expect(names() == ["Study", "Home", "Work"], "a card dropped on the last one should become the last")
-    page.move(work.id, onto: study.id)
-    try expect(names() == ["Work", "Study", "Home"], "a card dropped on the first one should become the first")
-    try expect(page.shownID == work.id, "the page should keep showing the same collection")
+    try expect(names() == ["Work", "Study", "Home"], "expected one step up, got \(names())")
+    try expect(page.selectedID == .collection(work.id), "the page should keep showing the same collection")
 }
 
 func testAppsWithoutACollection() throws {
-    let page = makePage(showing: work)
+    let page = makePage()
     defer {
         runningTestApps = []
         app.settings.switcherCollectionApps = nil
@@ -73,10 +76,18 @@ func testAppsWithoutACollection() throws {
     app.appSettingsController.reload()
 
     page.refresh()
-    try expect(page.state.appsWithoutPlace.map(\.name) == ["Notes"], "an app in a collection is no app without one")
-    page.show(study.id)
-    try expect(page.state.apps.map(\.isRunning) == [true], "a link and its app are the same")
-    try expect(page.state.appsWithoutPlace.isEmpty, "the switcher shows these apps only in the first collection")
+    let unsorted = page.content.apps(in: .unsorted)
+    try expect(unsorted.map(\.app.name) == ["Notes"], "an app in a collection is no app without one")
+    let sorted = page.content.apps(in: .collection(study.id))
+    try expect(sorted.map(\.app.isRunning) == [true], "a link and its app are the same")
+
+    page.openAppID = unsorted.first?.id
+    page.drop(try require(unsorted.first, "expected an app").app, on: [.collection(home.id)], keeps: false)
+    page.refresh()
+    try expect(page.content[.unsorted] == nil, "nothing is left to sort")
+    page.toggle(page.content.apps(in: .collection(home.id))[0].app, in: .collection(home.id))
+    page.refresh()
+    try expect(page.content[.unsorted] != nil && page.openApp?.name == "Notes", "the options should not close by themselves")
 }
 
 func testUnfinishedEditsSurviveNewerSettings() throws {

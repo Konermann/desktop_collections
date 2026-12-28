@@ -20,6 +20,8 @@ final class SwitcherIconSizeRangeSlider: NSControl {
         self.purpose = purpose
         self.range = range.normalized(for: purpose)
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.slider)
         setAccessibilityLabel(accessibilityName)
         updateAccessibilityValue()
     }
@@ -97,19 +99,30 @@ final class SwitcherIconSizeRangeSlider: NSControl {
     }
 
     override func keyDown(with event: NSEvent) {
-        let direction: Double
         switch event.keyCode {
-        case 123, 125: direction = -1
-        case 124, 126: direction = 1
+        case 123, 125: step(-1)
+        case 124, 126: step(1)
         case 48 where activeHandle == (event.modifierFlags.contains(.shift) ? .maximum : .minimum):
             activeHandle = activeHandle == .minimum ? .maximum : .minimum
             needsDisplay = true
-            return
-        default:
-            super.keyDown(with: event)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        step(1)
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        step(-1)
+        return true
+    }
+
+    private func step(_ direction: Double) {
+        guard isEnabled else {
             return
         }
-
         let delta = SwitcherIconSizeRange.step * direction
         let updated: SwitcherIconSizeRange
         switch activeHandle {

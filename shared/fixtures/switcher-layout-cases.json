@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "How large the switcher is on a display, for a number of apps in each row. The names of all rows are short.",
+  "description": "How large the switcher is on a display, for a number of apps in each row. The names of all rows are short. The small cases are about the small switcher in the settings, which has some room for its picture. Its fonts are those of the title, the names and the notes.",
   "cases": [
     {
       "name": "one_collection_with_few_apps_grows_to_the_maximum",
@@ -160,6 +160,188 @@
         "icon": 128.0,
         "tile": [224.0, 276.0],
         "smallTile": [68.0, 88.0]
+      }
+    }
+  ],
+  "smallCases": [
+    {
+      "name": "three_collections_in_a_usual_window",
+      "screen": [1512, 944],
+      "room": [772, 230],
+      "rows": [5, 8, 6],
+      "current": 1,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": true,
+        "columns": 8,
+        "content": [766, 230],
+        "icon": 50.29,
+        "tile": [87, 100],
+        "gap": [10, 6],
+        "fonts": [12, 9, 9],
+        "other": {"icon": 25.01, "tile": [37, 37], "gap": [4, 3], "title": 9}
+      }
+    },
+    {
+      "name": "quick_access_and_three_collections_on_a_monitor",
+      "screen": [2560, 1415],
+      "room": [772, 230],
+      "rows": [6, 9, 12, 7],
+      "current": 2,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": true,
+        "columns": 12,
+        "content": [761, 216],
+        "icon": 33.14,
+        "tile": [57, 76],
+        "gap": [7, 4],
+        "fonts": [12, 9, 9],
+        "other": {"icon": 14.09, "tile": [23, 23], "gap": [3, 3], "title": 9}
+      }
+    },
+    {
+      "name": "quick_access_selected_above_one_collection",
+      "screen": [1512, 944],
+      "room": [772, 230],
+      "rows": [6, 9],
+      "current": 0,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": true,
+        "columns": 6,
+        "content": [772, 202],
+        "icon": 67.43,
+        "tile": [117, 124],
+        "gap": [14, 8],
+        "fonts": [15.8, 9, 9],
+        "other": {"icon": 25.03, "tile": [37, 37], "gap": [4, 3], "title": 9}
+      }
+    },
+    {
+      "name": "many_apps_have_no_names",
+      "screen": [1512, 944],
+      "room": [772, 230],
+      "rows": [14, 31, 23],
+      "current": 1,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": false,
+        "columns": 12,
+        "content": [447, 229],
+        "icon": 20.17,
+        "tile": [33, 33],
+        "gap": [4, 4],
+        "fonts": [12, 9, 9],
+        "other": {"icon": 13.85, "tile": [22, 22], "gap": [3, 3], "title": 9}
+      }
+    },
+    {
+      "name": "the_smallest_window",
+      "screen": [1512, 944],
+      "room": [552, 181],
+      "rows": [6, 4, 5, 3],
+      "current": 1,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": false,
+        "columns": 4,
+        "content": [221, 181],
+        "icon": 33.85,
+        "tile": [50, 50],
+        "gap": [7, 4],
+        "fonts": [12, 9, 9],
+        "other": {"icon": 11.63, "tile": [20, 20], "gap": [3, 3], "title": 9}
+      }
+    },
+    {
+      "name": "one_collection_with_few_apps",
+      "screen": [1920, 1055],
+      "room": [772, 230],
+      "rows": [3],
+      "current": 0,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": true,
+        "columns": 3,
+        "content": [633, 229],
+        "icon": 112,
+        "tile": [195, 193],
+        "gap": [24, 13],
+        "fonts": [26.25, 13.47, 11.02],
+        "other": {"icon": 38.5, "tile": [55, 55], "gap": [6, 3], "title": 10.5}
+      }
+    },
+    {
+      "name": "icons_of_a_fixed_size",
+      "screen": [1920, 1055],
+      "room": [772, 230],
+      "rows": [4, 7, 5],
+      "current": 1,
+      "fit": false,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": true,
+        "columns": 7,
+        "content": [754, 229],
+        "icon": 41.4,
+        "tile": [100, 86],
+        "gap": [9, 5],
+        "fonts": [12, 9, 9],
+        "other": {"icon": 28.46, "tile": [41, 41], "gap": [5, 3], "title": 9}
+      }
+    },
+    {
+      "name": "large_icons_for_often_used_apps",
+      "screen": [1920, 1055],
+      "room": [772, 230],
+      "rows": [4, 6, 5],
+      "current": 1,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.5, 2],
+      "expected": {
+        "names": true,
+        "columns": 6,
+        "content": [640, 230],
+        "icon": 38.46,
+        "tile": [100, 109],
+        "gap": [8, 4],
+        "fonts": [12, 9, 9],
+        "other": {"icon": 15, "tile": [34, 34], "gap": [3, 3], "title": 9}
+      }
+    },
+    {
+      "name": "an_empty_collection",
+      "screen": [1512, 944],
+      "room": [772, 230],
+      "rows": [4, 0, 5],
+      "current": 1,
+      "fit": true,
+      "fitRange": [1, 2],
+      "usageRange": [0.7, 1.3],
+      "expected": {
+        "names": true,
+        "columns": 1,
+        "content": [167, 230],
+        "icon": 58.46,
+        "tile": [102, 110],
+        "gap": [12, 7],
+        "fonts": [13.7, 9, 9],
+        "other": {"icon": 20.1, "tile": [31, 31], "gap": [3, 3], "title": 9}
       }
     }
   ]

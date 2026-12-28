@@ -1,7 +1,9 @@
+mod activity;
 mod backend;
 mod icons;
 mod layout;
 mod math;
+mod motion;
 mod overlay;
 mod platform;
 mod settings;
@@ -316,6 +318,11 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             shell.first_start = first_start;
         }
         Event::Overlay(update) => show_overlay(shell, *update, cx).await,
+        Event::TakeKeyboard { session } => {
+            if matches!(shell.borrow().overlay, Some((shown, _)) if shown == session) {
+                cx.update(|_| gpui_platform_linux::wayland_take_keyboard());
+            }
+        }
         Event::RequestActivationToken { serial, app_id } => {
             let bridge = shell.borrow().bridge.clone();
             cx.update(|_| {
@@ -343,7 +350,9 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             request,
             toggle,
             token,
-        } => show_settings(shell, cx, request, toggle, token).await,
+            sorts,
+            displays,
+        } => show_settings(shell, cx, request, toggle, token, sorts, &displays).await,
         Event::Appearance { dark, theme } => {
             let (settings, overlay, colors, theme_changed) = {
                 let mut shell = shell.borrow_mut();
@@ -369,21 +378,24 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             });
         }
         other => {
-            let mut new_look = None;
+            let mut has_new_look = false;
             if let Event::Settings(ref state) = other {
                 let mut shell = shell.borrow_mut();
                 shell.keep_running_in_background = state.options.keep_running_in_background;
-                if std::mem::replace(&mut shell.first_start, state.first_start) != state.first_start
-                {
-                    new_look = Some(settings_look(state.first_start));
-                }
+                let before = std::mem::replace(&mut shell.first_start, state.first_start);
+                has_new_look = before != state.first_start;
             }
             let settings = shell.borrow().settings;
             if let Some((_, handle)) = settings {
                 let _ = cx.update(move |app| {
                     handle.update(app, |settings, window, cx| match other {
                         Event::Settings(state) => {
-                            if let Some(look) = new_look {
+                            if has_new_look {
+                                let displays = state.outputs.iter();
+                                let displays: Vec<_> = displays
+                                    .map(|output| [output.width, output.height])
+                                    .collect();
+                                let look = settings_look(state.first_start, &displays, cx);
                                 window.set_window_title(look.title);
                                 if !window.is_maximized() && !window.is_fullscreen() {
                                     window.resize(look.size);
@@ -392,6 +404,7 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
                             settings.update(*state, window, cx);
                         }
                         Event::Diagnostics(state) => settings.set_diagnostics(state, cx),
+                        Event::Past(past) => settings.set_past(*past, cx),
                         Event::Setup(state) => settings.set_setup(state, cx),
                         Event::Notice(notice) => settings.take_notice(notice, cx),
                         Event::ShortcutResult(result) => {
@@ -554,17 +567,44 @@ struct Look {
 }
 
 /// The settings start as a small window with a few questions.
-fn settings_look(first_start: bool) -> Look {
+fn settings_look(first_start: bool, displays: &[[u32; 2]], cx: &App) -> Look {
     let (title, width, height, least_width) = if first_start {
         ("Welcome to Desktop Collections", 680.0, 640.0, 560.0)
     } else {
-        ("Desktop Collections", 980.0, 740.0, 840.0)
+        ("Desktop Collections", 1060.0, 800.0, 840.0)
     };
+    let smallest = size(px(least_width), px(560.0));
+    let mut sizes: Vec<Size<Pixels>> = displays
+        .iter()
+        .map(|[width, height]| size(px(*width as f32), px(*height as f32)))
+        .collect();
+    if sizes.is_empty() {
+        // KWin has not answered yet. These are too small if the scale is 125%, for example.
+        let displays = cx.displays();
+        sizes.extend(displays.iter().map(|display| display.bounds().size));
+    }
     Look {
         title,
-        size: size(px(width), px(height)),
-        smallest: size(px(least_width), px(560.0)),
+        size: fitting(size(px(width), px(height)), smallest, sizes),
+        smallest,
     }
+}
+
+/// The size of a window that may open on any of the displays, next to a panel and with a title bar.
+fn fitting(
+    wanted: Size<Pixels>,
+    smallest: Size<Pixels>,
+    displays: impl IntoIterator<Item = Size<Pixels>>,
+) -> Size<Pixels> {
+    displays
+        .into_iter()
+        .fold(wanted, |size, display| {
+            size.min(&gpui::size(
+                display.width - px(60.0),
+                display.height - px(120.0),
+            ))
+        })
+        .max(&smallest)
 }
 
 async fn show_settings(
@@ -573,9 +613,11 @@ async fn show_settings(
     request: i64,
     toggle: bool,
     token: Option<String>,
+    sorts: bool,
+    displays: &[[u32; 2]],
 ) {
     let existing = shell.borrow().settings;
-    let (bridge, palette, theme, setup, page, look) = {
+    let (bridge, palette, theme, setup, page, first_start) = {
         let shell = shell.borrow();
         (
             shell.bridge.clone(),
@@ -583,7 +625,7 @@ async fn show_settings(
             shell.theme.clone(),
             shell.setup,
             shell.page.clone(),
-            settings_look(shell.first_start),
+            shell.first_start,
         )
     };
     if let Some((_, handle)) = existing {
@@ -596,10 +638,13 @@ async fn show_settings(
         }
         if cx
             .update(|app| {
-                handle.update(app, |_, window, _| {
+                handle.update(app, |settings, window, cx| {
                     if toggle {
                         window.remove_window();
                     } else {
+                        if sorts {
+                            settings.show_unsorted_apps(window, cx);
+                        }
                         if let Some(ref activation_token) = token {
                             gpui_platform_linux::wayland_activate_toplevel_with_token(
                                 activation_token,
@@ -622,6 +667,7 @@ async fn show_settings(
     }
     let settings_bridge = bridge.clone();
     let task = cx.update(move |cx| {
+        let look = settings_look(first_start, displays, cx);
         cx.open_window(
             WindowOptions {
                 app_id: Some(APP_ID.into()),
@@ -637,7 +683,14 @@ async fn show_settings(
                 ..Default::default()
             },
             move |window, cx| {
-                cx.new(|cx| Settings::new(settings_bridge, palette, theme, setup, page, window, cx))
+                cx.new(|cx| {
+                    let mut settings =
+                        Settings::new(settings_bridge, palette, theme, setup, page, window, cx);
+                    if sorts {
+                        settings.show_unsorted_apps(window, cx);
+                    }
+                    settings
+                })
             },
         )
     });
@@ -658,4 +711,24 @@ async fn show_settings(
         }
     }
     bridge.send(UiCommand::SettingsReady { request });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_fit_every_display() {
+        let found = |displays: &[(f32, f32)]| {
+            let size = |(width, height): (f32, f32)| size(px(width), px(height));
+            let displays = displays.iter().copied().map(size);
+            let found = fitting(size((1060.0, 800.0)), size((840.0, 560.0)), displays);
+            (f32::from(found.width), f32::from(found.height))
+        };
+        assert_eq!(found(&[]), (1060.0, 800.0));
+        assert_eq!(found(&[(1920.0, 1080.0)]), (1060.0, 800.0));
+        assert_eq!(found(&[(1366.0, 768.0)]), (1060.0, 648.0));
+        assert_eq!(found(&[(1920.0, 1080.0), (1366.0, 768.0)]), (1060.0, 648.0));
+        assert_eq!(found(&[(800.0, 600.0)]), (840.0, 560.0));
+    }
 }

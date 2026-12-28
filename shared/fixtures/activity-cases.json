@@ -1,0 +1,148 @@
+{
+  "about": "What the charts of the page Activity show. Days count from today, which is a Monday. An event is [day, hour, app, its collection, the app before, the collection of that one].",
+  "today": 20815,
+  "events": [
+    [-6, 10, "editor", "study", null, null],
+    [-6, 10, "browser", "study", "editor", "study"],
+    [-6, 11, "editor", "study", "browser", "study"],
+    [-1, 10, "mail", "work", "browser", "study"],
+    [0, 10, "browser", "work", "mail", "work"],
+    [0, 10, "browser", "work", "browser", "work"],
+    [0, 23, "browser", "study", "browser", "work"]
+  ],
+  "countsByApp": { "browser": 9, "editor": 2, "mail": 1, "notes": 2 },
+  "countsByDay": { "-9": 5, "-7": 2, "-6": 4, "-1": 1, "0": 3 },
+  "total": 20,
+  "cases": [
+    {
+      "name": "the last 7 days",
+      "filter": { "span": "week" },
+      "total": 8,
+      "columns": [
+        { "study": 3, "": 1 }, {}, {}, {}, {}, { "work": 1 }, { "work": 2, "study": 1 }
+      ],
+      "hours": [[0, 10, 2], [0, 23, 1], [1, 10, 2], [1, 11, 1], [6, 10, 1]],
+      "busiest": [0, 10],
+      "apps": { "browser": { "study": 2, "work": 2 }, "editor": { "study": 2 }, "mail": { "work": 1 } },
+      "ways": [
+        ["editor", "study", "browser", "study", 2],
+        ["browser", "study", "mail", "work", 1],
+        ["mail", "work", "browser", "work", 1],
+        ["browser", "work", "browser", "study", 1]
+      ],
+      "detailsStart": -6
+    },
+    {
+      "name": "one collection, with the ways out of it",
+      "filter": { "span": "week", "collection": "study" },
+      "total": 4,
+      "columns": [{ "study": 3 }, {}, {}, {}, {}, {}, { "study": 1 }],
+      "hours": [[0, 23, 1], [1, 10, 2], [1, 11, 1]],
+      "busiest": [1, 10],
+      "apps": { "browser": { "study": 2 }, "editor": { "study": 2 } },
+      "ways": [
+        ["editor", "study", "browser", "study", 2],
+        ["browser", "study", "mail", "work", 1],
+        ["browser", "work", "browser", "study", 1]
+      ],
+      "detailsStart": -6
+    },
+    {
+      "name": "one app, beside all others in its own chart",
+      "filter": { "span": "week", "app": "editor" },
+      "total": 2,
+      "columns": [{ "study": 2 }, {}, {}, {}, {}, {}, {}],
+      "hours": [[1, 10, 1], [1, 11, 1]],
+      "busiest": [1, 10],
+      "apps": { "browser": { "study": 2, "work": 2 }, "editor": { "study": 2 }, "mail": { "work": 1 } },
+      "ways": [["editor", "study", "browser", "study", 2]],
+      "detailsStart": -6
+    },
+    {
+      "name": "one day",
+      "filter": { "span": "week", "days": [0, 0] },
+      "total": 3,
+      "columns": [
+        { "study": 3, "": 1 }, {}, {}, {}, {}, { "work": 1 }, { "work": 2, "study": 1 }
+      ],
+      "hours": [[0, 10, 2], [0, 23, 1]],
+      "busiest": [0, 10],
+      "apps": { "browser": { "study": 1, "work": 2 } },
+      "ways": [
+        ["mail", "work", "browser", "work", 1],
+        ["browser", "work", "browser", "study", 1]
+      ],
+      "detailsStart": -6
+    },
+    {
+      "name": "an hour of the week",
+      "filter": { "span": "week", "weekday": 0, "hour": 10 },
+      "total": 2,
+      "columns": [{}, {}, {}, {}, {}, {}, { "work": 2 }],
+      "hours": [[0, 10, 2], [0, 23, 1], [1, 10, 2], [1, 11, 1], [6, 10, 1]],
+      "busiest": [0, 10],
+      "apps": { "browser": { "work": 2 } },
+      "ways": [["mail", "work", "browser", "work", 1]],
+      "detailsStart": -6
+    },
+    {
+      "name": "all time, with the counts from before the details",
+      "filter": { "span": "all" },
+      "total": 20,
+      "columns": [
+        { "": 5 }, {}, { "": 2 }, { "study": 3, "": 1 }, {}, {}, {}, {}, { "work": 1 }, { "work": 2, "study": 1 }
+      ],
+      "hours": [[0, 10, 2], [0, 23, 1], [1, 10, 2], [1, 11, 1], [6, 10, 1]],
+      "busiest": [0, 10],
+      "apps": {
+        "browser": { "study": 2, "work": 2, "": 5 },
+        "editor": { "study": 2 },
+        "mail": { "work": 1 },
+        "notes": { "": 2 }
+      },
+      "ways": [
+        ["editor", "study", "browser", "study", 2],
+        ["browser", "study", "mail", "work", 1],
+        ["mail", "work", "browser", "work", 1],
+        ["browser", "work", "browser", "study", 1]
+      ],
+      "detailsStart": -6
+    },
+    {
+      "name": "one app of all time",
+      "filter": { "span": "all", "app": "browser" },
+      "total": 9,
+      "columns": [{}, {}, {}, { "study": 1 }, {}, {}, {}, {}, {}, { "work": 2, "study": 1 }],
+      "hours": [[0, 10, 2], [0, 23, 1], [1, 10, 1]],
+      "busiest": [0, 10],
+      "apps": {
+        "browser": { "study": 2, "work": 2, "": 5 },
+        "editor": { "study": 2 },
+        "mail": { "work": 1 },
+        "notes": { "": 2 }
+      },
+      "ways": [
+        ["editor", "study", "browser", "study", 2],
+        ["browser", "study", "mail", "work", 1],
+        ["mail", "work", "browser", "work", 1],
+        ["browser", "work", "browser", "study", 1]
+      ],
+      "detailsStart": -6
+    }
+  ],
+  "columnCases": [
+    { "name": "a month of days", "first": -30, "last": 0, "firstWeekday": 0, "count": 31, "start": [-30, -30], "end": [0, 0] },
+    { "name": "weeks from Monday", "first": -31, "last": 0, "firstWeekday": 0, "count": 6, "start": [-35, -29], "end": [0, 0] },
+    { "name": "weeks from Sunday", "first": -31, "last": 0, "firstWeekday": 6, "count": 6, "start": [-36, -30], "end": [-1, 0] },
+    { "name": "months", "first": -182, "last": 0, "firstWeekday": 0, "count": 7, "start": [-210, -181], "end": [-27, 0] }
+  ],
+  "lines": [
+    { "text": "499570\t00000000000b\t00000000000c\t00000000000d\t-", "event": [499570, 11, 12, 13, null] },
+    { "text": "499570\ta1b2c3d4e5f6\t-\t-\t-", "event": [499570, 177789161760246, null, null, null] },
+    { "text": "499570\t00000000000b\t-\t-\t-\tmore from a newer version", "event": [499570, 11, null, null, null] },
+    { "text": "499570\t00000000000b", "event": null },
+    { "text": "499570\tnothing\t-\t-\t-", "event": null },
+    { "text": "\t00000000000b\t-\t-\t-", "event": null },
+    { "text": "a line without any tabs", "event": null }
+  ]
+}

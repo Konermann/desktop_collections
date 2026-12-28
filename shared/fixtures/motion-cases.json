@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "description": "How the settings move. The standard says how many seconds each kind of movement takes. Something that follows a goal has a place and a speed after so many seconds. A way from 0 to 1 in a fixed time has a place for each part of that time. Leaning is how far something moves toward a pointer that is above it, from one end at -1 to the other at 1.",
+  "standard": {"lean": 0.6, "highlight": 0.35, "click": 0.3, "page": 0.45, "follow": 0.7, "place": 0.7, "wave": 9, "shine": 0.6},
+  "limits": {"time": [0.05, 1.5], "waveTime": [2, 30], "strength": [0, 2]},
+  "followCases": [
+    {"name": "a_new_goal_is_reached_softly", "time": 0.6, "start": 0, "speed": 0, "goal": 100, "expected": [[0.06, 13.131, 351.021], [0.15, 46.558, 341.948], [0.3, 82.103, 142.168], [0.6, 98.64, 12.287], [1.2, 99.995, 0.046]]},
+    {"name": "something_that_moves_already_turns_around_softly", "time": 0.35, "start": 40, "speed": 300, "goal": 0, "expected": [[0.035, 40.349, -181.214], [0.0875, 26.833, -270.076], [0.175, 9.428, -125.251], [0.35, 0.74, -11.385], [0.7, 0.003, -0.044]]},
+    {"name": "a_slow_movement_takes_its_time", "time": 1.5, "start": -20, "speed": 0, "goal": 12.5, "expected": [[0.15, -15.732, 45.633], [0.375, -4.869, 44.453], [0.75, 6.683, 18.482], [1.5, 12.058, 1.597], [3, 12.498, 0.006]]}
+  ],
+  "travel": [[0, 0], [0.1, 0.0086], [0.25, 0.1035], [0.5, 0.5], [0.75, 0.8965], [0.9, 0.9914], [1, 1]],
+  "leaning": [[-1.5, 0], [-1, 0], [-0.7, -0.6361], [-0.4472, -1], [0, 0], [0.2, 0.644], [0.4472, 1], [0.9, 0.1135], [1, 0]]
+}

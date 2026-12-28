@@ -1,122 +1,79 @@
-//! Apps as icons, and the options of one app. Used by several pages.
-use super::dialog::Answer;
-use super::icons::{Symbol, dashed_edge, symbol};
+//! The places of an app, and the options that open next to its icon.
+use super::bubbles::{Color, Element, Place};
+use super::dialog::Question;
+use super::icons::Symbol;
 use super::menu::MenuItem;
+use super::pictures::{Scene, picture_choice};
+use super::popup::{self, panel};
 use super::text_field::{TextField, TextFieldOptions};
 use super::widgets::{
-    CORNER, Help, Kind, app_icon, button, chip, chooser, column, control, divider, flow,
-    more_button, note, row, symbol_button,
+    Help, app_icon, chooser, column, divider, flow, more_button, note, place_chip, row,
+    symbol_button, title,
 };
-use super::{FieldTarget, Open, Settings};
-use crate::overlay::text_width;
+use super::{FieldTarget, Open, Popup, Settings};
 use crate::platform::{AppFieldValue, Application, Preferences, UiCommand};
-use crate::style::BOLD;
+use crate::style::SEMIBOLD;
 use gpui::{
-    AnyElement, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*,
-    px,
+    AnyElement, Context, Div, Entity, KeyDownEvent, Role, SharedString, Window, canvas, div,
+    prelude::*, px,
 };
 
-const TILE: f32 = 76.0;
-/// Space for the name of a tile.
-const NAME: f32 = TILE - 8.0;
-/// How strong an app is that is not here anymore.
-const GONE: f32 = 0.4;
+const WIDTH: f32 = 332.0;
+const PADDING: f32 = 16.0;
 
-/// Where an app can be.
-#[derive(Clone, PartialEq, Eq)]
-pub enum Place {
-    Collection(String),
-    Quick,
-    Search,
-    Hidden,
-    /// Runs without a place, so the switcher shows it in the first collection.
-    Unplaced,
-    /// Links can open it.
-    Links,
+/// All places in the order of the settings, with their names.
+pub fn places(data: &Preferences) -> Vec<(Place, String)> {
+    let collections = data.collections.iter();
+    let collections =
+        collections.map(|entry| (Place::Collection(entry.id.clone()), entry.name.clone()));
+    let others = [
+        (Place::Quick, "Quick Access"),
+        (Place::Search, "Only in search"),
+        (Place::Hidden, "Hidden"),
+    ];
+    let others = others.map(|(place, name)| (place, name.to_owned()));
+    collections.chain(others).collect()
 }
 
-impl Place {
-    pub fn key(&self) -> String {
-        match self {
-            Self::Collection(id) => format!("collection-{id}"),
-            Self::Quick => "quick".to_owned(),
-            Self::Search => "search".to_owned(),
-            Self::Hidden => "hidden".to_owned(),
-            Self::Unplaced => "unplaced".to_owned(),
-            Self::Links => "links".to_owned(),
-        }
+/// A hidden app is in no other place, although the settings keep them for later.
+pub fn is_in(app: &Application, place: &Place) -> bool {
+    let rule = &app.rule;
+    match place {
+        Place::Hidden => rule.blocked,
+        _ if rule.blocked => false,
+        Place::Collection(id) => rule.collections.contains(id),
+        Place::Quick => rule.quick,
+        Place::Search => rule.search_only,
+        // This is no place that anybody can choose.
+        Place::Unsorted => false,
     }
+}
 
-    pub fn has(&self, app: &Application, data: &Preferences) -> bool {
-        let rule = &app.rule;
-        match self {
-            Self::Collection(id) => !rule.blocked && rule.collections.contains(id),
-            Self::Quick => !rule.blocked && rule.quick,
-            Self::Search => !rule.blocked && rule.search_only,
-            Self::Hidden => rule.blocked,
-            Self::Unplaced => {
-                let mut collections = data.collections.iter();
-                app.running
-                    && rule.editable
-                    && !rule.blocked
-                    && !rule.quick
-                    && !rule.search_only
-                    && !collections.any(|entry| rule.collections.contains(&entry.id))
-            }
-            Self::Links => data.links.iter().any(|link| link.app == app.id),
-        }
+/// The change that puts an app into a place or takes it out.
+pub fn change_place(app: &str, place: &Place, on: bool) -> Option<UiCommand> {
+    let edit = |field: &str| UiCommand::AppEdit {
+        id: app.to_owned(),
+        field: field.to_owned(),
+        value: AppFieldValue::Bool(on),
+    };
+    match place {
+        Place::Collection(id) => Some(UiCommand::AppAssign {
+            app: app.to_owned(),
+            collection: id.clone(),
+            on,
+        }),
+        Place::Quick => Some(edit("quick")),
+        Place::Search => Some(edit("searchOnly")),
+        Place::Hidden => Some(edit("blocked")),
+        Place::Unsorted => None,
     }
+}
 
-    /// The change that adds an app here or takes it away.
-    pub fn change(&self, app: &str, on: bool, data: &Preferences) -> Option<UiCommand> {
-        let edit = |field: &str| UiCommand::AppEdit {
-            id: app.to_owned(),
-            field: field.to_owned(),
-            value: AppFieldValue::Bool(on),
-        };
-        Some(match self {
-            Self::Collection(id) => UiCommand::AppAssign {
-                app: app.to_owned(),
-                collection: id.clone(),
-                on,
-            },
-            Self::Quick => edit("quick"),
-            Self::Search => edit("searchOnly"),
-            Self::Hidden => edit("blocked"),
-            Self::Unplaced => return None,
-            Self::Links if on => UiCommand::AddLink {
-                app: app.to_owned(),
-            },
-            Self::Links => {
-                let link = data.links.iter().find(|link| link.app == app)?;
-                UiCommand::RemoveLink {
-                    id: link.id.clone(),
-                }
-            }
-        })
-    }
-
-    /// Whether the list of all apps offers this one.
-    pub fn offers(&self, app: &Application) -> bool {
-        match self {
-            Self::Links => app.launchable,
-            _ => app.rule.editable,
-        }
-    }
+fn group(name: &'static str, content: impl IntoElement) -> Div {
+    column().gap(px(8.0)).child(title(name)).child(content)
 }
 
 impl Settings {
-    pub fn apps_in<'a>(&'a self, place: &'a Place) -> impl Iterator<Item = &'a Application> {
-        let apps = self.data.apps.iter();
-        apps.filter(move |app| place.has(app, &self.data))
-    }
-
-    pub fn has_apps(&self, place: &Place) -> bool {
-        // An app that just got a place stays until its options are closed.
-        self.apps_in(place).next().is_some()
-            || matches!(&self.open, Open::App(open, _) if open == place)
-    }
-
     pub fn edit_app(&self, id: &str, field: &str, value: AppFieldValue) {
         self.send(UiCommand::AppEdit {
             id: id.to_owned(),
@@ -125,204 +82,167 @@ impl Settings {
         });
     }
 
-    /// The apps of a place, and a last tile that adds one. The options of an app appear below.
-    pub fn app_grid(&mut self, place: &Place, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let is_open = |app: &Application| matches!(&self.open, Open::App(at, id) if at == place && *id == app.id);
-        let shown = self.data.apps.iter();
-        // An app that was just taken out stays until its options are closed, so that a wrong click can
-        // be undone.
-        let shown: Vec<_> = shown
-            .filter(|app| place.has(app, &self.data) || is_open(app))
-            .collect();
-        let open = shown.iter().find(|app| is_open(app)).copied().cloned();
-        let tiles: Vec<_> = shown
-            .into_iter()
-            .map(|app| self.app_tile(place, app, is_open(app), window, cx))
-            .collect();
-        let add = (*place != Place::Unplaced).then(|| self.add_tile(place, cx));
-        let options = open.map(|app| self.app_options(&app, window, cx));
-        column()
-            .gap(px(10.0))
-            .child(flow(4.0).children(tiles).children(add))
-            .children(options)
-    }
-
-    fn app_tile(
-        &self,
-        place: &Place,
-        app: &Application,
-        open: bool,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let p = self.palette;
-        let next = Open::App(place.clone(), app.id.clone());
-        // The pointer shows a name that does not fit.
-        let help = if text_width(window, &app.name, 12.0, FontWeight::NORMAL) > NAME {
-            Help::Tip(app.name.clone().into())
-        } else {
-            Help::None
-        };
-        let tile = control(
-            SharedString::from(format!("{}-{}", place.key(), app.id)),
-            app.name.clone(),
-            true,
-            help,
-            p,
-            cx,
-            move |me, _, window, cx| me.toggle_open(next.clone(), window, cx),
-        )
-        .aria_expanded(open)
-        .when(open, |tile| tile.bg(p.accent.alpha(0.22)));
-        let content = tile_content(app_icon(self, app, 44.0), app.name.clone());
-        let here = place.has(app, &self.data);
-        filled_tile(tile, content.when(!here, |content| content.opacity(GONE)))
-    }
-
-    fn add_tile(&self, place: &Place, cx: &Context<Self>) -> Stateful<Div> {
-        let p = self.palette;
-        let target = place.clone();
-        let picture = div()
-            .relative()
-            .size(px(44.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(p.secondary)
-            .child(dashed_edge(10.0, p.tertiary))
-            .child(symbol(Symbol::Plus, 15.0));
-        let tile = control(
-            SharedString::from(format!("{}-add", place.key())),
-            "Add",
-            true,
-            Help::None,
-            p,
-            cx,
-            move |me, bounds, window, cx| me.open_add_list(target.clone(), bounds, window, cx),
-        )
-        .aria_expanded(self.is_adding(place, cx));
-        filled_tile(tile, tile_content(picture, "Add")).children(self.list_target(place, cx))
-    }
-
-    /// Everything that can be set for one app.
-    fn app_options(
+    /// The options of an app next to its icon, which they follow. They float above the page.
+    pub fn app_options(
         &mut self,
-        app: &Application,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let p = self.palette;
-        let rule = &app.rule;
-        let edit = |field: &str, on: bool| UiCommand::AppEdit {
-            id: app.id.clone(),
-            field: field.to_owned(),
-            value: AppFieldValue::Bool(on),
+    ) -> Option<AnyElement> {
+        let Open::App(id) = &self.open else {
+            return None;
         };
-        let title = self.app_title(app, window, cx);
-        let more = self
-            .more_app_options
-            .then(|| self.more_app_options(app, window, cx));
-        let flag = |field: &str, name: &'static str, on: bool, help: String| {
-            let id = SharedString::from(format!("app-{field}"));
-            chip(
-                id,
+        let icon = Element::App(id.clone());
+        let target = self.bubbles.read(cx).place_of(&icon, window)?;
+        let app = self.data.apps.iter().find(|app| app.id == *id)?.clone();
+        // Its height is only known after it has been drawn once.
+        let height = self.app_options_height.get();
+        let place = popup::place(target, (WIDTH, height.unwrap_or(0.0)), window);
+        let measured = self.app_options_height.clone();
+        let me = cx.weak_entity();
+        let measure = canvas(
+            move |bounds, window, _| {
+                let height = Some(f32::from(bounds.size.height));
+                if measured.replace(height) != height {
+                    window.on_next_frame(move |_, cx| {
+                        let _ = me.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        );
+        let content = column()
+            .relative()
+            .p(px(PADDING))
+            .gap(px(PADDING))
+            .child(self.app_title(&app, window, cx))
+            .child(group("Appears in", self.app_places(&app, cx)))
+            .child(self.app_windows(&app, cx))
+            .children(self.more_options(&app, window, cx))
+            .child(measure.absolute().inset_0());
+        let box_ = panel(place, self.palette)
+            .id("app-options")
+            .role(Role::Dialog)
+            .aria_label(app.name.clone())
+            .track_focus(&self.options)
+            .when(height.is_none(), |panel| panel.opacity(0.0))
+            .on_key_down(cx.listener(|me, event, window, cx| me.app_options_key(event, window, cx)))
+            .on_mouse_down_out(cx.listener(move |me, _, window, cx| {
+                // Its own menus and questions float above everything.
+                if me.menu.is_none() && me.dialog.is_none() {
+                    me.closed = Some(Popup::App(app.id.clone()));
+                    me.close_open(window, cx);
+                }
+            }))
+            .child(
+                div()
+                    .id("app-options-content")
+                    .when(height.is_some(), |content| content.max_h(px(place.height)))
+                    .overflow_y_scroll()
+                    .child(content),
+            );
+        Some(popup::float("app-options", place, box_).into_any_element())
+    }
+
+    /// The Tab key stays inside.
+    fn app_options_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key != "tab" {
+            return;
+        }
+        for _ in 0..500 {
+            if event.keystroke.modifiers.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+            if self.options.contains_focused(window, cx) {
+                break;
+            }
+        }
+        cx.stop_propagation();
+    }
+
+    fn app_places(&self, app: &Application, cx: &Context<Self>) -> Div {
+        let color = |place: &Place| match place {
+            Place::Collection(id) => {
+                let mut collections = self.data.collections.iter();
+                let entry = collections.find(|entry| entry.id == *id);
+                Color::of_collection(entry.map_or(0, |entry| entry.color))
+            }
+            Place::Quick => Color::QUICK,
+            Place::Search => Color::SEARCH,
+            Place::Hidden => Color::HIDDEN,
+            Place::Unsorted => Color::UNSORTED,
+        };
+        let chips = places(&self.data).into_iter().map(|(place, name)| {
+            let on = is_in(app, &place);
+            let command = change_place(&app.id, &place, !on);
+            place_chip(
+                SharedString::from(format!("app-place-{place:?}")),
                 name,
+                color(&place),
                 on,
-                Help::Line(help.into()),
-                edit(field, !on),
                 self,
                 cx,
-            )
-        };
-        let shown = !rule.blocked;
-        let collections = self.data.collections.iter().map(|entry| {
-            let on = shown && rule.collections.contains(&entry.id);
-            chip(
-                SharedString::from(format!("app-collection-{}", entry.id)),
-                entry.name.clone(),
-                on,
-                Help::Line(format!("Shows up in {}.", entry.name).into()),
-                UiCommand::AppAssign {
-                    app: app.id.clone(),
-                    collection: entry.id.clone(),
-                    on: !on,
+                move |me, _, _| {
+                    if let Some(command) = command.clone() {
+                        me.send(command);
+                    }
                 },
-                self,
+            )
+        });
+        flow(7.0).children(chips)
+    }
+
+    fn app_windows(&mut self, app: &Application, cx: &mut Context<Self>) -> Div {
+        let own = app.rule.per_collection;
+        let answers = [
+            (true, "One in each collection"),
+            (false, "The same everywhere"),
+        ];
+        let cards = answers.map(|(per_collection, name)| {
+            let change = UiCommand::AppEdit {
+                id: app.id.clone(),
+                field: "perCollection".to_owned(),
+                value: AppFieldValue::Bool(per_collection),
+            };
+            self.scene_card(
+                format!("app-windows-{per_collection}"),
+                name,
+                Scene::Windows { per_collection },
+                own == per_collection,
+                Help::None,
+                change,
                 cx,
             )
         });
-        let appears = flow(8.0)
-            .children(collections)
-            .child(flag(
-                "quick",
-                "Quick Access",
-                shown && rule.quick,
-                "Always at hand, in every collection.".to_owned(),
-            ))
-            .child(flag(
-                "searchOnly",
-                "Only in search",
-                shown && rule.search_only,
-                "Shows up when you type its name, or where it has a window.".to_owned(),
-            ));
-        let windows = flow(8.0).child(flag(
-            "perCollection",
-            "Own window in each collection",
-            rule.per_collection,
-            format!(
-                "If a collection has no window of {} yet, the app opens one.",
-                app.name
-            ),
-        ));
-        let line = |name: &'static str, chips: Div| {
-            row()
-                .items_start()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .w(px(76.0))
-                        .flex_shrink_0()
-                        .py(px(5.0))
-                        .text_color(p.secondary)
-                        .child(name),
-                )
-                .child(chips.flex_1().min_w_0())
+        let name = &app.name;
+        let about = if own {
+            format!("If a collection has no window of {name} yet, the app opens one.")
+        } else if is_in(app, &Place::Quick) {
+            "To see this window on every desktop, click its title bar with the right button, then \
+             choose Desktops > All Desktops."
+                .to_owned()
+        } else {
+            format!("Choosing {name} always leads to the same window.")
         };
-        let hidden = rule.blocked.then(|| {
-            let show = edit("blocked", false);
-            flow(10.0)
-                .child(
-                    div()
-                        .text_color(p.secondary)
-                        .child("The switcher never shows this app."),
-                )
-                .child(button(
-                    "app-show",
-                    "Show in Switcher",
-                    Kind::Usual,
-                    true,
-                    Help::None,
-                    self,
-                    cx,
-                    move |me, _, _| me.send(show.clone()),
-                ))
-        });
-        let options = column()
-            .gap(px(12.0))
-            .child(title)
-            .children(hidden)
-            .child(line("Appears in", appears))
-            .child(line("Windows", windows))
-            .children(more);
-        let standard = format!("Choose where {} appears.", app.name);
-        self.open_box(app.name.clone(), options, Some(standard), cx)
+        let cards = picture_choice("Windows", cards, 10.0, self, cx);
+        group("Windows", cards).child(note(about, self.palette))
     }
 
     fn app_title(&mut self, app: &Application, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
-        let name = if self.renaming_app.as_ref() == Some(&app.id) {
+        let line = row()
+            .h(px(36.0))
+            .gap(px(10.0))
+            .child(app_icon(self, app, 36.0));
+        let line = if self.renaming_app.as_ref() == Some(&app.id) {
             let field = self.app_name_field(app, window, cx);
-            div().w(px(220.0)).child(field)
+            line.child(div().flex_1().min_w_0().child(field))
         } else {
             let renamed = app.clone();
             let rename = symbol_button(
@@ -339,56 +259,43 @@ impl Settings {
                     });
                 },
             );
-            row()
+            let name = div()
                 .min_w_0()
-                .gap(px(4.0))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(BOLD)
-                        .child(app.name.clone()),
-                )
-                .child(rename)
+                .truncate()
+                .text_size(px(15.0))
+                .line_height(px(19.0))
+                .font_weight(SEMIBOLD)
+                .child(app.name.clone());
+            line.child(
+                row()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(4.0))
+                    .child(name)
+                    .child(rename),
+            )
         };
-        let (id, blocked) = (app.id.clone(), app.rule.blocked);
-        let title = format!("More for {}", app.name);
+        let (id, name) = (app.id.clone(), app.name.clone());
+        let title = format!("More for {name}");
         let menu_title = title.clone();
-        let named = app.name.clone();
         let more = more_button("app-menu", title, p, cx, move |me, place, window, cx| {
-            let (hidden, forgotten, name) = (id.clone(), id.clone(), named.clone());
-            let hide = if blocked {
-                "Show in Switcher"
-            } else {
-                "Hide from Switcher"
-            };
+            let (id, name) = (id.clone(), name.clone());
             let more = if me.more_app_options {
                 "Fewer Options"
             } else {
                 "More Options"
             };
             let items = vec![
-                MenuItem::new(hide, move |me, _, _| {
-                    me.edit_app(&hidden, "blocked", AppFieldValue::Bool(!blocked));
-                }),
-                MenuItem::new(more, |me, _, _| {
-                    me.more_app_options = !me.more_app_options;
-                    me.reveal.set(true);
-                }),
+                MenuItem::new(more, |me, _, _| me.more_app_options = !me.more_app_options),
                 MenuItem::new("Forget...", move |me, window, cx| {
-                    me.ask_to_forget(&forgotten, &name, window, cx);
+                    me.ask_to_forget(&id, &name, window, cx);
                 })
-                .separated(),
+                .separated()
+                .warning(),
             ];
             me.open_menu("app-menu", menu_title.clone(), place, items, window, cx);
         });
-        row()
-            .h(px(24.0))
-            .gap(px(8.0))
-            .child(app_icon(self, app, 24.0))
-            .child(name)
-            .child(div().flex_1())
-            .child(more)
+        line.child(more)
     }
 
     fn ask_to_forget(&mut self, id: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -397,14 +304,15 @@ impl Settings {
             me.open = Open::Nothing;
             me.send(UiCommand::ForgetApp { app: app.clone() });
         };
-        self.ask(
-            format!("Forget {name}?"),
-            "Desktop Collections removes the app from all collections, from the links and from the \
-             statistics. The app itself stays on your computer.",
-            vec![Answer::new("Forget", forget), Answer::cancel()],
-            window,
-            cx,
-        );
+        let question = Question::new(format!("Forget {name}?"))
+            .loses([
+                "Its places in your collections",
+                "Its name here, its links and its statistics",
+            ])
+            .keeps(["The app itself, with everything in it"])
+            .answer("Forget App", forget)
+            .or_cancel();
+        self.ask(question, window, cx);
     }
 
     fn app_name_field(
@@ -429,34 +337,21 @@ impl Settings {
     }
 
     /// Needed only if the app does something unusual.
-    fn more_app_options(
+    fn more_options(
         &mut self,
         app: &Application,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Option<Div> {
+        if !self.more_app_options {
+            return None;
+        }
         let p = self.palette;
         let options = column().gap(px(12.0)).child(divider(p).mx_0());
         if !app.launchable {
-            return options.child(note(
-                "This app is not in the application menu, so there is nothing else to set.",
-                p,
-            ));
+            let about = "This app is not in the application menu, so there is nothing else to set.";
+            return Some(options.child(note(about, p)));
         }
-        let line = |name: &'static str, about: &'static str, control: AnyElement| {
-            row()
-                .justify_between()
-                .gap(px(16.0))
-                .child(
-                    column()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(2.0))
-                        .child(name)
-                        .child(note(about, p)),
-                )
-                .child(control)
-        };
         let identity = self.field(
             format!("app-match-{}", app.id),
             FieldTarget::AppMatch(app.id.clone()),
@@ -478,50 +373,36 @@ impl Settings {
             self,
             cx,
             move |me, value| {
-                me.edit_app(
-                    &id,
-                    "newWindowAction",
-                    AppFieldValue::Text(value.to_owned()),
-                );
+                let value = AppFieldValue::Text(value.to_owned());
+                me.edit_app(&id, "newWindowAction", value);
             },
         );
-        options
-            .child(line(
-                "New window",
-                "How the app opens another window, for example in a collection that has none.",
-                action.into_any_element(),
-            ))
-            .child(line(
-                "Identifier of its windows",
-                "Only if they count as another app. The page Diagnostics shows it for each window.",
-                div().w(px(220.0)).child(identity).into_any_element(),
-            ))
-    }
-}
-
-fn tile_content(picture: Div, name: impl Into<SharedString>) -> Div {
-    column()
-        .w_full()
-        .items_center()
-        .gap(px(5.0))
-        .child(picture)
-        .child(
-            div()
-                .w_full()
-                .truncate()
-                .text_center()
-                .text_size(px(12.0))
-                .line_height(px(15.0))
-                .child(name.into()),
+        let line = row()
+            .justify_between()
+            .gap(px(12.0))
+            .child(div().flex_shrink_0().child("New window"))
+            .child(action);
+        let part = |control: Div, about: &'static str| {
+            let about = note(about, p);
+            column().gap(px(6.0)).child(control).child(about)
+        };
+        let field = column()
+            .gap(px(6.0))
+            .child("Identifier of its windows")
+            .child(identity);
+        Some(
+            options
+                .child(part(
+                    line,
+                    "How the app opens another window, for example in a collection that has none.",
+                ))
+                .child(part(
+                    field,
+                    "Only if they count as another app. The page Diagnostics shows it for each \
+                     window.",
+                )),
         )
-}
-
-fn filled_tile(tile: Stateful<Div>, content: Div) -> Stateful<Div> {
-    tile.w(px(TILE))
-        .px(px(4.0))
-        .py(px(7.0))
-        .rounded(px(CORNER))
-        .child(content)
+    }
 }
 
 #[cfg(test)]
@@ -571,15 +452,15 @@ pub mod tests {
     }
 
     #[test]
-    fn running_apps_without_a_place_are_found() {
+    fn a_hidden_app_is_nowhere_else() {
         let data = data();
-        let unplaced = |index: usize| Place::Unplaced.has(&data.apps[index], &data);
-        assert!(!unplaced(0));
-        // Its only collection does not exist anymore.
-        assert!(unplaced(1));
-        assert!(!unplaced(2));
-        let work = Place::Collection("work".to_owned());
-        assert!(work.has(&data.apps[0], &data));
-        assert!(!work.has(&data.apps[2], &data));
+        let found = |index: usize| -> Vec<String> {
+            let all = places(&data).into_iter();
+            let own = all.filter(|(place, _)| is_in(&data.apps[index], place));
+            own.map(|(_, name)| name).collect()
+        };
+        assert_eq!(found(0), ["Work", "Quick Access"]);
+        assert!(found(1).is_empty());
+        assert_eq!(found(2), ["Hidden"]);
     }
 }

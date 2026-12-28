@@ -2,16 +2,18 @@ import SwiftUI
 
 /// The displays as they stand on the desk, each with the desktop of the collection.
 struct DisplayArrangementView: View {
-    @ObservedObject var model: CollectionsPageModel
+    @ObservedObject var model: DesktopsPageModel
 
     var body: some View {
         let displays = model.state.displays
         let screens = DisplayArrangement.screens(displays.map(\.frame), in: CGSize(width: 580, height: 210))
         let size = DisplayArrangement.size(of: screens)
+        let color = model.shown.map { Color($0.color) } ?? .accentColor
         ZStack(alignment: .topLeading) {
             ForEach(Array(zip(displays, screens)), id: \.0.id) { display, screen in
-                DrawnDisplay(display: display, screen: screen.size, isOpen: display.id == model.openDisplayID) {
-                    model.openDisplayID = display.id == model.openDisplayID ? nil : display.id
+                let isOpen = display.id == model.openDisplayID
+                DrawnDisplay(display: display, screen: screen.size, color: color, isOpen: isOpen) {
+                    model.openDisplayID = isOpen ? nil : display.id
                 }
                 .offset(x: screen.minX, y: screen.minY)
             }
@@ -22,8 +24,9 @@ struct DisplayArrangementView: View {
 
 /// A laptop for the built-in display, a monitor on a foot for the others.
 private struct DrawnDisplay: View {
-    let display: CollectionsPageModel.Display
+    let display: DesktopsPageModel.Display
     let screen: CGSize
+    let color: Color
     let isOpen: Bool
     let toggle: () -> Void
 
@@ -52,9 +55,8 @@ private struct DrawnDisplay: View {
                     .padding(.top, 5)
             }
             .frame(width: screen.width)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.givingWay)
         .help("Choose the desktop of this display")
         .accessibilityLabel("\(display.name), desktop \(display.desktop)")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -80,15 +82,16 @@ private struct DrawnDisplay: View {
             }
         }
         .frame(width: screen.width, height: screen.height)
-        .background(Color.accentColor.opacity(isOpen ? 0.22 : 0.1), in: shape)
-        .overlay(shape.strokeBorder(isOpen ? Color.accentColor : Color.secondary.opacity(0.6), lineWidth: isOpen ? 2 : 1))
+        .background(color.opacity(isOpen ? 0.3 : 0.18), in: shape)
+        .overlay(shape.strokeBorder(isOpen ? color : Color.secondary.opacity(0.6), lineWidth: isOpen ? 2 : 1))
+        .lighterUnderPointer(shape, color: color)
     }
 }
 
 /// Chooses the desktop of a display and gives both a name.
 struct DisplayPanel: View {
-    let model: CollectionsPageModel
-    let display: CollectionsPageModel.Display
+    let model: DesktopsPageModel
+    let display: DesktopsPageModel.Display
     let collectionName: String
 
     @State private var showsAllDesktops = false
@@ -105,7 +108,7 @@ struct DisplayPanel: View {
                         }
                         .help(help(for: number))
                     }
-                    if desktops.count < 20 {
+                    if desktops.count < DesktopShortcuts.desktops.count {
                         Button("More") { showsAllDesktops = true }
                             .buttonStyle(.borderless)
                     }
@@ -128,10 +131,9 @@ struct DisplayPanel: View {
         }
     }
 
-    /// macOS has shortcuts for the desktops 1 to 20.
     private var desktops: [Int] {
         guard !showsAllDesktops, !display.existingDesktops.isEmpty else {
-            return Array(1...20)
+            return Array(DesktopShortcuts.desktops)
         }
         return Set(display.existingDesktops + [display.desktop]).sorted()
     }

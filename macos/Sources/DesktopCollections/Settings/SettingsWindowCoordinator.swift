@@ -4,8 +4,14 @@ import SwiftUI
 /// Owns the settings window. Builds each page when it is shown for the first time.
 final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private unowned let app: AppCoordinator
-    private lazy var detail = SettingsDetailController(model: model)
+    private lazy var detail = SettingsDetailController(model: model, setup: app.missingSetup)
     private var pages: [SettingsTab: NSView] = [:]
+    /// Two pages share it, so that the switcher on top stays where it is.
+    private lazy var switcherSetupPage = hosting(SwitcherSetupPage(
+        window: model,
+        collections: app.collectionsPageModel,
+        switcher: app.switcherPageModel
+    ))
     private var lastRefresh: TimeInterval = 0
     private var isRefreshScheduled = false
     private var clickMonitor: Any?
@@ -29,6 +35,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func buildWindow() {
+        CloudRenderer.prepare()
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: SettingsWindowMetrics.preferredContentSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -65,11 +72,21 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
 
     private func initialContentSize(on screen: NSScreen?) -> NSSize {
         let preferred = SettingsWindowMetrics.preferredContentSize
-        let available = (screen?.visibleFrame.height ?? preferred.height) - 60
+        let minimum = SettingsWindowMetrics.minimumContentSize
+        let available = screen?.visibleFrame.size ?? preferred
         return NSSize(
-            width: preferred.width,
-            height: max(min(preferred.height, available), SettingsWindowMetrics.minimumContentSize.height)
+            width: max(min(preferred.width, available.width - 60), minimum.width),
+            height: max(min(preferred.height, available.height - 60), minimum.height)
         )
+    }
+
+    /// From the switcher to the page where the user sorts the running apps without a place.
+    func showUnsortedApps() {
+        app.switcherCoordinator.activationController.hideWindowSwitcher(restoreFocus: false)
+        app.showDesktopCollectionsWindow()
+        model.selectTab(.collections)
+        app.collectionsPageModel.refresh()
+        app.collectionsPageModel.select(.unsorted)
     }
 
     // MARK: Pages
@@ -79,7 +96,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             app.collectionsController.commitEditing()
         }
         app.window.title = selectedTab.title
-        detail.show(page(selectedTab))
+        app.switcherPageModel.preview.forgetPointer()
+        detail.show(page(selectedTab), of: selectedTab)
         refreshSelectedPage()
         desktopCollectionsDebugLog("selected settings tab \(selectedTab.title)", category: "Window")
     }
@@ -101,18 +119,22 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
 
     private func makePage(_ tab: SettingsTab) -> NSView {
         switch tab {
-        case .collections: hosting(CollectionsPage(model: app.collectionsPageModel))
-        case .appSwitcher: hosting(SwitcherPage(model: app.switcherPageModel))
+        case .collections, .appSwitcher: switcherSetupPage
+        case .desktops: hosting(DesktopsPage(model: app.desktopsPageModel, system: app.systemController))
         case .shortcuts: hosting(ShortcutsPage(controller: app.shortcutSettingsController))
         case .links: hosting(LinksPage(model: app.linksPageModel))
         case .settings: hosting(GeneralPage(system: app.systemController, updates: app.updateController))
         case .statistics: hosting(ActivityPage(controller: app.usageStatisticsController))
-        case .spaces: hosting(DiagnosticsPage(controller: app.spacesDiagnosticsController, system: app.systemController))
+        case .spaces: hosting(DiagnosticsPage(
+                controller: app.spacesDiagnosticsController,
+                system: app.systemController,
+                motion: app.motionSettingsController
+            ))
         }
     }
 
     private func hosting(_ page: some View) -> NSView {
-        let view = NSHostingView(rootView: page)
+        let view = NSHostingView(rootView: page.buttonStyle(.lively))
         view.sizingOptions = []
         return view
     }
@@ -134,11 +156,17 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             return
         }
         lastRefresh = ProcessInfo.processInfo.systemUptime
+        app.missingSetup.refresh()
         switch selectedTab {
         case .collections:
             app.collectionsPageModel.refresh()
-        case .appSwitcher:
             app.switcherPageModel.refresh()
+        case .appSwitcher:
+            app.switcherPageModel.preview.focus = nil
+            app.switcherPageModel.refresh()
+        case .desktops:
+            app.systemController.refreshSettings()
+            app.desktopsPageModel.refresh()
         case .shortcuts:
             app.shortcutSettingsController.refresh()
         case .links:
@@ -190,9 +218,9 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         app.hideFromDockIfNoPrimaryWindowIsVisible()
     }
 
-    /// The page "Collections" marks the visible one.
+    /// The page "Collections" marks the visible one, and its preview shows which windows are here.
     @objc private func activeSpaceDidChange() {
-        if selectedTab == .collections {
+        if selectedTab == .collections || selectedTab == .appSwitcher {
             refreshIfVisible()
         }
     }

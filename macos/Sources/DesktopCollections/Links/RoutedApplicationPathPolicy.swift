@@ -1,7 +1,7 @@
 import Foundation
 
 enum RoutedApplicationPathPolicy {
-    private static let ownBundleIdentifier = "io.github.konermann.desktopcollections"
+    static let ownBundleIdentifier = "io.github.konermann.desktopcollections"
     private static let runtimeIdentifierPrefix = "__desktopcollections_runtime_pid__:"
 
     /// Links must never come back to this app, not even through another copy of it.

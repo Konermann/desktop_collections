@@ -17,6 +17,7 @@ final class SwitcherCoordinator {
     var rows: [SwitcherCollectionRow] = []
     var everywhereItems: [SwitcherItem] = []
     var searchOnlyItems: [SwitcherItem] = []
+    /// Everything that the user can choose in the selected row.
     var items: [SwitcherItem] = []
     var selectedCollectionIndex = 0
     var selectedIndex = 0
@@ -105,6 +106,11 @@ final class SwitcherCoordinator {
 
     var hasItems: Bool {
         rows.contains { !$0.items.isEmpty } || !everywhereItems.isEmpty || !searchOnlyItems.isEmpty
+    }
+
+    /// The collection on the screen counts as "here" for rows that are none.
+    func collectionID(of row: SwitcherCollectionRow) -> UUID {
+        row.isCollection ? row.configuration.id : app.settings.selectedConfigurationID ?? row.configuration.id
     }
 
     /// Everything that decides what the switcher shows, apart from the settings.

@@ -39,12 +39,32 @@ final class CollectionDesktopsController {
         } ?? []
     }
 
-    /// How many desktops would go if every collection had exactly one on each display.
-    var leftOverDesktopCount: Int {
+    /// What has to change so that every collection has exactly one desktop on each display.
+    struct Match: Equatable {
+        /// Desktops that the app adds, or gives to a collection that shares one so far.
+        var sharedDesktops: Int
+        var leftOverDesktops: Int
+    }
+
+    /// Nothing if every collection has its own desktops already.
+    var missingMatch: Match? {
         var collections = app.settings.configurations
         let desktops = app.desktopSpaceIDByDisplayID
-        _ = CollectionDesktops.separate(Set(collections.map(\.id)), of: &collections, in: desktops)
-        return CollectionDesktops.unused(beside: collections, in: desktops).values.map(\.count).reduce(0, +)
+        let before = collections
+        let added = CollectionDesktops.separate(Set(collections.map(\.id)), of: &collections, in: desktops)
+        let moved = zip(before, collections).map { old, new in
+            new.assignments.filter { old.assignments[$0.key] != $0.value }.count
+        }
+        let match = Match(
+            sharedDesktops: added.values.reduce(0, +) + moved.reduce(0, +),
+            leftOverDesktops: CollectionDesktops.unused(beside: collections, in: desktops).values.map(\.count).reduce(0, +)
+        )
+        return match == Match(sharedDesktops: 0, leftOverDesktops: 0) ? nil : match
+    }
+
+    /// How many desktops would go if every collection had exactly one on each display.
+    var leftOverDesktopCount: Int {
+        missingMatch?.leftOverDesktops ?? 0
     }
 
     // MARK: Wishes
@@ -115,7 +135,10 @@ final class CollectionDesktopsController {
     }
 
     private func finish(problems: [String]) {
-        let numbersWithoutKeys = added.compactMap(number).filter { !SpaceSwitcher.isShortcutOn(forDesktopNumber: $0) }
+        let numbers = added.compactMap(number)
+        // Who lets the app add desktops also wants to go there.
+        DesktopShortcuts.turnOn(numbers)
+        let last = DesktopShortcuts.desktops.upperBound
         let message = wishes.message
         wishes = Wishes()
         added = []
@@ -128,10 +151,9 @@ final class CollectionDesktopsController {
 
         if !problems.isEmpty {
             app.setStatus("Not all desktops could be changed. \(problems.joined(separator: " "))", isError: true)
-        } else if !numbersWithoutKeys.isEmpty {
-            let numbers = numbersWithoutKeys.sorted().map(String.init).listed
+        } else if let number = numbers.max(), number > last {
             app.setStatus(
-                "One more step: turn on \"Switch to Desktop \(numbers)\" in the Keyboard settings. The page General shows how.",
+                "The app cannot switch to desktop \(number), because macOS has shortcuts for \(last) desktops only.",
                 isError: true
             )
         } else {

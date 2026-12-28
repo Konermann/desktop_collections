@@ -1,23 +1,33 @@
 //! The settings window. Each page has its own file.
 //!
 //! The window itself is quickly drawn: the list of pages, a title, and whatever floats above the page.
-//! The page and the small switcher are views of their own, so that a move of the pointer does not have
-//! to draw everything again.
+//! The page, the small switcher and the bubbles are views of their own, so that a move of the pointer
+//! does not have to draw everything again.
 mod activity;
 mod add_list;
+mod animations;
 mod apps;
+mod bubbles;
 mod collections;
+mod desktops;
 mod diagnostics;
 mod dialog;
 mod displays;
 mod general;
+mod geometry;
 mod icons;
+mod keyboard;
 mod links;
+mod lively;
 mod menu;
 mod navigation;
+mod pictures;
+mod popup;
 mod preview;
+mod questions;
 mod shortcuts;
 mod slider;
+mod soft_values;
 mod switcher;
 mod text_field;
 mod welcome;
@@ -28,24 +38,30 @@ use crate::platform::{
     ShortcutResult, UiCommand, Welcome,
 };
 use crate::style::{FONT, Palette, SEMIBOLD, tooltip_box};
-use add_list::AddList;
-use apps::Place;
+use activity::Activity;
+use add_list::{AddList, Goal};
+use animations::Animations;
+use bubbles::{Bubbles, Place};
 use dialog::Dialog;
 use gpui::{
-    Anchor, AnyElement, Bounds, Context, Div, Entity, FocusHandle, KeyDownEvent, Pixels, Render,
-    Role, ScrollHandle, SharedString, StyleRefinement, Task, WeakEntity, Window, anchored, canvas,
-    div, point, prelude::*, px,
+    Anchor, AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, Focusable,
+    KeyDownEvent, Pixels, Render, Role, ScrollHandle, SharedString, StyleRefinement, Task,
+    WeakEntity, Window, anchored, canvas, div, point, prelude::*, px,
 };
+use icons::Symbol;
+use keyboard::Keyboard;
+use lively::{Cover, Effects, Id, Mark, follow_pointer, mark};
 use menu::Menu;
 use navigation::SIDE;
+use pictures::Picture;
 use preview::Preview;
 use slider::SliderDrag;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 use text_field::{TextField, TextFieldEvent, TextFieldOptions};
-use widgets::{CORNER, HelpLine, column, note, ring};
+use widgets::{CORNER, column, ring, symbol_button};
 
 /// Height of the title above every page.
 const HEADER: f32 = 48.0;
@@ -53,17 +69,27 @@ const HEADER: f32 = 48.0;
 const INSET: f32 = 24.0;
 /// The same at the left side. The list of pages has some space around it already.
 const LEFT: f32 = INSET - 8.0;
+/// How far a new page or message glides to its place.
+const GLIDE: f32 = 8.0;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Page {
     #[default]
     Collections,
     Switcher,
+    Desktops,
     Shortcuts,
     Links,
     General,
     Activity,
     Diagnostics,
+}
+
+impl Page {
+    /// Whether the small switcher stands above the page.
+    fn has_preview(self) -> bool {
+        matches!(self, Self::Collections | Self::Switcher)
+    }
 }
 
 /// The picture whose options are open.
@@ -72,7 +98,14 @@ enum Open {
     #[default]
     Nothing,
     Display(String),
-    App(Place, String),
+    App(String),
+}
+
+/// What floats above the page and points at something.
+#[derive(Clone, PartialEq, Eq)]
+enum Popup {
+    App(String),
+    Adding(Goal),
 }
 
 #[derive(Clone)]
@@ -85,7 +118,7 @@ enum FieldTarget {
 }
 
 /// Help for the control that has the keyboard focus.
-struct Bubble {
+struct Tip {
     target: Bounds<Pixels>,
     text: SharedString,
 }
@@ -120,12 +153,20 @@ pub struct Settings {
     scroll: ScrollHandle,
     /// The next window starts with the same page.
     page: Rc<Cell<Page>>,
+    /// The page comes from this many points further down, because it is further down in the list.
+    comes_from: f32,
+    /// Lets everything react to the pointer.
+    effects: Rc<RefCell<Effects>>,
     message: Option<Message>,
     /// The number of the last message from the controller.
     last_notice: u64,
-    /// The card that is selected on the page Collections.
-    collection: String,
-    /// Whether the next new collection comes from the button here.
+    bubbles: Entity<Bubbles>,
+    /// The bubble that the small switcher shows. Choosing one never switches desktops.
+    place: Option<Place>,
+    shows_hidden: bool,
+    /// The collection whose desktops the page Desktops shows. It never switches desktops either.
+    desktops_of: String,
+    /// Whether the next new collection comes from here.
     adding_collection: bool,
     renaming_collection: Option<String>,
     renaming_app: Option<String>,
@@ -137,12 +178,19 @@ pub struct Settings {
     /// The box with the options. It gets the focus first, so that Tab goes on with its content.
     options: FocusHandle,
     more_app_options: bool,
+    /// The height of the options of an app, once they have been drawn.
+    app_options_height: Rc<Cell<Option<f32>>>,
     fields: BTreeMap<String, Entity<TextField>>,
+    /// The pictures of the questions, which remember how far they have played.
+    pictures: BTreeMap<SharedString, Entity<Picture>>,
+    /// The one that plays because the keyboard is on its card.
+    focused_picture: Option<Entity<Picture>>,
     add_list: Option<Entity<AddList>>,
+    /// What the last click has closed, so that the same click does not open it again.
+    closed: Option<Popup>,
     menu: Option<Menu>,
     dialog: Option<Dialog>,
-    bubble: Option<Bubble>,
-    help: HelpLine,
+    tip: Option<Tip>,
     /// Whether the pointer still rests where it clicked. Then its help would only be in the way.
     clicked: bool,
     recording: String,
@@ -155,38 +203,110 @@ pub struct Settings {
     handles: [[FocusHandle; 2]; 2],
     welcome: Welcome,
     preview: Entity<Preview>,
-    body: Entity<Body>,
+    keyboard: Entity<Keyboard>,
+    activity: Activity,
+    animations: Animations,
+    /// The list of pages, and the page below its title.
+    sidebar: Entity<Part>,
+    body: Entity<Part>,
 }
 
-/// The page below the title.
-struct Body {
+/// A part of the window with a view of its own, so that it can be drawn again without the others.
+struct Part {
     settings: WeakEntity<Settings>,
+    draw: Draw,
 }
 
-impl Render for Body {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self
-            .settings
-            .update(cx, |me, cx| me.scrolling_page(window, cx));
-        page.unwrap_or_else(|_| div().into_any_element())
+type Draw = fn(&mut Settings, &mut Window, &mut Context<Settings>) -> AnyElement;
+
+impl Part {
+    fn new(settings: &Entity<Settings>, draw: Draw, cx: &mut Context<Settings>) -> Entity<Self> {
+        cx.new(|cx| {
+            cx.observe(settings, |_: &mut Self, _, cx| cx.notify())
+                .detach();
+            Self {
+                settings: settings.downgrade(),
+                draw,
+            }
+        })
     }
 }
 
-/// Puts a view in its place. It is only drawn again if it has changed. A screen reader needs all of
-/// them in every picture.
+impl Render for Part {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let draw = self.draw;
+        let part = self.settings.update(cx, |me, cx| draw(me, window, cx));
+        part.unwrap_or_else(|_| div().into_any_element())
+    }
+}
+
+/// Puts a view in its place. It is only drawn again if it has changed, but then together with
+/// everything that is embedded in it. A screen reader needs all of them in every picture.
 fn embed<V: Render>(
     view: Entity<V>,
     window: &Window,
     place: impl FnOnce(StyleRefinement) -> StyleRefinement,
 ) -> AnyElement {
-    let style = place(StyleRefinement::default());
     if window.is_a11y_active() {
-        let mut space = div();
-        *space.style() = style;
-        space.child(view).into_any_element()
+        put(view, place)
     } else {
-        view.cached(style).into_any_element()
+        view.cached(place(StyleRefinement::default()))
+            .into_any_element()
     }
+}
+
+/// The same for a view with embedded parts that change on their own. It belongs to every picture, so that
+/// the parts that have not changed do not.
+fn put<V: Render>(
+    view: Entity<V>,
+    place: impl FnOnce(StyleRefinement) -> StyleRefinement,
+) -> AnyElement {
+    let mut space = div();
+    *space.style() = place(StyleRefinement::default());
+    space.child(view).into_any_element()
+}
+
+/// The same for a part of a page that scrolls. It is only drawn while it is in sight or close to it, so
+/// that the Tab key still finds its controls.
+fn embed_in_sight<V: Render>(
+    view: Entity<V>,
+    width: f32,
+    height: f32,
+) -> Canvas<Option<AnyElement>> {
+    const CLOSE: f32 = 300.0;
+    let draw = move |area: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+        let sight = window.content_mask().bounds.dilate(px(CLOSE));
+        if !sight.intersects(&area) && !window.is_a11y_active() {
+            return None;
+        }
+        let mut part = embed(view, window, |style| style.w(px(width)).h(px(height)));
+        part.prepaint_as_root(area.origin, area.size.into(), window, cx);
+        Some(part)
+    };
+    canvas(draw, |_, part, window, cx| {
+        if let Some(mut part) = part {
+            part.paint(window, cx);
+        }
+    })
+    .w(px(width))
+    .h(px(height))
+    .flex_shrink_0()
+}
+
+/// Scrolls until a control is in sight. Returns whether it had to.
+fn show(control: Bounds<Pixels>, scroll: &ScrollHandle) -> bool {
+    let area = scroll.bounds();
+    let space = px(18.0);
+    let above = area.top() + space - control.top();
+    let below = control.bottom() + space - area.bottom();
+    let mut offset = scroll.offset();
+    offset.y += above.max(px(0.0)) - below.max(px(0.0));
+    offset.y = offset.y.clamp(-scroll.max_offset().y, px(0.0));
+    let moves = offset != scroll.offset();
+    if moves {
+        scroll.set_offset(offset);
+    }
+    moves
 }
 
 /// The width of the content of a page.
@@ -212,19 +332,46 @@ impl Settings {
             around.as_ref().unwrap_or(&me.focus).focus(window, cx);
         })
         .detach();
+        let effects = Rc::<RefCell<Effects>>::default();
+        gpui_platform_linux::wayland_set_scene_effects(window, effects.clone());
         let me = cx.entity();
-        let body = cx.new(|cx| {
-            cx.observe(&me, |_: &mut Body, _, cx| cx.notify()).detach();
-            Body {
-                settings: me.downgrade(),
+        let sidebar = Part::new(&me, Self::page_list, cx);
+        let body = Part::new(&me, Self::scrolling_page, cx);
+        let preview = cx.new(|cx| Preview::new(palette, theme.clone(), cx));
+        let keyboard = cx.new(|cx| Keyboard::new(palette, cx));
+        cx.subscribe(&keyboard, |me, _, _: &keyboard::Changed, cx| {
+            // Only the list of shortcuts shows it as well.
+            me.body.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.observe_self(|me, cx| {
+            if me.page.get() == Page::Shortcuts {
+                me.update_keyboard(cx);
             }
-        });
+        })
+        .detach();
+        cx.observe_window_activation(window, |me, window, cx| {
+            me.follow_keys(cx);
+            if window.is_window_active() && me.page.get() == Page::Activity {
+                // Somebody was in other apps.
+                me.send(UiCommand::RequestPast);
+            }
+        })
+        .detach();
+        let bubbles = cx.new(|cx| Bubbles::new(&me, preview.clone(), palette, window, cx));
+        let floating = bubbles.read(cx).floating();
+        effects.borrow_mut().set_floating(floating);
+        cx.subscribe_in(&bubbles, window, |me, _, event, window, cx| {
+            me.bubbles_event(event, window, cx);
+        })
+        .detach();
         let mut settings = Self {
             bridge,
             data: Preferences::default(),
             received: false,
             palette,
-            preview: cx.new(|cx| Preview::new(palette, theme.clone(), cx)),
+            preview,
+            keyboard,
             theme,
             setup_available,
             setup_received: false,
@@ -238,9 +385,14 @@ impl Settings {
             list: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
             page,
+            comes_from: GLIDE,
+            effects,
             message: None,
             last_notice: 0,
-            collection: String::new(),
+            bubbles,
+            place: None,
+            shows_hidden: false,
+            desktops_of: String::new(),
             adding_collection: false,
             renaming_collection: None,
             renaming_app: None,
@@ -249,12 +401,15 @@ impl Settings {
             opener: None,
             options: cx.focus_handle(),
             more_app_options: false,
+            app_options_height: Rc::default(),
             fields: BTreeMap::new(),
+            pictures: BTreeMap::new(),
+            focused_picture: None,
             add_list: None,
+            closed: None,
             menu: None,
             dialog: None,
-            bubble: None,
-            help: HelpLine::default(),
+            tip: None,
             clicked: false,
             recording: String::new(),
             manual_shortcut: String::new(),
@@ -263,11 +418,12 @@ impl Settings {
             drag: None,
             handles: [(); 2].map(|()| [(); 2].map(|()| cx.focus_handle().tab_stop(true))),
             welcome: Welcome::default(),
+            activity: Activity::new(&me, cx),
+            animations: Animations::new(&me, cx),
+            sidebar,
             body,
         };
-        if settings.page.get() == Page::Diagnostics {
-            settings.start_diagnostics(cx);
-        }
+        settings.page_opened(cx);
         settings
     }
 
@@ -278,30 +434,27 @@ impl Settings {
             self.list.focus(window, cx);
         }
         self.keep_drag();
+        self.take_animations();
+        cx.set_reduce_motion(!self.data.is_animated);
+        self.effects.borrow_mut().set_still(!self.data.is_animated);
         let data = &mut self.data;
         self.preview
             .update(cx, |preview, cx| preview.set_data(data, cx));
         self.take_notice(self.data.notice.clone(), cx);
+        if self.page.get() == Page::Activity && !old.ready && self.data.ready {
+            // Before, no app had a name.
+            self.send(UiCommand::RequestPast);
+        }
+        self.update_collections();
         if self.data.first_start {
             // Also after a factory reset.
             self.page.set(Page::default());
+            self.page_opened(cx);
         }
-        let is_known = |id: &str| old.collections.iter().any(|entry| entry.id == id);
-        let new = self.data.collections.iter().find(|new| !is_known(&new.id));
-        if let Some(new) = new.filter(|_| self.adding_collection) {
-            let id = new.id.clone();
-            self.adding_collection = false;
-            self.select_collection(&id, cx);
-            self.start_collection_rename(id, window, cx);
-        }
-        if self.selected_collection().is_none() {
-            let shown = [&self.data.visible, &self.data.active];
-            let shown = shown.into_iter().find(|id| !id.is_empty());
-            let id = shown.cloned().unwrap_or_default();
-            self.select_collection(&id, cx);
-        }
+        self.follow_collections(&old, window, cx);
         let gone = match &self.open {
-            Open::App(_, id) => !self.data.apps.iter().any(|app| app.id == *id),
+            // For example an app that has just been hidden.
+            Open::App(id) => self.bubbles_state().content.app(id).is_none(),
             Open::Display(id) => !self.data.outputs.iter().any(|output| output.id == *id),
             Open::Nothing => false,
         };
@@ -314,8 +467,11 @@ impl Settings {
     pub fn set_appearance(&mut self, palette: Palette, theme: String, cx: &mut Context<Self>) {
         self.palette = palette;
         self.theme.clone_from(&theme);
+        self.pictures.clear();
         self.preview
             .update(cx, |preview, cx| preview.set_appearance(palette, theme, cx));
+        self.keyboard
+            .update(cx, |keyboard, cx| keyboard.set_palette(palette, cx));
         cx.notify();
     }
 
@@ -373,12 +529,17 @@ impl Settings {
     }
 
     fn show_page(&mut self, next: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page.replace(next) == next {
+        let last = self.page.replace(next);
+        if last == next {
             return;
         }
+        let is_below = next.position() > last.position();
+        self.comes_from = if is_below { GLIDE } else { -GLIDE };
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.open = Open::Nothing;
-        self.help = HelpLine::default();
+        // Nobody tells a picture that is gone that the pointer has left it.
+        self.pictures.clear();
+        self.focused_picture = None;
         self.recording.clear();
         self.manual_shortcut.clear();
         self.shortcut_feedback = None;
@@ -386,21 +547,50 @@ impl Settings {
         self.renaming_collection = None;
         self.renaming_app = None;
         self.list.focus(window, cx);
-        if next == Page::Diagnostics {
-            self.start_diagnostics(cx);
-        }
+        self.page_opened(cx);
         cx.notify();
+    }
+
+    fn page_opened(&mut self, cx: &mut Context<Self>) {
+        let about = match self.page.get() {
+            Page::Collections => {
+                self.bubbles.update(cx, |bubbles, _| bubbles.restart());
+                "Drag apps to where you need them. Hold Ctrl to keep an app in both places."
+            }
+            Page::Activity => {
+                self.send(UiCommand::RequestPast);
+                ""
+            }
+            Page::Diagnostics => {
+                self.start_diagnostics(cx);
+                ""
+            }
+            Page::Shortcuts => {
+                self.keyboard.update(cx, |keyboard, cx| {
+                    keyboard.forget_pointer(cx);
+                    keyboard.look_at_keyboard(cx);
+                });
+                self.follow_keys(cx);
+                ""
+            }
+            _ => "This is how it looks now. Point at a picture to see the difference.",
+        };
+        self.preview
+            .update(cx, |preview, cx| preview.restart(about, cx));
+        self.show_place(cx);
     }
 
     /// Opens the options of a picture, or closes them if they are open already.
     fn toggle_open(&mut self, next: Open, window: &mut Window, cx: &mut Context<Self>) {
         self.renaming_app = None;
         self.more_app_options = false;
-        self.help = HelpLine::default();
+        self.app_options_height.set(None);
         if self.open == next {
             self.open = Open::Nothing;
             return;
         }
+        // One that lost its card under the pointer would still play.
+        self.pictures.retain(|id, _| !id.starts_with("app-"));
         self.opener = window.focused(cx);
         self.reveal.set(true);
         self.open = next;
@@ -410,25 +600,16 @@ impl Settings {
     fn close_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = Open::Nothing;
         self.renaming_app = None;
-        self.help = HelpLine::default();
         let opener = self.opener.take();
         opener.as_ref().unwrap_or(&self.focus).focus(window, cx);
         cx.notify();
     }
 
-    /// A box with the options of the picture above it. Its last line explains what the pointer or the
-    /// keyboard is on.
-    fn open_box(
-        &self,
-        name: String,
-        options: Div,
-        standard: Option<String>,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    /// A box with the options of the picture above it.
+    fn open_box(&self, name: String, options: Div, cx: &Context<Self>) -> AnyElement {
         let p = self.palette;
         let reveal = self.reveal.clone();
         let me = cx.entity();
-        let help = standard.map(|standard| self.help.text().unwrap_or(standard.into()));
         let place = canvas(
             move |bounds, _, cx| {
                 if reveal.replace(false) {
@@ -449,7 +630,6 @@ impl Settings {
             .p(px(widgets::INSET))
             .rounded(px(CORNER))
             .bg(p.card)
-            .children(help.map(|help| note(help, p)))
             .child(place.absolute().inset_0())
             .into_any_element()
     }
@@ -481,7 +661,12 @@ impl Settings {
             field.set_submit_on_blur(!is_shortcut);
             field
         });
-        cx.subscribe(&created, move |me, _, event, cx| {
+        cx.subscribe_in(&created, window, move |me, field, event, window, cx| {
+            let is_done = field.read(cx).focus_handle(cx).is_focused(window);
+            if is_done && matches!(target, FieldTarget::CollectionName(_)) {
+                // The arrow keys go on from there.
+                me.bubbles.read(cx).focus.clone().focus(window, cx);
+            }
             me.handle_field_event(target.clone(), event, cx);
         })
         .detach();
@@ -503,10 +688,13 @@ impl Settings {
                     return;
                 };
                 let name = name.trim();
-                let mut collections = self.data.collections.iter();
+                let mut collections = self.data.collections.iter_mut();
+                let renamed = collections.find(|entry| entry.id == id && entry.name != name);
                 if name.is_empty() {
                     self.show_message("A collection needs a name.".to_owned(), true, cx);
-                } else if collections.any(|entry| entry.id == id && entry.name != name) {
+                } else if let Some(renamed) = renamed {
+                    // The old name must not come back until the controller knows about it.
+                    name.clone_into(&mut renamed.name);
                     self.edit_collection(&id, "name", name);
                     self.message = None;
                 }
@@ -543,19 +731,17 @@ impl Settings {
     }
 
     fn scroll_to(&self, control: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let page = self.scroll.bounds();
         // The list of pages does not scroll.
-        if control.left() < page.left() {
-            return;
+        if control.left() >= self.scroll.bounds().left() && show(control, &self.scroll) {
+            cx.notify();
         }
-        let space = px(18.0);
-        let above = page.top() + space - control.top();
-        let below = control.bottom() + space - page.bottom();
-        let mut offset = self.scroll.offset();
-        offset.y += above.max(px(0.0)) - below.max(px(0.0));
-        offset.y = offset.y.clamp(-self.scroll.max_offset().y, px(0.0));
-        if offset != self.scroll.offset() {
-            self.scroll.set_offset(offset);
+    }
+
+    /// Scrolls to the control that has just got the keyboard focus.
+    fn scroll_to_focus(&self, control: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) {
+        if !self.animations.has_focus(window, cx) {
+            self.scroll_to(control, cx);
+        } else if show(control, self.animations.scroll()) {
             cx.notify();
         }
     }
@@ -582,7 +768,17 @@ impl Settings {
                 };
                 self.scroll
                     .set_offset(point(offset.x, y.max(-limit).min(px(0.0))));
+                if self.page.get() == Page::Activity {
+                    self.activity_scrolls(window, cx);
+                }
                 cx.notify();
+            }
+            // A text field takes these keys for itself.
+            key @ ("z" | "y")
+                if event.keystroke.modifiers.control && self.page.get() == Page::Collections =>
+            {
+                let again = key == "y" || event.keystroke.modifiers.shift;
+                self.send(UiCommand::Undo { again });
             }
             "escape" if self.open != Open::Nothing => self.close_open(window, cx),
             "enter" if self.data.first_start && self.focus.is_focused(window) => {
@@ -593,24 +789,36 @@ impl Settings {
         cx.stop_propagation();
     }
 
+    /// The drawn keyboard shows the keys that are down.
+    fn follow_keys(&mut self, cx: &mut Context<Self>) {
+        if self.page.get() == Page::Shortcuts && self.dialog.is_none() {
+            self.keyboard
+                .update(cx, |keyboard, cx| keyboard.follow_keys(cx));
+        }
+    }
+
     /// Hides the help for the keyboard focus, for example because the pointer is in use again.
     fn leave_focus(&mut self, cx: &mut Context<Self>) {
-        if self.bubble.take().is_some() | self.help.focused.take().is_some() {
+        if self.tip.take().is_some() {
             cx.notify();
         }
         self.preview
             .update(cx, |preview, cx| preview.leave_focus(cx));
+        if let Some(picture) = self.focused_picture.take() {
+            picture.update(cx, |picture, cx| picture.focus(false, cx));
+        }
     }
 
     fn scrolling_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let width = page_width(window);
         let content = match self.page.get() {
-            Page::Collections => self.collections_page(width, window, cx),
+            // It has a view of its own.
+            Page::Collections => div(),
             Page::Switcher => self.switcher_page(window, cx),
+            Page::Desktops => self.desktops_page(window, cx),
             Page::Shortcuts => self.shortcuts_page(window, cx),
             Page::Links => self.links_page(cx),
             Page::General => self.general_page(cx),
-            Page::Activity => self.activity_page(cx),
+            Page::Activity => self.activity_page(window, cx),
             Page::Diagnostics => self.diagnostics_page(cx),
         };
         div()
@@ -624,8 +832,8 @@ impl Settings {
             .into_any_element()
     }
 
-    /// The last message floats above the end of the page.
-    fn message(&self) -> Option<AnyElement> {
+    /// The last message floats above the end of the page. A problem stays until somebody closes it.
+    fn message(&self, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let p = self.palette;
         let message = self.message.as_ref()?;
         // The page Shortcuts shows a conflict next to its keys already.
@@ -658,11 +866,36 @@ impl Settings {
             .text_size(px(12.0))
             .line_height(px(15.0))
             .child(symbol)
-            .child(div().min_w_0().child(message.text.clone()));
+            .child(div().min_w_0().child(message.text.clone()))
+            .when(message.problem, |line| {
+                let close = |me: &mut Self, _, _: &mut Window, _: &mut Context<Self>| {
+                    me.message = None;
+                };
+                let button = symbol_button("message-close", "Close", Symbol::Close, p, cx, close);
+                line.child(button.my(px(-5.0)).mr(px(-8.0)))
+            });
+        // The page Collections has a button at each side.
+        let (left, right) = if self.page.get() == Page::Collections {
+            let bar = self.bubbles_bar(window);
+            let (new, hidden) = (bar.new.right() as f32, bar.hidden.width as f32);
+            (new + 8.0, INSET + hidden + 8.0)
+        } else {
+            (LEFT, INSET)
+        };
+        let arriving = Mark::Arriving {
+            id: Id::new("message"),
+            from: GLIDE,
+        };
+        let line = div()
+            .relative()
+            .min_w_0()
+            .child(mark(Mark::Cover(Cover::Solid)))
+            .child(mark(arriving))
+            .child(line);
         let place = div()
             .absolute()
-            .left(px(SIDE + LEFT))
-            .right(px(INSET))
+            .left(px(SIDE + left))
+            .right(px(right))
             .bottom(px(16.0))
             .flex()
             .justify_center()
@@ -687,6 +920,41 @@ impl Settings {
             .text_size(px(15.0))
             .font_weight(SEMIBOLD)
             .child(page.name());
+        let arriving = Mark::Arriving {
+            id: Id::new(page.name()),
+            from: self.comes_from,
+        };
+        let content = column()
+            .relative()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .child(mark(arriving))
+            .when(page.has_preview(), |area| {
+                // The picture stays in place while the options below it scroll.
+                let height = preview::height(window);
+                area.child(put(self.preview.clone(), |style| {
+                    style.w_full().h(px(height)).flex_shrink_0()
+                }))
+            })
+            .when(page == Page::Shortcuts, |area| {
+                let height = keyboard::height(window);
+                area.child(embed(self.keyboard.clone(), window, |style| {
+                    style.w_full().h(px(height)).flex_shrink_0()
+                }))
+            })
+            .when(page == Page::Activity, |area| {
+                area.children(self.activity_filters(cx))
+            })
+            .child({
+                let place = |style: StyleRefinement| style.w_full().flex_1().min_h_0();
+                match page {
+                    Page::Collections => self.collections_page(window, cx),
+                    // Their pictures and charts move.
+                    Page::Switcher | Page::Activity => put(self.body.clone(), place),
+                    _ => embed(self.body.clone(), window, place),
+                }
+            });
         let area = column()
             .absolute()
             .left(px(SIDE))
@@ -694,18 +962,12 @@ impl Settings {
             .top_0()
             .bottom_0()
             .child(title)
-            .when(page == Page::Switcher, |area| {
-                // The picture stays in place while the options below it scroll.
-                area.child(self.preview.clone())
-            })
-            .child(embed(self.body.clone(), window, |style| {
-                style.w_full().flex_1().min_h_0()
-            }));
+            .child(content);
         div()
             .size_full()
-            .child(self.navigation(cx))
+            .child(self.navigation(window))
             .child(area)
-            .children(self.message())
+            .children(self.message(window, cx))
     }
 }
 
@@ -720,13 +982,18 @@ impl Render for Settings {
         } else {
             self.pages(window, cx)
         };
-        let bubble = self.bubble.as_ref().map(|bubble| {
+        let tip = self.tip.as_ref().map(|tip| {
             anchored()
                 .anchor(Anchor::TopLeft)
-                .attach(bubble.target, Anchor::BottomLeft)
+                .attach(tip.target, Anchor::BottomLeft)
                 .offset(point(px(0.0), px(6.0)))
-                .child(tooltip_box(bubble.text.clone(), p))
+                .child(widgets::help_above(tooltip_box(tip.text.clone(), p)))
         });
+        let animations = self.animations.view().map(|view| {
+            let whole = |style: StyleRefinement| style.absolute().inset_0();
+            put(view, whole)
+        });
+        let app_options = self.app_options(window, cx);
         let menu = self.menu(window, cx);
         let dialog = self.dialog(window, cx);
         div()
@@ -739,17 +1006,25 @@ impl Render for Settings {
             .font_family(FONT)
             .text_size(px(13.0))
             .line_height(px(16.0))
+            .capture_any_mouse_down(cx.listener(|me, _, _, _| me.closed = None))
             .capture_key_down(cx.listener(|me, event: &KeyDownEvent, _, cx| {
+                me.closed = None;
                 me.leave_focus(cx);
+                me.follow_keys(cx);
                 me.record_key(event, cx);
             }))
+            .capture_key_up(cx.listener(|me, _, _, cx| me.follow_keys(cx)))
+            .on_modifiers_changed(cx.listener(|me, _, _, cx| me.follow_keys(cx)))
             .on_key_down(cx.listener(|me, event, window, cx| me.page_key(event, window, cx)))
             .on_mouse_move(cx.listener(|me, _, _, cx| {
                 me.clicked = false;
                 me.leave_focus(cx);
             }))
+            .child(follow_pointer(&self.effects))
             .child(content)
-            .children(bubble)
+            .children(animations)
+            .children(tip)
+            .children(app_options)
             .children(self.add_list.clone())
             .children(menu)
             .children(dialog)

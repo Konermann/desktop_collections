@@ -1,6 +1,6 @@
 //! A slider with two handles, for the smallest and the largest size of icons.
 use super::Settings;
-use super::widgets::{Help, INSET, follow_focus, row};
+use super::widgets::{Help, follow_focus, note, row};
 use crate::platform::OptionValue;
 use gpui::{
     Bounds, Context, DispatchPhase, Div, FontFeatures, KeyDownEvent, MouseButton, MouseDownEvent,
@@ -283,19 +283,15 @@ impl Settings {
             })
             .child(track);
         row()
-            .gap(px(12.0))
-            .px(px(INSET))
-            .pb(px(8.0))
+            .gap(px(10.0))
             .when(!enabled, |row| row.opacity(0.5))
             .child(slider)
             .child(
-                div()
-                    .w(px(104.0))
+                note(format!("{} to {}", percent(range[0]), percent(range[1])), p)
+                    .w(px(92.0))
                     .flex_shrink_0()
                     .text_right()
-                    .text_color(p.secondary)
-                    .font_features(even_digits())
-                    .child(format!("{} to {}", percent(range[0]), percent(range[1]))),
+                    .font_features(even_digits()),
             )
     }
 }

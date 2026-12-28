@@ -47,11 +47,7 @@ struct SettingsSection<Accessory: View, Content: View>: View {
                 accessory
             }
             if let note {
-                Text(note)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, -6)
+                SectionNote(text: note)
             }
             content
         }
@@ -64,21 +60,33 @@ extension SettingsSection where Accessory == EmptyView {
     }
 }
 
+/// The line below the title of a section.
+struct SectionNote: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, -6)
+    }
+}
+
 /// Holds rows, or the options of the picture above it.
 struct SettingsBox<Content: View>: View {
     var padding: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             content
         }
         .padding(padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(nsColor: SettingsStyle.boxColor),
-            in: RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous)
-        )
+        .rowGroup()
+        .background(Color(nsColor: SettingsStyle.boxColor), in: shape)
     }
 }
 
@@ -96,6 +104,8 @@ struct SettingsRow<Control: View>: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 40)
+        .leaning(1, 0)
+        .rowHighlight()
     }
 }
 
@@ -208,9 +218,9 @@ struct Chip: View {
                 .frame(height: 26)
                 .foregroundStyle(isOn ? Color.white : Color.primary)
                 .background(isOn ? Color.accentColor : Color.primary.opacity(0.07), in: Capsule())
-                .contentShape(Capsule())
+                .lighterUnderPointer(Capsule(), color: isOn ? .white : .accentColor)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.givingWay)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

@@ -53,14 +53,11 @@ final class SwitcherPreviewView: NSView {
 
     /// A slider that is being dragged should be followed at once.
     private func fadeUnlessChangesFollowQuickly() {
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = ProcessInfo.processInfo.systemUptime, fade = Motion.fade(.highlight)
         defer { lastChange = now }
-        guard now - lastChange > 0.2 else {
-            return
+        if now - lastChange >= fade.duration {
+            renderer.overlayView.layer?.add(fade, forKey: kCATransition)
         }
-        let fade = CATransition()
-        fade.duration = 0.15
-        renderer.overlayView.layer?.add(fade, forKey: kCATransition)
     }
 
     /// The first layout can come before that, without knowing the screen.

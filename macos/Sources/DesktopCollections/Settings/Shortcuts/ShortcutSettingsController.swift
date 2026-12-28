@@ -4,7 +4,10 @@ import SwiftUI
 final class ShortcutSettingsController: ObservableObject {
     private unowned let app: AppCoordinator
     @Published private(set) var shortcuts: [ShortcutKind: KeyboardShortcut] = [:]
-    @Published private(set) var recordedKind: ShortcutKind?
+    @Published private(set) var recordedKind: ShortcutKind? {
+        didSet { keyboard.isRecording = recordedKind != nil }
+    }
+    let keyboard = KeyboardModel()
 
     init(app: AppCoordinator) {
         self.app = app
@@ -14,6 +17,7 @@ final class ShortcutSettingsController: ObservableObject {
         shortcuts = Dictionary(uniqueKeysWithValues: ShortcutKind.allCases.compactMap { kind in
             app.settingsService.shortcut(for: kind).map { (kind, $0) }
         })
+        keyboard.setShortcuts(shortcuts)
     }
 
     func isStandard(_ kind: ShortcutKind) -> Bool {

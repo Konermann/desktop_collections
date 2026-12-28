@@ -28,7 +28,7 @@ final class SwitcherIconViewFactory {
         if isQuickAccessRow {
             tileAlpha = status.mark == .blue ? 1 : (item.isRunning ? 0.76 : 0.48)
         } else if !isCurrentRow {
-            tileAlpha = 0.36
+            tileAlpha = appearance.dimmed
         } else {
             tileAlpha = 1
         }
@@ -46,7 +46,7 @@ final class SwitcherIconViewFactory {
             note: status.note,
             noteFont: noteFont(size: appearance.placementFontSize, isBold: status.mark == .red),
             mark: status.mark,
-            badgeText: (isCurrentRow && index < 10) ? String((index + 1) % 10) : nil,
+            badgeText: (isCurrentRow && index < 10 && appearance.hasLabels) ? String((index + 1) % 10) : nil,
             badgeFont: badgeFont(size: max(8, appearance.placementFontSize - 0.5)),
             tileAlpha: tileAlpha,
             isSelected: isSelected,

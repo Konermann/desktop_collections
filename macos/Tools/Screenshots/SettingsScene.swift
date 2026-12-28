@@ -5,12 +5,24 @@ import SwiftUI
 /// invented setup. The title and the list of pages are drawn here, because the window server adds them to
 /// a real window together with their glass.
 final class SettingsScene {
-    private static let size = NSSize(width: 980, height: 850)
+    private static let size = SettingsWindowMetrics.preferredContentSize
     private static let radius: CGFloat = 26
 
     private let app = AppCoordinator()
 
+    /// All shortcuts for desktops are on, whatever this Mac has.
+    private struct DesktopKeys: SystemShortcutStore {
+        func shortcut(_ id: Int) -> SystemShortcut? {
+            DesktopShortcuts.standard(for: id - 117)
+        }
+
+        func turnOn(_: [Int: SystemShortcut]) {}
+    }
+
     init() throws {
+        DesktopShortcuts.store = DesktopKeys()
+        app.missingSetup.hasAccess = { true }
+        BubbleCanvas.drawsPictures = true
         try DemoSwitcher.writeUsageCounts(identifiedBy: { DemoStory.bundleURL(for: $0).path })
         app.settings = Self.makeSettings()
         app.displays = [
@@ -38,9 +50,7 @@ final class SettingsScene {
         switcher.discoveryController.runningApplications.runningApplications = { running }
         DemoPlacement.addDesktops(to: app)
         let model = switcher.discoveryController.availableSwitcherCollectionModel()
-        switcher.placementSnapshotController.cachedSnapshot = DemoPlacement.snapshot(
-            of: model.rows.flatMap(\.items) + model.everywhereItems + model.searchOnlyItems
-        )
+        switcher.placementSnapshotController.cachedSnapshot = DemoPlacement.snapshot(of: model.allItems)
 
         app.linkRoutingController = LinkRoutingController(app: app, registry: Self.linkTypes)
         app.codeLinkRoutingController = CodeLinkRoutingController(
@@ -59,22 +69,24 @@ final class SettingsScene {
         app.window.setContentSize(Self.size)
     }
 
-    /// - Parameter openApp: Its options are open on the Collections page.
-    func image(of tab: SettingsTab, openApp: String? = nil) -> CGImage {
+    /// - Parameter prepare: Changes the page once it is open.
+    func image(of tab: SettingsTab, height: CGFloat = SettingsScene.size.height, prepare: (AppCoordinator) -> Void = { _ in }) -> CGImage {
+        let size = NSSize(width: Self.size.width, height: height)
+        app.window.setContentSize(size)
         app.settingsWindowModel.selectTab(tab)
-        app.collectionsPageModel.openAppID = DemoStory.apps.first { $0.name == openApp }
-            .map { DemoStory.bundleURL(for: $0).path }
         app.settingsWindowCoordinator.refreshSelectedPage()
+        Self.settle(app.window.contentView!)
+        prepare(app)
         let page = Self.picture(of: app.window.contentView!)
         let listWidth = SettingsWindowMetrics.sidebarWidth + 16
         let list = MainActor.assumeIsolated {
-            let content = PageList(selected: tab).frame(width: listWidth, height: Self.size.height)
+            let content = PageList(selected: tab).frame(width: listWidth, height: size.height)
             let renderer = ImageRenderer(content: content.environment(\.colorScheme, .light))
             renderer.scale = 2
             return renderer.cgImage!
         }
 
-        let canvas = SceneCanvas(size: NSSize(width: Self.size.width + 100, height: Self.size.height + 100), scale: 2)
+        let canvas = SceneCanvas(size: NSSize(width: size.width + 100, height: size.height + 100), scale: 2)
         let wallpaper = DesktopScene(display: .laptop, collection: .work, size: canvas.size).wallpaper(scale: 1)
         let frame = canvas.bounds.insetBy(dx: 50, dy: 50)
         canvas.draw {
@@ -93,11 +105,15 @@ final class SettingsScene {
     }
 
     /// Pages update a moment after something has changed.
-    private static func picture(of view: NSView) -> CGImage {
-        for _ in 0..<3 {
+    private static func settle(_ view: NSView) {
+        for _ in 0..<4 {
             view.layoutSubtreeIfNeeded()
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
+    }
+
+    private static func picture(of view: NSView) -> CGImage {
+        settle(view)
         let picture = SceneCanvas(size: view.bounds.size, scale: 2)
         let bitmap = NSBitmapImageRep(cgImage: picture.image)
         bitmap.size = view.bounds.size
@@ -118,7 +134,8 @@ final class SettingsScene {
             SwitcherKnownApp(id: DemoStory.bundleURL(for: demoApp).path, name: demoApp.name)
         }
         var places: [String: [SwitcherKnownApp]] = [
-            AppCoordinator.switcherQuickAccessKey: DemoStory.apps.filter(\.isQuickAccess).map(entry)
+            AppCoordinator.switcherQuickAccessKey: DemoStory.apps.filter(\.isQuickAccess).map(entry),
+            AppCoordinator.switcherSearchOnlyKey: DemoStory.apps.filter(\.isOnlyInSearch).map(entry)
         ]
         for collection in DemoStory.Collection.allCases {
             places[collection.id.uuidString] = DemoStory.apps.filter { $0.collections.contains(collection) }.map(entry)

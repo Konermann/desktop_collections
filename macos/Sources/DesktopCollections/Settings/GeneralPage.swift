@@ -8,8 +8,8 @@ struct GeneralPage: View {
     var body: some View {
         SettingsPage {
             start
-            desktops
             updating
+            restart
             reset
         }
     }
@@ -26,30 +26,6 @@ struct GeneralPage: View {
                         Button("Open Login Items", action: SMAppService.openSystemSettingsLoginItems)
                     }
                 }
-            }
-        }
-    }
-
-    private var desktops: some View {
-        SettingsSection("Desktops", note: "Each collection has its own desktop on every display.") {
-            SettingsBox {
-                SettingsSwitch(
-                    title: "Add and remove desktops automatically",
-                    isOn: system.managesDesktops,
-                    change: system.setManagesDesktops
-                )
-                .help("A new collection gets a desktop of its own, and a removed one takes it along. Other desktops stay as they are.")
-                SettingsDivider()
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Needed once: \(DesktopKeys.instruction)")
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .bottom) {
-                        DesktopKeys()
-                        Spacer(minLength: 12)
-                        Button("Open Keyboard Settings", action: system.openKeyboardSettings)
-                    }
-                }
-                .padding(14)
             }
         }
     }
@@ -72,47 +48,31 @@ struct GeneralPage: View {
         }
     }
 
-    private var reset: some View {
-        SettingsSection("Restart and reset") {
+    private var restart: some View {
+        SettingsSection("Restart") {
             SettingsBox {
                 SettingsRow(title: "Quits the app and opens it again") {
                     Button("Restart App") { system.restart() }
                 }
-                SettingsDivider()
-                SettingsRow(title: "Sets shortcuts and options back, keeps your collections and apps") {
-                    Button("Reset Settings...", action: system.askToResetSettings)
-                }
-                SettingsDivider()
-                SettingsRow(title: "Deletes collections, settings, statistics and the log") {
-                    Button("Factory Reset...", role: .destructive, action: system.askForFactoryReset)
-                }
             }
         }
     }
-}
 
-/// The keys that macOS needs, because it lets no app switch desktops in another way.
-struct DesktopKeys: View {
-    static let instruction = "turn on \"Switch to Desktop\" for each of your desktops, under Keyboard Shortcuts > Mission Control. Use these keys:"
-
-    var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
-            row("Desktop 1 to 10", first: ["⌃", "1"], last: ["⌃", "0"])
-            row("Desktop 11 to 20", first: ["⌃", "⌥", "1"], last: ["⌃", "⌥", "0"])
+    private var reset: some View {
+        DangerZone {
+            DangerRow(
+                title: "Reset the settings",
+                detail: "Sets shortcuts and options back. Your collections and apps stay.",
+                button: "Reset Settings...",
+                ask: system.askToResetSettings
+            )
+            SettingsDivider()
+            DangerRow(
+                title: "Start all over again",
+                detail: "Deletes your collections, settings and statistics.",
+                button: "Factory Reset...",
+                ask: system.askForFactoryReset
+            )
         }
-        .fixedSize()
-    }
-
-    private func row(_ title: String, first: [String], last: [String]) -> some View {
-        GridRow {
-            Text(title)
-            HStack(spacing: 7) {
-                KeyCaps(keys: first)
-                Text("to")
-                KeyCaps(keys: last)
-            }
-        }
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
     }
 }

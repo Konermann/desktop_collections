@@ -12,6 +12,7 @@ enum SwitcherSearchEngine {
         collectionItems: [SwitcherItem],
         everywhereItems: [SwitcherItem],
         searchOnlyItems: [SwitcherItem] = [],
+        unsortedItems: [SwitcherItem] = [],
         additionalItems: [SwitcherItem] = []
     ) -> [SwitcherItem] {
         let normalizedQuery = normalized(query)
@@ -23,8 +24,8 @@ enum SwitcherSearchEngine {
         let queryASCIIBytes = queryIsASCII ? Array(normalizedQuery.utf8) : []
         let queryCharacters = queryIsASCII ? [] : Array(normalizedQuery)
 
-        let totalCount = collectionItems.count + everywhereItems.count +
-            searchOnlyItems.count + additionalItems.count
+        let candidates = [collectionItems, unsortedItems, everywhereItems, searchOnlyItems, additionalItems]
+        let totalCount = candidates.reduce(0) { $0 + $1.count }
         var seenKeys: Set<String> = []
         seenKeys.reserveCapacity(totalCount)
         var matches: [Match] = []
@@ -50,10 +51,7 @@ enum SwitcherSearchEngine {
             }
         }
 
-        evaluate(collectionItems)
-        evaluate(everywhereItems)
-        evaluate(searchOnlyItems)
-        evaluate(additionalItems)
+        candidates.forEach(evaluate)
 
         matches.sort { lhs, rhs in
             if lhs.rank != rhs.rank {
@@ -69,7 +67,7 @@ enum SwitcherSearchEngine {
         excluding configurationID: UUID
     ) -> [SwitcherItem] {
         var result: [SwitcherItem] = []
-        for row in rows where !row.isEverywhereRow && row.configuration.id != configurationID {
+        for row in rows where row.isCollection && row.configuration.id != configurationID {
             result.reserveCapacity(result.count + row.items.count)
             for item in row.items {
                 var targetedItem = item
@@ -87,7 +85,7 @@ enum SwitcherSearchEngine {
     ) -> Int {
         guard let targetID = item.searchTargetConfigurationID,
               let index = rows.firstIndex(where: { row in
-                  !row.isEverywhereRow && row.configuration.id == targetID
+                  row.isCollection && row.configuration.id == targetID
               }) else {
             return fallback
         }

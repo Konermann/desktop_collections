@@ -15,7 +15,7 @@ flowchart LR
     choose --> go["Bring the app to the front,<br/>then switch the other displays<br/>Activation"]
 ```
 
-The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background.
+The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background. Each name is drawn once and then shown as a picture (`SwitcherText`), because labels took macOS longer than everything else in the switcher.
 
 After a choice, `SwitcherTransitionController` first activates the app. macOS then shows the desktop with its window. All other displays get the desktops of the collection from `SpaceSwitcher`.
 
@@ -26,24 +26,48 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | Folder | Job | Start with |
 | --- | --- | --- |
 | `App` | Start, menu bar item, quitting | `AppCoordinator` |
-| `Collections` | Settings page, adding and switching collections, and which desktops they have | `CollectionActionsController`, `CollectionDesktops` |
+| `Collections` | Adding and switching collections, which desktops they have, and the pages Collections and Desktops | `CollectionActionsController`, `CollectionDesktops` |
+| `Collections/Bubbles` | The bubbles with the apps of each collection | `BubblesView`, `BubbleScene`, `BubbleLayout` |
 | `Switcher` | Everything around Option+Tab, one folder per step in the picture above | `SwitcherCoordinator` |
-| `Switcher/Settings` | Switcher page with its small switcher, which the real code draws | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
+| `Switcher/Settings` | Switcher page, and the small switcher that stays above it and above the bubbles. The real code draws it, with the sizes from `SmallSwitcherLayout`. | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
 | `Spaces` | Reading and switching the desktops of macOS | `SpaceService`, `SpaceSwitcher` |
 | `Links` | Checking links, finding the visible collection and handing links to an app | `IncomingURLCoordinator`, `IncomingLinkPolicy` |
 | `Onboarding` | Welcome window | `OnboardingCoordinator` |
-| `Settings` | Settings file, settings window, General and Shortcuts page | `SettingsService`, `SettingsWindowCoordinator` |
+| `Settings` | Settings file, settings window, General page, and the apps that have a place from the start | `SettingsService`, `SettingsWindowCoordinator` |
+| `Settings/Shortcuts` | Shortcuts page. `KeyboardPlan` knows where the keys of the drawn keyboard are, and `KeyboardModel` which of them are lit. | `ShortcutSettingsController` |
 | `Settings/Apps` | Apps with their options, used by several pages | `AppSettingsController` |
-| `Statistics` | Counting opened apps | `UsageStatisticsController` |
+| `Settings/Motion` | The panel with sliders for all animations | `MotionSettingsController` |
+| `Statistics` | Counting opened apps, and the Activity page. `ActivityJournal` keeps a line for each one, `ActivitySummary` calculates all charts from them. | `UsageStatisticsController` |
 | `System` | Shortcuts, login item, resets, session changes | `HotKeyCoordinator`, `SystemController` |
 | `Updates` | Optional updates | `UpdateController` |
-| `Shared` | Models, file access, log, parts of the settings pages | `Models.swift`, `UI/SettingsViews.swift` |
+| `Shared` | Models, file access, log, parts of the settings pages, and the moving pictures of the options | `Models.swift`, `UI/SettingsViews.swift` |
 
 `SettingsService` holds the only copy of the settings. Change them there and call `saveSettings()`.
 
 A settings page is a SwiftUI view with a model. The model turns the settings into a plain `State` when the page opens or something changes, and hands clicks to the controller that owns the setting. The view contains no rules.
 
 Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* only calculates, so tests can check it without a screen. A *Controller* or *Service* talks to macOS or changes something.
+
+## How the settings move
+
+`Shared/UI/Motion/Motion.swift` is the only place with curves and times. A view names the kind of its movement, for example `Motion.follow(.highlight)`, so that the sliders on the page Diagnostics change everything at once.
+
+Views that react to the pointer keep that to themselves. If it reached the model of a page, every move of the pointer would draw the whole page again. `PointedRow.swift` moves the highlight of a box from row to row, and holds it back while the page scrolls.
+
+## How the bubbles work
+
+[The rules](../../shared/specs/settings.md) are the same in both apps. Each step has a type of its own, and all but the last one only calculate:
+
+1. `BubbleContent` turns the settings into bubbles and apps.
+2. `BubbleLayout` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `DiscSolver` pushes the discs apart until none is where it should not be, and keeps the ways to shared apps free. `BubbleArrangement` knows which icons and names go along with which disc.
+3. `BubbleMotion` knows where everything is at any moment while apps change their places.
+4. `BubblePhysics` moves the discs. It only knows how far each one is away from its place and how fast it is, so at rest everything is exactly where `BubbleLayout` has put it. A new place for a disc becomes such a distance, and a critically damped spring closes it.
+5. `BubbleScene` puts all of this together for one moment, and `BubbleCloud` describes the outline around all discs of a bubble in a few numbers.
+6. `CloudRenderer` hands these numbers to the graphics card, which calculates every pixel of the glass (`CloudShader`). The processor has almost nothing to do with it.
+
+`FrameClock` asks for 20 pictures per second while the outlines only float, for up to 120 while something moves, and for none while the window is not in use.
+
+The pictures of the options (`Shared/UI/Pictures`) are functions of time as well. So one picture can stand still, play or be tested.
 
 ## Which app is which
 
@@ -79,7 +103,7 @@ If a step fails, the previous default app gets the link. If that fails too, `Lin
 
 macOS has no public way to ask which desktop a window is on. `Spaces/HammerspoonSpaces.swift` contains all such calls and looks them up at run time. If one disappears in a macOS update, the app keeps running without that information.
 
-Switching does not need them: `SpaceSwitcher` sends the *Switch to Desktop* shortcuts of macOS. Adding and removing desktops operates Mission Control through Accessibility.
+`SpaceSwitcher` switches desktops by pressing the *Switch to Desktop* shortcuts of macOS. `DesktopShortcuts` knows their keys and turns them on, both in the window server and in the settings of macOS, where they survive the next login. If macOS no longer allows that, `SettingsGuide` shows the user where to do it. Adding and removing desktops operates Mission Control through Accessibility.
 
 ## Threads
 

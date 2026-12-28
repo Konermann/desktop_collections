@@ -9,7 +9,7 @@ enum SwitcherSearchOnlyWindowPlanner {
         rows.map { originalRow in
             var row = originalRow
             row.items.removeAll { $0.collectionRole == .searchOnly }
-            guard !row.isEverywhereRow else {
+            guard row.isCollection else {
                 return row
             }
 

@@ -73,6 +73,25 @@ func testRoutedApplicationPathPolicyVerifiesBundleIdentity() throws {
     )
 }
 
+/// The app remembers what it has read about other apps. That must never hide a replacement.
+func testRememberedAppsNoticeEveryReplacement() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsRememberedApps-\(UUID().uuidString).app", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try expect(ApplicationBundlePolicy.bundleIdentifier(at: url) == nil, "an app that does not exist has no identity")
+
+    // Both files have the same size, and the second one pretends to be as old as the first one.
+    let plist = url.appendingPathComponent("Contents/Info.plist").path
+    _ = try makeTestApplicationBundle(at: url, identifier: "com.example.first")
+    let date = try FileManager.default.attributesOfItem(atPath: plist)[.modificationDate] as? Date
+    for _ in 0..<2 {
+        try expect(ApplicationBundlePolicy.bundleIdentifier(at: url) == "com.example.first", "expected the first app")
+    }
+    _ = try makeTestApplicationBundle(at: url, identifier: "com.example.other")
+    try FileManager.default.setAttributes([.modificationDate: require(date, "expected a date")], ofItemAtPath: plist)
+    try expect(ApplicationBundlePolicy.bundleIdentifier(at: url) == "com.example.other", "expected the app that replaced it")
+}
+
 private func makeTestApplicationBundle(at url: URL, identifier: String) throws -> URL {
     let contentsURL = url.appendingPathComponent("Contents", isDirectory: true)
     try FileManager.default.createDirectory(at: contentsURL, withIntermediateDirectories: true)

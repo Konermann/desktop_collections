@@ -24,7 +24,12 @@ final class RunningApplicationList {
     }
 
     /// Everything that runs. Tests and tools replace it, so that they never see the real apps.
-    var runningApplications: () -> [NSRunningApplication] = { NSWorkspace.shared.runningApplications }
+    var runningApplications: () -> [NSRunningApplication] = { NSWorkspace.shared.runningApplications } {
+        didSet {
+            // What macOS reports is about the real apps.
+            stopListening()
+        }
+    }
     /// Where the apps are that count without a Dock icon.
     var menuBarApplicationPaths: () -> Set<String> = { [] }
     private let queue = DispatchQueue(
@@ -63,9 +68,15 @@ final class RunningApplicationList {
     }
 
     deinit {
+        stopListening()
+    }
+
+    private func stopListening() {
+        workspaceObservation = nil
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
+        activationObserver = nil
     }
 
     func current() -> [NSRunningApplication] {

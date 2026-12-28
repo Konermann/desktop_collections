@@ -1,13 +1,14 @@
 //! The page Links: which kinds of links come to this app, and where they go.
-use super::apps::Place;
-use super::dialog::Answer;
+use super::Settings;
+use super::add_list::Goal;
+use super::bubbles::Color;
+use super::dialog::Question;
 use super::icons::Symbol;
 use super::widgets::{
-    Help, INSET, Kind, app_icon, button, choice, chooser, column, group, note, option,
+    Help, INSET, Kind, app_icon, button, choice, chooser, column, dot, group, note, option,
     placed_button, row, section, section_with, setting, switch, symbol_button,
 };
-use super::{Page, Settings};
-use crate::platform::{Application, Link, OptionValue, UiCommand};
+use crate::platform::{Application, Collection, Link, OptionValue, UiCommand};
 use gpui::{AnyElement, ClipboardItem, Context, Div, SharedString, Window, div, prelude::*, px};
 
 /// All kinds of browsers that the settings file knows.
@@ -31,23 +32,6 @@ impl Settings {
         let web = "Links open in the browser of the collection that you are in.";
         let editor = "Links to files and folders open in VS Code, VSCodium or Cursor, depending on \
                       the collection that you are in.";
-        let choose = row()
-            .gap(px(12.0))
-            .child(
-                div()
-                    .text_color(p.secondary)
-                    .child("Each collection can have its own browser and editor."),
-            )
-            .child(button(
-                "links-to-collections",
-                "Choose Them in Collections",
-                Kind::Usual,
-                true,
-                Help::None,
-                self,
-                cx,
-                |me, window, cx| me.show_page(Page::Collections, window, cx),
-            ));
         column()
             .children(missing)
             .child(section("Web links", web, p).child(self.web_links(ready, cx)))
@@ -63,7 +47,7 @@ impl Settings {
                 )],
                 p,
             )))
-            .child(choose)
+            .children(self.links_of_collections(cx))
             .child(self.links_to_apps(cx))
             .child(
                 section("Safety", "Links can never run commands.", p)
@@ -153,6 +137,70 @@ impl Settings {
         group(rows, self.palette)
     }
 
+    /// The browser and the editor that open the links of each collection.
+    fn links_of_collections(&self, cx: &Context<Self>) -> Option<Div> {
+        if !self.setup.web && !self.setup.editor {
+            return None;
+        }
+        let p = self.palette;
+        let rows = self.data.collections.iter().map(|collection| {
+            let browser = self.setup.web.then(|| self.link_app(collection, false, cx));
+            let editor = self
+                .setup
+                .editor
+                .then(|| self.link_app(collection, true, cx));
+            row()
+                .gap(px(8.0))
+                .min_h(px(40.0))
+                .px(px(INSET))
+                .child(dot(Color::of_collection(collection.color), true))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(collection.name.clone()),
+                )
+                .children(browser)
+                .children(editor)
+                .into_any_element()
+        });
+        let about = "Automatic takes the one that you have put into the collection.";
+        let name = "Browser and editor of each collection";
+        Some(section(name, about, p).child(group(rows, p)))
+    }
+
+    fn link_app(&self, collection: &Collection, editor: bool, cx: &Context<Self>) -> AnyElement {
+        let (field, name, current, automatic) = if editor {
+            let automatic = &collection.automatic_editor;
+            ("editor", "Editor", &collection.editor, automatic)
+        } else {
+            let automatic = &collection.automatic_browser;
+            ("browser", "Browser", &collection.browser, automatic)
+        };
+        let automatic = match automatic.as_str() {
+            "" => "Automatic".to_owned(),
+            app => format!("Automatic ({app})"),
+        };
+        let apps = self.data.apps.iter();
+        let apps = apps.filter(|app| if editor { app.editor } else { app.browser });
+        let apps = apps.map(|app| choice(app.id.clone(), app.name.clone()));
+        let choices = std::iter::once(choice("", automatic)).chain(apps);
+        let id = collection.id.clone();
+        chooser(
+            format!("{field}-{id}"),
+            format!("{name} of {}", collection.name),
+            current,
+            choices.collect(),
+            true,
+            Help::None,
+            self,
+            cx,
+            move |me, app| me.edit_collection(&id, field, app),
+        )
+        .into_any_element()
+    }
+
     /// The apps that links may open.
     fn links_to_apps(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
@@ -165,10 +213,10 @@ impl Settings {
             self,
             cx,
             |me, place, window: &mut Window, cx| {
-                me.open_add_list(Place::Links, place, window, cx);
+                me.open_add_list(Goal::Links, place, window, cx);
             },
         )
-        .children(self.list_target(&Place::Links, cx));
+        .children(self.list_target(&Goal::Links, cx));
         let mut rows: Vec<_> = self
             .data
             .links
@@ -245,19 +293,15 @@ impl Settings {
                 if !on {
                     return check(me, true);
                 }
-                let answers = vec![
-                    Answer::new("Stop Checking", move |me, _, _| check(me, false)),
-                    Answer::cancel(),
-                ];
-                me.ask(
-                    "Stop checking links?",
-                    "Links from websites and messages could then start actions in your editor and \
-                     in the apps of this list, without asking you. Commands and other apps stay \
-                     blocked.",
-                    answers,
-                    window,
-                    cx,
-                );
+                let question = Question::new("Stop checking links?")
+                    .text(
+                        "Links from websites and messages could then start actions in your editor \
+                         and in the apps of this list, without asking you. Commands and other apps \
+                         stay blocked.",
+                    )
+                    .answer("Stop Checking", move |me, _, _| check(me, false))
+                    .or_cancel();
+                me.ask(question, window, cx);
             },
         )
         .into_any_element()

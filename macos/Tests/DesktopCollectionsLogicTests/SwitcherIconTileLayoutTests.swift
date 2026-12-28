@@ -25,30 +25,58 @@ func testSwitcherTileContentStaysInsideTile() throws {
     }
 }
 
+func testSmallTilesHoldTheirContent() throws {
+    for (count, room) in [(4, NSSize(width: 772, height: 230)), (8, NSSize(width: 772, height: 230)), (6, NSSize(width: 552, height: 163))] {
+        let rows = [layoutRow(itemCount: 3, name: "Study"), layoutRow(itemCount: count, name: "Work")]
+        let engine = SwitcherLayoutEngine(
+            visibleFrame: NSRect(x: 0, y: 0, width: 1512, height: 944),
+            displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
+            selectedRowID: rows[1].configuration.id,
+            orderedDisplayIDs: ["m1"]
+        )
+        let metrics = engine.smallMetrics(in: room)
+        for appearance in [metrics.currentAppearance, metrics.neighborAppearance] {
+            for iconScale in [0.7, 1, 1.3] {
+                let tile = makeTile(appearance: appearance, iconScale: iconScale, note: "Switch to International Projects")
+                let context = "\(count) apps, names: \(appearance.hasLabels), icon: \(iconScale)"
+                for view in tile.subviews where !view.isHidden && !view.frame.isEmpty {
+                    try expect(tile.bounds.contains(view.frame), "\(type(of: view)) should stay inside the tile: \(context)")
+                }
+                try expect(tile.bounds.contains(tile.imageLayer.frame), "the icon should stay inside the tile: \(context)")
+                try expect(
+                    abs(tile.imageLayer.frame.width - appearance.imageSize * iconScale) <= 1, "the text should not take from the icon: \(context)"
+                )
+                // Besides the number of the app.
+                let shown = texts(in: tile).filter { !$0.isHidden && !$0.frame.isEmpty && $0.content.text != "1" }
+                try expect(shown.count == (appearance.hasLabels ? 2 : 0), "the name and the note should both be there or not: \(context)")
+            }
+        }
+    }
+}
+
 func testLongNotesContinueOnASecondLine() throws {
     for isCurrent in [true, false] {
         let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent)
-        let lineHeight = SwitcherRowAppearance.lineHeight(.systemFont(ofSize: appearance.placementFontSize, weight: .semibold))
+        let lineHeight = appearance.lineHeight(.systemFont(ofSize: appearance.placementFontSize, weight: .semibold))
         for (note, lineCount) in [
             ("In Study", 1), ("From Personal", 1), ("M1 D2, M2 D4", 1),
             ("Switch to Personal", isCurrent ? 1 : 2), ("In International Projects, Study", 2),
             // A single word cannot continue anywhere.
             ("Unternehmenskommunikation", 1)
         ] {
-            let label = try require(
-                makeTile(appearance: appearance, iconScale: 1, note: note).subviews
-                    .compactMap { $0 as? NSTextField }.first { $0.stringValue == note },
-                "the tile should show \(note)"
-            )
+            let tile = makeTile(appearance: appearance, iconScale: 1, note: note)
+            let shown = try require(texts(in: tile).first { $0.content.text == note }, "the tile should show \(note)")
             try expect(
-                Int((label.frame.height / lineHeight).rounded()) == lineCount,
-                "\(note) should need \(lineCount) lines, but has \(label.frame.height) points: current=\(isCurrent)"
+                Int((shown.frame.height / lineHeight).rounded()) == lineCount && shown.content.lineCount == lineCount,
+                "\(note) should need \(lineCount) lines, but has \(shown.frame.height) points: current=\(isCurrent)"
             )
             if lineCount > 1 {
+                let label = NSTextField(wrappingLabelWithString: note)
+                label.font = shown.content.font
                 let needed = try require(label.cell, "a label has a cell").cellSize(forBounds: NSRect(
-                    x: 0, y: 0, width: label.frame.width, height: 1000
+                    x: 0, y: 0, width: shown.frame.width, height: 1000
                 ))
-                try expect(needed.height <= label.frame.height, "both lines of \(note) should be visible")
+                try expect(needed.height <= shown.frame.height, "both lines of \(note) should be visible")
             }
         }
     }
@@ -60,11 +88,24 @@ func testSwitcherTileShowsNoteThatArrivesLater() throws {
     tile.configure(tileConfiguration(appearance: appearance, iconScale: 1, note: "M1 D2"))
     tile.applyLayoutIfNeeded()
 
-    let label = tile.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "M1 D2" }
     try expect(
-        (label?.frame.height ?? 0) > 0,
+        (texts(in: tile).first { $0.content.text == "M1 D2" }?.frame.height ?? 0) > 0,
         "a placement note that resolves after the first render should become visible"
     )
+}
+
+func testNumbersFollowTheLookOfTheSwitcher() throws {
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
+    let tile = makeTile(appearance: appearance, iconScale: 1, note: "")
+    let number = try require(texts(in: tile).first { $0.content.text == "1" }, "the tile should show its number")
+    for (look, brightness) in [(NSAppearance.Name.darkAqua, 1), (.aqua, 0)] as [(NSAppearance.Name, CGFloat)] {
+        // macOS can change the look while the switcher is open.
+        var shown: CGFloat?
+        NSAppearance(named: look)?.performAsCurrentDrawingAppearance {
+            shown = number.content.color.usingColorSpace(.deviceRGB)?.brightnessComponent
+        }
+        try expect(shown == brightness, "the number should be readable: \(look.rawValue)")
+    }
 }
 
 func testSwitcherTileShowsTheIconOfItsApp() throws {
@@ -120,6 +161,10 @@ func testIconSizePreviewIsAsLargeAsTheSwitcher() throws {
     let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
     let equal = SwitcherIconSizePreview(appearance: appearance, usageRange: nil, place: nil)
     try expect(equal.rarelyUsed == 64 && equal.oftenUsed == 64, "without the setting all icons are equally large")
+}
+
+private func texts(in tile: SwitcherIconView) -> [SwitcherText] {
+    tile.subviews.compactMap { $0 as? SwitcherText }
 }
 
 private func makeTile(

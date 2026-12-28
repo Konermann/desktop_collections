@@ -69,6 +69,25 @@ func testNobodyWatchesAnAppThatIsGone() throws {
     try expect(TestApplication.lostWhileWatched == 0, "the list must stop watching an app before it lets go of it")
 }
 
+func testTheRealAppsStayOutOfTests() throws {
+    func activate(_ path: String) {
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            userInfo: [NSWorkspace.applicationUserInfoKey: TestApplication(path: path, processIdentifier: 910_020)]
+        )
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    let list = RunningApplicationList()
+    list.refresh()
+    activate("/Applications/Private.app")
+    try expect(list.current().contains { $0.processIdentifier == 910_020 }, "the app should notice an app that comes to the front")
+    list.runningApplications = { [] }
+    list.refresh()
+    activate("/Applications/Private.app")
+    try expect(list.current().isEmpty, "tests and pictures must not show what somebody uses on this Mac")
+}
+
 /// Runs a program that does nothing but has these arguments.
 private func withProcess(_ arguments: [String], _ body: (pid_t) throws -> Void) throws {
     let process = Process()

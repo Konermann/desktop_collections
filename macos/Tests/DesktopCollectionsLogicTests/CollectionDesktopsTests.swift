@@ -9,8 +9,9 @@ private final class FakeDesktops: DesktopSpaces {
         var errorDescription: String? { "The Dock does not answer." }
     }
 
-    private(set) var spaces: [String: [SpaceID]]
-    private(set) var changes: [String] = []
+    // The changer works in the background while a test looks at them.
+    @Locked private(set) var spaces: [String: [SpaceID]]
+    @Locked private(set) var changes: [String] = []
     private var newest: SpaceID = 1000
     var refuses = false
     /// How often somebody still sees a desktop that they are leaving.
@@ -61,6 +62,21 @@ private final class FakeDesktops: DesktopSpaces {
     }
 }
 
+@propertyWrapper
+private final class Locked<Value> {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(wrappedValue: Value) {
+        value = wrappedValue
+    }
+
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
+
 /// Runs a test with invented desktops and a page that notes its questions instead of asking them.
 private func withDesktops(
     _ spaces: [String: [SpaceID]],
@@ -93,17 +109,20 @@ private func withDesktops(
         app.appSettingsController.reload()
     }
     let page = CollectionsPageModel(app: app)
-    page.ask = { question, answer in
-        answers.questions.append(question)
-        answer(answers.next)
-    }
+    page.ask = answers.answer
     page.refresh()
     try test(desktops, page, answers)
 }
 
 private final class Answers {
-    var questions: [CollectionQuestion] = []
-    var next = 0
+    var questions: [Question] = []
+    /// Nothing stands for Cancel.
+    var next: Int? = 0
+
+    func answer(_ question: Question, _ answer: (Int) -> Void) {
+        questions.append(question)
+        next.map(answer)
+    }
 }
 
 private func waitForDesktops() throws {
@@ -200,7 +219,7 @@ func testANewCollectionAsksForItsDesktop() throws {
         try waitForDesktops()
         try expect(desktops.changes.first == "add monitor", "only the monitor needs a desktop, got \(desktops.changes)")
         try expect(collections() == ["Work": [1, 5], "Study": [2, 4], "Collection 3": [3, 6]], "got \(collections())")
-        try expect(page.renamedID == page.shownID, "the new collection should wait for its name")
+        try expect(page.renamedID == page.selectedID?.collectionID, "the new collection should wait for its name")
 
         page.add()
         page.add()
@@ -235,9 +254,9 @@ func testARemovedCollectionTakesOnlyItsOwnDesktops() throws {
     let start = [(name: "Work", desktops: [1, 4]), (name: "Study", desktops: [2, 5]), (name: "Home", desktops: [3, 6])]
 
     try withDesktops(desktops, collections: start) { desktops, page, answers in
-        answers.next = 2
+        answers.next = nil
         page.remove(try id("Study"))
-        try expect(answers.questions == [.removeDesktops(of: "Study", count: 2)], "the first desktop that goes needs an answer")
+        try expect(answers.questions == [.removeDesktops(of: "Study", appCount: 0, count: 2)], "the first desktop that goes needs an answer")
         try expect(collections().count == 3 && app.settings.automaticallyManageSpacesForCollections == nil, "Cancel changes nothing")
 
         answers.next = 0
@@ -250,9 +269,9 @@ func testARemovedCollectionTakesOnlyItsOwnDesktops() throws {
         app.settings.switcherCollectionApps = [try id("Home").uuidString: [known("com.example.notes", "Notes")]]
         app.appSettingsController.reload()
         page.refresh()
-        answers.next = 1
+        answers.next = nil
         page.remove(try id("Home"))
-        try expect(answers.questions.last == .remove("Home", desktopCount: 2), "the usual question should mention the desktops")
+        try expect(answers.questions.last == .remove("Home", appCount: 1, desktopCount: 2), "the usual question should mention the app and the desktops")
         try expect(collections().count == 2, "Cancel changes nothing")
     }
 
@@ -261,8 +280,16 @@ func testARemovedCollectionTakesOnlyItsOwnDesktops() throws {
         page.remove(try id("Study"))
         page.remove(try id("Home"))
         try waitForDesktops()
-        try expect(answers.questions.count == 1, "nobody should be asked twice")
+        try expect(answers.questions.count == 1, "nobody should be asked twice, and an empty collection is no loss")
         try expect(!desktops.changes.contains { $0 != "close" } && collections() == ["Work": [1, 4]], "the desktops should stay, got \(desktops.changes)")
+    }
+
+    try withDesktops(desktops, collections: start) { desktops, page, answers in
+        app.settings.automaticallyManageSpacesForCollections = true
+        answers.next = nil
+        page.remove(try id("Study"))
+        try expect(answers.questions == [.remove("Study", appCount: 0, desktopCount: 2)], "desktops never go without a question")
+        try expect(collections().count == 3 && desktops.changes.isEmpty, "Cancel changes nothing, got \(desktops.changes)")
     }
 
     let shared = [start[0], (name: "Study", desktops: [2, 5]), (name: "Home", desktops: [2, 6])]
@@ -276,8 +303,13 @@ func testARemovedCollectionTakesOnlyItsOwnDesktops() throws {
 
 func testMatchingDesktopsToCollections() throws {
     let shared = [(name: "Work", desktops: [2, 6]), (name: "Study", desktops: [2, 6]), (name: "Home", desktops: [4, 6])]
-    try withDesktops(["laptop": [10, 11, 12, 13], "monitor": [20, 21]], collections: shared) { desktops, page, answers in
-        answers.next = 1
+    try withDesktops(["laptop": [10, 11, 12, 13], "monitor": [20, 21]], collections: shared) { desktops, _, answers in
+        let page = DesktopsPageModel(app: app)
+        page.ask = answers.answer
+        page.refresh()
+        let match = try require(page.state.match, "the page should offer to repair this")
+        try expect(match.sharedDesktops > 0 && match.leftOverDesktops == 1, "got \(match)")
+        answers.next = nil
         page.matchDesktops()
         try waitForDesktops()
         try expect(answers.questions == [.removeLeftOverDesktops(1)], "a desktop that would go needs an answer, got \(answers.questions)")
@@ -294,6 +326,8 @@ func testMatchingDesktopsToCollections() throws {
         page.matchDesktops()
         try waitForDesktops()
         try expect(answers.questions.count == 2 && desktops.spaces["monitor"]?.count == 3, "nothing is left to do")
+        page.refresh()
+        try expect(page.state.match == nil, "the offer should go, got \(String(describing: page.state.match))")
     }
 }
 

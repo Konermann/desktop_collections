@@ -28,6 +28,8 @@ pub enum ServiceEvent {
     Quit,
     SystemDarkChanged(bool),
     IconThemeChanged(String),
+    /// Whether KDE shows animations.
+    AnimationsChanged(bool),
 }
 
 /// Forward CLI arguments to an already-running Desktop Collections session over D-Bus.
@@ -747,10 +749,18 @@ fn decode_portal_color_scheme(value: &OwnedVariant) -> Option<bool> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct KdeThemeInfo {
     pub icon_theme: String,
     pub dark: Option<bool>,
+    /// How long animations take, compared to the usual time. Zero means none at all.
+    pub animation_time: Option<f64>,
+}
+
+impl KdeThemeInfo {
+    pub fn is_animated(&self) -> bool {
+        self.animation_time != Some(0.0)
+    }
 }
 
 /// The folders where KDE looks for `kdeglobals`, most important first. Plasma stores the values of
@@ -777,27 +787,32 @@ pub fn read_kdeglobals_theme() -> KdeThemeInfo {
 pub fn kdeglobals_theme(folders: &[PathBuf]) -> KdeThemeInfo {
     let mut icon_theme = String::new();
     let mut dark = None;
+    let mut animation_time = None;
     for folder in folders {
         if let Ok(text) = fs::read_to_string(folder.join("kdeglobals")) {
             let parsed = parse_kdeglobals(&text);
             if icon_theme.is_empty() && !parsed.icon_theme.is_empty() {
                 icon_theme = parsed.icon_theme;
             }
-            if dark.is_none() {
-                dark = parsed.dark;
-            }
+            dark = dark.or(parsed.dark);
+            animation_time = animation_time.or(parsed.animation_time);
         }
     }
     if icon_theme.is_empty() {
         icon_theme = "breeze".to_string();
     }
-    KdeThemeInfo { icon_theme, dark }
+    KdeThemeInfo {
+        icon_theme,
+        dark,
+        animation_time,
+    }
 }
 
 pub fn parse_kdeglobals(text: &str) -> KdeThemeInfo {
     let mut section = String::new();
     let mut icon_theme = String::new();
     let mut dark = None;
+    let mut animation_time = None;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -814,6 +829,8 @@ pub fn parse_kdeglobals(text: &str) -> KdeThemeInfo {
         let val = val.trim();
         if section == "Icons" && key == "Theme" && !val.is_empty() {
             icon_theme = val.to_string();
+        } else if section == "KDE" && key == "AnimationDurationFactor" {
+            animation_time = val.parse().ok();
         } else if section == "Colors:Window" && key == "BackgroundNormal" {
             let rgb: Vec<u8> = val
                 .split(',')
@@ -828,7 +845,11 @@ pub fn parse_kdeglobals(text: &str) -> KdeThemeInfo {
             }
         }
     }
-    KdeThemeInfo { icon_theme, dark }
+    KdeThemeInfo {
+        icon_theme,
+        dark,
+        animation_time,
+    }
 }
 
 fn watch_kdeglobals(tx: async_channel::Sender<ServiceEvent>) {
@@ -837,6 +858,7 @@ fn watch_kdeglobals(tx: async_channel::Sender<ServiceEvent>) {
     if let Some(dark) = last.dark {
         let _ = tx.try_send(ServiceEvent::SystemDarkChanged(dark));
     }
+    let _ = tx.try_send(ServiceEvent::AnimationsChanged(last.is_animated()));
 
     let Some(watcher) = Inotify::new() else {
         return;
@@ -861,6 +883,9 @@ fn watch_kdeglobals(tx: async_channel::Sender<ServiceEvent>) {
             && let Some(dark) = current.dark
         {
             let _ = tx.try_send(ServiceEvent::SystemDarkChanged(dark));
+        }
+        if current.is_animated() != last.is_animated() {
+            let _ = tx.try_send(ServiceEvent::AnimationsChanged(current.is_animated()));
         }
         last = current;
     }

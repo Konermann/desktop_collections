@@ -9,13 +9,13 @@ final class AppCoordinator: NSObject {
         switcherQuickAccessKey,
         switcherSearchOnlyKey
     ]
-    static let switcherEverywhereRowID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
 
     let settingsService = SettingsService()
     let spaceService = SpaceService()
     lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
+    lazy var missingSetup = MissingSetup(app: self)
     lazy var updateController = UpdateController(app: self)
     lazy var sessionLifecycleController = SessionLifecycleController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
@@ -28,6 +28,7 @@ final class AppCoordinator: NSObject {
     lazy var collectionDesktopsController = CollectionDesktopsController(app: self)
     lazy var collectionsController = CollectionsController(app: self)
     lazy var collectionsPageModel = CollectionsPageModel(app: self)
+    lazy var desktopsPageModel = DesktopsPageModel(app: self)
     lazy var switcherPageModel = SwitcherPageModel(app: self)
     lazy var appSettingsController = AppSettingsController(app: self)
     lazy var appleEventURLDeliveryService = AppleEventURLDeliveryService()
@@ -56,6 +57,7 @@ final class AppCoordinator: NSObject {
     lazy var linksPageModel = LinksPageModel(app: self)
     lazy var usageStatisticsController = UsageStatisticsController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
+    lazy var motionSettingsController = MotionSettingsController(app: self)
     lazy var onboardingCoordinator = OnboardingCoordinator(app: self)
 
     private(set) var isConsentedRuntimeActive = false
@@ -102,6 +104,7 @@ final class AppCoordinator: NSObject {
         collectionsController.reloadDisplays(refreshSpaceCache: false)
         _ = try? spaceService.refreshDesktopSpaceMap()
         settingsService.load(displays: displays, desktops: desktopSpaceIDByDisplayID)
+        motionSettingsController.apply()
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
         if let loadProblem = settingsService.loadProblem {
@@ -128,6 +131,9 @@ final class AppCoordinator: NSObject {
         onboardingCoordinator.dismiss()
         systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
         startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
+        if choices.switchDesktops {
+            missingSetup.turnOnShortcuts()
+        }
         codeLinkRoutingController.applySetting()
         linkRoutingController.apply(isWanted: choices.routeLinks)
         settingsWindowModel.selectTab(.collections)

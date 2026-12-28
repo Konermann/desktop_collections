@@ -3,10 +3,12 @@ import SwiftUI
 struct DiagnosticsPage: View {
     @ObservedObject var controller: SpacesDiagnosticsController
     let system: SystemController
+    let motion: MotionSettingsController
 
     var body: some View {
         SettingsPage {
             files
+            animations
             target
             output
             commands
@@ -19,11 +21,22 @@ struct DiagnosticsPage: View {
                 SettingsRow(title: "Log") {
                     Button("Copy", action: system.copyLog)
                     Button("Show in Finder", action: system.showLogInFinder)
-                    Button("Clear", action: system.clearLog)
+                    Button("Clear...", action: system.askToClearLog)
+                        .buttonStyle(.danger)
                 }
                 SettingsDivider()
                 SettingsRow(title: "Settings") {
                     Button("Show in Finder", action: system.showSettingsFileInFinder)
+                }
+            }
+        }
+    }
+
+    private var animations: some View {
+        SettingsSection("Animations", note: "Sliders for how fast and how strong the settings move. You see the effect at once.") {
+            SettingsBox {
+                SettingsRow(title: "Speed and strength") {
+                    Button("Fine-Tune...", action: motion.show)
                 }
             }
         }
@@ -48,8 +61,8 @@ struct DiagnosticsPage: View {
                 SettingsDivider()
                 SettingsRow(title: "Window ID") {
                     Menu("Choose") {
-                        ForEach(controller.windows, id: \.id) { window in
-                            Button(window.selectionTitle) { controller.windowID = String(window.id) }
+                        ForEach(controller.windows) { window in
+                            Button(window.title) { controller.windowID = String(window.id) }
                         }
                     }
                     .fixedSize()
@@ -75,6 +88,7 @@ struct DiagnosticsPage: View {
         TextField(title, text: text)
             .textFieldStyle(.roundedBorder)
             .frame(width: 110)
+            .accessibilityLabel(title)
     }
 
     private var output: some View {
@@ -116,9 +130,18 @@ struct DiagnosticsPage: View {
 
     @ViewBuilder
     private func button(_ command: SpacesCommand) -> some View {
+        if command.isIrreversible {
+            standardButton(command).buttonStyle(.danger)
+        } else {
+            standardButton(command)
+        }
+    }
+
+    @ViewBuilder
+    private func standardButton(_ command: SpacesCommand) -> some View {
         if let capability = controller.capabilities[command] {
             Button {
-                controller.run(command)
+                controller.choose(command)
             } label: {
                 Label {
                     Text(command.title).lineLimit(1)
@@ -180,6 +203,10 @@ extension SpacesCommand {
         ]),
         ("More", [.dataMissionControlAXUIElementData, .saveMissionControlWaitTime, .startWatcher, .stopWatcher])
     ]
+
+    var isIrreversible: Bool {
+        self == .removeSpace
+    }
 
     var help: String {
         switch self {

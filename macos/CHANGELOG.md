@@ -6,29 +6,41 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Added
 
+- One click turns on the macOS shortcuts that switch desktops, and new desktops get theirs by themselves. If something is still missing, the settings say so at the top. For the Accessibility permission, a small card shows which switch to turn on in the system settings.
+- The *Shortcuts* page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do.
+- The *Activity* page shows when you used which apps, by day, hour and app, and from which app you went on to which. Click anything in a chart to filter all others. For this, the app remembers the hour, the collection and the app before, for a year at most and only on this Mac. What it counted before stays.
+- *Diagnostics* has sliders for how fast and how strong each kind of animation in the settings is.
 - Browsers and the Finder have a window of their own in each collection. You can turn it off for each app.
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
 - Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.
 
 ### Changed
 
-- New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
-- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it.
+- The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Command to keep it in both. Bubbles overlap where they share apps, and stay connected if you pull them apart. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
+- Arrange the bubbles as you like: drag them, throw them, push others aside, or move them with Option and the arrow keys. They stay where you leave them, and Command-Z takes it back. The order in the switcher only changes with *Move Up* and *Move Down* in the menu of a collection.
+- Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
+- The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps, and its text stays large enough to read.
+- A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
+- The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. If your system asks for less motion, all of this rests.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
 - The switcher knows which apps are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
 - The welcome window offers links to websites as well as links to your editor. Both are on unless you change it.
-- The switcher opens faster, and the app does much less in the background. The *Switcher* page reacts at once.
-- You choose the browser and the editor for links together with the apps of a collection.
+- If you start for the first time, the Finder is in Quick Access. Notes, Calendar, Calculator and System Settings are only in search.
+- *Refresh Displays* and *Reset Desktop Numbers* are gone, because the app follows displays and desktops by itself. *Match Desktops* only appears if there is something to do.
+- The switcher opens faster and reacts at least twice as fast to every key, and the app does much less in the background. The pages of the settings open faster as well, above all *Links*.
+- Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
-- The welcome window shows the shortcuts and the one step that macOS leaves to you.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
 - Links that open together stay together in one browser.
 - Links and *reopen* no longer need the permission to control other apps, not even if two copies of an app are open.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing, and opens in the editor that it was made for.
+- Buttons for things that nobody can undo are red and have a place of their own. Before anything goes, the app lists what goes and what stays. The factory reset also needs a typed word.
 
 ### Fixed
 
+- If the desktops change while you browse through collections, the switcher stays open above all windows. Before, it closed after the first step.
+- The app offers the 16 desktops that macOS has shortcuts for. Before, it also offered four that it could never reach.
 - Apps that live in the menu bar, for example Bitwarden, show their window when you choose them. Before, each try started one more hidden copy.
 - A removed collection takes along its own desktop and no other one. All others keep theirs, also if you add, remove or move desktops in Mission Control.
 - Links and starts reach your Chrome, even if a web app or a tool keeps a second one running without a window. If two are open, links go to the one with your usual data.
@@ -40,7 +52,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - An automatic update waits until all links are open.
 - Web links open while the welcome window is still open.
 - The icon preview in the settings is exactly as large as the icons in the switcher.
-- Both ends of the sliders for icon sizes work with the keyboard. Tab goes from one to the other.
+- Both ends of the sliders for icon sizes work with the keyboard and with VoiceOver. Tab goes from one to the other.
 - Safari and other apps that macOS keeps in another folder count as one app, also in the list of browsers.
 - Copies of an app with the same name can be told apart in the lists of browsers and editors.
 

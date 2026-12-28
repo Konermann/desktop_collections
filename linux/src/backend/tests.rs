@@ -1,21 +1,23 @@
-use super::controller::{setup_steps, time_ago, typed_text};
+use super::controller::{setup_steps, typed_text};
 use super::dbus_service::without_markup;
 use super::delivery::{Target, targets};
 use super::kwin::ScreenInfo;
 use super::links::{Link, automatic_app, route_link, without_link_choices};
 use super::model::{
-    ActivationKind, AppRule, Appearance, Application, Applications, Collection, Desktop, Inventory,
-    Places, Preferences, QUICK_ROW, QuickMode, Selection, SwitcherModel, WindowInfo, Workspace,
-    assigned_classes, build_model, desktop_targets, extra_desktops, free_desktop, inventory,
-    local_window, matching_collection, own_desktops, reset_collection_desktop_assignments,
-    resolve_activation, resolve_app, search_rank, sharing_collections, spread_collections,
-    visible_collection,
+    ActivationKind, AppRule, Appearance, Application, Applications, Collection, DESKTOP_FILE_ID,
+    Desktop, Inventory, Places, Preferences, QUICK_ROW, Selection, SwitcherModel, UNSORTED_ROW,
+    WindowInfo, Workspace, assigned_classes, build_model, desktop_targets, extra_desktops,
+    free_desktop, inventory, local_window, matching_collection, own_desktops,
+    replace_missing_desktops, resolve_activation, resolve_app, search_rank, sharing_collections,
+    spread_collections, visible_collection,
 };
 use super::preferences::{
     Usage, default_shortcuts, normalize_shortcut_text, parse_preferences, preferences_json,
-    read_json, write_json_atomic,
+    read_json, without_options, write_json_atomic,
 };
-use crate::platform::{Mark, Setup, Welcome, link_address};
+use crate::activity::{History, hour_now};
+use crate::motion::{Feel, Feels, Kind};
+use crate::platform::{BubblePlaces, Mark, QuickMode, Setup, Welcome, link_address};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;
@@ -305,7 +307,27 @@ fn an_app_that_is_only_found_by_searching_is_in_no_other_place() {
 }
 
 #[test]
-fn the_example_search_finds_only_an_app_of_another_collection() {
+fn an_app_gets_exactly_the_places_that_it_was_dropped_on() {
+    let mut rule = AppRule {
+        per_collection: Some(true),
+        ..AppRule::default()
+    };
+    rule.assign("alpha", true);
+    rule.blocked = true;
+    rule.set_places(BTreeSet::from(["beta".to_string()]), true, false);
+    assert!(rule.quick && !rule.blocked && !rule.search_only);
+    assert_eq!(rule.collections, BTreeSet::from(["beta".to_string()]));
+    assert_eq!(rule.per_collection, Some(true));
+
+    // Whoever is only found by searching is in no other place.
+    rule.set_places(BTreeSet::from(["beta".to_string()]), true, true);
+    assert!(rule.search_only && !rule.quick && rule.collections.is_empty());
+    rule.set_places(BTreeSet::new(), false, false);
+    assert!(!rule.search_only && !rule.quick && rule.collections.is_empty());
+}
+
+#[test]
+fn the_example_search_shows_what_a_wider_search_is_good_for() {
     let mut prefs = sample_preferences();
     for (app, collection) in [(EDITOR_ID, "beta"), (NOTES_ID, "alpha")] {
         let mut rule = AppRule::default();
@@ -313,23 +335,30 @@ fn the_example_search_finds_only_an_app_of_another_collection() {
         prefs.apps.insert(app.to_string(), rule);
     }
     let work = sample_workspace();
-    // The first letters of the editor also find this window, so the example needs more of them.
-    let mut window = sample_window("a", NOTES_ID, "one");
-    window.title = "Cafe".to_string();
-    let windows = HashMap::from([("a".to_string(), window)]);
-    let state = inventory(&sample_entries(), &windows, &prefs, &work);
+    let state = inventory(&sample_entries(), &HashMap::new(), &prefs, &work);
     let model = build_model(&prefs, &work, &state);
-    assert_eq!(model.items("alpha", "alpha", "caf").len(), 2);
-    let (query, found) = model.search_example("alpha").unwrap();
-    assert_eq!(query, "café e");
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].app, EDITOR_ID);
-    let (_, found) = model.search_example("beta").unwrap();
-    assert_eq!(found[0].app, NOTES_ID);
+    // No app here starts like the one in the other collection.
+    assert_eq!(model.search_example("alpha").as_deref(), Some("caf"));
+    assert_eq!(model.search("alpha", "alpha", "caf", true).len(), 1);
+    assert!(model.search("alpha", "alpha", "caf", false).is_empty());
+    assert_eq!(model.search_example("beta").as_deref(), Some("not"));
+
+    // Two letters find one here and one there.
+    let mut entries = sample_apps();
+    entries[2].name = "Calendar".to_string();
+    let state = inventory(&applications(entries), &HashMap::new(), &prefs, &work);
+    let model = build_model(&prefs, &work, &state);
+    assert_eq!(model.search_example("alpha").as_deref(), Some("ca"));
+    let names = |everywhere: bool| -> Vec<String> {
+        let found = model.search("alpha", "alpha", "ca", everywhere);
+        found.into_iter().map(|item| item.name).collect()
+    };
+    assert_eq!(names(false), ["Calendar"]);
+    assert_eq!(names(true), ["Calendar", "Café Editor"]);
 
     prefs.apps.remove(EDITOR_ID);
     let model = build_model(&prefs, &work, &state);
-    assert!(model.search_example("alpha").is_none());
+    assert_eq!(model.search_example("alpha"), None);
 }
 
 #[test]
@@ -602,11 +631,15 @@ impl Notes {
         self.windows.entry(id).or_insert(window)
     }
 
+    fn model(&self) -> (SwitcherModel, Inventory) {
+        let state = inventory(&sample_entries(), &self.windows, &self.prefs, &self.work);
+        (build_model(&self.prefs, &self.work, &state), state)
+    }
+
     /// The first app that a search finds in a row, or its first app at all.
     fn note(&self, row: &str, query: &str) -> (String, Mark, String) {
-        let state = inventory(&sample_entries(), &self.windows, &self.prefs, &self.work);
-        let model = build_model(&self.prefs, &self.work, &state);
-        let base = if row == QUICK_ROW { "alpha" } else { row };
+        let (model, state) = self.model();
+        let base = if row.starts_with('@') { "alpha" } else { row };
         let displays = [("DP-1", "Example 27"), ("DP-2", "Built-in Display")];
         let displays = displays.map(|(id, name)| (id.to_string(), name.to_string()));
         let places = Places {
@@ -703,8 +736,7 @@ fn a_window_that_belongs_elsewhere_names_its_collection() {
             "On Desktop 1 · Example 27. Ctrl+M moves it to Research.".to_string()
         )
     );
-    let state = inventory(&sample_entries(), &notes.windows, &notes.prefs, &notes.work);
-    let model = build_model(&notes.prefs, &notes.work, &state);
+    let (model, _) = notes.model();
     assert_eq!(model.row("alpha").unwrap().items[0].move_collection, "beta");
 
     notes.assign(NOTES_ID, &["gamma"]);
@@ -716,12 +748,257 @@ fn a_window_that_belongs_elsewhere_names_its_collection() {
 
     notes.assign(NOTES_ID, &[]).set_search_only(true);
     assert_eq!(notes.label("alpha"), label("Only in search", Mark::Green));
-    // The first collection takes in apps that have none, but this window is in another one.
-    notes.assign(NOTES_ID, &[]).set_search_only(false);
+}
+
+#[test]
+fn apps_without_a_place_are_a_row_before_the_first_collection() {
+    // Studio has the editor, and the notes are in Quick Access. Nobody has sorted the browser, which has
+    // a window in Research.
+    let mut notes = Notes::new();
+    notes.assign(EDITOR_ID, &["alpha"]);
+    notes.assign(NOTES_ID, &[]).set_quick(true);
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    let (model, _) = notes.model();
+    let apps = |row: &str| -> Vec<String> {
+        let base = if row.starts_with('@') { "alpha" } else { row };
+        let items = model.items(row, base, "").into_iter();
+        items.map(|item| item.app).collect()
+    };
+    assert_eq!(apps(UNSORTED_ROW), [WEB_ID]);
+    assert_eq!(apps("alpha"), [EDITOR_ID]);
+    // Its window makes it a guest of Research.
+    assert_eq!(apps("beta"), [WEB_ID]);
+    assert_eq!(apps("gamma"), [""; 0]);
+    assert_eq!(apps(QUICK_ROW), [NOTES_ID]);
+
+    // It is next to the first and to the last collection, and nowhere else.
+    let rows =
+        |row: &str| model.visible_rows(row, if row.starts_with('@') { "alpha" } else { row });
+    assert_eq!(rows("alpha"), [QUICK_ROW, UNSORTED_ROW, "alpha", "beta"]);
+    assert_eq!(rows("gamma"), [QUICK_ROW, "beta", "gamma", "delta"]);
+    assert_eq!(
+        rows("epsilon"),
+        [QUICK_ROW, "delta", "epsilon", UNSORTED_ROW]
+    );
+    assert_eq!(
+        rows(UNSORTED_ROW),
+        [QUICK_ROW, "epsilon", UNSORTED_ROW, "alpha"]
+    );
+
+    // Every search finds it, and knows where its window is. A search in a row that is no collection also
+    // finds the apps of the one on the screen.
+    for everywhere in [true, false] {
+        for row in ["alpha", "beta", UNSORTED_ROW, QUICK_ROW] {
+            let base = if row.starts_with('@') { "alpha" } else { row };
+            let found = model.search(row, base, "web", everywhere);
+            assert_eq!(found.len(), 1, "{row}");
+            assert_eq!(found[0].collection, "beta");
+            let found = model.search(row, base, "cafe", everywhere);
+            assert_eq!(
+                found.len(),
+                usize::from(everywhere || base == "alpha"),
+                "{row}"
+            );
+        }
+    }
+
+    // A collection that is gone is no place.
+    let has_row = |notes: &Notes| notes.model().0.has_row(UNSORTED_ROW, "alpha");
+    notes.assign(WEB_ID, &["removed"]);
+    assert!(has_row(&notes));
+    // Nobody has to sort a hidden app, or one that is closed.
+    notes.assign(WEB_ID, &[]).blocked = true;
+    assert!(!has_row(&notes));
+    notes.assign(WEB_ID, &[]).blocked = false;
+    assert!(has_row(&notes));
     notes.windows.clear();
+    assert!(!has_row(&notes));
+    assert_eq!(notes.model().0.visible_rows("alpha", "alpha")[1], "epsilon");
+}
+
+#[test]
+fn a_window_on_all_desktops_is_a_guest_nowhere() {
+    let mut notes = Notes::new();
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    notes.open(WEB_ID, "DP-1", &[]).sticky = true;
+    let guests = |notes: &Notes| {
+        let (model, _) = notes.model();
+        let rows = model.rows.iter();
+        rows.map(|row| row.items.len()).collect::<Vec<_>>()
+    };
+    assert_eq!(guests(&notes), [0; 5]);
+    assert_eq!(notes.label(UNSORTED_ROW), label("All desktops", Mark::None));
+    // If every window has a tile of its own, the other one has its place.
+    notes.prefs.group_windows = true;
+    assert_eq!(guests(&notes), [0, 1, 0, 0, 0]);
+    // Somebody has put the app into Studio, so it is no longer waiting for a place.
+    notes.prefs.group_windows = false;
+    notes.assign(WEB_ID, &["alpha"]);
+    assert_eq!(guests(&notes), [1; 5]);
+}
+
+#[test]
+fn an_app_without_a_place_is_never_in_the_wrong_one() {
+    let mut notes = Notes::new();
     notes.open(NOTES_ID, "DP-1", &["two"]);
-    assert_eq!(notes.label("beta"), label("Unassigned", Mark::Green));
-    assert_eq!(notes.label("alpha"), label("In Research", Mark::Red));
+    // Its own row says where the window is, also after a search. There is no place to move it to.
+    for query in ["", "notes"] {
+        let (text, mark, detail) = notes.note(UNSORTED_ROW, query);
+        assert_eq!((text.as_str(), mark), ("In Research", Mark::None));
+        assert_eq!(detail, "On Desktop 2 · Example 27.");
+    }
+    for query in ["", "notes"] {
+        let (text, mark, detail) = notes.note("beta", query);
+        assert_eq!((text.as_str(), mark), ("Not sorted yet", Mark::Green));
+        assert_eq!(detail, "On Desktop 2 · Example 27.");
+    }
+    let (text, mark, _) = notes.note("alpha", "notes");
+    assert_eq!((text.as_str(), mark), ("Switch to Research", Mark::Red));
+
+    // No collection uses this desktop.
+    notes.windows.clear();
+    notes.open(NOTES_ID, "DP-1", &["six"]);
+    for (row, query) in [
+        (UNSORTED_ROW, ""),
+        (UNSORTED_ROW, "notes"),
+        ("alpha", "notes"),
+    ] {
+        let (text, mark, _) = notes.note(row, query);
+        assert_eq!((text.as_str(), mark), ("On desktop 6", Mark::None));
+    }
+
+    // It opens a window wherever it is needed.
+    notes.assign(NOTES_ID, &[]).per_collection = Some(true);
+    for (row, query) in [
+        (UNSORTED_ROW, ""),
+        (UNSORTED_ROW, "notes"),
+        ("alpha", "notes"),
+    ] {
+        let (text, mark, detail) = notes.note(row, query);
+        assert_eq!((text.as_str(), mark), ("Running", Mark::None));
+        assert!(detail.ends_with(" Choosing it opens a window here."));
+    }
+
+    // It does not need another one in the collection on the screen.
+    notes.open(NOTES_ID, "DP-1", &["one"]);
+    for query in ["", "notes"] {
+        let (text, mark, detail) = notes.note(UNSORTED_ROW, query);
+        assert_eq!((text.as_str(), mark), ("In Studio", Mark::None));
+        assert!(!detail.contains("Choosing"), "{detail}");
+    }
+    // In the collection itself, it is a guest.
+    let (text, mark, _) = notes.note("alpha", "notes");
+    assert_eq!((text.as_str(), mark), ("Not sorted yet", Mark::Green));
+}
+
+#[test]
+fn an_app_without_a_place_leads_to_its_window() {
+    let mut notes = Notes::new();
+    notes.open(NOTES_ID, "DP-1", &["three"]);
+    notes.open(NOTES_ID, "DP-1", &["two"]);
+    notes.open(NOTES_ID, "DP-1", &["six"]);
+    // Where its window is and what happens to it, if this collection is on the screen.
+    let chosen = |notes: &Notes, active: &str| {
+        let (model, state) = notes.model();
+        let mut items = model.items(UNSORTED_ROW, active, "");
+        items.sort_by(|first, second| first.window.cmp(&second.window));
+        let results = items.into_iter().map(|item| {
+            let found = resolve_activation(&item, &notes.prefs, &notes.work, &state, false);
+            let kind = format!("{:?} {}", found.kind, found.window);
+            [item.collection, kind].join("/")
+        });
+        results.collect::<Vec<_>>()
+    };
+    // The first collection with a window, unless there is one here.
+    assert_eq!(chosen(&notes, "alpha"), ["beta/Focus w1"]);
+    assert_eq!(chosen(&notes, "beta"), ["beta/Focus w1"]);
+    assert_eq!(chosen(&notes, "gamma"), ["gamma/Focus w0"]);
+    // Every window has a place of its own, except for the one that is in no collection.
+    notes.prefs.group_windows = true;
+    let all = ["gamma/Focus w0", "beta/Focus w1", "alpha/Focus w2"];
+    assert_eq!(chosen(&notes, "alpha"), all);
+    notes.prefs.group_windows = false;
+    notes.windows.retain(|id, _| id == "w2");
+    assert_eq!(chosen(&notes, "beta"), ["beta/Focus w2"]);
+    notes.assign(NOTES_ID, &[]).per_collection = Some(true);
+    assert_eq!(chosen(&notes, "beta"), ["beta/NewWindow "]);
+}
+
+#[test]
+fn the_keys_go_through_the_row_of_the_apps_without_a_place() {
+    let mut notes = Notes::new();
+    notes.assign(NOTES_ID, &[]).set_quick(true);
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    let (model, _) = notes.model();
+    let mut selection = Selection::default();
+    selection.open(&model, "alpha");
+    let mut go = |is_before: bool, active: &str| {
+        let next = selection.next_row(&model, is_before).unwrap();
+        selection.select_row(&model, &next, active);
+        (selection.row.clone(), selection.base.clone())
+    };
+    let row = |row: &str, base: &str| (row.to_string(), base.to_string());
+    // Up from the first collection, around to the last one, and back. It is seen from the screen.
+    assert_eq!(go(true, "alpha"), row(UNSORTED_ROW, "alpha"));
+    assert_eq!(go(true, "alpha"), row("epsilon", "epsilon"));
+    assert_eq!(go(false, "alpha"), row(UNSORTED_ROW, "alpha"));
+    assert_eq!(go(false, "alpha"), row("alpha", "alpha"));
+    assert_eq!(go(false, "alpha"), row("beta", "beta"));
+
+    // From Quick Access, everything goes on from the row before it.
+    selection.select_row(&model, UNSORTED_ROW, "gamma");
+    selection.select_row(&model, QUICK_ROW, "gamma");
+    assert_eq!(selection.visible_rows(&model), [QUICK_ROW, UNSORTED_ROW]);
+    assert_eq!(
+        (&*selection.last_row, &*selection.base),
+        (UNSORTED_ROW, "gamma")
+    );
+    assert_eq!(selection.next_row(&model, false).unwrap(), "alpha");
+    assert_eq!(selection.next_row(&model, true).unwrap(), "epsilon");
+}
+
+#[test]
+fn the_selection_leaves_a_row_that_is_gone() {
+    let mut notes = Notes::new();
+    notes.assign(NOTES_ID, &["gamma"]).set_quick(true);
+    notes.open(WEB_ID, "DP-1", &["two"]);
+    notes.open(WEB_ID, "DP-1", &["three"]);
+    let (model, _) = notes.model();
+    let mut selection = Selection::default();
+    selection.open(&model, "alpha");
+    selection.select_row(&model, UNSORTED_ROW, "alpha");
+    let window = |selection: &Selection| selection.selected.as_ref().unwrap().window.clone();
+    assert_eq!(window(&selection), "w0");
+    // The desktops followed only now, and there is a window on the new ones.
+    selection.update(&model, "gamma");
+    assert_eq!((&*selection.row, &*selection.base), (UNSORTED_ROW, "gamma"));
+    assert_eq!(window(&selection), "w1");
+
+    // The app got a place. Quick Access stays, but the row before it is gone.
+    let mut quick = selection.clone();
+    quick.select_row(&model, QUICK_ROW, "gamma");
+    notes.assign(WEB_ID, &["alpha"]);
+    let (model, _) = notes.model();
+    selection.update(&model, "gamma");
+    assert_eq!((&*selection.row, &*selection.base), ("gamma", "gamma"));
+    assert_eq!(selection.index, 0);
+    quick.update(&model, "gamma");
+    assert_eq!((&*quick.row, &*quick.last_row), (QUICK_ROW, "gamma"));
+    // Without Quick Access, that row is back.
+    notes.prefs.quick_mode = QuickMode::Hidden;
+    let (model, _) = notes.model();
+    quick.update(&model, "gamma");
+    assert_eq!((&*quick.row, &*quick.base), ("gamma", "gamma"));
+
+    // A removed collection.
+    selection.open(&model, "delta");
+    notes
+        .prefs
+        .collections
+        .retain(|collection| collection.id != "delta");
+    let (model, _) = notes.model();
+    selection.update(&model, "beta");
+    assert_eq!((&*selection.row, &*selection.last_row), ("beta", "beta"));
 }
 
 #[test]
@@ -815,10 +1092,10 @@ fn remembers_stable_selection_across_rows_and_search() {
     assert_eq!(selection.selected.as_ref().unwrap().app, EDITOR_ID);
     assert!(selection.advance(-1));
     assert_eq!(selection.selected.as_ref().unwrap().app, NOTES_ID);
-    selection.select_row(&model, QUICK_ROW);
+    selection.select_row(&model, QUICK_ROW, "alpha");
     assert_eq!(selection.selected.as_ref().unwrap().app, WEB_ID);
     assert_eq!(selection.base, "alpha");
-    selection.select_row(&model, "alpha");
+    selection.select_row(&model, "alpha", "alpha");
     assert_eq!(selection.selected.as_ref().unwrap().app, NOTES_ID);
     selection.search(&model, "cafe");
     assert_eq!(selection.selected.as_ref().unwrap().app, EDITOR_ID);
@@ -827,32 +1104,22 @@ fn remembers_stable_selection_across_rows_and_search() {
 }
 
 #[test]
-fn hides_blocked_apps_and_shows_unassigned_first() {
-    let mut prefs = sample_preferences();
-    prefs.apps.insert(
-        EDITOR_ID.to_string(),
-        AppRule {
-            collections: BTreeSet::from(["beta".to_string()]),
-            blocked: true,
-            ..AppRule::default()
-        },
-    );
-    let blocked = sample_window("blocked", EDITOR_ID, "one");
-    let unknown = sample_window("unknown", "org.example.Unknown", "one");
-    let work = sample_workspace();
-    let model = build_model(
-        &prefs,
-        &work,
-        &inventory(
-            &sample_entries(),
-            &HashMap::from([(blocked.id.clone(), blocked), (unknown.id.clone(), unknown)]),
-            &prefs,
-            &work,
-        ),
-    );
-    assert_eq!(model.rows[0].items[0].window, "unknown");
-    assert!(model.rows[1].items.is_empty());
-    assert!(model.items("alpha", "alpha", "cafe").is_empty());
+fn hidden_apps_are_nowhere() {
+    let mut notes = Notes::new();
+    notes.assign(EDITOR_ID, &["beta"]).blocked = true;
+    notes.open(EDITOR_ID, "DP-1", &["one"]);
+    notes.open("org.example.Unknown", "DP-1", &["one"]);
+    let (model, _) = notes.model();
+    // The other app has a window here, but nobody knows more about it.
+    for row in [UNSORTED_ROW, "alpha"] {
+        let items = model.items(row, "alpha", "");
+        assert_eq!(items.len(), 1, "{row}");
+        assert_eq!(items[0].window, "w1");
+    }
+    assert!(model.items("beta", "beta", "").is_empty());
+    for row in [UNSORTED_ROW, "alpha", "beta"] {
+        assert!(model.items(row, "alpha", "cafe").is_empty());
+    }
 }
 
 #[test]
@@ -1064,6 +1331,67 @@ fn keeps_usage_local_and_bounded() {
 }
 
 #[test]
+fn resetting_the_settings_keeps_collections_apps_and_statistics() {
+    let fresh = preferences_json(&parse_preferences(&Map::new()));
+    // Everything is different from the beginning.
+    let mut chosen = preferences_json(&sample_preferences());
+    for (key, value) in &mut chosen {
+        match value {
+            Value::Bool(on) => *on = !*on,
+            Value::Number(number) if key != "version" => {
+                *value = json!(number.as_f64().unwrap() - 0.1);
+            }
+            _ => {}
+        }
+    }
+    let shortcuts = chosen["shortcuts"].as_object_mut().unwrap();
+    for (_, shortcut) in shortcuts.iter_mut() {
+        *shortcut = json!("Meta+F9");
+    }
+    let places = json!({ "places": { "alpha": { "x": 0.5, "y": 0.5 } }, "appSize": 90.0 });
+    let rules = json!({ EDITOR_ID: { "quick": true, "name": "Pen" } });
+    for (key, value) in [
+        ("quickMode", json!("merged")),
+        ("appearance", json!("dark")),
+        ("browserFamily", json!("firefox")),
+        ("autoManageDesktops", json!(true)),
+        ("bubblePlaces", places),
+        (
+            "motion",
+            json!({ "lean": { "time": 0.9, "strength": 0.5 } }),
+        ),
+        ("apps", rules),
+        ("routes", json!({ "notes": NOTES_ID })),
+    ] {
+        chosen.insert(key.to_owned(), value);
+    }
+    let chosen = preferences_json(&parse_preferences(&chosen));
+
+    let reset = preferences_json(&without_options(&parse_preferences(&chosen)));
+    let kept = [
+        "version",
+        "collections",
+        "active",
+        "apps",
+        "routes",
+        "bubblePlaces",
+        "appearance",
+        "track",
+        "shortcutsEnabled",
+        "keepRunningInBackground",
+    ];
+    for (key, value) in &chosen {
+        let expected = if kept.contains(&key.as_str()) {
+            Some(value)
+        } else {
+            assert_ne!(Some(value), fresh.get(key), "{key} is no test");
+            fresh.get(key)
+        };
+        assert_eq!(reset.get(key), expected, "{key}");
+    }
+}
+
+#[test]
 fn a_forgotten_app_leaves_nothing_behind() {
     let mut preferences = sample_preferences();
     let before = preferences.clone();
@@ -1090,10 +1418,17 @@ fn a_forgotten_app_leaves_nothing_behind() {
 
     let mut usage = Usage::default();
     usage.load(&Map::new());
-    usage.record(EDITOR_ID);
-    usage.record(WEB_ID);
-    usage.remove(EDITOR_ID);
-    assert_eq!((usage.count(EDITOR_ID), usage.count(WEB_ID)), (0, 1));
+    for app in [EDITOR_ID, WEB_ID, EDITOR_ID, WEB_ID, WEB_ID] {
+        usage.record(app);
+    }
+    let today = *usage.history().counts_by_day.keys().next().unwrap();
+    // Something from before the journal stays in the day, because nobody knows which app that was.
+    usage.remove(EDITOR_ID, &HashMap::from([(today, 1)]));
+    assert_eq!((usage.count(EDITOR_ID), usage.count(WEB_ID)), (0, 3));
+    let history = usage.history();
+    assert_eq!((history.total, history.counts_by_day[&today]), (4, 4));
+    usage.remove(WEB_ID, &HashMap::from([(today, 3)]));
+    assert_eq!(usage.history().total, 1);
 }
 
 #[test]
@@ -1137,47 +1472,31 @@ fn the_welcome_window_sets_up_only_what_is_chosen() {
 }
 
 #[test]
-fn times_are_said_as_people_say_them() {
-    let now = 1_766_800_000_000;
-    let ago = |minutes: i64| time_ago(now - minutes * 60_000, now);
-    assert_eq!(ago(0), "Now");
-    assert_eq!(ago(1), "1 minute ago");
-    assert_eq!(ago(59), "59 minutes ago");
-    assert_eq!(ago(60), "1 hour ago");
-    assert_eq!(ago(23 * 60 + 59), "23 hours ago");
-    assert_eq!(ago(24 * 60), "Yesterday");
-    assert_eq!(ago(3 * 24 * 60), "3 days ago");
-    assert!(ago(30 * 24 * 60).ends_with("2025"));
-    // Nothing was counted yet, and clocks can go back.
-    assert_eq!(time_ago(0, now), "");
-    assert_eq!(ago(-5), "Now");
-}
-
-#[test]
 fn migrates_usage_without_inventing_dates() {
     let mut source = Usage::default();
-    source.load(&Map::new());
+    assert!(!source.load(&Map::new()));
     source.record(EDITOR_ID);
     let mut legacy = source.json();
-    legacy.remove("lastUsed");
-    legacy.remove("lastActivation");
     legacy.remove("days");
     legacy.remove("activations");
     let mut restored = Usage::default();
-    restored.load(&legacy);
+    assert!(restored.load(&legacy));
     assert_eq!(restored.count(EDITOR_ID), 1);
-    assert_eq!(restored.total(), 1);
-    assert_eq!(restored.last_used(EDITOR_ID), 0);
-    assert_eq!(restored.activity_days_back(0).1, 0);
+    assert_eq!(restored.history().total, 1);
+    assert_eq!(restored.history().counts_by_day, HashMap::new());
 
     restored.record(EDITOR_ID);
-    source.load(&restored.json());
-    assert_eq!(source.total(), 2);
-    assert_eq!(source.activity_days_back(0).1, 1);
-    assert!(source.last_used(EDITOR_ID) > 0);
+    assert!(source.load(&restored.json()));
+    let history = source.history();
+    let editor = source.place(EDITOR_ID, "alpha").unwrap();
+    assert_eq!(history.total, 2);
+    assert_eq!(history.counts_by_app, [(editor.app, 2)].into());
+    assert_eq!(history.counts_by_day, [(hour_now() / 24, 1)].into());
+    assert_eq!(editor.collection, Some(source.key("alpha")));
+    assert_eq!(source.place("window:5", "alpha"), None);
     source.clear();
-    assert_eq!(source.total(), 0);
-    assert_eq!(source.activity_days_back(0).1, 0);
+    assert_eq!(source.history(), History::default());
+    assert_ne!(source.key(EDITOR_ID), editor.app);
 }
 
 #[test]
@@ -1257,6 +1576,18 @@ fn uses_updated_shortcut_defaults() {
         .unwrap();
     let legacy_order = parse_preferences(&legacy_map);
     assert_eq!(legacy_order.shortcuts["settings"], "Meta+Ctrl+Up");
+}
+
+#[test]
+fn the_app_itself_stays_hidden_after_an_update() {
+    let own = format!("{DESKTOP_FILE_ID}.desktop");
+    let old = read_settings(r#"{"version": 1, "apps": {}}"#);
+    assert!(old.apps[&own].blocked);
+    // From then on, it is up to the user.
+    let mut chosen = old;
+    chosen.apps.remove(&own);
+    let saved = preferences_json(&chosen);
+    assert!(!parse_preferences(&saved).apps.contains_key(&own));
 }
 
 fn read_settings(text: &str) -> Preferences {
@@ -1414,10 +1745,10 @@ fn matching_makes_as_many_desktops_as_collections() {
 }
 
 #[test]
-fn resets_the_desktops_of_all_displays() {
+fn as_many_desktops_as_collections_cost_no_display_its_own() {
     let mut work = sample_workspace();
     work.independent_outputs = true;
-    work.desktops = (1..=6)
+    work.desktops = (1..=7)
         .map(|i| Desktop {
             id: format!("d{i}"),
             name: format!("D{i}"),
@@ -1425,31 +1756,171 @@ fn resets_the_desktops_of_all_displays() {
         })
         .collect();
     let mut prefs = sample_preferences();
-    reset_collection_desktop_assignments(
-        &mut prefs,
-        &work,
-        &["DP-1".to_string(), "DP-2".to_string()],
-    );
-    assert_eq!(prefs.collections[0].desktop, "d1");
-    for (index, desktops) in [["d1", "d4"], ["d2", "d5"], ["d3", "d6"]]
-        .iter()
-        .enumerate()
-    {
-        let assigned = &prefs.collections[index].desktops_by_output;
-        assert_eq!([&assigned["DP-1"], &assigned["DP-2"]], *desktops);
+    for (index, collection) in prefs.collections.iter_mut().enumerate() {
+        collection.desktop = format!("d{}", index + 1);
+        let second = format!("d{}", index + 4);
+        collection.desktops_by_output = HashMap::from([("DP-2".to_string(), second)]);
     }
-
-    // As many desktops as collections must not cost the second display its own.
-    assert_eq!(extra_desktops(&prefs, &work), [""; 0]);
-    work.desktops.push(Desktop {
-        id: "d7".to_string(),
-        name: "D7".to_string(),
-        position: 6,
-    });
     assert_eq!(extra_desktops(&prefs, &work), ["d7"]);
     // Unless all displays show the same desktop.
     work.independent_outputs = false;
     assert_eq!(extra_desktops(&prefs, &work), ["d4", "d5", "d6", "d7"]);
+}
+
+#[test]
+fn a_collection_gets_another_desktop_if_its_own_is_gone() {
+    let mut prefs = sample_preferences();
+    let mut work = sample_workspace();
+    let desktops = |prefs: &Preferences| -> Vec<String> {
+        let collections = prefs.collections.iter();
+        collections.map(|other| other.desktop.clone()).collect()
+    };
+    assert!(!replace_missing_desktops(&mut prefs, &work));
+
+    // One that nobody uses comes first. The choice for a display falls back to the desktop of the collection.
+    work.desktops.remove(1);
+    work.desktops.push(Desktop {
+        id: "four".to_string(),
+        name: "Mine".to_string(),
+        position: 2,
+    });
+    let chosen = &mut prefs.collections[0].desktops_by_output;
+    chosen.insert("DP-1".to_string(), "two".to_string());
+    chosen.insert("DP-2".to_string(), "three".to_string());
+    assert!(replace_missing_desktops(&mut prefs, &work));
+    assert_eq!(desktops(&prefs), ["one", "four", "three"]);
+    let chosen = &prefs.collections[0].desktops_by_output;
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen["DP-2"], "three");
+    assert!(!replace_missing_desktops(&mut prefs, &work));
+
+    // Without a free one, collections share a desktop.
+    work.desktops.truncate(1);
+    assert!(replace_missing_desktops(&mut prefs, &work));
+    assert_eq!(desktops(&prefs), ["one", "one", "one"]);
+
+    // Nothing changes while nobody knows the desktops.
+    let before = prefs.clone();
+    work.desktops.clear();
+    assert!(!replace_missing_desktops(&mut prefs, &work));
+    assert!(prefs == before);
+}
+
+#[test]
+fn collections_keep_their_color() {
+    // Older files have none.
+    let old = read_settings(
+        r#"{"collections": [
+            {"id": "a", "name": "Work"}, {"id": "b", "name": "Private", "color": 0}, {"id": "c", "name": "Music"}
+        ]}"#,
+    );
+    let colors = |settings: &Preferences| -> Vec<usize> {
+        settings
+            .collections
+            .iter()
+            .map(|other| other.color)
+            .collect()
+    };
+    assert_eq!(colors(&old), [1, 0, 2]);
+    let mut settings = parse_preferences(&preferences_json(&old));
+    assert_eq!(colors(&settings), [1, 0, 2]);
+    settings.collections.remove(0);
+    assert_eq!(settings.unused_color(), 1);
+    assert_eq!(colors(&settings), [0, 2]);
+}
+
+#[test]
+fn animations_keep_their_numbers() {
+    let read = |file: Value| read_settings(&file.to_string()).motion;
+    let feel = |time, strength| Feel { time, strength };
+    // Usually nobody has changed any.
+    let mut settings = read_settings("{}");
+    assert_eq!(settings.motion, Feels::new());
+    assert!(preferences_json(&settings).get("motion").is_none());
+
+    settings.motion = Feels::from([(Kind::Lean, feel(0.9, 0.5)), (Kind::Wave, feel(12.5, 0.0))]);
+    let saved = preferences_json(&settings);
+    assert_eq!(
+        saved["motion"],
+        json!({ "lean": { "time": 0.9, "strength": 0.5 }, "wave": { "time": 12.5, "strength": 0.0 } })
+    );
+    assert_eq!(parse_preferences(&saved).motion, settings.motion);
+
+    // Whatever is wrong in the file does no harm.
+    let damaged = json!({
+        "lean": { "time": 99, "strength": -1 },
+        "highlight": { "strength": 0.8 },
+        "click": { "time": "fast" },
+        "page": 7,
+        "wave": { "time": 0 },
+        "unknown": { "time": 1 },
+    });
+    let expected = Feels::from([
+        (Kind::Lean, feel(1.5, 0.0)),
+        (Kind::Highlight, feel(0.35, 0.8)),
+        (Kind::Wave, feel(2.0, 1.0)),
+    ]);
+    assert_eq!(read(json!({ "motion": damaged })), expected);
+    for nothing in [json!(7), json!([]), json!("fast"), Value::Null] {
+        assert_eq!(read(json!({ "motion": nothing })), Feels::new());
+    }
+}
+
+#[test]
+fn bubbles_stay_where_somebody_has_put_them() {
+    // Usually nobody has.
+    let mut settings = read_settings(r#"{"collections": [{"id": "a", "name": "Work"}]}"#);
+    assert_eq!(settings.bubble_places, BubblePlaces::default());
+    assert!(preferences_json(&settings).get("bubblePlaces").is_none());
+
+    let chosen = |places: &[(&str, [f64; 2])]| BubblePlaces {
+        places: places
+            .iter()
+            .map(|(key, place)| (key.to_string(), *place))
+            .collect(),
+        app_size: 0.1,
+    };
+    // Only bubbles that there are have a place.
+    let places = chosen(&[
+        ("a", [0.25, 0.5]),
+        (BubblePlaces::QUICK, [1.0, 0.0]),
+        (BubblePlaces::HIDDEN, [0.125, 0.75]),
+        (BubblePlaces::UNSORTED, [0.5, 0.875]),
+    ]);
+    let mut more = places.clone();
+    more.places.insert("gone".to_string(), [0.5, 0.5]);
+    settings.set_bubble_places(more);
+    assert_eq!(settings.bubble_places, places);
+    let saved = preferences_json(&settings);
+    assert_eq!(
+        saved["bubblePlaces"]["places"]["a"],
+        json!({"x": 0.25, "y": 0.5})
+    );
+    assert_eq!(parse_preferences(&saved).bubble_places, places);
+
+    // A collection takes its place along. Without any place, nothing is left.
+    settings.set_bubble_places(chosen(&[("a", [0.25, 0.5])]));
+    settings.collections.clear();
+    settings.set_bubble_places(settings.bubble_places.clone());
+    assert_eq!(settings.bubble_places, BubblePlaces::default());
+
+    // Whatever is wrong in the file does no harm.
+    let read = |places: &str| {
+        let file = format!(r#"{{"bubblePlaces": {places}}}"#);
+        read_settings(&file).bubble_places
+    };
+    let damaged = r#"{"places": {
+        "quickAccess": {"x": 3, "y": -1}, "searchOnly": {"x": "left", "y": 0}, "hidden": [0, 0]
+    }, "appSize": 0.1}"#;
+    assert_eq!(read(damaged), chosen(&[(BubblePlaces::QUICK, [1.0, 0.0])]));
+    for nothing in [
+        "7",
+        r#"{"places": {"quickAccess": {"x": 0, "y": 0}}}"#,
+        r#"{"places": {"quickAccess": {"x": 0, "y": 0}}, "appSize": 0}"#,
+        r#"{"places": [], "appSize": 0.1}"#,
+    ] {
+        assert_eq!(read(nothing), BubblePlaces::default(), "{nothing}");
+    }
 }
 
 #[test]
@@ -1908,6 +2379,11 @@ fn parses_kwinrc_and_kdeglobals() {
     assert_eq!(dark.dark, Some(true));
     let light = parse_kdeglobals("[Colors:Window]\nBackgroundNormal=239,240,241\n");
     assert_eq!(light.dark, Some(false));
+    // The user can turn off all animations.
+    assert!(light.is_animated());
+    let time = |time: &str| parse_kdeglobals(&format!("[KDE]\nAnimationDurationFactor={time}\n"));
+    assert!(time("0.5").is_animated());
+    assert!(!time("0").is_animated());
 }
 
 #[test]

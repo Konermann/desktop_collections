@@ -23,7 +23,7 @@ struct PopUpMenuButton: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.target = context.coordinator
         button.action = #selector(Coordinator.didChoose(_:))
-        button.setAccessibilityLabel(title)
+        button.setSpokenName(title)
         return button
     }
 
@@ -38,25 +38,14 @@ struct PopUpMenuButton: NSViewRepresentable {
             if index == 1 {
                 button.menu?.addItem(.separator())
             }
-            button.menu?.addItem(item(for: entry))
+            button.menu?.addItem(entry.menuItem)
         }
         button.selectItem(at: button.indexOfItem(withRepresentedObject: menu.selectedID))
     }
 
-    private func item(for entry: PopUpMenu.Entry) -> NSMenuItem {
-        let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
-        item.representedObject = entry.id
-        item.image = entry.icon
-        return item
-    }
-
     /// As wide as the chosen entry, like in System Settings. AppKit makes room for the longest one.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
-        let button = NSPopUpButton(frame: .zero, pullsDown: false)
-        if let chosen = menu.entries.first(where: { $0.id == menu.selectedID }) {
-            button.menu?.addItem(item(for: chosen))
-        }
-        let size = button.intrinsicContentSize
+        let size = context.coordinator.size(for: menu.entries.first { $0.id == menu.selectedID })
         return CGSize(width: min(size.width, proposal.width ?? size.width), height: size.height)
     }
 
@@ -67,6 +56,7 @@ struct PopUpMenuButton: NSViewRepresentable {
     final class Coordinator: NSObject {
         fileprivate var choose: (String) -> Void = { _ in }
         fileprivate var shownMenu: PopUpMenu?
+        private var measured: (title: String, hasIcon: Bool, size: CGSize)?
 
         @objc fileprivate func didChoose(_ sender: NSPopUpButton) {
             if let id = sender.selectedItem?.representedObject as? String {
@@ -74,6 +64,30 @@ struct PopUpMenuButton: NSViewRepresentable {
                 choose(id)
             }
         }
+
+        /// SwiftUI asks for it several times in a row, and AppKit takes long to measure a button.
+        fileprivate func size(for entry: PopUpMenu.Entry?) -> CGSize {
+            let title = entry?.title ?? "", hasIcon = entry?.icon != nil
+            if let measured, measured.title == title, measured.hasIcon == hasIcon {
+                return measured.size
+            }
+            let button = NSPopUpButton(frame: .zero, pullsDown: false)
+            if let entry {
+                button.menu?.addItem(entry.menuItem)
+            }
+            let size = button.intrinsicContentSize
+            measured = (title, hasIcon, size)
+            return size
+        }
+    }
+}
+
+private extension PopUpMenu.Entry {
+    var menuItem: NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.representedObject = id
+        item.image = icon
+        return item
     }
 }
 

@@ -18,8 +18,8 @@ final class SwitcherPanel: NSPanel {
 
 final class SwitcherOverlayView: NSView {
     weak var switcherContentView: NSView?
-    /// Shows everything smaller if it does not fit, for the preview in the settings.
-    var shrinksToFit = false
+    /// The small switcher in the settings takes no keys.
+    var isPreview = false
     var panelSize = NSSize(width: 560, height: 124) {
         didSet {
             if panelSize != oldValue {
@@ -32,20 +32,13 @@ final class SwitcherOverlayView: NSView {
     var onMouseMoved: ((NSEvent) -> Void)?
 
     override var acceptsFirstResponder: Bool {
-        true
+        !isPreview
     }
 
     override func layout() {
         super.layout()
         guard let switcherContentView else {
             return
-        }
-        if shrinksToFit {
-            let scale = min(frame.width / panelSize.width, frame.height / panelSize.height, 1)
-            let size = NSSize(width: frame.width / scale, height: frame.height / scale)
-            if scale > 0, bounds.size != size {
-                setBoundsSize(size)
-            }
         }
         let targetFrame = NSRect(
             x: floor((bounds.width - panelSize.width) / 2),
@@ -165,7 +158,7 @@ final class SwitcherOverlayView: NSView {
                 continue
             }
 
-            if let label = subview as? SwitcherLabelField, label.onClick != nil {
+            if let label = subview as? SwitcherLabelField, label.takesClick(at: subviewPoint) {
                 return label
             }
 
@@ -197,6 +190,12 @@ final class SwitcherBackdropTintView: NSView {
 
 final class SwitcherLabelField: NSTextField {
     var onClick: (() -> Void)?
+    /// How much of the middle takes clicks. Nil is all of it.
+    var clickWidth: CGFloat?
+
+    func takesClick(at point: NSPoint) -> Bool {
+        onClick != nil && abs(point.x - bounds.midX) <= (clickWidth ?? bounds.width) / 2
+    }
 
     convenience init(labelWithString string: String) {
         self.init(frame: .zero)
@@ -209,10 +208,14 @@ final class SwitcherLabelField: NSTextField {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, onClick != nil, bounds.contains(point) else {
+        guard !isHidden, bounds.contains(point), takesClick(at: point) else {
             return nil
         }
         return self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -251,6 +254,15 @@ final class SwitcherConnectionView: NSView {
         }
     }
 
+    var lineWidth: CGFloat {
+        get { lineLayer.lineWidth }
+        set {
+            if newValue != lineLayer.lineWidth {
+                lineLayer.lineWidth = newValue
+            }
+        }
+    }
+
     /// Drawing into a bitmap as large as the panel would take longer than everything else in it.
     private let lineLayer = CAShapeLayer()
 
@@ -258,7 +270,6 @@ final class SwitcherConnectionView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         lineLayer.fillColor = nil
-        lineLayer.lineWidth = 2.5
         lineLayer.lineCap = .round
         layer?.addSublayer(lineLayer)
     }
@@ -339,10 +350,7 @@ final class SwitcherConnectionView: NSView {
 }
 
 final class SwitcherIconFlowView: NSView {
-    var itemSize = NSSize(width: 98, height: 108)
-    var horizontalSpacing: CGFloat = 14
-    var verticalSpacing: CGFloat = 8
-    var preferredWidth: CGFloat = 98
+    var grid = SwitcherTileGrid(itemSize: .zero, horizontalSpacing: 0, verticalSpacing: 0)
     private var iconPool: [SwitcherIconView] = []
     private var activeTileCount = 0
     private let emptyLabel = NSTextField(labelWithString: "")
@@ -354,7 +362,6 @@ final class SwitcherIconFlowView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = true
-        emptyLabel.font = .systemFont(ofSize: 11)
         emptyLabel.textColor = .tertiaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.translatesAutoresizingMaskIntoConstraints = true
@@ -380,7 +387,7 @@ final class SwitcherIconFlowView: NSView {
         return tile
     }
 
-    func finishTilePass(activeCount: Int, emptyMessage: String?, isCurrentRow: Bool) {
+    func finishTilePass(activeCount: Int, emptyMessage: String?, messageFontSize: CGFloat, alpha: CGFloat) {
         activeTileCount = activeCount
         if activeCount < iconPool.count {
             for idx in activeCount..<iconPool.count {
@@ -393,9 +400,11 @@ final class SwitcherIconFlowView: NSView {
             if emptyLabel.stringValue != emptyMessage {
                 emptyLabel.stringValue = emptyMessage
             }
-            let targetAlpha: CGFloat = isCurrentRow ? 1 : 0.36
-            if emptyLabel.alphaValue != targetAlpha {
-                emptyLabel.alphaValue = targetAlpha
+            if emptyLabel.font?.pointSize != messageFontSize {
+                emptyLabel.font = .systemFont(ofSize: messageFontSize)
+            }
+            if emptyLabel.alphaValue != alpha {
+                emptyLabel.alphaValue = alpha
             }
             if emptyLabel.isHidden {
                 emptyLabel.isHidden = false
@@ -403,7 +412,6 @@ final class SwitcherIconFlowView: NSView {
         } else if !emptyLabel.isHidden {
             emptyLabel.isHidden = true
         }
-        layoutTiles()
     }
 
     func activeTiles() -> [SwitcherIconView] {
@@ -416,7 +424,7 @@ final class SwitcherIconFlowView: NSView {
     }
 
     func layoutTiles() {
-        let width = bounds.width > 0 ? bounds.width : preferredWidth
+        let width = bounds.width
         if activeTileCount == 0 {
             if !emptyLabel.isHidden {
                 let targetFrame = NSRect(
@@ -432,32 +440,21 @@ final class SwitcherIconFlowView: NSView {
             return
         }
 
-        let columns = columnCount(for: width)
-        guard columns > 0 else {
-            return
-        }
-
-        let stepX = itemSize.width + horizontalSpacing
-        let stepY = itemSize.height + verticalSpacing
+        let columns = grid.columns(in: width)
+        let stepX = grid.itemSize.width + grid.horizontalSpacing
+        let stepY = grid.itemSize.height + grid.verticalSpacing
         for index in 0..<activeTileCount {
             let tile = iconPool[index]
             let row = index / columns
             let column = index % columns
-            let itemsInRow = min(columns, activeTileCount - row * columns)
-            let rowWidth = CGFloat(itemsInRow) * itemSize.width +
-                CGFloat(max(itemsInRow - 1, 0)) * horizontalSpacing
-            let x = max(0, (width - rowWidth) / 2) + CGFloat(column) * stepX
+            let rowWidth = grid.width(columns: min(columns, activeTileCount - row * columns))
+            let x = max(0, floor((width - rowWidth) / 2)) + CGFloat(column) * stepX
             let y = CGFloat(row) * stepY
-            let targetFrame = NSRect(origin: NSPoint(x: x, y: y), size: itemSize)
+            let targetFrame = NSRect(origin: NSPoint(x: x, y: y), size: grid.itemSize)
             if tile.frame != targetFrame {
                 tile.frame = targetFrame
             }
             tile.applyLayoutIfNeeded()
         }
-    }
-
-    private func columnCount(for width: CGFloat) -> Int {
-        let availableWidth = max(width, itemSize.width)
-        return max(1, Int((availableWidth + horizontalSpacing) / (itemSize.width + horizontalSpacing)))
     }
 }

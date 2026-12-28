@@ -1,16 +1,18 @@
 //! The list of all apps, to add some of them to a place. It points at the control that opened it and
 //! stays open, because people often add several apps.
-use super::Settings;
-use super::apps::Place;
+use super::apps::{self, change_place, is_in};
+use super::bubbles::{Element, Place};
 use super::icons::{Symbol, done, symbol};
+use super::lively::{Id, Mark, mark};
+use super::popup::{self, panel};
 use super::text_field::{TextField, TextFieldEvent, TextFieldOptions};
 use super::widgets::{app_icon, column, note, row};
+use super::{Popup, Settings};
 use crate::platform::{Application, Preferences, UiCommand};
-use crate::style::{Palette, SEMIBOLD, shadow};
+use crate::style::SEMIBOLD;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, FocusHandle, KeyDownEvent, PathBuilder, Pixels,
-    Render, Role, ScrollHandle, SharedString, Size, WeakEntity, Window, canvas, div, point,
-    prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Render, Role,
+    ScrollHandle, SharedString, WeakEntity, Window, canvas, div, point, prelude::*, px,
 };
 
 const WIDTH: f32 = 320.0;
@@ -21,15 +23,51 @@ const LINE: f32 = 36.0;
 const HEADING: f32 = 22.0;
 /// Space around the lines.
 const PADDING: f32 = 6.0;
-const CORNER: f32 = 14.0;
-/// The arrow that points at the control.
-const TIP: (f32, f32) = (26.0, 12.0);
-/// Space to the edge of the window.
-const EDGE: f32 = 8.0;
+/// The color of the current line slides from one to the next.
+const LIST: &str = "add-list";
+
+/// What gets the apps.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Goal {
+    Place(Place),
+    /// Links can open them.
+    Links,
+}
+
+impl Goal {
+    fn has(&self, app: &Application, data: &Preferences) -> bool {
+        match self {
+            Self::Place(place) => is_in(app, place),
+            Self::Links => data.links.iter().any(|link| link.app == app.id),
+        }
+    }
+
+    fn change(&self, app: &Application, on: bool, data: &Preferences) -> Option<UiCommand> {
+        match self {
+            Self::Place(place) => change_place(&app.id, place, on),
+            Self::Links if on => Some(UiCommand::AddLink {
+                app: app.id.clone(),
+            }),
+            Self::Links => {
+                let link = data.links.iter().find(|link| link.app == app.id)?;
+                Some(UiCommand::RemoveLink {
+                    id: link.id.clone(),
+                })
+            }
+        }
+    }
+
+    fn offers(&self, app: &Application) -> bool {
+        match self {
+            Self::Place(_) => app.rule.editable,
+            Self::Links => app.launchable,
+        }
+    }
+}
 
 pub struct AddList {
     settings: WeakEntity<Settings>,
-    place: Place,
+    goal: Goal,
     /// The control that opened the list. It can move while apps are added.
     target: Bounds<Pixels>,
     search: String,
@@ -41,33 +79,25 @@ pub struct AddList {
     opener: Option<FocusHandle>,
 }
 
-/// The other places of an app. A hidden app is in none of them, although it keeps them for later.
-fn places(app: &Application, own: &Place, data: &Preferences) -> String {
-    let rule = &app.rule;
-    if rule.blocked {
-        let name = if *own == Place::Hidden { "" } else { "Hidden" };
-        return name.to_owned();
-    }
-    let collections = data.collections.iter();
-    collections
-        .map(|entry| (Place::Collection(entry.id.clone()), entry.name.as_str()))
-        .chain([
-            (Place::Quick, "Quick Access"),
-            (Place::Search, "Only in search"),
-        ])
-        .filter(|(place, _)| place != own && place.has(app, data))
-        .map(|(_, name)| name)
-        .collect::<Vec<_>>()
-        .join(", ")
+/// The other places of an app.
+fn places(app: &Application, goal: &Goal, data: &Preferences) -> String {
+    let own = match goal {
+        Goal::Place(place) => Some(place),
+        Goal::Links => None,
+    };
+    let others = apps::places(data).into_iter();
+    let others = others.filter(|(place, _)| Some(place) != own && is_in(app, place));
+    let names: Vec<String> = others.map(|(_, name)| name).collect();
+    names.join(", ")
 }
 
 /// The apps to choose from. Running apps come first, because these are the ones people look for.
-fn candidates<'a>(place: &Place, search: &str, data: &'a Preferences) -> Vec<&'a Application> {
+fn candidates<'a>(goal: &Goal, search: &str, data: &'a Preferences) -> Vec<&'a Application> {
     let search = search.trim().to_lowercase();
     let has = |text: &str| text.to_lowercase().contains(&search);
     let apps = data.apps.iter();
     let mut apps: Vec<_> = apps
-        .filter(|app| place.offers(app) && (has(&app.name) || has(&app.id)))
+        .filter(|app| goal.offers(app) && (has(&app.name) || has(&app.id)))
         .collect();
     apps.sort_by_key(|app| !app.running);
     apps
@@ -110,31 +140,18 @@ fn lines<'a>(apps: &[&'a Application]) -> Vec<(f32, Line<'a>)> {
     lines
 }
 
-/// The corner and the height of the list, and whether it is above its target.
-fn position(target: Bounds<Pixels>, window: Size<Pixels>) -> (f32, f32, f32, bool) {
-    let (width, height) = (f32::from(window.width), f32::from(window.height));
-    let left = f32::from(target.center().x) - WIDTH / 2.0;
-    let left = left.min(width - WIDTH - EDGE).max(EDGE);
-    let above = f32::from(target.top()) - TIP.1 - EDGE;
-    let below = height - f32::from(target.bottom()) - TIP.1 - EDGE;
-    if below < HEIGHT && above > below {
-        let height = above.min(HEIGHT);
-        (left, EDGE + above - height, height, true)
-    } else {
-        let height = below.clamp(160.0, HEIGHT);
-        (left, f32::from(target.bottom()) + TIP.1, height, false)
-    }
-}
-
 impl Settings {
     pub fn open_add_list(
         &mut self,
-        place: Place,
+        goal: Goal,
         target: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.bubble = None;
+        if self.closed == Some(Popup::Adding(goal.clone())) {
+            return;
+        }
+        self.tip = None;
         self.send(UiCommand::RefreshApps);
         let p = self.palette;
         let settings = cx.weak_entity();
@@ -156,7 +173,7 @@ impl Settings {
             field.update(cx, |field, cx| field.focus_and_select_all("", window, cx));
             AddList {
                 settings,
-                place,
+                goal,
                 target,
                 search: String::new(),
                 field,
@@ -169,15 +186,10 @@ impl Settings {
         cx.notify();
     }
 
-    pub fn is_adding(&self, place: &Place, cx: &App) -> bool {
-        let list = self.add_list.as_ref();
-        list.is_some_and(|list| list.read(cx).place == *place)
-    }
-
-    /// Belongs into the control that opens the list for this place. The list then follows it.
-    pub fn list_target(&self, place: &Place, cx: &App) -> Option<AnyElement> {
+    /// Belongs into the control that opens the list for this goal. The list then follows it.
+    pub fn list_target(&self, goal: &Goal, cx: &App) -> Option<AnyElement> {
         let list = self.add_list.clone()?;
-        if list.read(cx).place != *place {
+        if list.read(cx).goal != *goal {
             return None;
         }
         let measure = canvas(
@@ -222,10 +234,10 @@ impl AddList {
             return;
         };
         let me = settings.read(cx);
-        let apps = candidates(&self.place, &self.search, &me.data);
+        let apps = candidates(&self.goal, &self.search, &me.data);
         if let Some(app) = apps.get(index) {
-            let on = self.place.has(app, &me.data);
-            if let Some(change) = self.place.change(&app.id, !on, &me.data) {
+            let on = self.goal.has(app, &me.data);
+            if let Some(change) = self.goal.change(app, !on, &me.data) {
                 me.send(change);
             }
         }
@@ -236,7 +248,9 @@ impl AddList {
             "down" => 1,
             "up" => -1,
             "enter" => {
-                self.choose(self.current.unwrap_or(0), cx);
+                if let Some(current) = self.current {
+                    self.choose(current, cx);
+                }
                 return cx.stop_propagation();
             }
             "escape" | "tab" => {
@@ -249,7 +263,7 @@ impl AddList {
         let Some(settings) = self.settings.upgrade() else {
             return;
         };
-        let apps = candidates(&self.place, &self.search, &settings.read(cx).data);
+        let apps = candidates(&self.goal, &self.search, &settings.read(cx).data);
         if apps.is_empty() {
             return;
         }
@@ -297,9 +311,9 @@ impl AddList {
             }
             Line::App(index, app) => (*index, *app),
         };
-        let added = self.place.has(app, &me.data);
+        let added = self.goal.has(app, &me.data);
         let current = self.current == Some(index);
-        let places = places(app, &self.place, &me.data);
+        let places = places(app, &self.goal, &me.data);
         let name = column()
             .flex_1()
             .min_w_0()
@@ -314,7 +328,7 @@ impl AddList {
                         .child(places),
                 )
             });
-        let mark = if added {
+        let sign = if added {
             done(p.accent, 15.0).into_any_element()
         } else {
             row()
@@ -328,7 +342,8 @@ impl AddList {
             .aria_label(app.name.clone())
             .aria_selected(added)
             .when(current, |line| {
-                line.aria_active_descendant().bg(p.ink(0.07))
+                let line = line.aria_active_descendant().bg(p.accent.alpha(0.1));
+                line.child(mark(Mark::Knob(Id::new(LIST))))
             })
             .flex()
             .items_center()
@@ -343,7 +358,7 @@ impl AddList {
             .on_click(cx.listener(move |me, _, _, cx| me.choose(index, cx)))
             .child(app_icon(me, app, 24.0))
             .child(name)
-            .child(mark)
+            .child(sign)
             .into_any_element()
     }
 }
@@ -358,8 +373,15 @@ impl Render for AddList {
             field.sync(&self.search, "Search", "Search", p, window);
         });
         let me = settings.read(cx);
-        let (left, top, height, above) = position(self.target, window.viewport_size());
-        let apps = candidates(&self.place, &self.search, &me.data);
+        if let Goal::Place(place) = &self.goal {
+            // The bubble can move while it gets apps.
+            let button = Element::Add(place.clone());
+            let target = me.bubbles.read(cx).place_of(&button, window);
+            self.target = target.unwrap_or(self.target);
+        }
+        let place = popup::place(self.target, (WIDTH, HEIGHT), window);
+        let height = place.height;
+        let apps = candidates(&self.goal, &self.search, &me.data);
         let lines = lines(&apps);
         let end = lines.last().map_or(0.0, |(top, line)| top + line.height());
         let space = height - SEARCH;
@@ -376,7 +398,13 @@ impl Render for AddList {
             .h(px(space))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(div().relative().h(px(end + PADDING)).children(visible));
+            .child(
+                div()
+                    .relative()
+                    .h(px(end + PADDING))
+                    .child(mark(Mark::Track(Id::new(LIST))))
+                    .children(visible),
+            );
         let content = if apps.is_empty() {
             row()
                 .h(px(space))
@@ -386,80 +414,21 @@ impl Render for AddList {
         } else {
             list.into_any_element()
         };
-        let middle = f32::from(self.target.center().x) - left;
-        let middle = middle.clamp(CORNER + TIP.0 / 2.0, WIDTH - CORNER - TIP.0 / 2.0);
-        let panel = column()
+        let list = panel(place, p)
             .id("add-apps")
             .role(Role::Dialog)
             .aria_label("Add apps")
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-            .w(px(WIDTH))
             .h(px(height))
-            .rounded(px(CORNER))
-            .bg(p.menu)
-            .shadow(vec![shadow(8.0, 24.0), shadow(0.0, 1.5)])
-            .occlude()
             .on_key_down(cx.listener(|me, event, window, cx| me.key(event, window, cx)))
+            .on_mouse_down_out(cx.listener(|me, _, window, cx| {
+                let closed = Some(Popup::Adding(me.goal.clone()));
+                let _ = me.settings.update(cx, |me, _| me.closed = closed);
+                me.close(window, cx);
+            }))
             .child(div().px(px(10.0)).py(px(10.0)).child(self.field.clone()))
             .child(div().h(px(1.0)).bg(p.line))
-            .child(content)
-            .child(tip(middle, above, p));
-        div()
-            .id("add-backdrop")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .on_any_mouse_down(cx.listener(|me, _, window, cx| {
-                me.close(window, cx);
-                cx.stop_propagation();
-            }))
-            .child(panel)
-            .into_any_element()
-    }
-}
-
-/// The arrow of the list, drawn over its edge.
-fn tip(middle: f32, below: bool, p: Palette) -> impl IntoElement {
-    let (width, height) = TIP;
-    let drawing = canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            // Up and down are the other way round if the list is above its target.
-            let at = |x: f32, y: f32| {
-                let y = if below { height - y } else { y };
-                bounds.origin + point(px(x), px(y))
-            };
-            let half = width / 2.0;
-            let mut path = PathBuilder::fill();
-            path.move_to(at(0.0, height));
-            path.cubic_bezier_to(at(half - 1.5, 1.0), at(6.0, height), at(half - 5.0, 2.8));
-            path.cubic_bezier_to(
-                at(half + 1.5, 1.0),
-                at(half - 0.8, 0.3),
-                at(half + 0.8, 0.3),
-            );
-            path.cubic_bezier_to(
-                at(width, height),
-                at(half + 5.0, 2.8),
-                at(width - 6.0, height),
-            );
-            path.close();
-            if let Ok(path) = path.build() {
-                window.paint_path(path, p.menu);
-            }
-        },
-    );
-    let drawing = drawing
-        .absolute()
-        .left(px(middle - width / 2.0))
-        .w(px(width))
-        .h(px(height));
-    if below {
-        drawing.bottom(px(-height))
-    } else {
-        drawing.top(px(-height))
+            .child(content);
+        popup::float("add-apps", place, list).into_any_element()
     }
 }
 
@@ -467,22 +436,22 @@ fn tip(middle: f32, below: bool, p: Palette) -> impl IntoElement {
 mod tests {
     use super::super::apps::tests::data;
     use super::*;
-    use gpui::size;
 
     #[test]
     fn the_list_says_where_an_app_is_and_starts_with_running_apps() {
         let data = data();
+        let [quick, hidden] = [Place::Quick, Place::Hidden].map(Goal::Place);
         assert_eq!(
-            places(&data.apps[0], &Place::Search, &data),
+            places(&data.apps[0], &Goal::Links, &data),
             "Work, Quick Access"
         );
         // Everybody can see that it is in the place of the list itself.
-        assert_eq!(places(&data.apps[0], &Place::Quick, &data), "Work");
-        assert_eq!(places(&data.apps[1], &Place::Quick, &data), "");
-        assert_eq!(places(&data.apps[2], &Place::Quick, &data), "Hidden");
-        assert_eq!(places(&data.apps[2], &Place::Hidden, &data), "");
+        assert_eq!(places(&data.apps[0], &quick, &data), "Work");
+        assert_eq!(places(&data.apps[1], &quick, &data), "");
+        assert_eq!(places(&data.apps[2], &quick, &data), "Hidden");
+        assert_eq!(places(&data.apps[2], &hidden, &data), "");
         let names = |search: &str| -> Vec<&str> {
-            let apps = candidates(&Place::Quick, search, &data);
+            let apps = candidates(&quick, search, &data);
             apps.into_iter().map(|app| app.id.as_str()).collect()
         };
         assert_eq!(names(""), ["chat", "mail", "browser"]);
@@ -493,7 +462,7 @@ mod tests {
     fn running_apps_and_the_others_have_a_heading() {
         let data = data();
         let shown = |search: &str| -> Vec<String> {
-            let apps = candidates(&Place::Quick, search, &data);
+            let apps = candidates(&Goal::Place(Place::Quick), search, &data);
             let lines = lines(&apps);
             let text = lines.iter().map(|(top, line)| match line {
                 Line::Heading(name) => format!("{top} {name}"),
@@ -513,22 +482,5 @@ mod tests {
         );
         assert_eq!(shown("mail"), ["6 Running", "28 0 mail"]);
         assert!(shown("nothing").is_empty());
-    }
-
-    #[test]
-    fn the_list_stays_inside_the_window() {
-        let window = size(px(980.0), px(740.0));
-        let target = |x: f32, y: f32| Bounds::new(point(px(x), px(y)), size(px(76.0), px(78.0)));
-        // Below its target, with its arrow in the middle.
-        let (left, top, height, above) = position(target(400.0, 100.0), window);
-        assert_eq!((left, top, height, above), (278.0, 190.0, HEIGHT, false));
-        // At the right edge, and above a target at the bottom.
-        let (left, top, height, above) = position(target(900.0, 600.0), window);
-        assert_eq!((left, top, height, above), (652.0, 208.0, HEIGHT, true));
-        // There is not enough space on any side of it.
-        let small = size(px(840.0), px(560.0));
-        let (_, top, height, above) = position(target(400.0, 220.0), small);
-        assert!(!above);
-        assert_eq!((top, height), (310.0, 242.0));
     }
 }

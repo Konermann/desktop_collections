@@ -18,9 +18,6 @@ final class OnboardingCoordinator: NSObject, NSWindowDelegate {
                 return
             }
             NSWorkspace.shared.open(url)
-        },
-        onOpenKeyboardSettings: { [weak self] in
-            self?.app.systemController.openKeyboardSettings()
         }
     )
 
@@ -75,17 +72,14 @@ final class OnboardingViewModel: ObservableObject {
     let onContinue: (OnboardingChoices) -> Void
     let onQuit: () -> Void
     let onOpenPrivacy: () -> Void
-    let onOpenKeyboardSettings: () -> Void
 
     init(
         onContinue: @escaping (OnboardingChoices) -> Void,
         onQuit: @escaping () -> Void,
-        onOpenPrivacy: @escaping () -> Void,
-        onOpenKeyboardSettings: @escaping () -> Void
+        onOpenPrivacy: @escaping () -> Void
     ) {
         self.onContinue = onContinue
         self.onQuit = onQuit
         self.onOpenPrivacy = onOpenPrivacy
-        self.onOpenKeyboardSettings = onOpenKeyboardSettings
     }
 }

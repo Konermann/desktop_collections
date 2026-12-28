@@ -34,6 +34,7 @@ final class SwitcherActivationController {
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
             return
         }
+        app.switcherCoordinator.usageController.leave(app.switcherCoordinator.previousApplication)
 
         app.switcherCoordinator.lastMouseMovementTime = 0
         app.switcherCoordinator.inputSelectionController.resetSwitcherModifierStateFromCurrentFlags()
@@ -78,9 +79,7 @@ final class SwitcherActivationController {
         }
 
         let row = rows[rowIndex]
-        let targetRowItems = app.switcherCoordinator.searchController.isActive ?
-            app.switcherCoordinator.searchController.results(for: row) :
-            row.items
+        let targetRowItems = app.switcherCoordinator.inputSelectionController.selectableItems(in: row)
         guard let resolution = SwitcherIconClickResolver.resolve(
             target,
             rows: rows,
@@ -207,12 +206,12 @@ final class SwitcherActivationController {
         }
 
         let selectedRow = app.switcherCoordinator.rows[selectedIndex]
-        guard selectedRow.isEverywhereRow else {
+        guard !selectedRow.isCollection else {
             return selectedIndex
         }
 
         return app.switcherCoordinator.rows.firstIndex { row in
-            !row.isEverywhereRow && row.configuration.id == app.settings.selectedConfigurationID
+            row.isCollection && row.configuration.id == app.settings.selectedConfigurationID
         }
     }
 
@@ -225,10 +224,8 @@ final class SwitcherActivationController {
         }
 
         let row = app.switcherCoordinator.rows[index]
-        guard !row.isEverywhereRow else {
-            return false
-        }
-        guard app.settings.configurations.indices.contains(row.configurationIndex) else {
+        guard row.isCollection,
+              app.settings.configurations.indices.contains(row.configurationIndex) else {
             return false
         }
 
@@ -328,9 +325,10 @@ final class SwitcherActivationController {
                 "launching app name=\(item.name) path=\(launchTarget.launchURL.path) storedPath=\(launchURL.path)",
                 category: "Switcher"
             )
+            let choice = app.switcherCoordinator.usageController.currentChoice
             app.switcherCoordinator.applicationStarter.start(launchTarget.launchURL) { [weak self, item] application, error in
                 if let application {
-                    self?.markSwitcherItemUsed(item, applicationOverride: application)
+                    self?.markSwitcherItemUsed(item, applicationOverride: application, choice: choice)
                 } else if let error {
                     self?.app.setStatus("Could not launch \(item.name): \(error.localizedDescription)", isError: true)
                 }
@@ -399,11 +397,12 @@ final class SwitcherActivationController {
     /// Also counts the pick in the activity statistics, which `markApplicationUsed` must not do.
     func markSwitcherItemUsed(
         _ item: SwitcherItem,
-        applicationOverride: NSRunningApplication? = nil
+        applicationOverride: NSRunningApplication? = nil,
+        choice: SwitcherUsageController.Choice? = nil
     ) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self, item, applicationOverride] in
-                self?.markSwitcherItemUsed(item, applicationOverride: applicationOverride)
+                self?.markSwitcherItemUsed(item, applicationOverride: applicationOverride, choice: choice)
             }
             return
         }
@@ -422,7 +421,8 @@ final class SwitcherActivationController {
         app.switcherCoordinator.usageController.recordUsage(
             for: primaryKey,
             displayName: item.name,
-            relatedKeys: applicationKey.map { [$0] } ?? []
+            relatedKeys: applicationKey.map { [$0] } ?? [],
+            choice: choice
         )
     }
 

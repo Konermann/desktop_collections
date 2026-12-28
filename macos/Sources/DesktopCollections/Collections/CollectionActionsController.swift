@@ -44,6 +44,7 @@ final class CollectionActionsController: NSObject {
             app.setStatus("Keep at least one collection.", isError: true)
             return
         }
+        app.appSettingsController.forgetUndo()
         didChangeCollections()
         app.logChange("Removed \(name).")
         if !desktops.isEmpty {
@@ -55,23 +56,6 @@ final class CollectionActionsController: NSObject {
         app.saveSettings()
         app.refreshDesktopSpaceCache()
         app.settingsWindowCoordinator.refreshSelectedPage()
-    }
-
-    // MARK: Desktops
-
-    func refreshDisplays() {
-        app.collectionsController.commitEditing()
-        app.collectionsController.reloadDisplays()
-        app.settingsWindowCoordinator.refreshSelectedPage()
-        app.setStatus("Displays refreshed.")
-    }
-
-    func resetCollectionDesktopNumbers() {
-        app.collectionsController.commitEditing()
-        app.collectionsController.reloadDisplays()
-        app.settingsService.resetDesktopAssignments(displays: app.displays, desktops: app.desktopSpaceIDByDisplayID)
-        didChangeCollections()
-        app.setStatus("The first collection has the first desktop of each display again, and so on.")
     }
 
     // MARK: Switching
@@ -163,17 +147,14 @@ final class CollectionActionsController: NSObject {
     }
 
     func apply(configuration: DesktopConfiguration) {
+        app.missingSetup.prepare(for: configuration, displays: app.displays)
         do {
             try SpaceSwitcher.apply(
                 configuration: configuration,
                 displays: app.displays
             )
-            let unreachable = SpaceSwitcher.unreachableDesktops(configuration: configuration, displays: app.displays)
-            guard unreachable.isEmpty else {
-                app.setStatus(
-                    "Applied \(configuration.name) except for desktop \(unreachable.map(String.init).joined(separator: ", ")). macOS has shortcuts for desktops 1 to 20 only.",
-                    isError: true
-                )
+            if let problem = SpaceSwitcher.problem(with: configuration, displays: app.displays) {
+                app.setStatus(problem, isError: true)
                 return
             }
             app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")

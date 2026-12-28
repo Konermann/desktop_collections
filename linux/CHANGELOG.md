@@ -6,7 +6,10 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Added
 
-- A welcome window asks once what the app may do: use shortcuts, start at login, open links, count how often you open each app, and install updates. Nothing changes before you choose *Continue*. If you used the app before, it does not appear.
+- A welcome window asks once what the app may do: use shortcuts, start at login, open links, remember which apps you open, and install updates. Nothing changes before you choose *Continue*. If you used the app before, it does not appear.
+- The *Shortcuts* page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do.
+- The *Activity* page shows when you used which apps, by day, hour and app, and from which app you went on to which. Click anything in a chart to filter all others. For this, the app remembers the hour, the collection and the app before, for a year at most and only on this computer. What it counted before stays.
+- *Diagnostics* has sliders for how fast and how strong each kind of animation in the settings is.
 - Browsers and file managers have a window of their own in each collection. You can turn it off for each app.
 - *Forget...* in the menu of an app removes it from all collections, the links and the statistics. **Factory Reset** deletes everything and shows the welcome window again.
 - Web pages on your computer (`.html`) open in the browser of the collection, not only links to websites. If you use link routing already, turn web links off and on again once. An editor that you chose for these files keeps them.
@@ -14,24 +17,32 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Changed
 
 - The app looks like the one for the Mac, with the same switcher and the same settings.
-- New settings with the most important things first. Click a collection, a display or an app, and its options appear right below.
-- The *Switcher* page shows the switcher with your own apps, and what an option does before you choose it. It reacts at once.
+- The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Ctrl to keep it in both. Bubbles overlap where they share apps, and stay connected if you pull them apart. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
+- Arrange the bubbles as you like: drag them, throw them, push others aside, or move them with Alt and the arrow keys. They stay where you leave them, and Ctrl+Z takes it back. The order in the switcher only changes with *Move Up* and *Move Down* in the menu of a collection.
+- Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
+- The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps, and its text stays large enough to read.
+- A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
+- The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. If your system asks for less motion, all of this rests.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
 - The switcher knows which windows are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
 - Icons are as large as on the Mac. Sizes that you changed stay.
-- **Reset Settings** also sets the shortcuts back.
-- You choose the browser and the editor for links together with the apps of a collection.
+- If you start for the first time, the file manager is in Quick Access. The calculator, the calendar, notes and System Settings are only in search.
+- New displays and removed desktops need no button anymore. A collection whose desktop is gone takes another one.
+- **Reset Settings** also sets back the shortcuts, the options for links and automatic updates. It no longer turns the statistics on.
+- Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - A link belongs to the collection that you see, even if you got there without this app.
 - Links that open together stay together in one browser.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of only failing, and opens in the editor that it was made for.
+- Buttons for things that nobody can undo are red and have a place of their own. Before anything goes, the app lists what goes and what stays. The factory reset also needs a typed word.
 
 ### Fixed
 
+- If the desktops change while you browse through collections, the switcher stays open above all windows. Before, it closed after the first step.
 - The app works on older versions of Plasma 6, for example on 6.3 in Debian 13. There it used to start without ever opening the switcher.
 - A removed collection takes along its own desktop and no other one. All others keep theirs.
-- *Match Desktops to Collections* never removes a desktop that a collection uses on one of the displays.
+- *Match Desktops* never removes a desktop that a collection uses on one of the displays, and only appears if there is something to do.
 - If Chrome or Chromium has a window only in other collections, a link opens in one new window here, without an empty one next to it.
 - A search that starts in Quick Access also finds the apps of the collection.
 - If you moved the active window away with Ctrl+M, Escape stays on the desktop that you see.

@@ -8,6 +8,11 @@ final class SpacesDiagnosticsController: ObservableObject {
         let name: String
     }
 
+    struct Window: Identifiable {
+        let id: WindowID
+        let title: String
+    }
+
     private unowned let app: AppCoordinator
     private let capabilityState: SpacesDiagnosticsCapabilityState
     private var watcher: NSObjectProtocol?
@@ -22,7 +27,7 @@ final class SpacesDiagnosticsController: ObservableObject {
     @Published var waitTime = ""
 
     @Published private(set) var displays: [Display] = []
-    @Published private(set) var windows: [SpacesWindowMetadata] = []
+    @Published private(set) var windows: [Window] = []
     @Published private(set) var capabilities: [SpacesCommand: SpacesCommandCapability] = [:]
     @Published private(set) var output = ""
 
@@ -60,7 +65,8 @@ final class SpacesDiagnosticsController: ObservableObject {
     private func refreshWindows() {
         windows = app.spacesWindowMetadataResolver.allWindows()
             .filter(\.isApplicationWindow)
-            .sorted { $0.selectionTitle.localizedStandardCompare($1.selectionTitle) == .orderedAscending }
+            .map { Window(id: $0.id, title: $0.selectionTitle) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     private func refreshCapabilities() {
@@ -71,7 +77,24 @@ final class SpacesDiagnosticsController: ObservableObject {
 
     // MARK: Commands
 
-    func run(_ command: SpacesCommand) {
+    /// Asks before a command that nobody can undo.
+    func choose(_ command: SpacesCommand) {
+        guard command.isIrreversible else {
+            run(command)
+            return
+        }
+        let question = Question(
+            title: "Remove this space?",
+            losses: ["Space \(spaceID). The windows on it move to another one."],
+            keeps: ["All other spaces and all windows"],
+            answers: ["Remove Space"]
+        )
+        question.ask(on: app.window) { [weak self] _ in
+            self?.run(command)
+        }
+    }
+
+    private func run(_ command: SpacesCommand) {
         let started = CFAbsoluteTimeGetCurrent()
         let result: String
         do {

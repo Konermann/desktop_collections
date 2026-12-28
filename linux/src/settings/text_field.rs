@@ -90,7 +90,8 @@ impl TextField {
         let blur_sub = cx.on_blur(&focus_handle, window, |this, _, cx| {
             this.is_selecting = false;
             this.blink_task = None;
-            this.cursor_visible = false;
+            // Nobody sees it without the focus, and it should be there as soon as that is back.
+            this.cursor_visible = true;
             if !this.live && this.dirty && this.submit_on_blur {
                 this.dirty = false;
                 let value = this.content.clone();

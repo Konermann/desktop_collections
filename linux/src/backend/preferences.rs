@@ -1,13 +1,17 @@
+use super::journal::Journal;
 use super::model::{
-    AppRule, Appearance, Collection, FIT_RANGE, Preferences, QuickMode, USAGE_RANGE,
+    AppRule, Appearance, Collection, DESKTOP_FILE_ID, FIT_RANGE, Preferences, USAGE_RANGE,
 };
-use jiff::Zoned;
+use crate::activity::{History, Key, Place, day_of};
+use crate::motion::{Feel, Feels, Kind};
+use crate::platform::{BubblePlaces, QuickMode};
 use jiff::civil::Date;
+use jiff::{Span, Zoned};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
@@ -16,6 +20,8 @@ use uuid::Uuid;
 
 pub const FILE_LIMIT: usize = 1024 * 1024;
 const MAX_USAGE: usize = 256;
+/// More than anybody opens in a day, so that a damaged file cannot lead to sums that are too large.
+const MAX_DAY: i64 = 1_000_000;
 /// Since version 2, the settings contain only real decisions about windows in every collection and
 /// about desktops that come and go with the collections. Sizes are relative since then.
 const SETTINGS_VERSION: i32 = 2;
@@ -68,13 +74,6 @@ fn i32_field(object: &Map<String, Value>, name: &str, default: i32) -> i32 {
         .get(name)
         .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
         .and_then(|v| i32::try_from(v).ok())
-        .unwrap_or(default)
-}
-
-fn i64_field(object: &Map<String, Value>, name: &str, default: i64) -> i64 {
-    object
-        .get(name)
-        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
         .unwrap_or(default)
 }
 
@@ -331,6 +330,7 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
     }
 
     let mut ids = std::collections::HashSet::new();
+    let mut without_color = Vec::new();
     if let Some(collections) = object.get("collections").and_then(Value::as_array) {
         for value in collections {
             if result.collections.len() >= 64 {
@@ -344,6 +344,11 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
                 continue;
             }
             let name = text_field(item, "name", 80).trim().to_string();
+            let color = item.get("color").and_then(Value::as_u64);
+            let color = color.and_then(|color| u16::try_from(color).ok());
+            if color.is_none() {
+                without_color.push(result.collections.len());
+            }
             result.collections.push(Collection {
                 id,
                 name: if name.is_empty() {
@@ -351,6 +356,7 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
                 } else {
                     name
                 },
+                color: color.map_or(usize::MAX, usize::from),
                 desktop: text_field(item, "desktop", 255),
                 output: text_field(item, "output", 255),
                 desktops_by_output: strings_map(item.get("outputs"), 64),
@@ -359,6 +365,13 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
             });
         }
     }
+
+    // Files of older versions have no colors.
+    for index in without_color {
+        result.collections[index].color = result.unused_color();
+    }
+    result.set_bubble_places(bubble_places(object.get("bubblePlaces")));
+    result.motion = feels(object.get("motion"));
 
     if let Some(apps) = object.get("apps").and_then(Value::as_object) {
         for (key, value) in apps {
@@ -397,6 +410,11 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
             result.apps.insert(key.clone(), rule);
         }
     }
+    if is_old {
+        // Older versions never showed themselves in the switcher, whatever the file said.
+        let own = format!("{DESKTOP_FILE_ID}.desktop");
+        result.apps.entry(own).or_default().blocked = true;
+    }
 
     let routes = strings_map(object.get("routes"), 256);
     for (key, value) in routes {
@@ -410,6 +428,68 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
     result
 }
 
+fn bubble_places(saved: Option<&Value>) -> BubblePlaces {
+    let read = || {
+        let app_size = saved?.get("appSize")?.as_f64()?;
+        let places = saved?.get("places")?.as_object()?.iter();
+        let place = |(key, place): (&String, &Value)| {
+            let part = |name| Some(place.get(name)?.as_f64()?.clamp(0.0, 1.0));
+            Some((key.clone(), [part("x")?, part("y")?]))
+        };
+        (app_size > 0.0).then(|| BubblePlaces {
+            places: places.filter_map(place).collect(),
+            app_size,
+        })
+    };
+    read().unwrap_or_default()
+}
+
+/// Unknown kinds of movement are left out. A number that is missing or that makes no sense is the
+/// standard, and one that is too small or too large the closest possible one.
+fn feels(saved: Option<&Value>) -> Feels {
+    let feel = |kind: Kind| {
+        let saved = saved?.get(kind.as_str())?.as_object()?;
+        let number = |name, usual| saved.get(name).and_then(Value::as_f64).unwrap_or(usual);
+        let standard = kind.standard();
+        let feel = Feel {
+            time: number("time", standard.time),
+            strength: number("strength", standard.strength),
+        };
+        let feel = feel.limited(kind);
+        (feel != standard).then_some((kind, feel))
+    };
+    Kind::ALL.into_iter().filter_map(feel).collect()
+}
+
+/// After "Reset Settings". Collections and apps stay as they are, and so does the answer whether
+/// anything is counted.
+pub fn without_options(settings: &Preferences) -> Preferences {
+    let mut saved = preferences_json(settings);
+    for option in [
+        "shortcuts",
+        "quickMode",
+        "groupWindows",
+        "searchAll",
+        "applyWhileBrowsing",
+        "reopen",
+        "adaptive",
+        "fit",
+        "connectDuplicates",
+        "autoManageDesktops",
+        "browserFamily",
+        "browserFallback",
+        "sanitize",
+        "usageMin",
+        "usageMax",
+        "fitMin",
+        "fitMax",
+        "motion",
+    ] {
+        saved.remove(option);
+    }
+    parse_preferences(&saved)
+}
+
 pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
     let collections: Vec<Value> = settings
         .collections
@@ -418,6 +498,7 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
             json!({
                 "id": collection.id,
                 "name": collection.name,
+                "color": collection.color,
                 "desktop": collection.desktop,
                 "output": collection.output,
                 "outputs": map_to_json(&collection.desktops_by_output),
@@ -480,11 +561,28 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
     if let Some(on) = settings.auto_manage_desktops {
         value["autoManageDesktops"] = Value::Bool(on);
     }
+    let BubblePlaces { places, app_size } = &settings.bubble_places;
+    if !places.is_empty() {
+        let places = places.iter();
+        let places = places.map(|(key, [x, y])| (key.clone(), json!({ "x": x, "y": y })));
+        value["bubblePlaces"] = json!({
+            "places": places.collect::<Map<_, _>>(),
+            "appSize": app_size,
+        });
+    }
+    if !settings.motion.is_empty() {
+        let feels = settings.motion.iter();
+        let feels = feels.map(|(kind, feel)| {
+            let numbers = json!({ "time": feel.time, "strength": feel.strength });
+            (kind.as_str().to_owned(), numbers)
+        });
+        value["motion"] = Value::Object(feels.collect());
+    }
     value.as_object().cloned().unwrap_or_default()
 }
 
 /// Write a file that only the user can read. Readers see the old or the new content, never a part.
-fn write_private(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_private(target: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let temp = target.with_file_name(format!(".{name}.{}.tmp", Uuid::new_v4().simple()));
     let result = (|| {
@@ -520,7 +618,7 @@ pub fn write_json_atomic(path: &Path, object: &Map<String, Value>) -> Result<(),
 
 fn remove_file(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             Err(format!("Could not delete {name}."))
         }
@@ -528,8 +626,13 @@ fn remove_file(path: &Path) -> Result<(), String> {
     }
 }
 
-/// A file and its new content, or nothing if the file has to go.
-type Request = (PathBuf, Option<Map<String, Value>>);
+type JournalWork = Box<dyn FnOnce(&mut Journal) -> io::Result<()> + Send>;
+
+enum Request {
+    Save(PathBuf, Map<String, Value>),
+    Remove(PathBuf),
+    Journal(JournalWork),
+}
 
 /// Saves files on a thread of its own, in the order of the requests.
 pub struct LocalFiles {
@@ -538,13 +641,15 @@ pub struct LocalFiles {
 }
 
 impl LocalFiles {
-    pub fn new(on_error: async_channel::Sender<String>) -> Self {
+    pub fn new(mut journal: Journal, on_error: async_channel::Sender<String>) -> Self {
         let (sender, requests) = mpsc::channel::<Request>();
         let worker = thread::spawn(move || {
-            while let Ok((path, object)) = requests.recv() {
-                let result = match &object {
-                    Some(object) => write_json_atomic(&path, object),
-                    None => remove_file(&path),
+            while let Ok(request) = requests.recv() {
+                let result = match request {
+                    Request::Save(path, object) => write_json_atomic(&path, &object),
+                    Request::Remove(path) => remove_file(&path),
+                    Request::Journal(work) => work(&mut journal)
+                        .map_err(|error| format!("Could not use the activity journal: {error}.")),
                 };
                 if let Err(message) = result {
                     let _ = on_error.try_send(message);
@@ -558,16 +663,20 @@ impl LocalFiles {
     }
 
     pub fn save(&self, path: PathBuf, object: Map<String, Value>) {
-        self.request(path, Some(object));
+        self.request(Request::Save(path, object));
     }
 
     pub fn remove(&self, path: PathBuf) {
-        self.request(path, None);
+        self.request(Request::Remove(path));
     }
 
-    fn request(&self, path: PathBuf, object: Option<Map<String, Value>>) {
+    pub fn journal(&self, work: impl FnOnce(&mut Journal) -> io::Result<()> + Send + 'static) {
+        self.request(Request::Journal(Box::new(work)));
+    }
+
+    fn request(&self, request: Request) {
         if let Some(sender) = &self.sender {
-            let _ = sender.send((path, object));
+            let _ = sender.send(request);
         }
     }
 }
@@ -585,22 +694,16 @@ fn local_today() -> Date {
     Zoned::now().date()
 }
 
-fn now_epoch_ms() -> i64 {
-    Zoned::now().timestamp().as_millisecond()
-}
-
 fn date_minus_days(date: Date, days: i64) -> Date {
-    date.checked_sub(jiff::Span::new().days(days))
-        .unwrap_or(date)
+    date.checked_sub(Span::new().days(days)).unwrap_or(date)
 }
 
+/// How often each app was opened. Without the salt, nobody can find out which apps they are.
 #[derive(Clone, Debug)]
 pub struct Usage {
     salt: String,
     counts: HashMap<String, i32>,
-    timestamps: HashMap<String, i64>,
     days: HashMap<Date, i32>,
-    last: i64,
     activations: i32,
 }
 
@@ -609,9 +712,7 @@ impl Default for Usage {
         let mut usage = Self {
             salt: String::new(),
             counts: HashMap::new(),
-            timestamps: HashMap::new(),
             days: HashMap::new(),
-            last: 0,
             activations: 0,
         };
         usage.clear();
@@ -620,40 +721,31 @@ impl Default for Usage {
 }
 
 impl Usage {
-    pub fn load(&mut self, object: &Map<String, Value>) {
+    /// Returns whether there is something to go on with. Otherwise, the journal has no meaning anymore.
+    pub fn load(&mut self, object: &Map<String, Value>) -> bool {
         let salt = text_field(object, "salt", 40);
         if !Uuid::parse_str(&salt).is_ok_and(|u| !u.is_nil()) {
             self.clear();
-            return;
+            return false;
         }
         self.salt = salt;
         self.counts.clear();
-        self.timestamps.clear();
         self.days.clear();
         self.activations = 0;
 
-        let saved = object.get("counts").and_then(Value::as_object);
-        let times = object.get("lastUsed").and_then(Value::as_object);
-        if let Some(saved) = saved {
+        if let Some(saved) = object.get("counts").and_then(Value::as_object) {
             for (k, v) in saved {
                 if self.counts.len() >= MAX_USAGE {
                     break;
                 }
-                let val = v.as_i64().unwrap_or(0) as i32;
+                let val = v.as_i64().unwrap_or(0).clamp(0, 999) as i32;
                 if k.len() == 64 && val > 0 {
-                    let clamped = val.min(999);
-                    self.counts.insert(k.clone(), clamped);
-                    self.activations = self.activations.saturating_add(clamped);
-                    if let Some(time) = times.and_then(|t| t.get(k)).and_then(Value::as_i64)
-                        && time > 0
-                    {
-                        self.timestamps.insert(k.clone(), time);
-                    }
+                    self.counts.insert(k.clone(), val);
+                    self.activations = self.activations.saturating_add(val);
                 }
             }
         }
         self.activations = i32_field(object, "activations", self.activations).max(0);
-        self.last = i64_field(object, "lastActivation", 0).max(0);
 
         let today = local_today();
         let cutoff = date_minus_days(today, 30);
@@ -663,27 +755,22 @@ impl Usage {
                     && day >= cutoff
                     && day <= today
                 {
-                    let val = v.as_i64().unwrap_or(0) as i32;
+                    let val = v.as_i64().unwrap_or(0).clamp(0, MAX_DAY) as i32;
                     if val > 0 {
                         self.days.insert(day, val);
                     }
                 }
             }
         }
+        true
     }
 
     pub fn json(&self) -> Map<String, Value> {
         let mut saved = Map::new();
-        let mut times = Map::new();
         let mut history = Map::new();
         let ordered_counts: BTreeMap<&String, &i32> = self.counts.iter().collect();
         for (k, &v) in ordered_counts {
             saved.insert(k.clone(), json!(v));
-            if let Some(&time) = self.timestamps.get(k)
-                && time > 0
-            {
-                times.insert(k.clone(), json!(time));
-            }
         }
         let ordered_days: BTreeMap<&Date, &i32> = self.days.iter().collect();
         for (day, &v) in ordered_days {
@@ -692,18 +779,16 @@ impl Usage {
         let value = json!({
             "salt": self.salt,
             "counts": saved,
-            "lastUsed": times,
             "days": history,
-            "lastActivation": self.last,
             "activations": self.activations,
         });
         value.as_object().cloned().unwrap_or_default()
     }
 
-    fn key(&self, app: &str) -> String {
+    fn fingerprint(&self, id: &str) -> String {
         let mut hasher = Sha256::new();
         hasher.update(self.salt.as_bytes());
-        hasher.update(app.as_bytes());
+        hasher.update(id.as_bytes());
         let digest = hasher.finalize();
         let mut hex = String::with_capacity(64);
         for byte in digest {
@@ -713,45 +798,42 @@ impl Usage {
         hex
     }
 
+    /// What the journal calls an app or a collection.
+    pub fn key(&self, id: &str) -> Key {
+        Key::new(&self.fingerprint(id))
+    }
+
+    /// The place of an app in the journal. A window without an app has none.
+    pub fn place(&self, app: &str, collection: &str) -> Option<Place> {
+        let is_app = !app.is_empty() && !app.starts_with("window:");
+        is_app.then(|| Place {
+            app: self.key(app),
+            collection: Some(self.key(collection)),
+        })
+    }
+
     pub fn count(&self, app: &str) -> u32 {
-        let count = self.counts.get(&self.key(app)).copied();
+        let count = self.counts.get(&self.fingerprint(app)).copied();
         count.unwrap_or(0).unsigned_abs()
     }
 
-    pub fn last_used(&self, app: &str) -> i64 {
-        self.timestamps.get(&self.key(app)).copied().unwrap_or(0)
-    }
-
-    pub fn last_activation(&self) -> i64 {
-        self.last
-    }
-
-    pub fn total(&self) -> i32 {
-        self.activations
-    }
-
-    pub fn tracked(&self) -> usize {
-        self.counts.len()
-    }
-
-    pub fn activity(&self, date: Date) -> i32 {
-        self.days.get(&date).copied().unwrap_or(0)
-    }
-
-    pub fn activity_days_back(&self, days_ago: i64) -> (Date, i32) {
-        let day = date_minus_days(local_today(), days_ago);
-        (day, self.activity(day))
+    /// The plain counts, for the page Activity.
+    pub fn history(&self) -> History {
+        let count = |count: i32| count.unsigned_abs();
+        let apps = self.counts.iter();
+        let days = self.days.iter();
+        History {
+            events: Vec::new(),
+            counts_by_app: apps.map(|(app, &n)| (Key::new(app), count(n))).collect(),
+            counts_by_day: days.map(|(&day, &n)| (day_of(day), count(n))).collect(),
+            total: count(self.activations),
+        }
     }
 
     pub fn record(&mut self, app: &str) {
-        if app.is_empty() || app.starts_with("window:") {
-            return;
-        }
-        let identifier = self.key(app);
+        let identifier = self.fingerprint(app);
         let date = local_today();
         let cutoff = date_minus_days(date, 30);
-        self.last = now_epoch_ms();
-        self.timestamps.insert(identifier.clone(), self.last);
         self.activations = self.activations.saturating_add(1);
         let entry = self.days.entry(date).or_insert(0);
         *entry = entry.saturating_add(1);
@@ -774,7 +856,6 @@ impl Usage {
                 .min_by(|(ka, va), (kb, vb)| va.cmp(vb).then_with(|| kb.cmp(ka)))
                 .map(|(k, _)| k.clone())
         {
-            self.timestamps.remove(&weakest_key);
             self.counts.remove(&weakest_key);
         }
     }
@@ -782,16 +863,23 @@ impl Usage {
     pub fn clear(&mut self) {
         self.salt = Uuid::new_v4().hyphenated().to_string();
         self.counts.clear();
-        self.timestamps.clear();
         self.days.clear();
-        self.last = 0;
         self.activations = 0;
     }
 
-    pub fn remove(&mut self, app: &str) {
-        let key = self.key(app);
-        self.counts.remove(&key);
-        self.timestamps.remove(&key);
+    /// Takes an app out, also from the total and from the days on which it was opened. The journal knows
+    /// how often that was.
+    pub fn remove(&mut self, app: &str, by_day: &HashMap<i64, u32>) {
+        let counted = self.counts.remove(&self.fingerprint(app)).unwrap_or(0);
+        let number = |count: u32| i32::try_from(count).unwrap_or(i32::MAX);
+        for (&day, count) in &mut self.days {
+            *count -= by_day.get(&day_of(day)).copied().map_or(0, number);
+        }
+        self.days.retain(|_, count| *count > 0);
+        let known = number(by_day.values().sum());
+        // Days from before the journal do not say which apps they are about, so they stay as they are.
+        let days = self.days.values().sum();
+        self.activations = (self.activations - counted.max(known)).max(days);
     }
 }
 
@@ -812,7 +900,7 @@ pub fn config_dir() -> PathBuf {
     xdg_home("XDG_CONFIG_HOME", ".config").join("desktop-collections")
 }
 
-/// Data that belongs to this computer: usage counts and the previous link handlers.
+/// Data that belongs to this computer: which apps were opened, and the previous link handlers.
 pub fn state_dir() -> PathBuf {
     xdg_home("XDG_STATE_HOME", ".local/state").join("desktop-collections")
 }

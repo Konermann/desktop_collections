@@ -185,6 +185,7 @@ extension SwitcherTransitionController {
             return
         }
 
+        app.missingSetup.prepare(for: context.configuration, displays: displaysToSwitch)
         applyNextDisplayBatch(
             context,
             remainingBatches: SpaceSwitcher.modifierSeparatedDisplayBatches(

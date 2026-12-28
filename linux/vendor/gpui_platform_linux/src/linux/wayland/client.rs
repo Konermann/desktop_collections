@@ -400,6 +400,7 @@ pub(crate) struct WaylandClientState {
     output_globals: FxHashMap<u32, ObjectId>,
     keyboard_layout: LinuxKeyboardLayout,
     keymap_state: Option<xkb::State>,
+    held_keys: Vec<u32>,
     compose_state: Option<xkb::compose::State>,
     drag: DragState,
     external_drag: Option<ExternalDrag>,
@@ -652,12 +653,17 @@ impl WaylandClientStatePtr {
     /// retry would spin against the frame-rate throttle that deferred the draw in the
     /// first place.
     pub fn schedule_frame_retry(&self, surface_id: &ObjectId) {
+        self.schedule_frame_in(surface_id, FRAME_RETRY_INTERVAL);
+    }
+
+    /// Added for Desktop Collections: the same after another time.
+    pub fn schedule_frame_in(&self, surface_id: &ObjectId, delay: Duration) {
         let client = self.get_client();
         let state = client.borrow();
         let surface_id = surface_id.clone();
         let this = self.clone();
         if let Err(err) = state.loop_handle.insert_source(
-            Timer::from_duration(FRAME_RETRY_INTERVAL),
+            Timer::from_duration(delay),
             move |deadline, _, _| {
                 let Some(client) = this.0.upgrade() else {
                     return TimeoutAction::Drop;
@@ -1117,6 +1123,7 @@ impl WaylandConnection {
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
             keymap_state: None,
+            held_keys: Vec::new(),
             compose_state: None,
             drag: DragState {
                 data_offer: None,
@@ -1809,6 +1816,71 @@ pub fn wayland_activate_toplevel_with_token(token: &str) -> bool {
     false
 }
 
+/// Asks for the keyboard again if the compositor gave it to another window while the layer surface is open.
+pub fn wayland_take_keyboard() {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let Some(client) = pointer.and_then(|pointer| pointer.try_get_client()) else {
+        return;
+    };
+    let state = client.borrow();
+    for window in state.windows.values() {
+        window.take_keyboard();
+    }
+    if let Some(backend) = state.wl_seat.backend().upgrade() {
+        let _ = Connection::from_backend(backend).flush();
+    }
+}
+
+/// The keys that are down while one of our windows has the keyboard. Their numbers are those of the
+/// Linux kernel.
+pub fn wayland_held_keys() -> Vec<u32> {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let client = pointer.and_then(|pointer| pointer.try_get_client());
+    client.map_or_else(Vec::new, |client| client.borrow().held_keys.clone())
+}
+
+/// What a key writes without Shift in the current layout. The text is empty if it writes nothing.
+pub fn wayland_key_text(key: u32) -> String {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let Some(client) = pointer.and_then(|pointer| pointer.try_get_client()) else {
+        return String::new();
+    };
+    let state = client.borrow();
+    let Some(keymap_state) = state.keymap_state.as_ref() else {
+        return String::new();
+    };
+    let layout = keymap_state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
+    let keymap = keymap_state.get_keymap();
+    let symbols = keymap.key_get_syms_by_level(Keycode::from(key + MIN_KEYCODE), layout, 0);
+    let Some(symbol) = symbols.first() else {
+        return String::new();
+    };
+    let text = keystroke_underlying_dead_key(*symbol).unwrap_or_else(|| xkb::keysym_to_utf8(*symbol));
+    text.trim_matches(|letter: char| letter.is_control() || letter.is_whitespace())
+        .to_owned()
+}
+
+/// Lets effects change the pictures of this window right before they are shown. As long as they move,
+/// there is a picture for every frame of the display, up to 120 in a second.
+pub fn wayland_set_scene_effects(
+    window: &impl raw_window_handle::HasWindowHandle,
+    effects: Rc<RefCell<dyn gpui_renderer_wgpu::SceneEffects>>,
+) {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let handle = window.window_handle().map(|handle| handle.as_raw());
+    if let Some(client) = pointer.and_then(|pointer| pointer.try_get_client())
+        && let Ok(raw_window_handle::RawWindowHandle::Wayland(handle)) = handle
+    {
+        let state = client.borrow();
+        let mut windows = state.windows.values();
+        let surface = handle.surface.as_ptr();
+        let is_it = |window: &&WaylandWindowStatePtr| window.surface().id().as_ptr().cast() == surface;
+        if let Some(window) = windows.find(is_it) {
+            window.set_effects(effects);
+        }
+    }
+}
+
 static BLUR_SUPPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Blurs the desktop behind a part of the open layer surface. Returns whether the compositor can do
@@ -2297,7 +2369,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
 
                 this.handle_keyboard_layout_change();
             }
-            wl_keyboard::Event::Enter { surface, .. } => {
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                let keys = keys.chunks_exact(4).filter_map(|key| key.try_into().ok());
+                state.held_keys = keys.map(u32::from_ne_bytes).collect();
                 state.keyboard_focused_window = get_window(&mut state, &surface.id());
                 state.enter_token = Some(());
 
@@ -2309,6 +2383,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
             wl_keyboard::Event::Leave { surface, .. } => {
                 let keyboard_focused_window = get_window(&mut state, &surface.id());
                 state.keyboard_focused_window = None;
+                state.held_keys.clear();
                 state.enter_token.take();
                 // Prevent keyboard events from repeating after opening e.g. a file chooser and closing it quickly
                 state.repeat.current_id += 1;
@@ -2361,6 +2436,11 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(key_state),
                 ..
             } => {
+                state.held_keys.retain(|held| *held != key);
+                if key_state != wl_keyboard::KeyState::Released {
+                    state.held_keys.push(key);
+                }
+
                 if key_state == wl_keyboard::KeyState::Pressed {
                     let focused_surface = state
                         .keyboard_focused_window

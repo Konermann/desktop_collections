@@ -44,4 +44,8 @@ func testBothHandlesOfTheSliderWorkWithTheKeyboard() throws {
     press(left)
     try expect(saved.last == SwitcherIconSizeRange(minimum: 0.80, maximum: 1.25), "Shift+Tab should go back")
     try expect(saved.count == 3, "Tab alone should change nothing")
+
+    try expect(slider.isAccessibilityElement() && slider.accessibilityRole() == .slider, "VoiceOver should find the slider")
+    try expect(slider.accessibilityPerformIncrement(), "VoiceOver should move it")
+    try expect(saved.last == SwitcherIconSizeRange(minimum: 0.85, maximum: 1.25), "it should move like with an arrow key")
 }

@@ -157,7 +157,8 @@ enum BrowserApplicationClassifier {
 }
 
 enum BrowserFamilyClassifier {
-    private static let knownFamilies: [(family: String, markers: [String])] = [
+    /// Each family with the words that give it away.
+    private static let knownFamilies: [(family: String, markers: [[Substring]])] = [
         ("librewolf", ["librewolf"]),
         ("waterfox", ["waterfox"]),
         ("zen", ["zen browser", "app.zen-browser", "zen-browser"]),
@@ -171,38 +172,21 @@ enum BrowserFamilyClassifier {
         ("arc", ["arc", "company.thebrowser.browser"]),
         ("chrome", ["google chrome", "com.google.chrome", "chromium"]),
         ("safari", ["safari", "com.apple.safari"])
-    ]
+    ].map { ($0, $1.map(words)) }
 
     static func knownFamily(identifiers: [String], name: String) -> String? {
-        let values = ([name] + identifiers)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-            .filter { !$0.isEmpty }
-
-        for knownFamily in knownFamilies where values.contains(where: { value in
-            knownFamily.markers.contains { marker in
-                matches(value: value, marker: marker)
-            }
-        }) {
-            return knownFamily.family
-        }
-
-        return nil
+        let texts = ([name] + identifiers).map { words(in: $0.lowercased()) }
+        return knownFamilies.first { _, markers in
+            markers.contains { marker in texts.contains { contains($0, marker) } }
+        }?.family
     }
 
-    private static func matches(value: String, marker: String) -> Bool {
-        let valueTokens = tokens(in: value)
-        let markerTokens = tokens(in: marker)
-        guard !markerTokens.isEmpty,
-              markerTokens.count <= valueTokens.count else {
-            return false
-        }
-        return valueTokens.indices.dropLast(markerTokens.count - 1).contains { startIndex in
-            Array(valueTokens[startIndex..<(startIndex + markerTokens.count)]) == markerTokens
-        }
+    private static func contains(_ text: [Substring], _ marker: [Substring]) -> Bool {
+        text.indices.contains { text[$0...].starts(with: marker) }
     }
 
-    private static func tokens(in value: String) -> [Substring] {
-        value.split { !$0.isLetter && !$0.isNumber }
+    private static func words(in text: String) -> [Substring] {
+        text.split { !$0.isLetter && !$0.isNumber }
     }
 
     static func family(identifiers: [String], name: String) -> String? {

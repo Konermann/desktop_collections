@@ -2,34 +2,38 @@
 use super::dbus_service::{self, ServiceEvent};
 use super::delivery::{self, Report, Target};
 use super::desktop_entries::{self, DesktopCatalog};
+use super::journal::Journal;
 use super::kwin::{self, KWinHandle, KWinReports, KWinSnapshot, ScreenInfo};
 use super::links::{
     self, MAX_WEB_LINK, automatic_app, browser_family, editor_scheme, is_browser, previous_apps,
     route_link, without_link_choices,
 };
 use super::model::{
-    self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
-    Item, MAX_DESKTOPS, Places, Preferences as ModelPreferences, QUICK_ROW, QuickMode, Selection,
-    SwitcherModel, Workspace, build_model, build_model_with, collection_index, desktop_targets,
-    extra_desktops, find_collection, free_desktop, inventory, local_window, matching_collection,
-    own_desktops, reset_collection_desktop_assignments, resolve_activation, sharing_collections,
-    spread_collections, target_desktop, visible_collection,
+    self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection,
+    DESKTOP_FILE_ID, Inventory, Item, MAX_DESKTOPS, Places, Preferences as ModelPreferences,
+    QUICK_ROW, Reason, Selection, SwitcherModel, UNSORTED_ROW, Workspace, build_model,
+    build_model_with, collection_index, desktop_targets, extra_desktops, find_collection,
+    free_desktop, inventory, local_window, matching_collection, own_desktops,
+    replace_missing_desktops, resolve_activation, sharing_collections, spread_collections,
+    target_desktop, visible_collection,
 };
 use super::preferences::{
     self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
+    without_options,
 };
 use super::shortcuts::{Keys, ShortcutEvent, ShortcutsManager, key_to_show};
+use super::starting_apps;
+use super::steps::{Choices, Steps};
+use crate::activity::{Opened, Past, Place, hour_now};
 use crate::platform::{
     self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
-    Count, Diagnostics, DiagnosticsWindow, Event, Link, Notice, OptionValue, Options, Output,
-    OverlayUpdate, Preferences as UiPreferences, Preview, Row, Rule, Setup, Shortcut,
-    ShortcutResult, Tile, UiCommand, Usage as UiUsage, Welcome, monotonic_micros,
+    CollectionPreview, Diagnostics, DiagnosticsWindow, Event, Link, Notice, OptionValue, Options,
+    Output, OverlayUpdate, Preferences as UiPreferences, Preview, QuickMode, Row, RowKind, Rule,
+    Search, Setup, Shortcut, ShortcutResult, Tile, UNSORTED, UiCommand, Welcome, monotonic_micros,
 };
 use futures_lite::FutureExt;
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -47,6 +51,8 @@ const DESKTOPS_TIMEOUT: Duration = Duration::from_millis(2500);
 const OVERLAY_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(750);
 /// The first picture takes about a second without a graphics card, for example in a virtual machine.
 const FIRST_OVERLAY_TIMEOUT: Duration = Duration::from_millis(4000);
+/// How long a change of the desktops can still take the keyboard away from the open switcher.
+const FOLLOW_TIMEOUT: Duration = Duration::from_millis(1000);
 const WANT_SWITCHER_TIMEOUT: Duration = Duration::from_millis(2000);
 /// How long links wait for KWin and the list of apps.
 const LINK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -106,7 +112,8 @@ pub fn spawn_controller(
     desktop_entries::spawn_application_watcher(app_watch_tx);
 
     let (file_err_tx, file_errors) = async_channel::bounded::<String>(8);
-    let files = LocalFiles::new(file_err_tx);
+    let journal = Journal::new(preferences::state_dir().join("activity.tsv"));
+    let files = LocalFiles::new(journal, file_err_tx);
 
     let handle = thread::Builder::new()
         .name("dc-controller".to_string())
@@ -177,6 +184,8 @@ struct Operation {
     launch_action: String,
     token: String,
     desktops: HashMap<String, String>,
+    /// Where the user was before.
+    origin: Option<Place>,
     before_launch: HashSet<String>,
     launch_origin: String,
     launch_pid: u32,
@@ -325,6 +334,8 @@ struct Controller {
     /// There were no settings, and the user has not decided yet what the app may do. Until then, it
     /// changes nothing.
     first_start: bool,
+    /// No app has a place yet, because nobody knows which ones are installed.
+    needs_first_apps: bool,
     usage: ModelUsage,
     kwin: KWinHandle,
     kwin_snapshot: KWinSnapshot,
@@ -348,11 +359,14 @@ struct Controller {
     setup_queue: VecDeque<Vec<String>>,
     /// What the setup helper said last.
     setup: Setup,
+    /// What Ctrl+Z takes back.
+    steps: Steps,
     metrics: bool,
 
     // Appearance state
     system_dark: bool,
     icon_theme: String,
+    is_animated: bool,
     last_dark: bool,
     last_theme: String,
 
@@ -402,6 +416,8 @@ struct Controller {
     usage_save_deadline: Option<Instant>,
     settings_emit_deadline: Option<Instant>,
     focus_watchdog_deadline: Option<(Instant, i64)>,
+    /// Until then, a lost focus only means that KWin has changed the desktop for the open switcher.
+    follows_until: Option<Instant>,
     close_barrier_deadline: Option<(Instant, i64)>,
     want_switcher_deadline: Option<Instant>,
     /// Set when the first link arrives before the app is ready.
@@ -432,7 +448,9 @@ impl Controller {
         let prefs = parse_preferences(&settings.object);
         let first_start = settings.missing;
         let mut usage = ModelUsage::default();
-        usage.load(&statistics.object);
+        if !usage.load(&statistics.object) && statistics.error.is_empty() {
+            files.journal(Journal::clear);
+        }
         let settings_error = settings.error;
         let usage_error = statistics.error;
         let problem = [&settings_error, &usage_error];
@@ -445,6 +463,7 @@ impl Controller {
 
         let theme_info = dbus_service::read_kdeglobals_theme();
         let system_dark = theme_info.dark.unwrap_or(true);
+        let is_animated = theme_info.is_animated();
         let icon_theme = theme_info.icon_theme;
         let last_dark = effective_dark(prefs.appearance, system_dark);
         let last_theme = icon_theme.clone();
@@ -459,6 +478,7 @@ impl Controller {
             files,
             prefs,
             first_start,
+            needs_first_apps: first_start,
             usage,
             kwin,
             kwin_snapshot: KWinSnapshot::default(),
@@ -479,9 +499,11 @@ impl Controller {
             setup_running: false,
             setup_queue: VecDeque::new(),
             setup: Setup::default(),
+            steps: Steps::default(),
             metrics,
             system_dark,
             icon_theme,
+            is_animated,
             last_dark,
             last_theme,
             overlay_output: None,
@@ -523,6 +545,7 @@ impl Controller {
             usage_save_deadline: None,
             settings_emit_deadline: None,
             focus_watchdog_deadline: None,
+            follows_until: None,
             close_barrier_deadline: None,
             want_switcher_deadline: None,
             link_deadline: None,
@@ -581,6 +604,7 @@ impl Controller {
                 CtrlMsg::CatalogScanned(catalog) => {
                     self.catalog = Arc::new(catalog);
                     self.apps_ready = true;
+                    self.add_first_apps();
                     self.rebuild();
                 }
                 CtrlMsg::Launched(report) => self.handle_launch_report(report),
@@ -743,6 +767,13 @@ impl Controller {
         }
     }
 
+    fn add_first_apps(&mut self) {
+        if self.apps_ready && std::mem::take(&mut self.needs_first_apps) {
+            starting_apps::add(&mut self.prefs, &self.catalog.apps);
+            self.schedule_prefs_save();
+        }
+    }
+
     /// Whether nobody sees or waits for the state of the windows.
     fn is_idle(&self) -> bool {
         self.ready_observed
@@ -784,6 +815,12 @@ impl Controller {
                     self.refresh_appearance();
                 }
             }
+            ServiceEvent::AnimationsChanged(is_animated) => {
+                if self.is_animated != is_animated {
+                    self.is_animated = is_animated;
+                    self.schedule_settings();
+                }
+            }
         }
     }
 
@@ -810,6 +847,14 @@ impl Controller {
     }
 
     async fn handle_ui_command(&mut self, command: UiCommand) {
+        let before = command.can_be_undone().then(|| Choices::of(&self.prefs));
+        self.do_ui_command(command).await;
+        if let Some(before) = before {
+            self.steps.add(before, &self.prefs);
+        }
+    }
+
+    async fn do_ui_command(&mut self, command: UiCommand) {
         match command {
             UiCommand::Closed { session } => self.presentation_closed(session),
             UiCommand::Focus { session, active } => self.presentation_focus(session, active),
@@ -862,6 +907,11 @@ impl Controller {
                     self.choose_row(&row);
                 }
             }
+            UiCommand::SortApps { session } => {
+                if self.visible && session == self.last_opened {
+                    self.open_settings("", true);
+                }
+            }
             UiCommand::ActivationToken { serial, token } => {
                 if let Some(op) = &mut self.operation
                     && op.serial == serial
@@ -897,7 +947,7 @@ impl Controller {
                 self.emit(Event::Diagnostics(diag));
             }
             UiCommand::RefreshApps => self.spawn_catalog_scan(),
-            UiCommand::CollectionAdd => self.add_collection(),
+            UiCommand::CollectionAdd { app, keeps } => self.add_collection(app, keeps),
             UiCommand::CollectionRemove { id } => self.remove_collection(&id),
             UiCommand::CollectionReorder { id, offset } => self.reorder_collection(&id, offset),
             UiCommand::CollectionEdit { id, field, value } => {
@@ -909,8 +959,6 @@ impl Controller {
                 desktop,
             } => self.set_output_desktop(&id, &output, &desktop),
             UiCommand::CollectionApply { id } => self.start_collection(&id, false),
-            UiCommand::CollectionRefreshDisplays => self.refresh_displays(),
-            UiCommand::CollectionResetAssignments => self.reset_desktop_assignments(),
             UiCommand::CollectionEqualize => self.match_desktops(),
             UiCommand::RenameDesktop { id, name } => self.rename_desktop(&id, name),
             UiCommand::AppEdit { id, field, value } => self.edit_app(&id, &field, value),
@@ -919,16 +967,35 @@ impl Controller {
                 collection,
                 on,
             } => self.assign_app(&app, &collection, on),
+            UiCommand::AppPlaces {
+                app,
+                collections,
+                quick,
+                search_only,
+            } => self.place_app(&app, collections, quick, search_only),
             UiCommand::SetOption { key, value } => self.set_option(&key, value),
             UiCommand::ResetOptions => self.reset_options().await,
+            UiCommand::ArrangeBubbles(places) => {
+                self.prefs.set_bubble_places(places);
+                self.changed_preferences();
+            }
+            UiCommand::TuneMotion(feels) => {
+                self.prefs.motion = feels;
+                self.changed_preferences();
+            }
+            UiCommand::Undo { again } => {
+                if self.steps.take(again, &mut self.prefs) {
+                    self.changed_preferences();
+                }
+            }
             UiCommand::FactoryReset => self.factory_reset().await,
             UiCommand::ChangeShortcut { id, key, force } => {
                 self.change_shortcut(&id, &key, force).await;
             }
             UiCommand::EnableShortcuts { on } => self.enable_shortcuts(on).await,
-            UiCommand::ClearUsage => self.clear_usage(),
-            UiCommand::ForgetApp { app } => self.forget_app(&app),
-            UiCommand::RefreshUsage => self.schedule_settings(),
+            UiCommand::ClearPast => self.clear_past(),
+            UiCommand::ForgetApp { app } => self.forget_app(&app).await,
+            UiCommand::RequestPast => self.send_past(),
             UiCommand::AddLink { app } => self.add_link(&app),
             UiCommand::RemoveLink { id } => self.remove_link(&id),
             UiCommand::OpenConfig => self.open_config_dir(),
@@ -1022,10 +1089,11 @@ impl Controller {
         }
 
         if self.prefs.collections.is_empty() && !self.work.desktops.is_empty() {
-            for desktop in &self.work.desktops {
+            for (color, desktop) in self.work.desktops.iter().enumerate() {
                 self.prefs.collections.push(ModelCollection {
                     id: new_id(),
                     name: desktop.name.clone(),
+                    color,
                     desktop: desktop.id.clone(),
                     ..ModelCollection::default()
                 });
@@ -1038,6 +1106,7 @@ impl Controller {
         }
 
         self.continue_desktop_change();
+        self.follow_desktops();
 
         let started = monotonic_micros();
         self.running = inventory(
@@ -1052,11 +1121,7 @@ impl Controller {
         }
 
         if self.visible {
-            if self.model.row(&self.selected.base).is_none() {
-                self.selected.open(&self.model, &self.prefs.active);
-            } else {
-                self.selected.refresh(&self.model);
-            }
+            self.selected.update(&self.model, &self.prefs.active);
             self.send_overlay(true);
         }
 
@@ -1107,6 +1172,10 @@ impl Controller {
     }
 
     fn show_settings_with_token(&mut self, token: &str) {
+        self.open_settings(token, false);
+    }
+
+    fn open_settings(&mut self, token: &str, sorts: bool) {
         if self.visible {
             self.cancel(false);
         }
@@ -1121,6 +1190,8 @@ impl Controller {
             request: self.settings_request,
             toggle: false,
             token,
+            sorts,
+            displays: self.display_sizes(),
         });
     }
 
@@ -1134,6 +1205,8 @@ impl Controller {
             request: self.settings_request,
             toggle: true,
             token: None,
+            sorts: false,
+            displays: self.display_sizes(),
         });
     }
 
@@ -1169,7 +1242,7 @@ impl Controller {
         if let Some(op) = self.operation.take()
             && op.url_handed_off
         {
-            self.mark_used(&op.item.app);
+            self.mark_used(&op);
         }
 
         self.last_opened = monotonic_micros();
@@ -1312,6 +1385,7 @@ impl Controller {
                     (op.desktops.clone(), op.collection.clone())
                 };
                 if !self.desktops_reached(&targets) {
+                    self.follows_until = self.visible.then(|| Instant::now() + FOLLOW_TIMEOUT);
                     self.kwin.apply_desktops(targets);
                 }
                 self.set_collection_active(&collection);
@@ -1348,6 +1422,12 @@ impl Controller {
             self.focused = true;
             self.had_focus = true;
             self.focus_watchdog_deadline = None;
+        } else if self.follows_until.is_some_and(|end| Instant::now() < end) {
+            // With every change of the desktop, KWin gives the keyboard to a window there.
+            self.focused = false;
+            self.focus_watchdog_deadline =
+                Some((Instant::now() + OVERLAY_WATCHDOG_TIMEOUT, self.last_opened));
+            self.emit(Event::TakeKeyboard { session });
         } else if self.focused
             && !self
                 .operation
@@ -1368,30 +1448,27 @@ impl Controller {
 
     fn choose_row(&mut self, id: &str) {
         let prev = self.selected.row.clone();
-        self.selected.select_row(&self.model, id);
+        self.selected
+            .select_row(&self.model, id, &self.prefs.active);
         if self.selected.row != prev {
             self.mark_highlight();
             self.send_overlay(true);
-            if self.prefs.apply_while_browsing && id != QUICK_ROW {
+            // The other rows are no collections, so they have no desktops.
+            if self.prefs.apply_while_browsing && self.model.row(id).is_some() {
                 self.start_collection(id, true);
             }
         }
     }
 
     fn pick(&mut self, row: &str, token: &str, activate: bool) {
-        if !self.visible
-            || !self
-                .model
-                .visible_rows(&self.selected.row, &self.selected.base)
-                .iter()
-                .any(|r| r == row)
-        {
+        let rows = self.selected.visible_rows(&self.model);
+        if !self.visible || !rows.iter().any(|shown| shown == row) {
             return;
         }
         let candidates = if row == self.selected.row {
             self.selected.items.clone()
         } else {
-            self.model.items(row, &self.selected.base, "")
+            self.model.own_items(row, &self.selected.base).to_vec()
         };
         let Some(item) = candidates.into_iter().find(|v| v.token() == token) else {
             return;
@@ -1466,13 +1543,8 @@ impl Controller {
                 }
             }
             "up" | "down" => {
-                let len = self.prefs.collections.len();
-                if len > 0
-                    && let Some(idx) = collection_index(&self.prefs, &self.selected.base)
-                {
-                    let delta = if key == "up" { len - 1 } else { 1 };
-                    let next_id = self.prefs.collections[(idx + delta) % len].id.clone();
-                    self.choose_row(&next_id);
+                if let Some(next) = self.selected.next_row(&self.model, key == "up") {
+                    self.choose_row(&next);
                 }
             }
             "backspace" => {
@@ -1504,13 +1576,10 @@ impl Controller {
         if new_alt && !self.alt {
             self.choose_row(QUICK_ROW);
         }
-        if new_control && !self.control && self.selected.row == QUICK_ROW {
-            let base = self.selected.base.clone();
-            self.choose_row(&base);
-        }
-        if self.alt && !new_alt && new_control && self.selected.row == QUICK_ROW {
-            let base = self.selected.base.clone();
-            self.choose_row(&base);
+        let returns = new_control && (!self.control || self.alt && !new_alt);
+        if returns && self.selected.row == QUICK_ROW {
+            let last = self.selected.last_row.clone();
+            self.choose_row(&last);
         }
         self.alt = new_alt;
         self.control = new_control;
@@ -1650,9 +1719,11 @@ impl Controller {
             .unwrap_or(&item.app)
             .to_string();
 
+        let origin = self.origin();
         self.operation = Some(Operation {
             serial,
             phase: Phase::Desktops,
+            origin,
             collection: item.collection.clone(),
             item,
             kind: activation.kind,
@@ -1682,6 +1753,22 @@ impl Controller {
             return;
         }
         self.send_desktops();
+    }
+
+    /// Where the user is before the switcher or a link brings them somewhere else. Hidden apps appear
+    /// nowhere.
+    fn origin(&self) -> Option<Place> {
+        let (window, collection) = if self.visible {
+            (self.previous.as_ref()?, &self.previous_collection)
+        } else {
+            (self.kwin_snapshot.active_window()?, &self.prefs.active)
+        };
+        let app = self.running.app_for_window.get(&window.id)?;
+        let is_hidden = self.prefs.apps.get(app).is_some_and(|rule| rule.blocked);
+        if is_hidden || app == DESKTOP_FILE_ID {
+            return None;
+        }
+        self.usage.place(app, collection)
     }
 
     fn start_collection(&mut self, id: &str, browsing: bool) {
@@ -1792,7 +1879,13 @@ impl Controller {
                     ActivationKind::Focus => self.focus_operation(),
                     ActivationKind::Launch | ActivationKind::NewWindow => self.launch_operation(),
                     ActivationKind::Unavailable => {
-                        self.finish(&format!("{label} is active."), true);
+                        // The switcher shows it anyway.
+                        let text = if self.visible {
+                            String::new()
+                        } else {
+                            format!("{label} is active.")
+                        };
+                        self.finish(&text, true);
                     }
                 }
             }
@@ -2298,8 +2391,8 @@ impl Controller {
         };
         self.operation_deadline = None;
         self.set_notice(status.to_owned(), !succeeded);
-        if succeeded && !op.item.app.is_empty() {
-            self.mark_used(&op.item.app);
+        if succeeded {
+            self.mark_used(&op);
         }
         if self.metrics {
             eprintln!(
@@ -2327,6 +2420,10 @@ impl Controller {
         let (Some(item), true) = (self.selected.selected.clone(), self.visible) else {
             return;
         };
+        if item.reason == Reason::Unsorted {
+            self.say("This app is in no collection yet, so there is no place to move it to.");
+            return;
+        }
         let collection_id = if item.move_collection.is_empty() {
             &item.collection
         } else {
@@ -2490,7 +2587,7 @@ impl Controller {
         let base = &self.selected.base;
         let rows = include_rows.then(|| {
             let displays = self.displays();
-            let rows = self.model.visible_rows(&self.selected.row, base);
+            let rows = self.selected.visible_rows(&self.model);
             rows.into_iter()
                 .map(|row| {
                     if row == self.selected.row {
@@ -2498,8 +2595,8 @@ impl Controller {
                         let searched = is_search.then_some(base.as_str());
                         self.build_row(row, &self.selected.items, searched, &displays)
                     } else {
-                        let items = self.model.items(&row, base, "");
-                        self.build_row(row, &items, None, &displays)
+                        let items = self.model.own_items(&row, base);
+                        self.build_row(row, items, None, &displays)
                     }
                 })
                 .collect()
@@ -2549,9 +2646,14 @@ impl Controller {
                 }
             }
         }
+        let (kind, label) = match id.as_str() {
+            QUICK_ROW => (RowKind::Quick, "Quick Access"),
+            UNSORTED_ROW => (RowKind::Unsorted, UNSORTED),
+            _ => (RowKind::Collection, collection.map_or("", |own| &own.name)),
+        };
         Row {
-            quick: id == QUICK_ROW,
-            label: collection.map_or_else(|| "Quick Access".to_string(), |c| c.name.clone()),
+            kind,
+            label: label.to_string(),
             number: collection_index(&self.prefs, &id).map_or(0, |index| index + 1),
             desktops: desktops.join(" "),
             items: self.build_tiles(items, &id, searched, displays),
@@ -2604,47 +2706,73 @@ impl Controller {
             .collect()
     }
 
-    /// The rows that the switcher would show now, for the small picture in the settings.
+    /// What the switcher would show for every collection, for the small picture in the settings.
     fn preview(&self) -> Preview {
-        let base = &self.prefs.active;
         let displays = self.displays();
         // Only merging changes the rows of the collections, so one more model is enough.
         let is_merged = self.prefs.quick_mode == QuickMode::Merged;
-        let other_mode = if is_merged {
-            QuickMode::Separate
-        } else {
-            QuickMode::Merged
-        };
-        let mut other = build_model_with(other_mode, &self.prefs, &self.work, &self.running);
-        other.search_all = true;
-        let example = other.search_example(base);
+        let other = build_model_with(
+            if is_merged {
+                QuickMode::Separate
+            } else {
+                QuickMode::Merged
+            },
+            &self.prefs,
+            &self.work,
+            &self.running,
+        );
         let (merged, plain) = if is_merged {
             (&self.model, &other)
         } else {
             (&other, &self.model)
         };
-
-        let row = |model: &SwitcherModel, id: String| {
-            let items = model.items(&id, base, "");
-            self.build_row(id, &items, None, &displays)
+        let row = |model: &SwitcherModel, id: &str, base: &str| {
+            self.build_row(id.to_string(), model.own_items(id, base), None, &displays)
         };
-        let collections = |model: &SwitcherModel| -> Vec<Row> {
-            let ids = model.visible_rows(base, base).into_iter();
-            ids.filter(|id| id != QUICK_ROW)
-                .map(|id| row(model, id))
-                .collect()
+        let search = |base: &str, letters: Option<String>, everywhere: bool| {
+            let query = letters.unwrap_or_default();
+            let found = if query.is_empty() {
+                Vec::new()
+            } else {
+                self.model.search(base, base, &query, everywhere)
+            };
+            Search {
+                found: self.build_tiles(&found, base, Some(base), &displays),
+                query,
+            }
         };
-        let quick = row(plain, QUICK_ROW.to_string());
-        let mut rows = collections(plain);
-        if !quick.items.is_empty() {
-            rows.insert(0, quick);
-        }
-        let (query, found) = example.unwrap_or_default();
+        let first_letters = |apps: &HashMap<String, Vec<Item>>, base: &str| {
+            let mut apps = apps.get(base).into_iter().flatten();
+            apps.find_map(|app| app.letters(3))
+        };
+        let around = |id: &str, base: &str| {
+            let mut rows = self.model.visible_rows(id, base);
+            rows.retain(|id| id != QUICK_ROW);
+            rows
+        };
+        let preview = |collection: &ModelCollection| {
+            let base = collection.id.as_str();
+            let example = self.model.search_example(base);
+            let search_all = self.prefs.search_all;
+            CollectionPreview {
+                plain: row(plain, base, base),
+                merged: row(merged, base, base),
+                quick: row(plain, QUICK_ROW, base),
+                unsorted: row(plain, UNSORTED_ROW, base),
+                around: around(base, base),
+                here: search(base, example.clone(), false),
+                everywhere: search(base, example, true),
+                search_only: search(
+                    base,
+                    first_letters(&self.model.search_only, base),
+                    search_all,
+                ),
+                quick_access: search(base, first_letters(&self.model.quick, base), search_all),
+            }
+        };
         Preview {
-            rows,
-            merged: collections(merged),
-            query,
-            found: self.build_tiles(&found, base, Some(base), &displays),
+            collections: self.prefs.collections.iter().map(preview).collect(),
+            around_unsorted: around(UNSORTED_ROW, &self.prefs.active),
         }
     }
 
@@ -2665,7 +2793,7 @@ impl Controller {
             apply_while_browsing: self.prefs.apply_while_browsing,
             reopen: self.prefs.reopen,
             connect_duplicates: self.prefs.connect_duplicates,
-            quick_mode: self.prefs.quick_mode.as_i32(),
+            quick_mode: self.prefs.quick_mode,
             shortcuts_enabled: self.prefs.shortcuts_enabled,
             browser_family: self.prefs.browser_family.clone(),
             browser_fallback: self.prefs.browser_fallback,
@@ -2683,6 +2811,15 @@ impl Controller {
                 id: d.id.clone(),
                 name: d.name.clone(),
             })
+            .collect()
+    }
+
+    /// GPUI rounds the scale of a display, so it does not know them exactly.
+    fn display_sizes(&self) -> Vec<[u32; 2]> {
+        let screens = self.kwin_snapshot.screens.iter();
+        let length = |length: i32| length.max(0) as u32;
+        screens
+            .map(|screen| [screen.geometry.width, screen.geometry.height].map(length))
             .collect()
     }
 
@@ -2751,6 +2888,7 @@ impl Controller {
             .map(|c| UiCollection {
                 id: c.id.clone(),
                 name: c.name.clone(),
+                color: c.color,
                 desktop: c.desktop.clone(),
                 output: c.output.clone(),
                 assignments: c
@@ -2767,7 +2905,6 @@ impl Controller {
             .collect();
 
         let mut apps: Vec<platform::Application> = Vec::new();
-        let mut used: Vec<Count> = Vec::new();
 
         for (id, app) in &self.running.apps {
             let is_running = self.running.windows_for_app.contains_key(id);
@@ -2781,15 +2918,6 @@ impl Controller {
             } else {
                 rule_model.name.clone()
             };
-            let count = self.usage.count(id);
-            if count > 0 {
-                used.push(Count {
-                    id: id.clone(),
-                    name: display_name.clone(),
-                    count,
-                    date: format_epoch_ms(self.usage.last_used(id), "%-d %b"),
-                });
-            }
             let mut actions = vec![Choice {
                 id: String::new(),
                 name: "Automatic".to_string(),
@@ -2825,18 +2953,6 @@ impl Controller {
             });
         }
         apps.sort_by(|a, b| model::natural_cmp(&a.name, &b.name));
-        used.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
-
-        let mut recent = Vec::with_capacity(7);
-        for offset in (0..=6).rev() {
-            let (date, count) = self.usage.activity_days_back(offset);
-            recent.push(Count {
-                id: String::new(),
-                name: date.strftime("%a").to_string(),
-                count: count.max(0) as u32,
-                date: date.strftime("%-d %b").to_string(),
-            });
-        }
 
         let shortcuts: Vec<Shortcut> = self
             .shortcuts
@@ -2881,6 +2997,8 @@ impl Controller {
             shortcuts,
             links,
             options: self.ui_options(),
+            bubble_places: self.prefs.bubble_places.clone(),
+            motion: self.prefs.motion.clone(),
             active: self.prefs.active.clone(),
             visible: self.visible_collection(),
             preview: self.preview(),
@@ -2892,20 +3010,11 @@ impl Controller {
             notice: self.message.clone(),
             ready: self.ready(),
             independent: self.work.independent_outputs,
-            usage: UiUsage {
-                total: self.usage.total().max(0) as u32,
-                tracked: self.usage.tracked() as u32,
-                last: time_ago(
-                    self.usage.last_activation(),
-                    Timestamp::now().as_millisecond(),
-                ),
-                last_date: format_epoch_ms(self.usage.last_activation(), "%-d %b %Y at %H:%M"),
-                apps: used,
-                recent,
-            },
             first_start: self.first_start,
             free_desktop: free_desktop(&self.prefs, &self.work).is_some(),
             extra_desktops: extra_desktops(&self.prefs, &self.work).len(),
+            sharing_collections: sharing_collections(&self.prefs, &self.work).len(),
+            is_animated: self.is_animated,
         }
     }
 
@@ -2995,20 +3104,51 @@ impl Controller {
         }
     }
 
-    fn mark_used(&mut self, app: &str) {
-        if self.prefs.track && !self.first_start {
-            self.usage.record(app);
-            self.usage_save_deadline = Some(Instant::now() + USAGE_SAVE_DEBOUNCE);
-            self.schedule_settings();
+    fn mark_used(&mut self, operation: &Operation) {
+        let app = &operation.item.app;
+        let Some(place) = self.usage.place(app, &operation.collection) else {
+            return;
+        };
+        if !self.prefs.track || self.first_start {
+            return;
+        }
+        self.usage.record(app);
+        self.usage_save_deadline = Some(Instant::now() + USAGE_SAVE_DEBOUNCE);
+        // The counts and the journal only have a meaning together.
+        if self.usage_error.is_empty() {
+            let opened = Opened {
+                hour: hour_now(),
+                place,
+                origin: operation.origin,
+            };
+            self.files.journal(move |journal| journal.append(&opened));
         }
     }
 
-    fn clear_usage(&mut self) {
+    /// Everything for the page Activity. Reading a year takes a moment, so the thread for files does it.
+    fn send_past(&self) {
+        let mut history = self.usage.history();
+        let name = |id: &String| (self.usage.key(id), id.clone());
+        let apps = self.running.apps.keys().map(name).collect();
+        let collections = self.prefs.collections.iter();
+        let collections = collections.map(|collection| name(&collection.id)).collect();
+        let ui = self.ui_tx.clone();
+        self.files.journal(move |journal| {
+            let events = journal.events(hour_now());
+            let result = events.map(|events| history.events = events);
+            let past = Past::new(history, apps, collections);
+            let _ = ui.try_send(Event::Past(Box::new(past)));
+            result
+        });
+    }
+
+    fn clear_past(&mut self) {
         self.usage.clear();
         self.usage_error.clear();
         self.usage_save_deadline = None;
+        self.files.journal(Journal::clear);
         self.save_usage();
-        self.schedule_settings();
+        self.send_past();
     }
 
     fn set_collection_active(&mut self, id: &str) {
@@ -3041,30 +3181,6 @@ impl Controller {
         }
         if self.settings_open {
             self.emit(Event::Notice(self.message.clone()));
-        }
-    }
-
-    fn ordered_output_ids(&self) -> Vec<String> {
-        self.kwin_snapshot
-            .screens
-            .iter()
-            .filter(|s| self.work.visible_desktops.contains_key(&s.name))
-            .map(|s| s.name.clone())
-            .collect()
-    }
-
-    fn repair_missing_desktops(&mut self) {
-        if self.work.desktops.is_empty() {
-            return;
-        }
-        let count = self.work.desktops.len();
-        for (i, collection) in self.prefs.collections.iter_mut().enumerate() {
-            if !self.work.has_desktop(&collection.desktop) {
-                collection.desktop = self.work.desktops[i % count].id.clone();
-            }
-            collection
-                .desktops_by_output
-                .retain(|_, desktop_id| self.work.has_desktop(desktop_id));
         }
     }
 
@@ -3130,7 +3246,6 @@ impl Controller {
             }
             AfterDesktops::Spread => spread_collections(&mut self.prefs, &self.work),
         }
-        self.repair_missing_desktops();
         self.schedule_prefs_save();
 
         if timed_out {
@@ -3148,6 +3263,16 @@ impl Controller {
         self.rebuild();
     }
 
+    /// People can also remove desktops in the settings of KDE.
+    fn follow_desktops(&mut self) {
+        if self.kwin_snapshot.ready
+            && self.desktop_change.is_none()
+            && replace_missing_desktops(&mut self.prefs, &self.work)
+        {
+            self.schedule_prefs_save();
+        }
+    }
+
     fn tell_whether_desktops_match(&mut self) {
         if sharing_collections(&self.prefs, &self.work).is_empty() {
             self.say(DESKTOPS_MATCH);
@@ -3158,45 +3283,8 @@ impl Controller {
         }
     }
 
-    fn refresh_displays(&mut self) {
-        self.kwin.refresh_config();
-        let ordered = self.ordered_output_ids();
-        if self.work.independent_outputs && ordered.len() > 1 && !self.work.desktops.is_empty() {
-            let collections = self.prefs.collections.len();
-            let desktops = self.work.desktops.len();
-            for (i, collection) in self.prefs.collections.iter_mut().enumerate() {
-                for (m, output) in ordered.iter().enumerate() {
-                    let missing = collection
-                        .desktops_by_output
-                        .get(output)
-                        .is_none_or(|d| !self.work.has_desktop(d));
-                    if missing {
-                        let slot = (m * collections + i) % desktops;
-                        collection
-                            .desktops_by_output
-                            .insert(output.clone(), self.work.desktops[slot].id.clone());
-                    }
-                }
-            }
-        }
-        self.repair_missing_desktops();
-        self.changed_preferences();
-        self.say("Displays refreshed.");
-    }
-
-    fn reset_desktop_assignments(&mut self) {
-        if self.work.desktops.is_empty() || self.prefs.collections.is_empty() {
-            return;
-        }
-        let ordered = self.ordered_output_ids();
-        reset_collection_desktop_assignments(&mut self.prefs, &self.work, &ordered);
-        self.changed_preferences();
-        self.say("The desktop numbers of all collections are reset.");
-    }
-
     /// Make as many desktops as there are collections. The settings ask before any go.
     fn match_desktops(&mut self) {
-        self.kwin.refresh_config();
         spread_collections(&mut self.prefs, &self.work);
         let gone = extra_desktops(&self.prefs, &self.work);
         let names = sharing_collections(&self.prefs, &self.work);
@@ -3215,7 +3303,8 @@ impl Controller {
         }
     }
 
-    fn add_collection(&mut self) {
+    /// - `app`: its first app, which only `keeps` its other places if the user wants that.
+    fn add_collection(&mut self, app: Option<String>, keeps: bool) {
         let count = self.prefs.collections.len();
         if count >= 64 {
             return;
@@ -3236,9 +3325,17 @@ impl Controller {
         self.prefs.collections.push(ModelCollection {
             id: id.clone(),
             name: name.clone(),
+            color: self.prefs.unused_color(),
             desktop: free.unwrap_or_else(shared),
             ..ModelCollection::default()
         });
+        if let Some(app) = app.filter(|app| self.can_edit_app(app)) {
+            let rule = self.prefs.apps.entry(app).or_default();
+            if !keeps || rule.blocked {
+                rule.set_places(BTreeSet::new(), false, false);
+            }
+            rule.assign(&id, true);
+        }
         self.changed_preferences();
         if adds_desktop {
             self.change_desktops(vec![name], Vec::new(), AfterDesktops::Give(id));
@@ -3261,6 +3358,9 @@ impl Controller {
         for rule in self.prefs.apps.values_mut() {
             rule.collections.remove(id);
         }
+        let places = std::mem::take(&mut self.prefs.bubble_places);
+        self.prefs.set_bubble_places(places);
+        self.steps.clear();
         self.changed_preferences();
         if !gone.is_empty() {
             self.change_desktops(Vec::new(), gone, AfterDesktops::Keep);
@@ -3395,9 +3495,18 @@ impl Controller {
         self.changed_preferences();
     }
 
-    fn forget_app(&mut self, app: &str) {
+    async fn forget_app(&mut self, app: &str) {
         self.prefs.forget(app);
-        self.usage.remove(app);
+        self.steps.clear();
+        let key = self.usage.key(app);
+        let (sender, forgotten) = async_channel::bounded(1);
+        self.files.journal(move |journal| {
+            journal.forget(key).map(|by_day| {
+                let _ = sender.try_send(by_day);
+            })
+        });
+        let by_day = forgotten.recv().await.unwrap_or_default();
+        self.usage.remove(app, &by_day);
         self.save_usage();
         self.changed_preferences();
     }
@@ -3411,15 +3520,21 @@ impl Controller {
         self.changed_preferences();
     }
 
-    fn set_option(&mut self, key: &str, value: OptionValue) {
-        if key == "quickMode"
-            && let OptionValue::Int(mode) = value
-        {
-            self.prefs.quick_mode = QuickMode::from_i32(mode.clamp(0, 2));
-            self.changed_preferences();
+    /// Puts an app into exactly these places.
+    fn place_app(&mut self, app: &str, collections: Vec<String>, quick: bool, search_only: bool) {
+        if !self.can_edit_app(app) {
             return;
         }
+        let known = |id: &String| find_collection(&self.prefs, id).is_some();
+        let collections = collections.into_iter().filter(known).collect();
+        let rule = self.prefs.apps.entry(app.to_string()).or_default();
+        rule.set_places(collections, quick, search_only);
+        self.changed_preferences();
+    }
+
+    fn set_option(&mut self, key: &str, value: OptionValue) {
         const VALID_KEYS: &[&str] = &[
+            "quickMode",
             "groupWindows",
             "searchAll",
             "applyWhileBrowsing",
@@ -3455,32 +3570,16 @@ impl Controller {
     }
 
     async fn reset_options(&mut self) {
-        let mut obj = preferences_json(&self.prefs);
-        for key in [
-            "shortcuts",
-            "quickMode",
-            "groupWindows",
-            "searchAll",
-            "applyWhileBrowsing",
-            "reopen",
-            "adaptive",
-            "fit",
-            "track",
-            "connectDuplicates",
-            "autoManageDesktops",
-            "usageMin",
-            "usageMax",
-            "fitMin",
-            "fitMax",
-        ] {
-            obj.remove(key);
-        }
-        self.prefs = parse_preferences(&obj);
+        self.prefs = without_options(&self.prefs);
+        self.steps.clear();
         if self.prefs.shortcuts_enabled {
             self.shortcuts.enable_async(&self.prefs, Keys::Free).await;
         }
         self.changed_preferences();
         self.say("Shortcuts and options are as they were in the beginning.");
+        if self.setup.updates {
+            self.run_setup(&["updates", "off"]);
+        }
     }
 
     /// Start again like on the first day. Only what the system knows about the app stays: whether it
@@ -3488,13 +3587,17 @@ impl Controller {
     async fn factory_reset(&mut self) {
         self.shortcuts.disable_async().await;
         self.prefs = parse_preferences(&Map::new());
+        self.steps.clear();
         self.usage.clear();
         self.settings_error.clear();
         self.usage_error.clear();
         self.usage_save_deadline = None;
         self.files.remove(self.config_dir.join("settings.json"));
         self.files.remove(self.state_dir.join("usage.json"));
+        self.files.journal(Journal::clear);
         self.first_start = true;
+        self.needs_first_apps = true;
+        self.add_first_apps();
         self.changed_preferences();
         self.say("Everything is as it was in the beginning.");
     }
@@ -3816,7 +3919,10 @@ impl Controller {
             }
             SetupOutcome::Error(message) => self.report_problem(message),
             SetupOutcome::Done(message) => {
-                self.say(message);
+                // Without anything to say, only an old problem goes.
+                if !message.is_empty() || self.message.problem {
+                    self.say(message);
+                }
                 self.run_setup(&[]);
             }
         }
@@ -3914,34 +4020,6 @@ fn effective_dark(appearance: ModelAppearance, system_dark: bool) -> bool {
 
 fn new_id() -> String {
     Uuid::new_v4().to_string()
-}
-
-/// How long ago something happened. After a week it is a date.
-pub fn time_ago(then: i64, now: i64) -> String {
-    let ago = |count: i64, unit: &str| {
-        let plural = if count == 1 { "" } else { "s" };
-        format!("{count} {unit}{plural} ago")
-    };
-    let minutes = (now - then).max(0) / 60_000;
-    match minutes {
-        _ if then <= 0 => String::new(),
-        0 => "Now".to_owned(),
-        1..60 => ago(minutes, "minute"),
-        60..1440 => ago(minutes / 60, "hour"),
-        1440..2880 => "Yesterday".to_owned(),
-        2880..10080 => ago(minutes / 1440, "day"),
-        _ => format_epoch_ms(then, "%-d %b %Y"),
-    }
-}
-
-fn format_epoch_ms(ms: i64, fmt: &str) -> String {
-    if ms <= 0 {
-        return String::new();
-    }
-    let Ok(ts) = Timestamp::from_millisecond(ms) else {
-        return String::new();
-    };
-    ts.to_zoned(TimeZone::system()).strftime(fmt).to_string()
 }
 
 fn spawn_detached(program: &str, args: &[&str]) {

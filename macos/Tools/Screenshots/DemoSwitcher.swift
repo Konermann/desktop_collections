@@ -91,6 +91,7 @@ final class DemoSwitcher {
             fatalError("The switcher panel was not built.")
         }
         bitmap.size = panelSize
+        layers.forEach { Self.sharpenTexts(in: $0, pixelsPerPoint: scale) }
         for layer in layers {
             // Vibrant text only looks right when the window server blends it with the backdrop.
             layer.appearance = NSAppearance(named: .darkAqua)
@@ -98,6 +99,12 @@ final class DemoSwitcher {
             layer.appearance = nil
         }
         return bitmap.cgImage!
+    }
+
+    /// The names are pictures that only have as many pixels as the display needs.
+    private static func sharpenTexts(in view: NSView, pixelsPerPoint: CGFloat) {
+        (view as? SwitcherText)?.content.pixelsPerPoint = pixelsPerPoint
+        view.subviews.forEach { sharpenTexts(in: $0, pixelsPerPoint: pixelsPerPoint) }
     }
 
     /// Frame of a tile inside the panel, with the origin at the top left.
@@ -146,6 +153,9 @@ final class DemoSwitcher {
             if demoApp.isQuickAccess {
                 collectionApps[AppCoordinator.switcherQuickAccessKey, default: []].append(entry)
             }
+            if demoApp.isOnlyInSearch {
+                collectionApps[AppCoordinator.switcherSearchOnlyKey, default: []].append(entry)
+            }
         }
         return SwitcherModelBuilder(
             configurations: app.settings.configurations,
@@ -158,11 +168,6 @@ final class DemoSwitcher {
             everywhereMode: .separateTopRow,
             quickAccessKey: AppCoordinator.switcherQuickAccessKey,
             searchOnlyKey: AppCoordinator.switcherSearchOnlyKey,
-            everywhereConfiguration: DesktopConfiguration(
-                id: AppCoordinator.switcherEverywhereRowID,
-                name: "Quick Access",
-                assignments: [:]
-            ),
             itemForStoredApp: { [itemsByName] entry, _ in itemsByName[entry.id]! },
             sortItems: { lhs, rhs in Self.order(of: lhs) < Self.order(of: rhs) }
         ).buildModel()

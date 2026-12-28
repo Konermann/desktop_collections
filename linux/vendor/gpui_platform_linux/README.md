@@ -8,4 +8,10 @@ For `LayerShell` surfaces with `KeyboardInteractivity::Exclusive`, this backend 
 
 It also exposes small Wayland helpers (`wayland_shortcuts_inhibited`, `wayland_request_activation_token`, `wayland_activate_toplevel_with_token`) so the in-process pure-Rust controller can coordinate `xdg-activation-v1` tokens and shortcut inhibition directly with GPUI's Wayland session.
 
+`wayland_take_keyboard` asks KWin for the keyboard again, because KWin gives it to a window whenever the desktop changes, even if an exclusive layer surface is open.
+
 GPUI can only blur the background of a whole window. `wayland_set_blur_area` blurs a rounded rectangle behind the overlay and tells whether the compositor supports that.
+
+`wayland_key_text` and `wayland_held_keys` tell what a key writes in the current layout and which keys are down, for the drawn keyboard in the settings.
+
+`wayland_set_scene_effects` lets the app change a copy of each finished picture right before it is shown, and asks for more pictures as long as something moves, up to 120 in a second. GPUI itself would draw the views again for each of them. The crate also passes on `CosmicTextSystem`, so that a test of the app can compare remembered lines with new ones.

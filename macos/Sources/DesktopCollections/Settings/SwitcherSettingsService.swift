@@ -43,8 +43,7 @@ extension SettingsService {
     /// Puts an app into a collection, Quick Access or "Only in search", or takes it out.
     /// An app that shows up only in the search has no other place. A new place shows a hidden app again.
     func setSwitcherApplication(_ entry: SwitcherKnownApp, inCollectionKey key: String, isOn: Bool) {
-        guard AppCoordinator.switcherGlobalCollectionKeys.contains(key) ||
-                current.configurations.contains(where: { $0.id.uuidString == key }) else {
+        guard isPlace(key) else {
             return
         }
         let searchOnly = AppCoordinator.switcherSearchOnlyKey
@@ -58,6 +57,25 @@ extension SettingsService {
         }
         places = places.filter { !$0.value.isEmpty }
         current.switcherCollectionApps = places.isEmpty ? nil : places
+    }
+
+    private func isPlace(_ key: String) -> Bool {
+        AppCoordinator.switcherGlobalCollectionKeys.contains(key) ||
+            current.configurations.contains { $0.id.uuidString == key }
+    }
+
+    /// Puts an app into exactly these places, or nowhere without any. If the only one is gone, it stays where it is.
+    func setSwitcherApplication(_ entry: SwitcherKnownApp, inCollectionKeys keys: Set<String>) {
+        guard keys.isEmpty || keys.contains(where: isPlace) else {
+            return
+        }
+        for key in Set((current.switcherCollectionApps ?? [:]).keys).subtracting(keys) {
+            setSwitcherApplication(entry, inCollectionKey: key, isOn: false)
+        }
+        for key in keys {
+            setSwitcherApplication(entry, inCollectionKey: key, isOn: true)
+        }
+        setSwitcherApplicationHidden(entry, isHidden: false)
     }
 
     @discardableResult

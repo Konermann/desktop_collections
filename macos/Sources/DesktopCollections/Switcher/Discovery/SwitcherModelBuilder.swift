@@ -10,6 +10,10 @@ struct SwitcherCollectionModel {
     var rows: [SwitcherCollectionRow]
     var everywhereItems: [SwitcherItem]
     var searchOnlyItems: [SwitcherItem] = []
+
+    var allItems: [SwitcherItem] {
+        rows.flatMap(\.items) + everywhereItems + searchOnlyItems
+    }
 }
 
 struct SwitcherModelBuilder {
@@ -21,7 +25,6 @@ struct SwitcherModelBuilder {
     var everywhereMode: SwitcherEverywhereAppsDisplayMode
     var quickAccessKey: String
     var searchOnlyKey: String
-    var everywhereConfiguration: DesktopConfiguration
     var itemForStoredApp: (SwitcherKnownApp, SwitcherModelRunningItem?) -> SwitcherItem
     var sortItems: (SwitcherItem, SwitcherItem) -> Bool
     var identityQueryForStoredID: (String) -> SwitcherIdentityQuery = {
@@ -59,20 +62,19 @@ struct SwitcherModelBuilder {
             prepared.collectionRole = .searchOnly
             return prepared
         }
-        let unknownItems = runningItems.filter { runningItem in
-            !assignedRunningItemIDs.contains(runningItem.id)
+        var unsortedItemsByKey: [String: SwitcherItem] = [:]
+        for runningItem in runningItems where !assignedRunningItemIDs.contains(runningItem.id) {
+            var item = runningItem.item
+            item.collectionRole = .unsorted
+            insertItem(item, into: &unsortedItemsByKey)
         }
 
         var rows: [SwitcherCollectionRow] = []
-        if everywhereMode == .separateTopRow {
-            if !sharedItems.isEmpty {
-                rows.append(SwitcherCollectionRow(
-                    configurationIndex: -1,
-                    configuration: everywhereConfiguration,
-                    items: sharedItems,
-                    isEverywhereRow: true
-                ))
-            }
+        if everywhereMode == .separateTopRow, !sharedItems.isEmpty {
+            rows.append(.quickAccess(sharedItems))
+        }
+        if !unsortedItemsByKey.isEmpty {
+            rows.append(.unsorted(sortedItems(from: unsortedItemsByKey)))
         }
 
         for (configurationIndex, configuration) in configurations.enumerated() {
@@ -87,14 +89,6 @@ struct SwitcherModelBuilder {
                     sharedResolvedItems,
                     into: &itemsByKey
                 )
-            }
-
-            if configurationIndex == 0 {
-                for runningItem in unknownItems {
-                    var item = runningItem.item
-                    item.hasNoPlace = true
-                    insertItem(item, into: &itemsByKey)
-                }
             }
 
             rows.append(SwitcherCollectionRow(

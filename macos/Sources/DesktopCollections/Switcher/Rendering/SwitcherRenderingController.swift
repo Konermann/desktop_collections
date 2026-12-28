@@ -50,7 +50,9 @@ final class SwitcherRenderingController {
         renderer.beginRenderPass()
         app.switcherCoordinator.placementController.updateNames()
         let displayedRows = displayedSwitcherRows()
-        let metrics = switcherLayoutMetrics(displayedRows: displayedRows)
+        let metrics = preview?.overlayView.map { small in
+            layoutEngine(displayedRows: displayedRows).smallMetrics(in: small.frame.size)
+        } ?? switcherLayoutMetrics(displayedRows: displayedRows)
         var rowIndexByConfigurationID: [UUID: Int] = [:]
         rowIndexByConfigurationID.reserveCapacity(app.switcherCoordinator.rows.count)
         for (idx, row) in app.switcherCoordinator.rows.enumerated() {
@@ -165,13 +167,20 @@ final class SwitcherRenderingController {
         )
         guard isSelectedSwitcherRow(row),
               app.switcherCoordinator.searchController.isActive else {
-            return title
+            return leadsToSettings(row) ? title + Self.settingsArrow : title
         }
         return "\(title)  Search: \(app.switcherCoordinator.searchController.query)"
     }
 
+    private static let settingsArrow = " ›"
+
+    /// A click on the title of the apps without a place opens the page where the user sorts them.
+    private func leadsToSettings(_ row: SwitcherCollectionRow) -> Bool {
+        row.kind == .unsorted && isSelectedSwitcherRow(row) && !app.switcherCoordinator.searchController.isActive
+    }
+
     func switcherCollectionTitle(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> NSAttributedString {
-        if row.isEverywhereRow {
+        if !row.isCollection {
             let title = NSMutableAttributedString(
                 string: row.configuration.name,
                 attributes: [
@@ -179,6 +188,15 @@ final class SwitcherRenderingController {
                     .foregroundColor: NSColor.labelColor
                 ]
             )
+            if leadsToSettings(row) {
+                title.append(NSAttributedString(
+                    string: Self.settingsArrow,
+                    attributes: [
+                        .font: appearance.titleFont,
+                        .foregroundColor: NSColor.tertiaryLabelColor
+                    ]
+                ))
+            }
             appendSwitcherSearchTitleIfNeeded(to: title, row: row, appearance: appearance)
             return title
         }
@@ -261,86 +279,62 @@ final class SwitcherRenderingController {
             let appearance = isCurrentRow ? metrics.currentAppearance : metrics.neighborAppearance
             let titleText = switcherCollectionTitleText(for: row)
             let titleValue = switcherCollectionTitle(for: row, appearance: appearance)
-            let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
-            let iconFlowHeight = SwitcherLayoutEngine.iconFlowHeight(
-                itemCount: max(row.items.count, 1),
-                width: metrics.iconRowWidth,
-                appearance: appearance
-            )
 
-            rowView.titleHeight = titleHeight
+            rowView.titleHeight = appearance.titleHeight
+            rowView.titleSpacing = metrics.spacing.title
             rowView.iconRowWidth = metrics.iconRowWidth
-            rowView.iconFlowHeight = iconFlowHeight
-            rowView.iconFlow.itemSize = appearance.itemSize
-            rowView.iconFlow.horizontalSpacing = appearance.horizontalSpacing
-            rowView.iconFlow.verticalSpacing = appearance.verticalSpacing
-            rowView.iconFlow.preferredWidth = metrics.iconRowWidth
+            rowView.iconFlowHeight = appearance.grid.height(items: row.items.count, in: metrics.iconRowWidth)
+            rowView.iconFlow.grid = appearance.grid
 
             renderer.configureTitleOverlay(
                 at: slot,
                 text: titleText,
                 attributedTitle: titleValue,
-                fontSize: appearance.titleFont.pointSize,
+                appearance: appearance,
                 isCurrent: isCurrentRow,
-                onClick: isCurrentRow ? nil : { [weak self] in
-                    self?.app.switcherCoordinator.inputSelectionController.selectSwitcherCollection(at: rowIndex)
-                }
+                toolTip: leadsToSettings(row) ? "Open, but in no collection. Click to sort them." : nil,
+                onClick: titleAction(for: row, at: rowIndex)
             )
 
             var renderedIcons: [RenderedSwitcherIcon] = []
             renderedIcons.reserveCapacity(row.items.count)
-
-            if row.items.isEmpty {
-                let emptyText = isCurrentRow && app.switcherCoordinator.searchController.isActive ?
-                    "No matching apps" :
-                    "No apps"
-                rowView.iconFlow.finishTilePass(
-                    activeCount: 0,
-                    emptyMessage: emptyText,
-                    isCurrentRow: isCurrentRow
+            for (index, item) in row.items.enumerated() {
+                let usesWindowPerCollection = app.collectionWindowController.usesWindowPerCollectionBehavior(item)
+                let quickAccessRunningScale: CGFloat = row.isEverywhereRow && item.isRunning ? 1.10 : 1
+                let iconScale = min(
+                    CGFloat(usageIconSizeRange.maximum),
+                    max(CGFloat(usageIconSizeRange.minimum), usageScales[index] * quickAccessRunningScale)
                 )
-            } else {
-                for (index, item) in row.items.enumerated() {
-                    let usesWindowPerCollection = app.collectionWindowController
-                        .usesWindowPerCollectionBehavior(item)
-                    let usageScale = usageScales[index]
-                    let quickAccessRunningScale: CGFloat = row.isEverywhereRow && item.isRunning ? 1.10 : 1
-                    let iconScale = min(
-                        CGFloat(usageIconSizeRange.maximum),
-                        max(
-                            CGFloat(usageIconSizeRange.minimum),
-                            usageScale * quickAccessRunningScale
-                        )
-                    )
-                    let tile = rowView.iconFlow.dequeueTile(at: index)
-                    iconViewFactory.configureSwitcherIcon(
-                        tile,
-                        item: item,
-                        index: index,
-                        rowIndex: rowIndex,
-                        rowConfigurationID: row.configuration.id,
-                        status: app.switcherCoordinator.placementController.status(
-                            for: item,
-                            in: row,
-                            opensWindowPerCollection: usesWindowPerCollection
-                        ),
-                        isQuickAccessRow: row.isEverywhereRow,
-                        isCurrentRow: isCurrentRow,
-                        iconScale: iconScale,
-                        appearance: appearance
-                    )
-                    renderedIcons.append(RenderedSwitcherIcon(
-                        key: item.dedupeKey,
-                        view: tile,
-                        usesWindowPerCollection: usesWindowPerCollection
-                    ))
-                }
-                rowView.iconFlow.finishTilePass(
-                    activeCount: row.items.count,
-                    emptyMessage: nil,
-                    isCurrentRow: isCurrentRow
+                let tile = rowView.iconFlow.dequeueTile(at: index)
+                iconViewFactory.configureSwitcherIcon(
+                    tile,
+                    item: item,
+                    index: index,
+                    rowIndex: rowIndex,
+                    rowConfigurationID: row.configuration.id,
+                    status: app.switcherCoordinator.placementController.status(
+                        for: item,
+                        in: row,
+                        opensWindowPerCollection: usesWindowPerCollection
+                    ),
+                    isQuickAccessRow: row.isEverywhereRow,
+                    isCurrentRow: isCurrentRow,
+                    iconScale: iconScale,
+                    appearance: appearance
                 )
+                renderedIcons.append(RenderedSwitcherIcon(
+                    key: item.dedupeKey,
+                    view: tile,
+                    usesWindowPerCollection: usesWindowPerCollection
+                ))
             }
+            let isSearching = isCurrentRow && app.switcherCoordinator.searchController.isActive
+            rowView.iconFlow.finishTilePass(
+                activeCount: row.items.count,
+                emptyMessage: isSearching ? "No matching apps" : "No apps",
+                messageFontSize: appearance.messageFontSize,
+                alpha: isCurrentRow ? 1 : appearance.dimmed
+            )
 
             return RenderedSwitcherRow(
                 isCurrent: isCurrentRow,
@@ -349,6 +343,17 @@ final class SwitcherRenderingController {
                 icons: renderedIcons
             )
         }
+    }
+
+    private func titleAction(for row: SwitcherCollectionRow, at rowIndex: Int) -> (() -> Void)? {
+        if !isSelectedSwitcherRow(row) {
+            return { [weak self] in
+                self?.app.switcherCoordinator.inputSelectionController.selectSwitcherCollection(at: rowIndex)
+            }
+        }
+        return leadsToSettings(row) ? { [weak self] in
+            self?.app.settingsWindowCoordinator.showUnsortedApps()
+        } : nil
     }
 
     private func updateSwitcherConnectionLines(for rows: [RenderedSwitcherRow], in renderer: SwitcherRenderer) {
@@ -412,24 +417,31 @@ final class SwitcherRenderingController {
         displayedRows: [(row: SwitcherCollectionRow, role: String)]
     ) -> SwitcherLayoutMetrics {
         DesktopCollectionsProfiler.measure("Switcher.layoutMetrics", thresholdMs: 2) {
-            SwitcherLayoutEngine(
-                visibleFrame: visibleFrameOverride ?? (screen ?? switcherScreen())?.visibleFrame ?? .zero,
-                displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
-                selectedRowID: selectedSwitcherRow()?.configuration.id,
-                orderedDisplayIDs: app.displays.map(\.id),
-                desktopNames: app.settings.desktopNames ?? [:],
-                titleOverridesByRowID: Dictionary(uniqueKeysWithValues: displayedRows.map {
-                    ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
-                }),
-                fitsIconSizesToAvailableSpace: app.switcherCoordinator.optionsController
-                    .shouldFitIconSizesToAvailableSpace,
-                fitToSpaceIconSizeRange: app.switcherCoordinator.optionsController
-                    .fitToSpaceIconSizeRange,
-                usageIconSizeRange: app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled ?
-                    app.switcherCoordinator.optionsController.usageIconSizeRange :
-                    .defaultUsage
-            ).metrics()
+            layoutEngine(for: screen, displayedRows: displayedRows).metrics()
         }
+    }
+
+    private func layoutEngine(
+        for screen: NSScreen? = nil,
+        displayedRows: [(row: SwitcherCollectionRow, role: String)]
+    ) -> SwitcherLayoutEngine {
+        SwitcherLayoutEngine(
+            visibleFrame: visibleFrameOverride ?? (screen ?? switcherScreen())?.visibleFrame ?? .zero,
+            displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
+            selectedRowID: selectedSwitcherRow()?.configuration.id,
+            orderedDisplayIDs: app.displays.map(\.id),
+            desktopNames: app.settings.desktopNames ?? [:],
+            titleOverridesByRowID: Dictionary(uniqueKeysWithValues: displayedRows.map {
+                ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
+            }),
+            fitsIconSizesToAvailableSpace: app.switcherCoordinator.optionsController
+                .shouldFitIconSizesToAvailableSpace,
+            fitToSpaceIconSizeRange: app.switcherCoordinator.optionsController
+                .fitToSpaceIconSizeRange,
+            usageIconSizeRange: app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled ?
+                app.switcherCoordinator.optionsController.usageIconSizeRange :
+                .defaultUsage
+        )
     }
 
     /// Nil only without any display, for example while a closed laptop loses its monitor.

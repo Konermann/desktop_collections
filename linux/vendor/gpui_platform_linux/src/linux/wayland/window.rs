@@ -1,8 +1,9 @@
 // Desktop Collections modification under Apache-2.0.
 // Pool reusable Wayland layer-shell surfaces and their WGPU renderers between
 // short-lived overlay opens, inhibit compositor global shortcuts while an
-// exclusive layer-shell overlay is active, flush initial commits immediately, and
-// blur the desktop behind a part of a window.
+// exclusive layer-shell overlay is active, flush initial commits immediately, blur
+// the desktop behind a part of a window, and let effects change finished pictures, up
+// to 120 times in a second.
 
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
@@ -11,7 +12,7 @@ use std::{
     ptr::NonNull,
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use calloop::ping::Ping;
@@ -53,7 +54,9 @@ use gpui::{
     popup::PopupOptions,
     px, size,
 };
-use gpui_renderer_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
+use gpui_renderer_wgpu::{
+    CompositorGpuHint, SceneEffects, WgpuRenderer, WgpuSurfaceConfig, copy_scene, wgpu,
+};
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -256,6 +259,10 @@ pub struct WaylandWindowState {
     /// Taken when the window is dropped. Its GPU objects use the Wayland connection, so they
     /// mustn't outlive the window, which a display mode switch relies on.
     renderer: Option<WgpuRenderer>,
+    /// What changes finished pictures, and the changed copy.
+    effects: Option<(Rc<RefCell<dyn SceneEffects>>, Scene)>,
+    /// When the frame of the last changed picture has started.
+    last_changed_frame: Option<Instant>,
     bounds: Bounds<Pixels>,
     scale: f32,
     input_handler: Option<PlatformInputHandler>,
@@ -806,6 +813,8 @@ impl WaylandWindowState {
             outputs,
             display,
             renderer: Some(renderer),
+            effects: None,
+            last_changed_frame: None,
             bounds,
             scale: initial_scale,
             input_handler: None,
@@ -1212,6 +1221,25 @@ impl WaylandWindowStatePtr {
         }
     }
 
+    /// They change every picture from the next one on.
+    pub(crate) fn set_effects(&self, effects: Rc<RefCell<dyn SceneEffects>>) {
+        self.state.borrow_mut().effects = Some((effects, Scene::default()));
+    }
+
+    /// Asks for the keyboard after the compositor gave it to another window. KWin gives it to an exclusive
+    /// surface only at the moment in which this becomes exclusive.
+    pub(crate) fn take_keyboard(&self) {
+        let state = self.state.borrow();
+        if let Some(layer_surface) = state.surface_state.layer_surface() {
+            for interactivity in [KeyboardInteractivity::None, KeyboardInteractivity::Exclusive] {
+                layer_surface.set_keyboard_interactivity(
+                    super::layer_shell::wayland_keyboard_interactivity(interactivity),
+                );
+                state.surface.commit();
+            }
+        }
+    }
+
     pub fn matches_layer_surface(
         &self,
         layer_surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
@@ -1250,12 +1278,14 @@ impl WaylandWindowStatePtr {
 
     pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
         self.frame_loop.set(FrameLoop::Ticking);
+        let started = Instant::now();
         let mut state = self.state.borrow_mut();
         state.resize_throttle = false;
         // GPUI may throttle this tick without calling draw, so leave the request
         // latched until a draw actually reaches the renderer.
         let force_render = state.redraw_requested;
-        let require_presentation = state.presentation.requires_presentation();
+        let require_presentation = state.presentation.requires_presentation()
+            || (state.effects.as_ref()).is_some_and(|(effects, _)| effects.borrow().is_moving());
         drop(state);
 
         let mut callbacks = self.callbacks.borrow_mut();
@@ -1272,7 +1302,21 @@ impl WaylandWindowStatePtr {
         self.update_ime_enabled();
         drop(callbacks);
 
+        if self.frame_loop.get() == FrameLoop::AwaitingCallback {
+            self.state.borrow_mut().last_changed_frame = Some(started);
+        }
         self.complete_frame();
+    }
+
+    /// Added for Desktop Collections: displays with 144 Hz or more would make effects cost more than anybody
+    /// can see. Nothing if the next frame can start right now.
+    fn rest_before_next_frame(&self) -> Option<Duration> {
+        const SHORTEST: Duration = Duration::from_micros(7_200);
+        const USUAL: Duration = Duration::from_micros(8_333);
+        let state = self.state.borrow();
+        state.effects.as_ref()?;
+        let since = state.last_changed_frame?.elapsed();
+        (since < SHORTEST).then(|| USUAL - since)
     }
 
     fn complete_frame(&self) {
@@ -1336,8 +1380,15 @@ impl WaylandWindowStatePtr {
             return;
         }
         state.pending_frame_callback = None;
+        let client = state.client.clone();
+        let surface_id = state.surface.id();
         drop(state);
         if self.frame_loop.get() == FrameLoop::AwaitingCallback {
+            if let Some(rest) = self.rest_before_next_frame() {
+                self.frame_loop.set(FrameLoop::RetryScheduled);
+                client.schedule_frame_in(&surface_id, rest);
+                return;
+            }
             self.frame(signal_at, FrameRequestSource::NativeCallback);
         }
     }
@@ -2410,7 +2461,14 @@ impl PlatformWindow for WaylandWindow {
             let callback = state.surface.frame(&state.globals.qh, state.surface.id());
             state.pending_frame_callback = Some(callback);
         }
-        if renderer.draw(scene) {
+        let is_drawn = if let Some((effects, changed)) = &mut state.effects {
+            copy_scene(scene, changed);
+            let changes = effects.borrow_mut().apply(changed, state.scale);
+            renderer.draw_changed(changed, changes)
+        } else {
+            renderer.draw(scene)
+        };
+        if is_drawn {
             state.presentation = PresentationState::Presented;
             self.0.frame_loop.set(FrameLoop::AwaitingCallback);
         } else {

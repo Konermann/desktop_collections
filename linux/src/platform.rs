@@ -1,4 +1,6 @@
 //! Typed in-process CLI arguments, UI commands, and controller events.
+use crate::activity::Past;
+use crate::motion::Feels;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -175,6 +177,10 @@ pub enum UiCommand {
         session: i64,
         row: String,
     },
+    /// Show the apps without a place in the settings.
+    SortApps {
+        session: i64,
+    },
     ActivationToken {
         serial: u64,
         token: Option<String>,
@@ -188,7 +194,12 @@ pub enum UiCommand {
     },
     Quit,
 
-    CollectionAdd,
+    CollectionAdd {
+        /// Its first app.
+        app: Option<String>,
+        /// Whether this app also stays where it was.
+        keeps: bool,
+    },
     CollectionRemove {
         id: String,
     },
@@ -209,8 +220,7 @@ pub enum UiCommand {
     CollectionApply {
         id: String,
     },
-    CollectionRefreshDisplays,
-    CollectionResetAssignments,
+    /// Make as many desktops as there are collections.
     CollectionEqualize,
     /// KDE keeps the names of the desktops.
     RenameDesktop {
@@ -229,12 +239,27 @@ pub enum UiCommand {
         collection: String,
         on: bool,
     },
+    /// Put an app into exactly these places. This also shows a hidden app again.
+    AppPlaces {
+        app: String,
+        collections: Vec<String>,
+        quick: bool,
+        search_only: bool,
+    },
 
     SetOption {
         key: String,
         value: OptionValue,
     },
     ResetOptions,
+    /// Keep the bubbles of the settings where they are. Without any places, the app arranges them.
+    ArrangeBubbles(BubblePlaces),
+    /// How the settings move from now on, as far as it differs from the standard.
+    TuneMotion(Feels),
+    /// Take back the last change of an app or of the bubbles, or do it again.
+    Undo {
+        again: bool,
+    },
     ChangeShortcut {
         id: String,
         key: String,
@@ -243,12 +268,13 @@ pub enum UiCommand {
     EnableShortcuts {
         on: bool,
     },
-    ClearUsage,
+    /// Forget which apps were opened.
+    ClearPast,
     /// Remove everything that is saved about an app.
     ForgetApp {
         app: String,
     },
-    RefreshUsage,
+    RequestPast,
     AddLink {
         app: String,
     },
@@ -271,6 +297,20 @@ pub enum UiCommand {
     FinishWelcome(Welcome),
     /// Forget everything and start with the welcome window again.
     FactoryReset,
+}
+
+impl UiCommand {
+    /// Whether it only changes what Ctrl+Z can bring back.
+    pub fn can_be_undone(&self) -> bool {
+        matches!(
+            self,
+            Self::AppEdit { .. }
+                | Self::AppAssign { .. }
+                | Self::AppPlaces { .. }
+                | Self::ArrangeBubbles(_)
+                | Self::CollectionAdd { .. }
+        )
+    }
 }
 
 /// What the app may do, chosen on the first start.
@@ -326,6 +366,10 @@ pub enum Event {
         scale: f32,
     },
     Overlay(Box<OverlayUpdate>),
+    /// KWin gave the keyboard to a window, but the switcher stays open.
+    TakeKeyboard {
+        session: i64,
+    },
     RequestActivationToken {
         serial: u64,
         app_id: Option<String>,
@@ -334,6 +378,10 @@ pub enum Event {
         request: i64,
         toggle: bool,
         token: Option<String>,
+        /// Whether the user wants to sort the apps without a place.
+        sorts: bool,
+        /// Width and height of all displays.
+        displays: Vec<[u32; 2]>,
     },
     Appearance {
         dark: bool,
@@ -341,6 +389,8 @@ pub enum Event {
     },
     Settings(Box<Preferences>),
     Diagnostics(Diagnostics),
+    /// Everything for the page Activity.
+    Past(Box<Past>),
     Setup(Setup),
     Notice(Notice),
     ShortcutResult(ShortcutResult),
@@ -371,15 +421,28 @@ pub struct OverlayUpdate {
     pub options: Option<Options>,
 }
 
+/// The name of the apps that are open but have no place, in the switcher and in the settings.
+pub const UNSORTED: &str = "Not sorted yet";
+
+/// What a row of the switcher stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowKind {
+    #[default]
+    Collection,
+    Quick,
+    /// The apps that are open but have no place, before the first collection.
+    Unsorted,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Row {
     pub id: String,
+    pub kind: RowKind,
     pub label: String,
     /// The place among the collections, starting with 1.
     pub number: usize,
     /// The desktops of the collection, for example "D1 D4".
     pub desktops: String,
-    pub quick: bool,
     pub items: Vec<Tile>,
 }
 
@@ -432,7 +495,7 @@ pub struct Options {
     pub apply_while_browsing: bool,
     pub reopen: bool,
     pub connect_duplicates: bool,
-    pub quick_mode: i32,
+    pub quick_mode: QuickMode,
     pub shortcuts_enabled: bool,
     pub browser_family: String,
     pub browser_fallback: bool,
@@ -450,6 +513,55 @@ pub enum Appearance {
     Dark,
 }
 
+/// How somebody has arranged the bubbles in the settings. It looks the same in windows of other sizes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BubblePlaces {
+    /// The middle of each bubble, as parts of the area from its upper left corner. By collection, and by
+    /// the names below.
+    pub places: BTreeMap<String, [f64; 2]>,
+    /// How large an app is with the space around it, compared with the side of a square that is as large
+    /// as the area.
+    pub app_size: f64,
+}
+
+impl BubblePlaces {
+    pub const QUICK: &str = "quickAccess";
+    pub const SEARCH: &str = "searchOnly";
+    pub const HIDDEN: &str = "hidden";
+    pub const UNSORTED: &str = "unsorted";
+}
+
+/// How the switcher shows Quick Access.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QuickMode {
+    /// Only a search finds its apps.
+    Hidden,
+    /// They are part of every collection.
+    Merged,
+    /// They have a row of their own.
+    #[default]
+    Separate,
+}
+
+impl QuickMode {
+    /// The name in the settings file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hidden => "hidden",
+            Self::Merged => "merged",
+            Self::Separate => "separate",
+        }
+    }
+
+    pub fn parse_str(value: &str) -> Self {
+        match value {
+            "hidden" => Self::Hidden,
+            "merged" => Self::Merged,
+            _ => Self::Separate,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Preferences {
     pub collections: Vec<Collection>,
@@ -459,6 +571,9 @@ pub struct Preferences {
     pub shortcuts: Vec<Shortcut>,
     pub links: Vec<Link>,
     pub options: Options,
+    pub bubble_places: BubblePlaces,
+    /// How the animations of the settings differ from the standard.
+    pub motion: Feels,
     pub active: String,
     /// The collection that is on the screen, even if the user got there without this app.
     pub visible: String,
@@ -468,23 +583,48 @@ pub struct Preferences {
     pub notice: Notice,
     pub ready: bool,
     pub independent: bool,
-    pub usage: Usage,
     /// The user has not decided yet what the app may do.
     pub first_start: bool,
     /// Whether a new collection finds a desktop that no other one uses.
     pub free_desktop: bool,
     /// How many desktops go if there are only as many as collections.
     pub extra_desktops: usize,
+    /// How many collections have no desktop of their own.
+    pub sharing_collections: usize,
+    /// Whether KDE shows animations.
+    pub is_animated: bool,
 }
 
-/// Enough to draw the switcher for the current collection with each way to show Quick Access.
+/// Enough to draw the switcher for every collection, with each option and with a search.
 #[derive(Clone, Default, PartialEq)]
 pub struct Preview {
-    /// The rows if Quick Access has its own. It comes first and is missing if no app is in there.
-    pub rows: Vec<Row>,
-    /// The rows if the apps of Quick Access are part of every collection.
-    pub merged: Vec<Row>,
-    /// Letters that find an app of another collection, and everything they find.
+    /// In the order of the collections.
+    pub collections: Vec<CollectionPreview>,
+    /// The rows that the switcher shows while the apps without a place are selected.
+    pub around_unsorted: Vec<String>,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct CollectionPreview {
+    /// Its row without and with the apps of Quick Access.
+    pub plain: Row,
+    pub merged: Row,
+    /// The rows of Quick Access and of the apps without a place while this collection is on the screen.
+    pub quick: Row,
+    pub unsorted: Row,
+    /// The rows that the switcher shows below Quick Access while this one is selected.
+    pub around: Vec<String>,
+    /// The same letters in all collections and only in this one.
+    pub everywhere: Search,
+    pub here: Search,
+    /// A search for an app that is only found this way, and one for an app of Quick Access.
+    pub search_only: Search,
+    pub quick_access: Search,
+}
+
+/// The first letters of an app and everything that they find. No letters if there is no such app.
+#[derive(Clone, Default, PartialEq)]
+pub struct Search {
     pub query: String,
     pub found: Vec<Tile>,
 }
@@ -499,6 +639,8 @@ pub struct Choice {
 pub struct Collection {
     pub id: String,
     pub name: String,
+    /// Which color the settings give it.
+    pub color: usize,
     pub desktop: String,
     pub output: String,
     pub assignments: BTreeMap<String, String>,
@@ -579,25 +721,6 @@ pub struct Link {
     pub id: String,
     pub app: String,
     pub name: String,
-}
-
-#[derive(Clone, Default)]
-pub struct Usage {
-    pub total: u32,
-    pub tracked: u32,
-    /// When an app was opened for the last time, as people say it, and the exact time.
-    pub last: String,
-    pub last_date: String,
-    pub apps: Vec<Count>,
-    pub recent: Vec<Count>,
-}
-
-#[derive(Clone, Default)]
-pub struct Count {
-    pub id: String,
-    pub name: String,
-    pub count: u32,
-    pub date: String,
 }
 
 #[derive(Clone, Default)]

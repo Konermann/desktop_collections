@@ -17,6 +17,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// Widths of the pictures in pixels. Icons of other sizes use the next larger one.
 const WIDTHS: [u16; 13] = [16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 176, 256, 384];
 
+/// How many bytes the pictures of other sizes may take. That is several times what one small switcher needs,
+/// so that it does not load them again for every answer that somebody looks at.
+const OTHER_SIZES: usize = 16 << 20;
+
 /// Large enough for the detailed drawing of an icon theme. Small sizes often have a simpler one.
 const DETAILED: u16 = 256;
 
@@ -56,6 +60,28 @@ impl AppIcon {
             ..self.clone()
         }
     }
+
+    /// GPUI also makes icons a whole number of pixels wide.
+    fn exactly(&self, pixels: f32) -> Self {
+        let largest = WIDTHS[WIDTHS.len() - 1];
+        Self {
+            width: (pixels.ceil() as u16).clamp(1, largest),
+            ..self.clone()
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        usize::from(self.width).pow(2) * 4
+    }
+}
+
+/// How large the picture of an icon is.
+#[derive(Clone, Copy)]
+enum Detail {
+    /// Exactly as large as the icon, so that each pixel is right.
+    Exact,
+    /// Good for all sizes up to this one, in points.
+    UpTo(f32),
 }
 
 struct AppIcons;
@@ -76,6 +102,46 @@ impl Asset for AppIcons {
 thread_local! {
     /// The last picture of every icon. It fills the gap while another size is being prepared.
     static LAST: RefCell<HashMap<(SharedString, SharedString), Arc<RenderImage>>> = RefCell::default();
+    static OTHERS: RefCell<Others> = RefCell::default();
+}
+
+/// The pictures in other sizes than the usual ones.
+#[derive(Default)]
+struct Others {
+    /// When each of them was needed last.
+    uses: HashMap<AppIcon, u64>,
+    latest: u64,
+    bytes: usize,
+}
+
+impl Others {
+    /// Returns the ones that have to go, because nobody has needed them for the longest time.
+    fn need(&mut self, icon: &AppIcon) -> Vec<AppIcon> {
+        self.latest += 1;
+        if self.uses.insert(icon.clone(), self.latest).is_none() {
+            self.bytes += icon.bytes();
+        }
+        let mut gone = Vec::new();
+        while self.bytes > OTHER_SIZES
+            && let Some(oldest) = self.uses.iter().min_by_key(|(_, latest)| **latest)
+        {
+            let oldest = oldest.0.clone();
+            self.uses.remove(&oldest);
+            self.bytes -= oldest.bytes();
+            gone.push(oldest);
+        }
+        gone
+    }
+}
+
+/// Icons of all sizes would need too much memory.
+fn remember(icon: &AppIcon, cx: &mut App) {
+    if WIDTHS.contains(&icon.width) {
+        return;
+    }
+    for icon in OTHERS.with_borrow_mut(|others| others.need(icon)) {
+        cx.remove_asset::<AppIcons>(&icon);
+    }
 }
 
 fn picture(
@@ -113,6 +179,45 @@ pub fn icon(
     opacity: f32,
     p: Palette,
 ) -> AnyElement {
+    growing_icon(theme, name, label, length, length, opacity, p)
+}
+
+/// An icon in a small picture, where each pixel counts.
+pub fn sharp_icon(
+    theme: &str,
+    name: &str,
+    label: &str,
+    length: f32,
+    opacity: f32,
+    p: Palette,
+) -> AnyElement {
+    with_letter(theme, name, label, length, Detail::Exact, opacity, p)
+}
+
+/// An icon that changes its size. It uses the same picture for all sizes up to the largest one, because
+/// it would otherwise need a new one in every moment.
+pub fn growing_icon(
+    theme: &str,
+    name: &str,
+    label: &str,
+    length: f32,
+    largest: f32,
+    opacity: f32,
+    p: Palette,
+) -> AnyElement {
+    let detail = Detail::UpTo(largest);
+    with_letter(theme, name, label, length, detail, opacity, p)
+}
+
+fn with_letter(
+    theme: &str,
+    name: &str,
+    label: &str,
+    length: f32,
+    detail: Detail,
+    opacity: f32,
+    p: Palette,
+) -> AnyElement {
     let source = AppIcon::new(theme, name);
     let initial = label.chars().next().unwrap_or('·').to_uppercase();
     let initial: SharedString = initial.collect::<String>().into();
@@ -129,7 +234,7 @@ pub fn icon(
             .child(initial.clone())
             .into_any_element()
     };
-    drawing(source, length)
+    drawing(source, length, detail)
         .opacity(opacity)
         .with_fallback(fallback)
         .into_any_element()
@@ -137,13 +242,18 @@ pub fn icon(
 
 /// The icon of this app.
 pub fn own_icon(length: f32) -> AnyElement {
-    drawing(AppIcon::own(), length).into_any_element()
+    drawing(AppIcon::own(), length, Detail::UpTo(length)).into_any_element()
 }
 
-fn drawing(icon: AppIcon, length: f32) -> Img {
+fn drawing(icon: AppIcon, length: f32, detail: Detail) -> Img {
     img(move |window: &mut Window, cx: &mut App| {
-        let pixels = length * window.scale_factor();
-        picture(&icon.covering(pixels), window, cx)
+        let scale = window.scale_factor();
+        let icon = match detail {
+            Detail::Exact => icon.exactly(length * scale),
+            Detail::UpTo(largest) => icon.covering(largest * scale),
+        };
+        remember(&icon, cx);
+        picture(&icon, window, cx)
     })
     .size(px(length))
     .flex_shrink_0()
@@ -287,6 +397,32 @@ mod tests {
         let width = |pixels: f32| icon.covering(pixels).width;
         assert_eq!([width(0.0), width(16.0), width(16.5)], [16, 16, 20]);
         assert_eq!([width(166.0), width(900.0)], [176, 384]);
+        // In a small picture, each size gets its own.
+        let width = |pixels: f32| icon.exactly(pixels).width;
+        assert_eq!([width(0.0), width(33.0), width(41.25)], [1, 33, 42]);
+        assert_eq!(width(900.0), 384);
+    }
+
+    #[test]
+    fn unused_sizes_go_first() {
+        let icon = AppIcon::new("", "firefox");
+        let mut others = Others::default();
+        let mut need = |pixels: u16| {
+            let gone = others.need(&icon.exactly(f32::from(pixels)));
+            assert!(others.bytes <= OTHER_SIZES);
+            gone.iter().map(|icon| icon.width).collect::<Vec<_>>()
+        };
+        // All answers of one page together.
+        assert!((30..100).all(|pixels| need(pixels).is_empty()));
+        assert!((30..100).all(|pixels| need(pixels).is_empty()));
+        // The first one is needed again before there is no space left.
+        let mut gone = Vec::new();
+        for pixels in 257..310 {
+            need(30);
+            gone.extend(need(pixels));
+        }
+        let expected: Vec<u16> = (31..100).chain([257]).collect();
+        assert_eq!(gone, expected);
     }
 
     #[test]

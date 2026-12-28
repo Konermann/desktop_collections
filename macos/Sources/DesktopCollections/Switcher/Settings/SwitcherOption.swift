@@ -1,6 +1,6 @@
 import Foundation
 
-/// A switch on the page "Switcher".
+/// Something that the page "Switcher" asks. Each question has two answers.
 enum SwitcherOption: CaseIterable {
     case connectsSameApp
     case fitsIcons
@@ -9,31 +9,43 @@ enum SwitcherOption: CaseIterable {
     case staysOnDesktop
     case opensMissingWindow
 
-    var title: String {
+    /// What the option is about. The answers are pictures.
+    var question: String {
         switch self {
-        case .connectsSameApp: "Connect the same app with a line"
-        case .fitsIcons: "Fit icons to the available space"
-        case .enlargesOftenUsedApps: "Larger icons for apps you use often"
-        case .searchesAllCollections: "Search in all collections"
-        case .staysOnDesktop: "Stay on this desktop until you choose an app"
-        case .opensMissingWindow: "Open a window if an app has none"
+        case .connectsSameApp: "If Quick Access has the same app"
+        case .fitsIcons: "If there is room"
+        case .enlargesOftenUsedApps: "If you use an app often"
+        case .searchesAllCollections: "When you type"
+        case .staysOnDesktop: "When you go up or down"
+        case .opensMissingWindow: "If an app has no window"
         }
     }
 
-    var help: String {
+    func answer(isOn: Bool) -> String {
+        switch self {
+        case .connectsSameApp: isOn ? "Line between them" : "No line"
+        case .fitsIcons: isOn ? "Larger icons" : "Normal icons"
+        case .enlargesOftenUsedApps: isOn ? "Larger icon" : "Same size"
+        case .searchesAllCollections: isOn ? "Find all apps" : "Only this collection"
+        case .staysOnDesktop: isOn ? "Desktops stay" : "Desktops follow"
+        case .opensMissingWindow: isOn ? "Open one" : "Open nothing"
+        }
+    }
+
+    func help(isOn: Bool) -> String {
         switch self {
         case .connectsSameApp:
-            "A line leads from the app in Quick Access to its window in this collection."
+            isOn ? "A line leads from Quick Access to the same app in this collection." : "Nothing connects the two."
         case .fitsIcons:
-            "Icons get smaller if a collection has many apps."
+            isOn ? "Icons grow if a collection has few apps, and shrink if it has many." : "Icons always have their normal size."
         case .enlargesOftenUsedApps:
-            "Apps that you rarely use get smaller icons."
+            isOn ? "Apps that you open often get larger icons, and the others smaller ones." : "All apps get icons of the same size."
         case .searchesAllCollections:
-            "Typing also finds the apps of the other collections."
+            isOn ? "Typing also finds the apps of the other collections." : "Typing leaves out the apps of the other collections."
         case .staysOnDesktop:
-            "Otherwise your desktops change as soon as you go up or down in the switcher."
+            isOn ? "Your desktops only change when you choose an app." : "Your desktops change together with the collection in the switcher."
         case .opensMissingWindow:
-            "Otherwise nothing opens if you choose a running app without a window."
+            isOn ? "A running app without a window opens a new one." : "A running app without a window only comes to the front."
         }
     }
 

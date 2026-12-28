@@ -75,8 +75,9 @@ final class SpacesWindowMetadataResolver {
             }
         }
 
+        var names: [pid_t: String] = [:]
         return ids.map { id in
-            descriptionsByID[id].map(metadata(from:)) ?? SpacesWindowMetadata(
+            descriptionsByID[id].map { metadata(from: $0, &names) } ?? SpacesWindowMetadata(
                 id: id,
                 applicationName: "Unknown or closed window",
                 processID: nil,
@@ -89,22 +90,27 @@ final class SpacesWindowMetadataResolver {
     }
 
     private func metadata(from descriptions: [[String: Any]]) -> [SpacesWindowMetadata] {
-        descriptions.compactMap { description in
+        var names: [pid_t: String] = [:]
+        return descriptions.compactMap { description in
             guard windowID(from: description) != nil else {
                 return nil
             }
-            return metadata(from: description)
+            return metadata(from: description, &names)
         }
     }
 
-    private func metadata(from description: [String: Any]) -> SpacesWindowMetadata {
+    /// - Parameter names: The apps that are already known. Most have many windows, and macOS is slow to answer.
+    private func metadata(from description: [String: Any], _ names: inout [pid_t: String]) -> SpacesWindowMetadata {
         let id = windowID(from: description) ?? 0
         let processID = intValue(description[kCGWindowOwnerPID as String]).map(pid_t.init)
         let ownerName = description[kCGWindowOwnerName as String] as? String
         let applicationName: String
-        if let processID,
-           let application = NSRunningApplication(processIdentifier: processID) {
+        if let known = processID.flatMap({ names[$0] }) {
+            applicationName = known
+        } else if let processID,
+                  let application = NSRunningApplication(processIdentifier: processID) {
             applicationName = app.switcherCoordinator.appIdentityLookupController.switcherAppName(for: application)
+            names[processID] = applicationName
         } else {
             applicationName = ownerName ?? "Unknown process"
         }

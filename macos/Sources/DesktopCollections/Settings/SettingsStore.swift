@@ -50,12 +50,19 @@ final class SettingsStore {
             }
         }
 
+        var settings = Self.firstSettings(displays: displays, desktops: desktops)
+        Self.prepareLoadedSettings(&settings, displays: displays, desktops: desktops)
+        return settings
+    }
+
+    /// What somebody gets who has never used the app.
+    static func firstSettings(displays: [DisplayInfo], desktops: DesktopNumbers) -> AppSettings {
         var settings = AppSettings(
             selectedConfigurationID: nil,
-            configurations: Self.defaultConfigurations(displays: displays, desktops: desktops)
+            configurations: defaultConfigurations(displays: displays, desktops: desktops)
         )
         settings.selectedConfigurationID = settings.configurations.first?.id
-        Self.prepareLoadedSettings(&settings, displays: displays, desktops: desktops)
+        StartingApps.add(to: &settings)
         return settings
     }
 
@@ -216,6 +223,15 @@ final class SettingsStore {
         for index in settings.configurations.indices
             where !knownIDs.insert(settings.configurations[index].id).inserted {
             settings.configurations[index].id = UUID()
+        }
+        // No Mac has that many desktops. Without a number, a collection gets one like on the first start.
+        for index in settings.configurations.indices {
+            settings.configurations[index].assignments =
+                settings.configurations[index].assignments.filter { (1...1_000).contains($0.value) }
+        }
+        for index in settings.configurations.indices where settings.configurations[index].colorNumber == nil {
+            settings.configurations[index].colorNumber =
+                DesktopConfiguration.unusedColorNumber(beside: settings.configurations)
         }
 
         if settings.selectedConfigurationID == nil ||

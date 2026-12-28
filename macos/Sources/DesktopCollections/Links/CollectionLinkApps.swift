@@ -18,7 +18,7 @@ final class CollectionLinkApps {
         let resolver = app.linkRoutingController.resolver
         let browsers = resolver.availableBrowsers(for: collection)
         return menu(
-            automatic: resolver.automaticBrowser(for: collection)?.reference.name,
+            automatic: resolver.automaticBrowser(for: collection).map { name($0.reference.name, id: $0.reference.id, at: $0.launchURL) },
             apps: browsers.map { ($0.reference.bundlePath, $0.reference.id, $0.reference.name, $0.launchURL) },
             selected: collection.preferredBrowser.map { ($0.bundlePath, $0.id, $0.name) }
         )
@@ -31,7 +31,7 @@ final class CollectionLinkApps {
         let resolver = app.codeLinkRoutingController.resolver
         let editors = resolver.availableEditors(for: collection)
         return menu(
-            automatic: resolver.automaticEditor(for: collection)?.reference.name,
+            automatic: resolver.automaticEditor(for: collection).map { name($0.reference.name, id: $0.reference.id, at: $0.launchURL) },
             apps: editors.map { ($0.reference.bundlePath, $0.reference.id, $0.reference.name, $0.launchURL) },
             selected: collection.preferredCodeEditor.map { ($0.bundlePath, $0.id, $0.name) }
         )
@@ -71,6 +71,12 @@ final class CollectionLinkApps {
         app.logChange("Links open in \(name ?? automatic) while you are in \(collection.name).")
     }
 
+    /// The name that the app has everywhere else in the settings.
+    private func name(_ original: String, id: String, at url: URL) -> String {
+        let identities = app.switcherCoordinator.appIdentityLookupController
+        return identities.customSwitcherAppName(for: id) ?? identities.customSwitcherAppName(for: url.path) ?? original
+    }
+
     private typealias Selection = (path: String?, id: String, name: String)
 
     private func menu(
@@ -82,7 +88,8 @@ final class CollectionLinkApps {
             id: Self.automaticID,
             title: automatic.map { "Automatic (\($0))" } ?? "Automatic"
         )]
-        entries += zip(apps, Self.titles(for: apps.map { ($0.name, $0.url) })).map { app, title in
+        let names = apps.map { (name: name($0.name, id: $0.id, at: $0.url), url: $0.url) }
+        entries += zip(apps, Self.titles(for: names)).map { app, title in
             PopUpMenu.Entry(
                 id: Self.key(path: app.path, id: app.id),
                 title: title,
