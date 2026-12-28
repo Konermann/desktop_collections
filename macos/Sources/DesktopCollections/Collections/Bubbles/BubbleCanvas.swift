@@ -16,7 +16,9 @@ struct BubbleLooks {
     var growth = SoftValues<String>()
     /// What the pointer attracts, and how much.
     var attraction = SoftValues<Attraction>()
-    var pointer = CGPoint.zero
+    /// Where the light and the outlines think that the pointer is. They come after it.
+    private(set) var pointer = Soft<SIMD2<Double>>()
+    private(set) var pointerGoal = SIMD2<Double>.zero
     var pointedAt: BubbleScene.Element?
     var focused: BubbleScene.Element?
     var draggedAppID: String?
@@ -25,14 +27,29 @@ struct BubbleLooks {
     var renamed: BubbleID?
 
     var isMoving: Bool {
-        emphasis.isMoving || swelling.isMoving || growth.isMoving || attraction.isMoving
+        emphasis.isMoving || swelling.isMoving || growth.isMoving || attraction.isMoving || pointer.value != pointerGoal
+    }
+
+    mutating func point(at place: CGPoint) {
+        // One that was gone starts at its new place.
+        if attraction[.light] == 0 {
+            pointer = Soft(value: SIMD2(place))
+        }
+        pointerGoal = SIMD2(place)
     }
 
     mutating func step(by seconds: Double?) {
-        emphasis.step(by: seconds)
-        swelling.step(by: seconds)
-        growth.step(by: seconds)
-        attraction.step(by: seconds)
+        let time = Motion[.highlight].time
+        emphasis.step(by: seconds, time: time)
+        swelling.step(by: seconds, time: time)
+        growth.step(by: seconds, time: time)
+        attraction.step(by: seconds, time: Motion[.shine].time)
+        if let seconds {
+            pointer.follow(pointerGoal, time: Motion[.shine].time, for: seconds)
+        }
+        if seconds == nil || (pointer.value - pointerGoal).length < 0.3 && pointer.speed.length < 3 {
+            pointer = Soft(value: pointerGoal)
+        }
     }
 }
 
@@ -121,8 +138,9 @@ final class BubbleCanvas {
             return cloud
         }
         let light = CloudRenderer.Light(
-            isDark: style.isDark, pointer: looks.pointer, share: looks.attraction[.light], pull: looks.attraction[.outlines] * 9,
-            time: looks.wobble
+            isDark: style.isDark, pointer: CGPoint(x: looks.pointer.value.x, y: looks.pointer.value.y),
+            share: looks.attraction[.light], pull: looks.attraction[.outlines] * 4 * Motion[.follow].strength,
+            shine: Motion[.shine].strength, time: looks.wobble
         )
         if let clouds = clouds as? CAMetalLayer {
             CloudRenderer.shared?.draw(shapes, light, in: clouds)

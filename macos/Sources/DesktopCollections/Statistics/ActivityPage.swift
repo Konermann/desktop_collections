@@ -151,7 +151,7 @@ private struct ActivityFilterBar: View {
             .padding(.horizontal, 11)
             .frame(height: 27)
             .background(Color.accentColor, in: Capsule())
-            .pointerLight(Capsule(), color: .white)
+            .lighterUnderPointer(Capsule(), color: .white)
         }
         .buttonStyle(.givingWay)
         .help("Remove this filter")
@@ -229,7 +229,7 @@ private struct AppsChart: View {
             .frame(height: 30)
             .opacity(isDimmed && !isPointedAt ? 0.45 : 1)
         }
-        .buttonStyle(GivingWayButtonStyle(sinks: false))
+        .buttonStyle(.row)
         .background(Color.accentColor.opacity(isChosen ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .rowHighlight()
         .onHover { isInside in

@@ -57,7 +57,8 @@ struct BubblePose: Equatable {
 
 /// Takes every part smoothly from where it is to where it should be, if the apps or the page change.
 struct BubbleMotion {
-    static let duration = 0.55
+    /// How long everything is on its way, in seconds.
+    var duration = Motion[.place].time
 
     private var starts: [BubblePart: BubblePose] = [:]
     private(set) var ends: [BubblePart: BubblePose] = [:] {
@@ -73,7 +74,7 @@ struct BubbleMotion {
     private var startTime = -Double.infinity
 
     func isMoving(at time: Double) -> Bool {
-        time - startTime < Self.duration
+        time - startTime < duration
     }
 
     func pose(of part: BubblePart, at time: Double) -> BubblePose? {
@@ -81,7 +82,7 @@ struct BubbleMotion {
             return nil
         }
         if isMoving(at: time), let start = starts[part] {
-            return start.moved(toward: end, by: Smootherstep.value((time - startTime) / Self.duration))
+            return start.moved(toward: end, by: Smootherstep.value((time - startTime) / duration))
         }
         return end
     }

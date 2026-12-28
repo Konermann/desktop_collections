@@ -53,9 +53,9 @@ struct PictureCard: View {
             .padding(.vertical, 11)
             .background(Color(nsColor: SettingsStyle.boxColor), in: shape)
             .overlay(shape.strokeBorder(Color.accentColor, lineWidth: isChosen ? 2 : 0))
-            .pointerLight(shape)
+            .lighterUnderPointer(shape)
         }
-        .buttonStyle(GivingWayButtonStyle(turn: 5))
+        .buttonStyle(.givingWay)
         .onPointing {
             isPointedAt = $0
             point($0)

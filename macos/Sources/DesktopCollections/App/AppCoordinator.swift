@@ -57,6 +57,7 @@ final class AppCoordinator: NSObject {
     lazy var linksPageModel = LinksPageModel(app: self)
     lazy var usageStatisticsController = UsageStatisticsController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
+    lazy var motionSettingsController = MotionSettingsController(app: self)
     lazy var onboardingCoordinator = OnboardingCoordinator(app: self)
 
     private(set) var isConsentedRuntimeActive = false
@@ -103,6 +104,7 @@ final class AppCoordinator: NSObject {
         collectionsController.reloadDisplays(refreshSpaceCache: false)
         _ = try? spaceService.refreshDesktopSpaceMap()
         settingsService.load(displays: displays, desktops: desktopSpaceIDByDisplayID)
+        motionSettingsController.apply()
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
         if let loadProblem = settingsService.loadProblem {

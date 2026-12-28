@@ -9,6 +9,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - One click turns on the macOS shortcuts that switch desktops, and new desktops get theirs by themselves. If something is still missing, the settings say so at the top. For the Accessibility permission, a small card shows which switch to turn on in the system settings.
 - The *Shortcuts* page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do.
 - The *Activity* page shows when you used which apps, by day, hour and app, and from which app you went on to which. Click anything in a chart to filter all others. For this, the app remembers the hour, the collection and the app before, for a year at most and only on this Mac. What it counted before stays.
+- *Diagnostics* has sliders for how fast and how strong each kind of animation in the settings is.
 - Browsers and the Finder have a window of their own in each collection. You can turn it off for each app.
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
 - Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.
@@ -20,7 +21,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
 - The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps.
 - A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
-- The settings follow the pointer: a soft light lights up whatever is close, rows and buttons lean toward it, and the highlight slides along. If your system asks for less motion, only the light stays.
+- The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. If your system asks for less motion, all of this rests.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
 - The switcher knows which apps are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.

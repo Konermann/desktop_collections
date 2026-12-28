@@ -45,7 +45,6 @@ private struct PreviewBox: View {
                 .frame(height: height)
                 .background(Color(nsColor: Self.color), in: shape)
                 .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
-                .pointerLight(shape)
             Text(preview.help ?? standardHelp)
                 .font(.callout)
                 .foregroundStyle(.secondary)

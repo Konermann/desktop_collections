@@ -88,6 +88,7 @@ struct BubbleScene {
 
         let starts = visible.map { resting(before.isEmpty ? $0 : $0.mapValues { $0.stretched(from: before, to: area) }) }
         var motion = motion
+        motion.duration = Motion[.place].time
         motion.move(to: arrangement.poses, at: time ?? 0, from: starts) { part, pose, starts in
             entrance(of: part, to: pose, starts, origin)
         } exit: { part, pose in
@@ -99,8 +100,9 @@ struct BubbleScene {
             bubbles.append(bubble.id)
             seeds[bubble.id] = seeds[bubble.id] ?? Double(seeds.count)
         }
+        physics.feel = Motion[.follow]
         for (bubble, way) in arrivals {
-            physics.push(.home(bubble), by: way * 130)
+            physics.bump(.home(bubble), toward: way)
         }
     }
 
@@ -259,6 +261,7 @@ struct BubbleScene {
             physics.calm()
         }
         let starts = visible.map(resting)
+        motion.duration = Motion[.place].time
         // Whatever was on its way out goes on with that.
         motion.move(to: arrangement.poses, at: time ?? 0, from: starts) { _, pose, _ in pose } exit: { $1.gone }
     }
@@ -285,6 +288,7 @@ struct BubbleScene {
             break
         }
         let room = BubblePhysics.Room(area: area, gap: layout.scale.gap, margin: layout.scale.margin)
+        physics.feel = Motion[.follow]
         physics.step(bodies(at: time), in: room, touch, by: seconds)
     }
 
@@ -393,7 +397,7 @@ struct BubbleScene {
 
     /// The shape of a bubble, without its colors.
     /// - Parameters:
-    ///   - wobble: The time for the motion of its outline.
+    ///   - wobble: The time for the motion of its outline. The waves are as high as the user wants them.
     ///   - swelling: How much larger it is than usual.
     func cloud(of id: BubbleID, at time: Double, wobble: Double, swelling: Double = 0) -> BubbleCloud? {
         guard let home = pose(of: .home(id), at: time), home.size > 0, let seed = seeds[id] else {
@@ -401,14 +405,15 @@ struct BubbleScene {
         }
         var cloud = BubbleCloud()
         cloud.seed = Float(seed)
-        let disc = BubbleLayout.Disc(center: home.center, radius: home.size + swelling)
-        cloud.add(disc, waves: CloudWaves(seed: seed, time: wobble, physics[.home(id)]))
+        let disc = BubbleLayout.Disc(center: home.center, radius: home.size + swelling), height = Motion[.wave].strength
+        cloud.add(disc, waves: CloudWaves(seed: seed, time: wobble, strength: height, physics[.home(id)]))
         for group in motion.branches[id] ?? [] {
             guard let branch = pose(of: .branch(id, group: group), at: time), branch.size > 0 else {
                 continue
             }
             let shared = BubbleLayout.Disc(center: branch.center, radius: branch.size + swelling / 2)
-            cloud.add(shared, waves: CloudWaves(seed: seed * 7 + Double(group), time: wobble, physics[.shared(group)]))
+            let seed = seed * 7 + Double(group)
+            cloud.add(shared, waves: CloudWaves(seed: seed, time: wobble, strength: height, physics[.shared(group)]))
             cloud.connect(disc, shared)
         }
         return cloud

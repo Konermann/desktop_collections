@@ -70,7 +70,7 @@ private struct ShortcutList: View {
         SettingsRow(title: id.title, control: control)
             .frame(minHeight: 50)
             .background(RowLook(strength: isShown ? 0.12 : 0))
-            .animation(.easeOut(duration: 0.16), value: isShown)
+            .animation(Motion.follow(.highlight), value: isShown)
             .contentShape(Rectangle())
             .onHover { isPointedAt in
                 if isPointedAt {

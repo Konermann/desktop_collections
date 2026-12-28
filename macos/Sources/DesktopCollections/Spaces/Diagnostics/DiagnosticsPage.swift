@@ -3,10 +3,12 @@ import SwiftUI
 struct DiagnosticsPage: View {
     @ObservedObject var controller: SpacesDiagnosticsController
     let system: SystemController
+    let motion: MotionSettingsController
 
     var body: some View {
         SettingsPage {
             files
+            animations
             target
             output
             commands
@@ -25,6 +27,16 @@ struct DiagnosticsPage: View {
                 SettingsDivider()
                 SettingsRow(title: "Settings") {
                     Button("Show in Finder", action: system.showSettingsFileInFinder)
+                }
+            }
+        }
+    }
+
+    private var animations: some View {
+        SettingsSection("Animations", note: "Sliders for how fast and how strong the settings move. You see the effect at once.") {
+            SettingsBox {
+                SettingsRow(title: "Speed and strength") {
+                    Button("Fine-Tune...", action: motion.show)
                 }
             }
         }

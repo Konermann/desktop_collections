@@ -24,6 +24,7 @@ enum SettingsReset {
         settings.automaticallyManageSpacesForCollections = nil
         settings.turnsOnDesktopShortcuts = nil
         settings.automaticUpdatesEnabled = nil
+        settings.motion = nil
     }
 
     /// The welcome window asks for every permission again, so nothing is counted until then.

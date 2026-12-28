@@ -8,8 +8,8 @@ enum BubbleDisc: Hashable {
     case shared(Int)
 }
 
-/// Makes the discs of the bubbles soft. They swing, push others aside, pull those that share apps with them, and
-/// follow the pointer.
+/// Makes the discs of the bubbles soft. They push others aside, pull those that share apps with them, and follow the
+/// pointer. All springs are critically damped, so that nothing swings back and forth.
 ///
 /// It only knows how far a disc is away from the place where it rests. When everything has calmed down, the page looks
 /// exactly as `BubbleLayout` wants it. Both apps calculate the same, see `shared/fixtures/bubble-cases.json`.
@@ -42,14 +42,14 @@ struct BubblePhysics {
     }
 
     /// How a disc moves at the moment.
-    struct Motion {
+    struct Movement {
         /// The way from the place where it rests, in points and in points per second.
         var way = Way.zero
         var speed = Way.zero
-        /// What is inside is a bit late, and swings when the disc stops.
-        var delay = Swing()
+        /// What is inside is a bit late.
+        var delay = Soft<Way>()
         /// How much longer the disc is in one direction, as the strength of two waves around it.
-        var stretch = Swing()
+        var stretch = Soft<Way>()
         /// How much its outline vibrates.
         var unrest = 0.0
 
@@ -64,13 +64,19 @@ struct BubblePhysics {
         }
     }
 
+    /// Fast springs need shorter steps.
     private static let longestStep = 1.0 / 240
     /// How far what is inside can be late.
-    private static let longestDelay = 7.0
-    private static let largestStretch = 0.12
+    private static let longestDelay = 5.0
+    private static let largestStretch = 0.08
+    /// A held disc follows the pointer much closer than others come back to their places.
+    private static let grip = 0.17
 
+    /// How long a disc needs back to its place, and how much it reacts to the pointer and to its own speed. All forces
+    /// depend on that time, so discs take the same ways and only go faster or slower.
+    var feel = MotionKind.follow.standard
     /// Only discs that move are in here.
-    private(set) var motions: [BubbleDisc: Motion] = [:]
+    private(set) var motions: [BubbleDisc: Movement] = [:]
     /// Where the held disc should have been after the last step.
     private var lastGoal: Way?
 
@@ -78,8 +84,8 @@ struct BubblePhysics {
         !motions.isEmpty
     }
 
-    subscript(disc: BubbleDisc) -> Motion {
-        motions[disc] ?? Motion()
+    subscript(disc: BubbleDisc) -> Movement {
+        motions[disc] ?? Movement()
     }
 
     // MARK: Changes from outside
@@ -89,13 +95,18 @@ struct BubblePhysics {
         guard new != old else {
             return
         }
-        motions[disc, default: Motion()].way += Way(old) - Way(new)
+        motions[disc, default: Movement()].way += Way(old) - Way(new)
     }
 
-    /// Something lands on a disc, and gives it a speed in points per second.
+    /// Something hits a disc, and gives it a speed in points per second.
     mutating func push(_ disc: BubbleDisc, by speed: Way) {
-        motions[disc, default: Motion()].speed += speed
+        motions[disc, default: Movement()].speed += speed
         motions[disc]?.unrest = 1
+    }
+
+    /// An app lands on a disc. The direction has a length of 1.
+    mutating func bump(_ disc: BubbleDisc, toward direction: Way) {
+        push(disc, by: direction * (70 * feel.strength * feel.haste))
     }
 
     /// Forgets all other discs, because they are no longer there.
@@ -109,7 +120,7 @@ struct BubblePhysics {
         motions = [:]
         lastGoal = nil
         if let held {
-            motions[held.disc] = Motion(way: held.way)
+            motions[held.disc] = Movement(way: held.way)
         }
     }
 
@@ -123,9 +134,9 @@ struct BubblePhysics {
         let held = pointer?.held.flatMap { held in bodies.firstIndex { $0.disc == held.disc } }
         let goal = held.flatMap { index in pointer?.held.map { room.softened(Way($0.middle), radius: bodies[index].radius) } }
         let start = lastGoal ?? goal
-        let count = max((seconds / Self.longestStep).rounded(.up), 1), part = seconds / count
+        let count = max((seconds * max(feel.haste, 1) / Self.longestStep).rounded(.up), 1), part = seconds / count
         for number in 1...Int(count) {
-            var forces = Forces(count: bodies.count)
+            var forces = Forces(count: bodies.count, feel: feel, held: held)
             forces.add(to: states, bodies, in: room)
             if let pointer, held == nil {
                 forces.add(pointer, to: states, bodies, during: seconds)
@@ -133,10 +144,11 @@ struct BubblePhysics {
             if let held, let goal, let start {
                 let middle = start + (goal - start) * (Double(number) / count)
                 let way = middle - Way(bodies[held].rest) - states[held].way
-                forces.pushes[held] = way * 1400 + ((goal - start) / seconds - states[held].speed) * 56
+                let pace = Motion.pace(Self.grip)
+                forces.pushes[held] = way * (pace * pace) + ((goal - start) / seconds - states[held].speed) * (2 * pace)
             }
             for index in states.indices {
-                states[index].advance(forces.pushes[index], forces.squeezes[index] / bodies[index].radius, by: part)
+                states[index].advance(forces.pushes[index], forces.squeezes[index] / max(bodies[index].radius, 1), feel, by: part)
             }
         }
         lastGoal = goal
@@ -152,18 +164,26 @@ struct BubblePhysics {
         var pushes: [Way]
         /// How far each disc is pressed together, in the direction of a stretch.
         var squeezes: [Way]
+        private let pace: Double
+        private let haste: Double
+        private let strength: Double
+        private let held: Int?
 
-        init(count: Int) {
+        init(count: Int, feel: MotionFeel, held: Int?) {
             pushes = Array(repeating: .zero, count: count)
             squeezes = pushes
+            pace = Motion.pace(feel.time)
+            haste = feel.haste
+            strength = feel.strength
+            self.held = held
         }
 
-        mutating func add(to states: [Motion], _ bodies: [Body], in room: Room) {
+        mutating func add(to states: [Movement], _ bodies: [Body], in room: Room) {
             for (index, body) in bodies.enumerated() {
                 let state = states[index]
                 if body.homes.isEmpty {
                     // Every disc hangs on a spring that wants to have it back.
-                    pushes[index] -= state.way * 130 + state.speed * 11
+                    pushes[index] -= state.way * (pace * pace) + state.speed * (2 * pace)
                 } else {
                     // Shared apps are always between their homes, and pull them a bit.
                     let share = 1 / Double(body.homes.count)
@@ -171,9 +191,10 @@ struct BubblePhysics {
                     for home in body.homes {
                         way += states[home].way * share
                         speed += states[home].speed * share
-                        pushes[home] += (state.way - states[home].way) * 60
+                        pushes[home] += (state.way - states[home].way) * (0.4 * pace * pace)
                     }
-                    pushes[index] += (way - state.way) * 260 + (speed - state.speed) * 18
+                    let pace = pace * 1.4
+                    pushes[index] += (way - state.way) * (pace * pace) + (speed - state.speed) * (2 * pace)
                 }
                 addWalls(index, state, body, room)
                 for other in (index + 1)..<max(bodies.count, index + 1) where !body.belongs(to: other, bodies[other], index) {
@@ -182,9 +203,26 @@ struct BubblePhysics {
             }
         }
 
+        /// How freely two discs go through each other, from 0 to 1. If one of them is blocked, there may be no way around.
+        /// Only what somebody holds always pushes the others.
+        private func slip(_ first: Int, _ second: Int, _ states: [Movement], _ bodies: [Body]) -> Double {
+            first == held || second == held ? 0 : max(blocked(first, states, bodies), blocked(second, states, bodies))
+        }
+
+        /// Whether a disc hardly moves although it is far from its place, from 0 to 1.
+        private func blocked(_ index: Int, _ states: [Movement], _ bodies: [Body]) -> Double {
+            let homes = bodies[index].homes
+            let goal = homes.reduce(Way.zero) { $0 + states[$1].way } / Double(max(homes.count, 1))
+            let distance = (states[index].way - goal).length / max(bodies[index].radius, 1)
+            guard distance > 0.5 else {
+                return 0
+            }
+            return Smootherstep.value((distance - 0.5) / 0.75) * (1 - Smootherstep.value(states[index].speed.length / (200 * haste)))
+        }
+
         /// Discs that share nothing push each other away as soon as they come closer than they are at rest. Those that
         /// still have to pass each other would only block each other by that, so they go around each other.
-        private mutating func addContact(_ first: Int, _ second: Int, _ states: [Motion], _ bodies: [Body], _ gap: Double) {
+        private mutating func addContact(_ first: Int, _ second: Int, _ states: [Movement], _ bodies: [Body], _ gap: Double) {
             let rest = Way(bodies[second].rest) - Way(bodies[first].rest)
             let way = rest + states[second].way - states[first].way
             let distance = max(way.length, 0.001)
@@ -198,12 +236,14 @@ struct BubblePhysics {
             // How far each of them is on the side of the other one where it belongs.
             let along = (direction * rest).sum()
             let hasPassed = Smootherstep.value(2 * along / rest.length)
-            var force = direction * (max(overlap * 1000 - separation * 24, 0) * hasPassed)
+            let stiffness = haste * haste
+            var force = direction * (max(overlap * 1000 * stiffness - separation * 24 * haste, 0) * hasPassed)
             if hasPassed < 1 {
                 let side = rest - direction * along, length = side.length
                 let turn = length > 0.001 ? side / length : Way(-direction.y, direction.x)
-                force += turn * (overlap * 700 * (1 - hasPassed))
+                force += turn * (overlap * 700 * stiffness * (1 - hasPassed))
             }
+            force *= 1 - slip(first, second, states, bodies)
             // The smaller one moves more.
             let weights = (bodies[first].radius * bodies[first].radius, bodies[second].radius * bodies[second].radius)
             let share = weights.1 / (weights.0 + weights.1)
@@ -213,7 +253,7 @@ struct BubblePhysics {
             squeezes[second] -= direction.doubled * overlap * 0.5
         }
 
-        private mutating func addWalls(_ index: Int, _ state: Motion, _ body: Body, _ room: Room) {
+        private mutating func addWalls(_ index: Int, _ state: Movement, _ body: Body, _ room: Room) {
             let reach = body.radius + room.margin
             let sides = [
                 (Way(1, 0), body.rest.x - room.area.minX), (Way(-1, 0), room.area.maxX - body.rest.x),
@@ -222,14 +262,14 @@ struct BubblePhysics {
             for (inward, rest) in sides {
                 let overlap = min(reach, rest) - rest - (state.way * inward).sum()
                 if overlap > 0 {
-                    pushes[index] += inward * max(overlap * 1800 - (state.speed * inward).sum() * 40, 0)
+                    pushes[index] += inward * max((overlap * 1800 * haste - (state.speed * inward).sum() * 40) * haste, 0)
                     squeezes[index] -= inward.doubled * overlap * 0.5
                 }
             }
         }
 
         /// A pointer that passes takes discs along a bit, as if it went through water. Slow ones hardly feel it.
-        mutating func add(_ pointer: Pointer, to states: [Motion], _ bodies: [Body], during seconds: Double) {
+        mutating func add(_ pointer: Pointer, to states: [Movement], _ bodies: [Body], during seconds: Double) {
             guard pointer.way != .zero else {
                 return
             }
@@ -237,9 +277,16 @@ struct BubblePhysics {
             for (index, body) in bodies.enumerated() {
                 let distance = (Way(pointer.place) - Way(body.rest) - states[index].way).length
                 let nearness = 1 - Smootherstep.value((distance - body.radius * 0.5) / (body.radius * 0.5 + 16))
-                pushes[index] += speed * (2.2 * nearness)
+                pushes[index] += speed * (1.4 * strength * haste * nearness)
             }
         }
+    }
+}
+
+private extension MotionFeel {
+    /// How much faster discs go than usual.
+    var haste: Double {
+        MotionKind.follow.standard.time / max(time, 0.001)
     }
 }
 
@@ -250,18 +297,19 @@ private extension BubblePhysics.Body {
     }
 }
 
-private extension BubblePhysics.Motion {
-    mutating func advance(_ push: BubblePhysics.Way, _ squeeze: BubblePhysics.Way, by seconds: Double) {
+private extension BubblePhysics.Movement {
+    mutating func advance(_ push: BubblePhysics.Way, _ squeeze: BubblePhysics.Way, _ feel: MotionFeel, by seconds: Double) {
         speed += push * seconds
         way += speed * seconds
 
-        let pace = speed.length
-        delay.follow((speed * -0.012).limited(to: BubblePhysics.longestDelay), stiffness: 420, friction: 20, for: seconds)
-        delay.value = delay.value.limited(to: BubblePhysics.longestDelay * 1.4)
+        // How fast it would be with the usual springs.
+        let usual = speed / feel.haste, pace = usual.length, strength = feel.strength
+        let late = (usual * -0.009 * strength).limited(to: BubblePhysics.longestDelay * strength)
+        delay.follow(late, time: feel.time * 0.55, for: seconds)
 
-        let along = pace > 0 ? (speed / pace).doubled * (0.10 * pace / (pace + 900)) : .zero
-        stretch.follow((along + squeeze).limited(to: BubblePhysics.largestStretch), stiffness: 300, friction: 9, for: seconds)
-        stretch.value = stretch.value.limited(to: BubblePhysics.largestStretch * 1.3)
+        let along = pace > 0 ? (usual / pace).doubled * (0.08 * strength * pace / (pace + 900)) : .zero
+        let longer = (along + squeeze * strength).limited(to: BubblePhysics.largestStretch * strength)
+        stretch.follow(longer, time: feel.time * 0.65, for: seconds)
 
         let goal = min(pace / 500 + squeeze.length * 4, 1)
         unrest += (goal - unrest) * min((goal > unrest ? 12 : 3) * seconds, 1)
@@ -283,17 +331,6 @@ private extension BubblePhysics.Room {
             soft(place.x, from: area.minX + reach, to: area.maxX - reach),
             soft(place.y, from: area.minY + reach, to: area.maxY - reach)
         )
-    }
-}
-
-/// Follows a goal as if it hung on a spring.
-struct Swing {
-    var value = SIMD2<Double>.zero
-    var speed = SIMD2<Double>.zero
-
-    fileprivate mutating func follow(_ goal: SIMD2<Double>, stiffness: Double, friction: Double, for seconds: Double) {
-        speed += ((goal - value) * stiffness - speed * friction) * seconds
-        value += speed * seconds
     }
 }
 

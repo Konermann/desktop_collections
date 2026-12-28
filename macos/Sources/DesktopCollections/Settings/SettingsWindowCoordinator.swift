@@ -125,7 +125,11 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         case .links: hosting(LinksPage(model: app.linksPageModel))
         case .settings: hosting(GeneralPage(system: app.systemController, updates: app.updateController))
         case .statistics: hosting(ActivityPage(controller: app.usageStatisticsController))
-        case .spaces: hosting(DiagnosticsPage(controller: app.spacesDiagnosticsController, system: app.systemController))
+        case .spaces: hosting(DiagnosticsPage(
+                controller: app.spacesDiagnosticsController,
+                system: app.systemController,
+                motion: app.motionSettingsController
+            ))
         }
     }
 

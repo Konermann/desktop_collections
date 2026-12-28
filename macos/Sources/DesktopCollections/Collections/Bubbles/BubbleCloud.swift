@@ -77,14 +77,16 @@ struct CloudWaves {
 
     /// - Parameters:
     ///   - seed: Makes every outline look different.
-    ///   - motion: A disc gets longer in the direction in which it moves, and vibrates if something touches it.
-    init(seed: Double, time: Double, _ motion: BubblePhysics.Motion = .init()) {
+    ///   - strength: How high the waves are.
+    ///   - motion: A disc gets longer in the direction in which it moves, and its waves get higher if something touches it.
+    init(seed: Double, time: Double, strength: Double = 1, _ motion: BubblePhysics.Movement = .init()) {
         func wave(_ height: Double, _ angle: Double) -> SIMD2<Float> {
-            SIMD2(Float(height * cos(angle)), Float(height * sin(angle)))
+            let height = height * strength
+            return SIMD2(Float(height * cos(angle)), Float(height * sin(angle)))
         }
-        two = wave(0.020, seed * 1.7 + time * 0.50) + SIMD2<Float>(motion.stretch.value)
-        three = wave(0.016, seed * 2.9 - time * 0.62) + wave(0.024 * motion.unrest * cos(time * 16), seed * 5.3)
-        five = wave(0.008, seed * 4.1 + time * 0.80) + wave(0.011 * motion.unrest * sin(time * 25), seed * 3.1)
+        two = wave(0.014, seed * 1.7 + time * 0.50) + SIMD2<Float>(motion.stretch.value)
+        three = wave(0.011, seed * 2.9 - time * 0.62) + wave(0.009 * motion.unrest * cos(time * 5), seed * 5.3)
+        five = wave(0.005, seed * 4.1 + time * 0.80) + wave(0.003 * motion.unrest * sin(time * 8), seed * 3.1)
     }
 }
 

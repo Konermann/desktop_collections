@@ -16,7 +16,7 @@ struct BubbleChip: View {
             .padding(.horizontal, 11)
             .frame(height: 27)
             .background(isOn ? Color(color).opacity(0.24) : Color.primary.opacity(0.06), in: Capsule())
-            .pointerLight(Capsule(), color: NSColor(Color(color)))
+            .lighterUnderPointer(Capsule(), color: Color(color))
         }
         .buttonStyle(.givingWay)
         .accessibilityAddTraits(isOn ? .isSelected : [])

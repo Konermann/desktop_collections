@@ -20,8 +20,8 @@ struct DaysChart: View {
                 }
             }
         }
-        .animation(.smooth(duration: 0.4), value: columns)
-        .animation(.easeOut(duration: 0.14), value: pointedDays)
+        .animation(Motion.follow(.page), value: columns)
+        .animation(Motion.follow(.highlight), value: pointedDays)
     }
 
     private var title: String {
@@ -88,7 +88,7 @@ struct DaysChart: View {
             }
             .frame(maxWidth: .infinity, minHeight: Self.height + 42, alignment: .bottom)
             .background(
-                Color.accentColor.opacity(chosen == column.days ? 0.18 : isPointedAt ? 0.09 : 0),
+                Color.accentColor.opacity(chosen == column.days ? 0.18 : isPointedAt ? 0.09 * Motion[.highlight].strength : 0),
                 in: RoundedRectangle(cornerRadius: 7, style: .continuous)
             )
             .opacity(chosen != nil && chosen != column.days && !isPointedAt ? 0.45 : 1)
@@ -148,7 +148,7 @@ struct HoursChart: View {
                 }
             }
         }
-        .animation(.smooth(duration: 0.4), value: controller.summary.hours)
+        .animation(Motion.follow(.page), value: controller.summary.hours)
     }
 
     private var note: String {
@@ -208,11 +208,11 @@ struct HoursChart: View {
                 pointer = location
                 pointedField = grid.field(at: location, in: size)
                 if pull == 0 {
-                    withAnimation(.easeOut(duration: 0.18)) { pull = 1 }
+                    withAnimation(Motion.follow(.lean)) { pull = 1 }
                 }
             case .ended:
                 pointedField = nil
-                withAnimation(.easeOut(duration: 0.25)) { pull = 0 }
+                withAnimation(Motion.follow(.lean)) { pull = 0 }
             }
         }
         .onTapGesture { location in

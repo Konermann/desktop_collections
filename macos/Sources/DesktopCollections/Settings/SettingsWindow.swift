@@ -108,15 +108,15 @@ private struct SettingsSidebarRow: View {
     var body: some View {
         Label(tab.title, systemImage: tab.symbolName)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .leaning(3, 1)
+            .leaning(1.5, 0)
             .background(
                 // As large as the background of the selected page.
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.accentColor.opacity(isPointedAt ? 0.12 : 0))
+                    .fill(Color.accentColor.opacity(isPointedAt ? min(0.1 * Motion[.highlight].strength, 1) : 0))
                     .padding(EdgeInsets(top: -8, leading: -6.5, bottom: -8, trailing: -6))
             )
             .onHover { isPointedAt = $0 }
-            .animation(.easeOut(duration: 0.14), value: isPointedAt)
+            .animation(Motion.follow(.highlight), value: isPointedAt)
             .help(tab.helpText)
     }
 }
@@ -163,7 +163,7 @@ final class SettingsDetailController: NSViewController {
         ])
         model.$statusMessage.sink { [weak status] message in
             if let status, status.isHidden, !message.isEmpty {
-                Self.glide(status, from: -14)
+                Self.glide(status, from: -1)
             }
             status?.isHidden = message.isEmpty
         }.store(in: &statusObservers)
@@ -183,7 +183,7 @@ final class SettingsDetailController: NSViewController {
         }
         if page != nil {
             // A page further down in the list comes from below.
-            Self.glide(newPage, from: isBelow ? -14 : 14)
+            Self.glide(newPage, from: isBelow ? -1 : 1)
         }
         page?.removeFromSuperview()
         page = newPage
@@ -197,23 +197,19 @@ final class SettingsDetailController: NSViewController {
         ])
     }
 
-    /// Lets a view appear from a place a bit above or below, where negative numbers are below.
-    private static func glide(_ view: NSView, from distance: Double) {
+    /// Lets a view appear from a place a bit above or below.
+    ///
+    /// - Parameter side: 1 is above and -1 below.
+    private static func glide(_ view: NSView, from side: Double) {
+        let feel = Motion[.page]
         view.wantsLayer = true
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.duration = 0.18
-        view.layer?.add(fade, forKey: "fade")
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            return
+        view.layer?.add(CASpringAnimation(keyPath: "opacity", from: 0, to: 1, time: feel.time), forKey: "fade")
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let glide = CASpringAnimation(
+                keyPath: "transform.translation.y", from: side * 8 * feel.strength, to: 0, time: feel.time
+            )
+            view.layer?.add(glide, forKey: "glide")
         }
-        let glide = CASpringAnimation(keyPath: "transform.translation.y")
-        glide.fromValue = distance
-        glide.toValue = 0
-        glide.stiffness = 220
-        glide.damping = 22
-        glide.duration = glide.settlingDuration
-        view.layer?.add(glide, forKey: "glide")
     }
 }
 

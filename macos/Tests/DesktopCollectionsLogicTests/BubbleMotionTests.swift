@@ -37,6 +37,9 @@ private struct MotionFixture: Decodable {
         var start: [Start]?
         var pointer: Pointer?
         var picturesPerSecond: Double
+        /// What the user has chosen, if it is not the standard.
+        var time: Double?
+        var strength: Double?
         var expected: [Moment]
     }
 
@@ -44,7 +47,7 @@ private struct MotionFixture: Decodable {
 }
 
 /// Moves the discs of an example from one picture to the next.
-private struct SwingingDiscs {
+private struct MovingDiscs {
     let example: MotionFixture.Case
     let bodies: [BubblePhysics.Body]
     var physics = BubblePhysics()
@@ -53,6 +56,7 @@ private struct SwingingDiscs {
 
     init(_ example: MotionFixture.Case) {
         self.example = example
+        physics.feel = MotionFeel(time: example.time ?? physics.feel.time, strength: example.strength ?? 1)
         bodies = example.discs.enumerated().map { index, disc in
             .init(disc: .shared(index), rest: CGPoint(x: disc.rest[0], y: disc.rest[1]), radius: disc.radius, homes: disc.homes ?? [])
         }
@@ -89,9 +93,9 @@ private struct SwingingDiscs {
     }
 }
 
-func testBubblesSwingLikeOnLinux() throws {
+func testBubblesMoveLikeOnLinux() throws {
     for example in try fixture("bubble-cases.json", as: MotionFixture.self).motionCases {
-        var discs = SwingingDiscs(example)
+        var discs = MovingDiscs(example)
         for picture in 1...(example.expected.last?.picture ?? 1) {
             discs.goOn()
             guard let moment = example.expected.first(where: { $0.picture == picture }) else {

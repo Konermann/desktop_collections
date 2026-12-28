@@ -104,7 +104,7 @@ struct OnboardingView: View {
         .controlSize(.small)
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .leaning(2, 1)
+        .leaning(1, 0)
         .rowHighlight()
     }
 

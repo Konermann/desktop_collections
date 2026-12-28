@@ -3,50 +3,55 @@ import SwiftUI
 
 func testHighlightFollowsThePointerFromRowToRow() throws {
     let pointed = PointedRow()
-    let (first, second) = (UUID(), UUID())
+    func row(_ number: CGFloat) -> PointedRow.Row {
+        .init(id: UUID(), frame: CGRect(x: 0, y: number * 40, width: 300, height: 40), color: .accentColor)
+    }
+    let (first, second) = (row(0), row(1))
     func wait() {
         RunLoop.current.run(until: Date().addingTimeInterval(0.12))
     }
 
     pointed.enter(first)
-    pointed.leave(first)
+    try expect(pointed.highlight.isVisible && !pointed.highlight.slides, "the first highlight should not come from somewhere else")
+    pointed.leave(first.id)
     try expect(pointed.row == first, "the highlight should wait for the next row")
     pointed.enter(second)
     // Both orders happen when the pointer crosses the border.
-    pointed.leave(first)
+    pointed.leave(first.id)
     wait()
     try expect(pointed.row == second, "the second row should keep the highlight")
+    try expect(pointed.highlight.frame == second.frame && pointed.highlight.slides, "the highlight should slide there")
 
-    pointed.leave(second)
+    pointed.leave(second.id)
     pointed.enter(second)
     wait()
     try expect(pointed.row == second, "a row that the pointer has come back to should keep the highlight")
+    pointed.move(second.id, to: second.frame.offsetBy(dx: 0, dy: 20))
+    try expect(pointed.highlight.frame.minY == 60, "the highlight should go along when the box changes")
 
-    pointed.leave(second)
+    pointed.leave(second.id)
     wait()
-    try expect(pointed.row == nil, "the highlight should go when the pointer has left the box")
+    try expect(pointed.row == nil && !pointed.highlight.isVisible, "the highlight should go when the pointer has left the box")
+    try expect(pointed.highlight.frame.minY == 60, "it should fade where it was")
 }
 
-func testLightFollowsThePointer() throws {
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .titled, backing: .buffered, defer: true)
-    window.isReleasedWhenClosed = false
-    let content = try require(window.contentView, "the window needs a content view")
-    let view = LightView(frame: NSRect(x: 100, y: 100, width: 200, height: 40))
-    content.addSubview(view)
-    let light = try require(view.layer?.sublayers?.first, "the light should be a layer")
-    try expect(light.opacity == 0, "without a pointer there should be no light")
+func testNothingReactsWhileAPageScrolls() throws {
+    let pointed = PointedRow()
+    let rows = (0..<4).map { PointedRow.Row(id: UUID(), frame: CGRect(x: 0, y: $0 * 40, width: 300, height: 40), color: .accentColor) }
+    pointed.enter(rows[0])
+    var changes = 0
+    let observer = pointed.objectWillChange.sink { changes += 1 }
+    defer { observer.cancel() }
 
-    let field = PointerField.of(window)
-    try expect(field === PointerField.of(window), "a window should have one pointer")
-    field.move(to: CGPoint(x: 150, y: 110))
-    try expect(light.opacity == 1, "the light should be on")
-    // The views of the settings count from the top.
-    try expect(light.position == CGPoint(x: 50, y: 30), "the light should be at the pointer, not at \(light.position)")
-
-    field.move(to: CGPoint(x: 700, y: 500))
-    try expect(light.opacity == 0, "a pointer far away should not light up the box")
-    field.move(to: CGPoint(x: 310, y: 120))
-    try expect(light.opacity == 1, "the edge should shine before the pointer arrives")
-    field.move(to: nil)
-    try expect(light.opacity == 0, "the light should go with the pointer")
+    // The page moves on below the pointer.
+    for (last, next) in zip(rows, rows.dropFirst()) {
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: nil)
+        pointed.leave(last.id)
+        pointed.enter(next)
+    }
+    try expect(Scrolling.shared.isActive && !pointed.highlight.isVisible, "the highlight should be gone")
+    try expect(changes == 1, "rows that pass should not cost anything, but there were \(changes) changes")
+    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    try expect(!Scrolling.shared.isActive && pointed.highlight.isVisible, "afterwards the highlight should come back")
+    try expect(pointed.highlight.frame == rows[3].frame && !pointed.highlight.slides, "it should start where the pointer is now")
 }

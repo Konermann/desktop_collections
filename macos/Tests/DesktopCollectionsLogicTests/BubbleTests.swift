@@ -234,15 +234,15 @@ func testBubblesMoveSmoothly() throws {
     go(&motion, to: 200, at: 10)
     var last = 100.0
     for step in 0...20 {
-        let x = try require(motion.pose(of: part, at: 10 + BubbleMotion.duration * Double(step) / 20), "expected the app").center.x
+        let x = try require(motion.pose(of: part, at: 10 + motion.duration * Double(step) / 20), "expected the app").center.x
         try expect(x >= last && x <= 200, "the app should go straight to its new place, but it went from \(last) to \(x)")
         last = x
     }
-    try expect(last == 200, "the app should arrive")
+    try expect(abs(last - 200) < 0.001, "the app should arrive")
 
     // Something else happens when it is halfway there.
     go(&motion, to: 300, at: 20)
-    let halfway = 20 + BubbleMotion.duration / 2
+    let halfway = 20 + motion.duration / 2
     go(&motion, to: 0, at: halfway)
     let x = try require(motion.pose(of: part, at: halfway), "expected the app").center.x
     try expect(abs(x - 250) < 0.01, "a new way should start where the app is, not at \(x)")

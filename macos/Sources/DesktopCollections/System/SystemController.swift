@@ -247,6 +247,7 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         app.invalidateSwitcherPlacementStatusCache()
         app.refreshDesktopSpaceCache()
         app.updateController.applySetting()
+        app.motionSettingsController.apply()
         app.settingsWindowCoordinator.refreshSelectedPage()
         app.setStatus(factoryReset ? "Everything is as it was in the beginning." : "Shortcuts and options are as they were in the beginning.")
         if factoryReset {

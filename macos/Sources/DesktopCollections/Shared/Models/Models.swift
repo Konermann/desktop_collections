@@ -308,6 +308,8 @@ struct AppSettings: Codable {
     /// Whether the user has agreed that the app turns on the macOS shortcuts for desktops.
     var turnsOnDesktopShortcuts: Bool? = nil
     var automaticUpdatesEnabled: Bool? = nil
+    /// How the settings move, where the user wants it different from the standard.
+    var motion: [MotionKind: MotionFeel]? = nil
 }
 
 /// `AppSettings` decodes through these. A choice that only a newer version knows is ignored,
@@ -322,6 +324,17 @@ extension KeyedDecodingContainer {
 
     func decodeIfPresent(_ type: [ShortcutKind].Type, forKey key: Key) throws -> [ShortcutKind]? {
         try decodeIfPresent([String].self, forKey: key)?.compactMap(ShortcutKind.init)
+    }
+
+    func decodeIfPresent(_ type: [MotionKind: MotionFeel].Type, forKey key: Key) throws -> [MotionKind: MotionFeel]? {
+        try decodeIfPresent([String: [String: Double]].self, forKey: key).map { saved in
+            Dictionary(uniqueKeysWithValues: saved.compactMap { name, numbers in
+                MotionKind(rawValue: name).map { kind in
+                    let (time, strength) = (numbers["time"] ?? kind.standard.time, numbers["strength"] ?? 1)
+                    return (kind, MotionFeel(time: time, strength: strength).limited(for: kind))
+                }
+            })
+        }
     }
 }
 

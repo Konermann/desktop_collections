@@ -198,7 +198,7 @@ final class BubblesView: NSView, NSViewToolTipOwner {
             return
         }
         let now = now
-        looks.wobble += wobbles ? seconds : 0
+        looks.wobble += wobbles ? seconds * Motion.haste(of: .wave) : 0
         guard clock.isFast else {
             // Everything has settled, and whatever happens next asks for a fast frame.
             canvas.draw(scene, at: now, looks, onlyOutlines: true)
@@ -242,9 +242,9 @@ final class BubblesView: NSView, NSViewToolTipOwner {
         let grown = pointer.draggedApp?.id ?? model.openAppID ?? {
             if case .app(let id) = pointer.pointedAt { id } else { nil }
         }()
-        looks.growth.goals = grown.map { [$0: pointer.isDragging ? 0.14 : 0.08] } ?? [:]
+        looks.growth.goals = grown.map { [$0: pointer.isDragging ? 0.10 : 0.05] } ?? [:]
         looks.attraction.goals = pointer.position == nil ? [:] : pointer.isDragging ? [.light: 1] : [.light: 1, .outlines: 1]
-        looks.pointer = pointer.position ?? looks.pointer
+        pointer.position.map { looks.point(at: $0) }
         bar.highlight(pointer.draggedApp == nil ? nil : pointer.target)
     }
 

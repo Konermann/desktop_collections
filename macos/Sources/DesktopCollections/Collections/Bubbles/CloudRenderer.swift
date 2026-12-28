@@ -10,6 +10,8 @@ final class CloudRenderer {
         var share = 0.0
         /// How far the outlines come closer to the pointer.
         var pull = 0.0
+        /// How much light the bubbles reflect.
+        var shine = 1.0
         /// The time for the streams of color inside the bubbles.
         var time = 0.0
     }
@@ -21,7 +23,7 @@ final class CloudRenderer {
         var scale: Float
         var dark: Float
         var pull: Float
-        var light: Float
+        var shine: Float
         var time: Float
         var bubbleCount: UInt32
         var unused = SIMD2<Float>()
@@ -148,7 +150,7 @@ final class CloudRenderer {
             scale: Float(scale),
             dark: light.isDark ? 1 : 0,
             pull: Float(light.pull),
-            light: Float(light.share),
+            shine: Float(light.shine),
             time: Float(light.time),
             bubbleCount: UInt32(clouds.count)
         )

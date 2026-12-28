@@ -47,11 +47,7 @@ struct SettingsSection<Accessory: View, Content: View>: View {
                 accessory
             }
             if let note {
-                Text(note)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, -6)
+                SectionNote(text: note)
             }
             content
         }
@@ -61,6 +57,19 @@ struct SettingsSection<Accessory: View, Content: View>: View {
 extension SettingsSection where Accessory == EmptyView {
     init(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) {
         self.init(title: title, note: note, accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// The line below the title of a section.
+struct SectionNote: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, -6)
     }
 }
 
@@ -78,7 +87,6 @@ struct SettingsBox<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .rowGroup()
         .background(Color(nsColor: SettingsStyle.boxColor), in: shape)
-        .pointerLight(shape)
     }
 }
 
@@ -96,7 +104,7 @@ struct SettingsRow<Control: View>: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 40)
-        .leaning(2, 1)
+        .leaning(1, 0)
         .rowHighlight()
     }
 }
@@ -210,7 +218,7 @@ struct Chip: View {
                 .frame(height: 26)
                 .foregroundStyle(isOn ? Color.white : Color.primary)
                 .background(isOn ? Color.accentColor : Color.primary.opacity(0.07), in: Capsule())
-                .pointerLight(Capsule(), color: isOn ? .white : .controlAccentColor)
+                .lighterUnderPointer(Capsule(), color: isOn ? .white : .accentColor)
         }
         .buttonStyle(.givingWay)
         .accessibilityAddTraits(isOn ? .isSelected : [])

@@ -32,8 +32,6 @@ struct KeyboardPicture: View {
         }
         .aspectRatio(Self.aspectRatio, contentMode: .fit)
         .background(Color(nsColor: SettingsStyle.boxColor), in: Self.box)
-        .pointerLight(Self.box)
-        .pointerLight(KeyEdges(keys: model.plan.keys, edge: Self.edge))
         .frame(maxWidth: Self.largestWidth)
         // The list below says the same in words.
         .accessibilityHidden(true)
@@ -53,20 +51,6 @@ private extension KeyboardPlan.Key {
             x: edge + frame.minX * unit, y: edge + frame.minY * unit,
             width: frame.width * unit, height: frame.height * unit
         ).insetBy(dx: 2, dy: frame.height == 0.5 ? 1 : 2)
-    }
-}
-
-/// The edges of all keys at once. The light of the pointer makes them shine like those of a keyboard with a backlight.
-private struct KeyEdges: Shape {
-    let keys: [KeyboardPlan.Key]
-    let edge: CGFloat
-
-    func path(in area: CGRect) -> Path {
-        let unit = (area.width - 2 * edge) / KeyboardPlan.width
-        return keys.reduce(into: Path()) { path, key in
-            let shape = KeyShape(notch: key.notch * unit, radius: unit * 0.14)
-            path.addPath(shape.path(in: key.frame(unit: unit, edge: edge).offsetBy(dx: area.minX, dy: area.minY)))
-        }
     }
 }
 
@@ -94,7 +78,7 @@ private struct KeyView: View, Equatable {
             .background(shape.fill(Color.primary.opacity(isLit ? 0.35 : 0.2)).offset(y: look == .pressed ? 0 : 1.5))
             .shadow(color: Color.accentColor.opacity(isLit ? 0.55 : 0), radius: isLit ? 6 : 0)
             .offset(y: look == .pressed ? 1.5 : 0)
-            .animation(.easeOut(duration: 0.16), value: look)
+            .animation(Motion.follow(.highlight), value: look)
             .contentShape(shape)
     }
 

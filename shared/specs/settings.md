@@ -24,7 +24,8 @@
 - A new bubble looks for a gap between the others, and only pushes them aside if there is none.
 - Moving bubbles never changes the order of the collections, because shortcuts and desktops depend on it. *Move Up* and *Move Down* do.
 - Undo takes back each change of apps and bubbles, the last one first, and redo does it again. Neither brings back a forgotten app or a removed collection.
-- Bubbles swing like soft glass: a fast pointer takes them along a bit, a slow one does not. They push each other away, stretch in the direction in which they move, and pull the bubbles along that they share apps with. Two that change places go around each other. The light on their edges comes from the upper left and follows the pointer.
+- Bubbles are soft: a fast pointer takes them along a bit, a slow one does not. They push each other away, stretch in the direction in which they move, and pull the bubbles along that they share apps with. Two that change places go around each other. Whatever gets stuck on its way slips through the others.
+- They arrive softly and never swing. The shine on their edges is faint, comes from the upper left and follows the pointer.
 - Everything that is possible with the pointer is also possible with the keyboard and for a screen reader. The arrow keys reach every name, button and app. With Option on the Mac or Alt on Linux, they move a bubble. The line below the switcher says what the keys do.
 - If the system asks for less motion, nothing moves by itself, and changes appear at once.
 
@@ -45,14 +46,18 @@ The [test cases](../fixtures/bubble-cases.json) say where bubbles are, how they 
 - A line below says what the lit keys do.
 - While somebody chooses new keys, the taken ones stay marked.
 
-## Following the pointer
+## Motion
 
-- One soft light in the accent color follows the pointer above all boxes, cards, buttons and drawn keys. Edges shine where the pointer comes close. In the danger zone, the light is red.
-- What can be clicked and the content of rows lean toward the pointer by 2 or 3 points at most, and swing back. Text stays sharp and easy to read.
-- The highlight of a row slides on to the next one in the same box. Buttons sink a little while they are pressed.
+- Nothing starts or stops with a jerk. Whatever somebody can interrupt follows a critically damped spring, which speeds up softly and never goes too far. Whatever goes a fixed way takes the curve with the least jerk.
+- The highlight fades in below the pointer and slides on to the next row in the same box. Nothing else lights up.
+- What can be clicked leans toward the pointer by 1.5 points at most, and the content of a row by 1 point. Buttons sink a little while they are pressed. Text stays sharp and easy to read.
 - A new page glides in from the side where it is in the list of pages.
-- If the system asks for less motion, nothing leans or slides. The light stays, because it only goes where the pointer goes.
-- At rest, nothing is drawn. While the pointer moves, only the light and what it lights up are drawn again, not the page.
+- While a page scrolls, nothing reacts to the pointer.
+- If the system asks for less motion, nothing leans or slides.
+- Each kind of movement has a time and a strength, with the same standard in both apps. Sliders for all of them are on the page Diagnostics, and *Reset Settings* brings the standard back.
+- At rest, nothing is drawn. While the pointer moves, only what it changes is drawn again, not the page. A long list only draws the rows in sight.
+
+The [test cases](../fixtures/motion-cases.json) say how each kind moves.
 
 ## Options with pictures
 

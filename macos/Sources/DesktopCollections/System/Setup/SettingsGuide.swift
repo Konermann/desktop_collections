@@ -170,7 +170,7 @@ struct SettingsGuideView: View {
             // Shows again and again what to do.
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_100_000_000)
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                withAnimation(reduceMotion ? nil : Motion.travel(.page)) {
                     isOn.toggle()
                 }
             }

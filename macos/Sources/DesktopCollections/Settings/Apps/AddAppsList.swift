@@ -120,7 +120,7 @@ private struct AddAppsRow: View {
             .padding(.horizontal, 8)
             .frame(height: 36)
         }
-        .buttonStyle(GivingWayButtonStyle(sinks: false))
+        .buttonStyle(.row)
         .rowHighlight()
         .accessibilityAddTraits(isAdded ? .isSelected : [])
     }

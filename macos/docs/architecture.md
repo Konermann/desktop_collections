@@ -36,6 +36,7 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | `Settings` | Settings file, settings window, General page, and the apps that have a place from the start | `SettingsService`, `SettingsWindowCoordinator` |
 | `Settings/Shortcuts` | Shortcuts page. `KeyboardPlan` knows where the keys of the drawn keyboard are, and `KeyboardModel` which of them are lit. | `ShortcutSettingsController` |
 | `Settings/Apps` | Apps with their options, used by several pages | `AppSettingsController` |
+| `Settings/Motion` | The panel with sliders for all animations | `MotionSettingsController` |
 | `Statistics` | Counting opened apps, and the Activity page. `ActivityJournal` keeps a line for each one, `ActivitySummary` calculates all charts from them. | `UsageStatisticsController` |
 | `System` | Shortcuts, login item, resets, session changes | `HotKeyCoordinator`, `SystemController` |
 | `Updates` | Optional updates | `UpdateController` |
@@ -47,6 +48,12 @@ A settings page is a SwiftUI view with a model. The model turns the settings int
 
 Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* only calculates, so tests can check it without a screen. A *Controller* or *Service* talks to macOS or changes something.
 
+## How the settings move
+
+`Shared/UI/Motion/Motion.swift` is the only place with curves and times. A view names the kind of its movement, for example `Motion.follow(.highlight)`, so that the sliders on the page Diagnostics change everything at once.
+
+Views that react to the pointer keep that to themselves. If it reached the model of a page, every move of the pointer would draw the whole page again. `PointedRow.swift` moves the highlight of a box from row to row, and holds it back while the page scrolls.
+
 ## How the bubbles work
 
 [The rules](../../shared/specs/settings.md) are the same in both apps. Each step has a type of its own, and all but the last one only calculate:
@@ -54,7 +61,7 @@ Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* o
 1. `BubbleContent` turns the settings into bubbles and apps.
 2. `BubbleLayout` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `DiscSolver` pushes the discs apart until none is where it should not be. `BubbleArrangement` knows which icons and names go along with which disc.
 3. `BubbleMotion` knows where everything is at any moment while apps change their places.
-4. `BubblePhysics` lets the discs swing. It only knows how far each one is away from its place and how fast it is, so at rest everything is exactly where `BubbleLayout` has put it. A new place for a disc becomes such a distance, and a spring closes it.
+4. `BubblePhysics` moves the discs. It only knows how far each one is away from its place and how fast it is, so at rest everything is exactly where `BubbleLayout` has put it. A new place for a disc becomes such a distance, and a critically damped spring closes it.
 5. `BubbleScene` puts all of this together for one moment, and `BubbleCloud` describes the outline around all discs of a bubble in a few numbers.
 6. `CloudRenderer` hands these numbers to the graphics card, which calculates every pixel of the glass (`CloudShader`). The processor has almost nothing to do with it.
 

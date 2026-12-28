@@ -57,7 +57,7 @@ final class MissingSetup: ObservableObject {
             missing.first { $0.id == step } ?? done.first { $0.id == step }.map { Item(id: $0.id, desktops: $0.desktops, isDone: true) }
         }
         if next != items {
-            withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.3)) {
+            withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : Motion.travel(.page)) {
                 items = next
             }
         }
@@ -75,7 +75,7 @@ final class MissingSetup: ObservableObject {
             guide.finish()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.timeToSeeSuccess) { [weak self] in
-            withAnimation(.easeInOut(duration: 0.3)) {
+            withAnimation(Motion.travel(.page)) {
                 self?.items.removeAll { $0.id == step && $0.isDone }
             }
         }
@@ -173,7 +173,6 @@ struct MissingSetupView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Color.accentColor.opacity(0.1), in: Self.shape)
-        .pointerLight(Self.shape)
     }
 }
 
