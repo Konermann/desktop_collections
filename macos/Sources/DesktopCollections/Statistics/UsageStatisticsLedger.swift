@@ -180,16 +180,18 @@ final class UsageStatisticsLedger {
 
         return synchronized {
             let keys = Set(fingerprints.compactMap(ActivityKey.init(fingerprint:)))
+            var countsByDay: [Int: Int] = [:]
             journal.change { event in
                 guard !keys.contains(event.place.app) else {
+                    countsByDay[event.day, default: 0] += 1
                     return nil
                 }
                 var event = event
                 event.origin = event.origin.flatMap { keys.contains($0.app) ? nil : $0 }
                 return event
             }
-            let removedCount = archive.removeRecords(fingerprints: fingerprints)
-            guard removedCount > 0 else {
+            let removedCount = archive.removeRecords(fingerprints: fingerprints, countsByDay: countsByDay)
+            guard removedCount > 0 || !countsByDay.isEmpty else {
                 return 0
             }
             syncSizingScoreCache()

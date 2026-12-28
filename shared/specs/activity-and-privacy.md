@@ -8,7 +8,7 @@
 - Hidden apps are never written down as the app before.
 - Apps and collections are stored under a SHA-256 fingerprint of their identifier or path, and the journal only has its first 12 digits. The macOS app also stores the name of each app with its count, because it lists apps that are no longer installed. The Linux app adds them up as *Removed apps*.
 - Only the user can read the files. They are never sent anywhere.
-- Single apps and everything can be deleted, from the counts and from the journal.
+- Single apps and everything can be deleted, from the counts and from the journal. A single app also leaves the total and the days, as far as the journal knows when it was opened.
 - If icons follow use, the most used app gets the largest size of the chosen range. An app that was never counted gets the normal size as long as there are no counts at all.
 
 ## The page

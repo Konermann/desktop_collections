@@ -125,13 +125,14 @@ func testUsageStatisticsLedgerRemovesOneAppDeterministically() throws {
     try expect(removedCount == 1, "per-app removal should report the deleted statistics row")
     try expect(snapshot.apps.count == 1, "per-app removal should retain only unrelated tracked apps")
     try expect(snapshot.apps.map(\.displayName) == ["Kept"], "per-app removal should preserve unrelated app data")
-    try expect(snapshot.totalActivationCount == 2, "aggregate lifetime activity should remain historical")
+    try expect(snapshot.totalActivationCount == 1, "the total should lose it as well")
+    try expect(snapshot.recentDays.last?.activationCount == 1, "today should lose it as well")
 
     let reloaded = UsageStatisticsLedger(store: UsageStatisticsStore(url: url), saveDelay: 60)
     let reloadedSnapshot = reloaded.snapshot()
     try expect(reloadedSnapshot.apps.count == 1, "per-app removal should be persisted synchronously")
     try expect(reloadedSnapshot.apps.map(\.displayName) == ["Kept"], "removed app must not return after reload")
-    try expect(reloadedSnapshot.totalActivationCount == 2, "persisted aggregate history should remain intact")
+    try expect(reloadedSnapshot.totalActivationCount == 1, "the total should be saved")
 }
 
 func testUsageStatisticsLedgerHandlesCanonicalDuplicateKeys() throws {

@@ -989,7 +989,7 @@ impl Controller {
             }
             UiCommand::EnableShortcuts { on } => self.enable_shortcuts(on).await,
             UiCommand::ClearPast => self.clear_past(),
-            UiCommand::ForgetApp { app } => self.forget_app(&app),
+            UiCommand::ForgetApp { app } => self.forget_app(&app).await,
             UiCommand::RequestPast => self.send_past(),
             UiCommand::AddLink { app } => self.add_link(&app),
             UiCommand::RemoveLink { id } => self.remove_link(&id),
@@ -3117,7 +3117,7 @@ impl Controller {
         let collections = collections.map(|collection| name(&collection.id)).collect();
         let ui = self.ui_tx.clone();
         self.files.journal(move |journal| {
-            let events = journal.events();
+            let events = journal.events(hour_now());
             let result = events.map(|events| history.events = events);
             let past = Past::new(history, apps, collections);
             let _ = ui.try_send(Event::Past(Box::new(past)));
@@ -3478,17 +3478,19 @@ impl Controller {
         self.changed_preferences();
     }
 
-    fn forget_app(&mut self, app: &str) {
+    async fn forget_app(&mut self, app: &str) {
         self.prefs.forget(app);
-        self.usage.remove(app);
-        self.save_usage();
+        self.steps.clear();
         let key = self.usage.key(app);
+        let (sender, forgotten) = async_channel::bounded(1);
         self.files.journal(move |journal| {
-            journal.change(|mut opened| {
-                opened.origin = opened.origin.filter(|origin| origin.app != key);
-                (opened.place.app != key).then_some(opened)
+            journal.forget(key).map(|by_day| {
+                let _ = sender.try_send(by_day);
             })
         });
+        let by_day = forgotten.recv().await.unwrap_or_default();
+        self.usage.remove(app, &by_day);
+        self.save_usage();
         self.changed_preferences();
     }
 

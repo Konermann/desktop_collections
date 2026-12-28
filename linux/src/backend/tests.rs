@@ -1345,10 +1345,17 @@ fn a_forgotten_app_leaves_nothing_behind() {
 
     let mut usage = Usage::default();
     usage.load(&Map::new());
-    usage.record(EDITOR_ID);
-    usage.record(WEB_ID);
-    usage.remove(EDITOR_ID);
-    assert_eq!((usage.count(EDITOR_ID), usage.count(WEB_ID)), (0, 1));
+    for app in [EDITOR_ID, WEB_ID, EDITOR_ID, WEB_ID, WEB_ID] {
+        usage.record(app);
+    }
+    let today = *usage.history().counts_by_day.keys().next().unwrap();
+    // Something from before the journal stays in the day, because nobody knows which app that was.
+    usage.remove(EDITOR_ID, &HashMap::from([(today, 1)]));
+    assert_eq!((usage.count(EDITOR_ID), usage.count(WEB_ID)), (0, 3));
+    let history = usage.history();
+    assert_eq!((history.total, history.counts_by_day[&today]), (4, 4));
+    usage.remove(WEB_ID, &HashMap::from([(today, 3)]));
+    assert_eq!(usage.history().total, 1);
 }
 
 #[test]

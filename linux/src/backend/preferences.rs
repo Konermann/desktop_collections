@@ -810,8 +810,19 @@ impl Usage {
         self.activations = 0;
     }
 
-    pub fn remove(&mut self, app: &str) {
-        self.counts.remove(&self.fingerprint(app));
+    /// Takes an app out, also from the total and from the days on which it was opened. The journal knows
+    /// how often that was.
+    pub fn remove(&mut self, app: &str, by_day: &HashMap<i64, u32>) {
+        let counted = self.counts.remove(&self.fingerprint(app)).unwrap_or(0);
+        let number = |count: u32| i32::try_from(count).unwrap_or(i32::MAX);
+        for (&day, count) in &mut self.days {
+            *count -= by_day.get(&day_of(day)).copied().map_or(0, number);
+        }
+        self.days.retain(|_, count| *count > 0);
+        let known = number(by_day.values().sum());
+        // Days from before the journal do not say which apps they are about, so they stay as they are.
+        let days = self.days.values().sum();
+        self.activations = (self.activations - counted.max(known)).max(days);
     }
 }
 

@@ -142,14 +142,19 @@ struct UsageStatisticsArchive: Codable, Equatable {
         return true
     }
 
+    /// Takes an app out, also from the total and from the days on which it was opened.
+    ///
+    /// - Parameter countsByDay: How often that was, as far as the journal knows.
     @discardableResult
-    mutating func removeRecords(fingerprints: Set<String>) -> Int {
-        let validFingerprints = fingerprints.filter(UsageAppKey.isValidFingerprint)
-        var removedCount = 0
-        for fingerprint in validFingerprints where recordsByFingerprint.removeValue(forKey: fingerprint) != nil {
-            removedCount += 1
+    mutating func removeRecords(fingerprints: Set<String>, countsByDay: [Int: Int] = [:]) -> Int {
+        let records = fingerprints.compactMap { recordsByFingerprint.removeValue(forKey: $0) }
+        for (day, count) in countsByDay {
+            dailyActivationCounts[String(day)] = dailyActivationCounts[String(day)].map { $0 - count }.flatMap { $0 > 0 ? $0 : nil }
         }
-        return removedCount
+        let count = max(records.map(\.activationCount).reduce(0, +), countsByDay.values.reduce(0, +))
+        // Days from before the journal do not say which apps they are about, so they stay as they are.
+        lifetimeActivationCount = max(lifetimeActivationCount - count, dailyActivationCounts.values.reduce(0, +))
+        return records.count
     }
 
     mutating func record(fingerprint: String, displayName: String, at date: Date) {

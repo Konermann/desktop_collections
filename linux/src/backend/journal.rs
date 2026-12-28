@@ -4,7 +4,8 @@
 //! Each line is an `Opened`. A new one goes to the end of the file, so that nothing else has to be read
 //! or written while the app runs. Only the thread that saves files uses this.
 use super::preferences::write_private;
-use crate::activity::Opened;
+use crate::activity::{Key, Opened};
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -51,12 +52,29 @@ impl Journal {
         file.write_all(format!("{start}{event}\n").as_bytes())
     }
 
-    pub fn events(&self) -> io::Result<Vec<Opened>> {
-        self.read().map(|(events, _)| events)
+    /// Something older than a year was written while the clock was wrong.
+    pub fn events(&self, now: i64) -> io::Result<Vec<Opened>> {
+        let (mut events, _) = self.read()?;
+        events.retain(|event| event.hour >= now - HOURS_TO_KEEP);
+        Ok(events)
+    }
+
+    /// Takes an app out, and says how often it was opened on each day.
+    pub fn forget(&self, app: Key) -> io::Result<HashMap<i64, u32>> {
+        let mut by_day = HashMap::new();
+        self.change(|mut opened| {
+            if opened.place.app == app {
+                *by_day.entry(opened.day()).or_default() += 1;
+                return None;
+            }
+            opened.origin = opened.origin.filter(|origin| origin.app != app);
+            Some(opened)
+        })?;
+        Ok(by_day)
     }
 
     /// Changes all events. Without a result, an event goes away.
-    pub fn change(&self, change: impl Fn(Opened) -> Option<Opened>) -> io::Result<()> {
+    fn change(&self, change: impl FnMut(Opened) -> Option<Opened>) -> io::Result<()> {
         let (old, is_damaged) = self.read()?;
         let mut new: Vec<Opened> = old.iter().copied().filter_map(change).collect();
         new.drain(..new.len().saturating_sub(MAXIMUM_LINES));
@@ -124,7 +142,7 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::activity::{Key, Place};
+    use crate::activity::Place;
     use std::os::unix::fs::PermissionsExt;
     use uuid::Uuid;
 
@@ -144,31 +162,39 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("dc-journal-{}", Uuid::new_v4()));
         let path = folder.join("activity.tsv");
         let mut journal = Journal::new(path.clone());
-        assert_eq!(journal.events().unwrap(), []);
         let now = 500_000;
+        assert_eq!(journal.events(now).unwrap(), []);
         journal.append(&event(now, 1)).unwrap();
         journal.append(&event(now, 2)).unwrap();
-        assert_eq!(journal.events().unwrap(), [event(now, 1), event(now, 2)]);
+        let both = [event(now, 1), event(now, 2)];
+        assert_eq!(journal.events(now).unwrap(), both);
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
 
-        // A line without its end stays alone, and the next one is complete.
-        fs::write(&path, format!("{}\n499999\t0000", event(now, 1))).unwrap();
+        // A line without its end stays alone, and the next one is complete. The second one comes
+        // from a clock that was wrong.
+        let lines = [event(now, 1), event(12, 2)].map(|event| format!("{event}\n"));
+        fs::write(&path, format!("{}499999\t0000", lines.concat())).unwrap();
         journal.append(&event(now, 3)).unwrap();
-        assert_eq!(journal.events().unwrap(), [event(now, 1), event(now, 3)]);
+        let both = [event(now, 1), event(now, 3)];
+        assert_eq!(journal.events(now).unwrap(), both);
         assert!(!journal.damaged_copy().exists());
 
         // On a new day, old events go. The line that nobody can read stays in a copy.
         let later = now + HOURS_TO_KEEP + 1;
         journal.append(&event(later, 4)).unwrap();
-        assert_eq!(journal.events().unwrap(), [event(later, 4)]);
+        assert_eq!(journal.events(later).unwrap(), [event(later, 4)]);
         let copy = fs::read_to_string(journal.damaged_copy()).unwrap();
         assert!(copy.contains("499999\t0000\n"));
 
-        journal
-            .change(|event| (event.place.app != Key(4)).then_some(event))
-            .unwrap();
-        assert_eq!(journal.events().unwrap(), []);
+        // Somebody forgets an app. It also goes where it was only the one before.
+        let mut after = event(later, 5);
+        after.origin = Some(event(later, 4).place);
+        journal.append(&after).unwrap();
+        let by_day = journal.forget(Key(4)).unwrap();
+        assert_eq!(by_day, HashMap::from([(later / 24, 1)]));
+        assert_eq!(journal.events(later).unwrap(), [event(later, 5)]);
+        assert_eq!(journal.forget(Key(4)).unwrap(), HashMap::new());
         journal.clear().unwrap();
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         journal.clear().unwrap();

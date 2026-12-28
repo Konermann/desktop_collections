@@ -237,6 +237,14 @@ func testActivityJournalKeepsAYearAndForgetsApps() throws {
     let copy = SecureLocalStorage.damagedCopyURL(of: url)
     try expect(FileManager.default.fileExists(atPath: copy.path), "damaged lines should be kept in a copy")
 
+    // Nobody should find out from the other numbers that there was one more app.
+    let history = try loadedHistory(ledger.loadHistory)
+    let summary = ActivitySummary(of: history, filter: ActivityFilter(span: .month), today: ActivityEvent.hour(of: now) / 24)
+    try expect(
+        summary.total == 2 && summary.columns.last?.counts == [ActivityKey(identifier: study.uuidString): 1] && summary.detailsStart == nil,
+        "the page should only know about Editor, but it has \(summary.total) in \(summary.columns.map(\.counts))"
+    )
+
     ledger.clear()
     try expect(
         !FileManager.default.fileExists(atPath: url.path) && !FileManager.default.fileExists(atPath: copy.path),
