@@ -61,10 +61,6 @@ enum UsageAppKey {
         return String(name.prefix(maximumDisplayNameLength))
     }
 
-    static func isRuntimeIdentifier(_ rawKey: String) -> Bool {
-        rawKey.hasPrefix(runtimeIdentifierPrefix)
-    }
-
     private static func canonicalRawKey(_ rawKey: String) -> String {
         guard rawKey.hasPrefix(runtimeIdentifierPrefix) else {
             return rawKey
@@ -89,8 +85,6 @@ struct UsageStatisticsAppItem: Equatable {
     let fingerprint: String
     let displayName: String
     let activationCount: Int
-    let sizingScore: Int
-    let lastUsedAt: Date
 }
 
 struct UsageStatisticsDayItem: Equatable {
@@ -101,18 +95,9 @@ struct UsageStatisticsDayItem: Equatable {
 
 struct UsageStatisticsSnapshot: Equatable {
     let totalActivationCount: Int
-    let trackedAppCount: Int
-    let lastUsedAt: Date?
-    let topApps: [UsageStatisticsAppItem]
+    /// The most used one first.
+    let apps: [UsageStatisticsAppItem]
     let recentDays: [UsageStatisticsDayItem]
-
-    static let empty = UsageStatisticsSnapshot(
-        totalActivationCount: 0,
-        trackedAppCount: 0,
-        lastUsedAt: nil,
-        topApps: [],
-        recentDays: []
-    )
 }
 
 struct UsageStatisticsArchive: Codable, Equatable {
@@ -235,12 +220,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
         schemaVersion = Self.currentSchemaVersion
     }
 
-    func snapshot(
-        now: Date = Date(),
-        recentDayCount: Int = 14,
-        topAppLimit: Int = 10,
-        displayNameOverrides: [String: String] = [:]
-    ) -> UsageStatisticsSnapshot {
+    func snapshot(now: Date = Date()) -> UsageStatisticsSnapshot {
         let sortedRecords = recordsByFingerprint.sorted { lhs, rhs in
             if lhs.value.activationCount != rhs.value.activationCount {
                 return lhs.value.activationCount > rhs.value.activationCount
@@ -250,18 +230,15 @@ struct UsageStatisticsArchive: Codable, Equatable {
             }
             return lhs.value.displayName.localizedStandardCompare(rhs.value.displayName) == .orderedAscending
         }
-        let topApps = sortedRecords.prefix(max(topAppLimit, 0)).map { fingerprint, record in
+        let apps = sortedRecords.map { fingerprint, record in
             UsageStatisticsAppItem(
                 fingerprint: fingerprint,
-                displayName: displayNameOverrides[fingerprint] ?? record.displayName,
-                activationCount: record.activationCount,
-                sizingScore: record.sizingScore,
-                lastUsedAt: record.lastUsedAt
+                displayName: record.displayName,
+                activationCount: record.activationCount
             )
         }
-        let dayCount = min(max(recentDayCount, 0), Self.maximumDailyBuckets)
         let currentDay = Self.localDayNumber(for: now)
-        let days = (0..<dayCount).reversed().map { offset in
+        let days = (0..<Self.maximumDailyBuckets).reversed().map { offset in
             let day = currentDay - offset
             return UsageStatisticsDayItem(
                 date: Date(timeIntervalSince1970: TimeInterval(day) * 86_400),
@@ -270,9 +247,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
         }
         return UsageStatisticsSnapshot(
             totalActivationCount: lifetimeActivationCount,
-            trackedAppCount: recordsByFingerprint.count,
-            lastUsedAt: recordsByFingerprint.values.map(\.lastUsedAt).max(),
-            topApps: topApps,
+            apps: apps,
             recentDays: days
         )
     }

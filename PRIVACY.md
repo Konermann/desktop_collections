@@ -7,7 +7,7 @@ Desktop Collections has no account, no analytics, no ads and no server of its ow
 | | Contents |
 | --- | --- |
 | Settings | Your collections, shortcuts, assigned apps and link rules |
-| Activity | How often and when Desktop Collections opened an app, and a daily total for the last 30 days. App paths are stored as fingerprints. The macOS file also contains the names of the apps. |
+| Activity | How often Desktop Collections opened an app, and a daily total for the last 30 days. For a year also the hour, the collection and the app before. Apps are stored as fingerprints. On macOS, the file with the counts also contains their names. |
 | Log (macOS) | App and collection names, desktops, file paths of apps and error messages. Never links or window titles. |
 
 | | macOS | Linux |

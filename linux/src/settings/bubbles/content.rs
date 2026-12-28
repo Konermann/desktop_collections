@@ -78,10 +78,11 @@ impl Color {
     pub const UNSORTED: Self = Self(0xb0b0b5);
 
     /// The number belongs to the collection for good, so that it keeps its color when others go. No
-    /// color is red or green, because these have a meaning in the switcher.
+    /// color is red or green, because these have a meaning in the switcher. People with a color
+    /// blindness can tell the first five apart, and all neighbors.
     pub fn of_collection(number: usize) -> Self {
         const COLORS: [u32; 8] = [
-            0x8b5cf6, 0xf59e0b, 0x14b8a6, 0xec4899, 0x84cc16, 0x6366f1, 0xf97316, 0x06b6d4,
+            0x8b5cf6, 0xf59e0b, 0x14b8a6, 0xdb2777, 0xa16207, 0x0891b2, 0x84cc16, 0xc026d3,
         ];
         Self(COLORS[number % COLORS.len()])
     }

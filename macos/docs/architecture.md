@@ -36,7 +36,7 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | `Settings` | Settings file, settings window, General page, and the apps that have a place from the start | `SettingsService`, `SettingsWindowCoordinator` |
 | `Settings/Shortcuts` | Shortcuts page. `KeyboardPlan` knows where the keys of the drawn keyboard are, and `KeyboardModel` which of them are lit. | `ShortcutSettingsController` |
 | `Settings/Apps` | Apps with their options, used by several pages | `AppSettingsController` |
-| `Statistics` | Counting opened apps | `UsageStatisticsController` |
+| `Statistics` | Counting opened apps, and the Activity page. `ActivityJournal` keeps a line for each one, `ActivitySummary` calculates all charts from them. | `UsageStatisticsController` |
 | `System` | Shortcuts, login item, resets, session changes | `HotKeyCoordinator`, `SystemController` |
 | `Updates` | Optional updates | `UpdateController` |
 | `Shared` | Models, file access, log, parts of the settings pages, and the moving pictures of the options | `Models.swift`, `UI/SettingsViews.swift` |

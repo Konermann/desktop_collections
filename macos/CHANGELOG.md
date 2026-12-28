@@ -8,6 +8,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 - One click turns on the macOS shortcuts that switch desktops, and new desktops get theirs by themselves. If something is still missing, the settings say so at the top. For the Accessibility permission, a small card shows which switch to turn on in the system settings.
 - The *Shortcuts* page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do.
+- The *Activity* page shows when you used which apps, by day, hour and app, and from which app you went on to which. Click anything in a chart to filter all others. For this, the app remembers the hour, the collection and the app before, for a year at most and only on this Mac. What it counted before stays.
 - Browsers and the Finder have a window of their own in each collection. You can turn it off for each app.
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
 - Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.

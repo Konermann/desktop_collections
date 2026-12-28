@@ -7,7 +7,7 @@ A welcome window asks once what the app may do. Until the user chooses *Continue
 | Use shortcuts and the app switcher | yes |
 | Start at login | yes |
 | Open links in the browser and editor of the collection | yes |
-| Count how often you open each app | yes |
+| Remember which apps you open | yes |
 | Install updates automatically | no |
 
 - The text next to each choice says what it takes over from another app, for example the default browser.

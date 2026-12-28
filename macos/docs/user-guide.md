@@ -115,7 +115,13 @@ Links are checked before they are passed on, and they can never run commands. Wi
 
 ## Activity
 
-Counts how often Desktop Collections opened each app, and uses the counts to size the icons. You can turn it off or clear everything.
+Shows when you used which apps: by day, by hour and by app, and from which app you went on to which. The colors are those of your collections.
+
+<p align="center"><img src="../../docs/images/settings-activity.jpg" width="640" alt="The Activity page: columns for the last 30 days, a week with darker and lighter hours, the most used apps, and a ring of apps with lines between them."></p>
+
+Click anything in a chart to see only what belongs to it, for example one app, one day or Tuesday mornings. Another click takes the filter away.
+
+Only apps that you open with Desktop Collections count. It remembers the hour, the collection and the app before, for a year at most and only on this Mac, and also uses the counts to size the icons. You can turn this off or clear everything.
 
 ## Updates
 

@@ -34,6 +34,7 @@ final class SwitcherActivationController {
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
             return
         }
+        app.switcherCoordinator.usageController.leave(app.switcherCoordinator.previousApplication)
 
         app.switcherCoordinator.lastMouseMovementTime = 0
         app.switcherCoordinator.inputSelectionController.resetSwitcherModifierStateFromCurrentFlags()

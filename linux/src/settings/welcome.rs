@@ -130,8 +130,9 @@ impl Settings {
             ),
             choice(
                 "welcome-count",
-                "Count how often you open each app",
-                "Apps that you use often get larger icons. The counts stay on this computer.",
+                "Remember which apps you open",
+                "Apps that you use often get larger icons, and the page Activity shows your habits. \
+                 All of it stays on this computer.",
                 true,
                 |welcome| &mut welcome.track,
             ),

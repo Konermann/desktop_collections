@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from preview_story import COLLECTIONS, prepare
+from preview_story import COLLECTIONS, fingerprint, prepare
 from virtual_desktop import (
     APP_ID,
     F12,
@@ -26,6 +26,7 @@ from virtual_desktop import (
 
 SETTINGS = Path.home() / ".config/desktop-collections/settings.json"
 AUTOSTART = Path.home() / f".config/autostart/{APP_ID}.desktop"
+JOURNAL = Path.home() / ".local/state/desktop-collections/activity.tsv"
 
 
 class Check:
@@ -65,12 +66,19 @@ class Check:
         wait_for(lambda: STARTED.exists() and text in STARTED.read_text(), f"the start of {text}")
         STARTED.unlink()
 
+    def expect_opened(self, app, collection, previous, previous_collection):
+        """Wait until the journal ends with this app and the one that was in front before."""
+        names = [f"{app}.desktop", collection, f"{previous}.desktop", previous_collection]
+        line = "\t".join(fingerprint(name)[:12] for name in names)
+        wait_for(lambda: JOURNAL.read_text().endswith(f"\t{line}\n"), f"{app} in the journal")
+
     def open_settings(self, page=0):
-        """Open the settings. The list of pages has the focus, and Tab goes on with the page."""
+        """Open a page of the settings. The list of pages has the focus, and Tab goes on with the page."""
         self.desktop.tell_app("--settings")
         self.wayland.wait_for(lambda: self.wayland.focused == "", "the settings")
         self.wayland.handle_events(1)
-        self.press(*["Down"] * page)
+        # The window comes back with the last page.
+        self.press(*["Up"] * 7, *["Down"] * page)
 
     def drag(self, start, end, *keys):
         """Drag something in the settings, which get a known place first. Points count inside of them."""
@@ -139,6 +147,7 @@ def main():
     step("Find an app of another collection")
     check.switch("o", "k")
     check.expect_window("Chapter 4.pdf", "Study")
+    check.expect_opened("org.kde.okular", "Study", "org.mozilla.firefox", "Work")
 
     step("Search and choose while Meta is still held")
     check.wayland.key("Meta", True)
@@ -174,6 +183,7 @@ def main():
     step("Open a link in the browser of the collection")
     desktop.tell_app("--route", "https://example.org/a?b=c%20d")
     check.expect_started("org.mozilla.firefox https://example.org/a?b=c%20d")
+    check.expect_opened("org.mozilla.firefox", "Work", "org.kde.kate", "Work")
 
     step("Start an app that is not running")
     check.switch("s", "t", "e")
@@ -253,6 +263,18 @@ def main():
     # "Cancel" comes first, and then the red button.
     check.press("Tab", "Tab", "Return")
     check.expect_collections(*COLLECTIONS)
+    check.close_window()
+
+    step("Clear the statistics")
+    check.open_settings(6)
+    # The last button of the page.
+    check.press("Shift+Tab", "Return")
+    check.wayland.handle_events(0.5)
+    check.press("Return")
+    check.wayland.handle_events(0.5)
+    assert JOURNAL.exists(), "Return alone cleared the statistics"
+    check.press("Tab", "Tab", "Return")
+    wait_for(lambda: not JOURNAL.exists(), "the empty journal")
     check.close_window()
 
     step("Change settings with the keyboard")

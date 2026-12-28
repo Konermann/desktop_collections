@@ -1,14 +1,16 @@
+use super::journal::Journal;
 use super::model::{
     AppRule, Appearance, Collection, DESKTOP_FILE_ID, FIT_RANGE, Preferences, USAGE_RANGE,
 };
+use crate::activity::{History, Key, Place, day_of};
 use crate::platform::QuickMode;
-use jiff::Zoned;
 use jiff::civil::Date;
+use jiff::{Span, Zoned};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
@@ -69,13 +71,6 @@ fn i32_field(object: &Map<String, Value>, name: &str, default: i32) -> i32 {
         .get(name)
         .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
         .and_then(|v| i32::try_from(v).ok())
-        .unwrap_or(default)
-}
-
-fn i64_field(object: &Map<String, Value>, name: &str, default: i64) -> i64 {
-    object
-        .get(name)
-        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
         .unwrap_or(default)
 }
 
@@ -503,7 +498,7 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
 }
 
 /// Write a file that only the user can read. Readers see the old or the new content, never a part.
-fn write_private(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write_private(target: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let temp = target.with_file_name(format!(".{name}.{}.tmp", Uuid::new_v4().simple()));
     let result = (|| {
@@ -539,7 +534,7 @@ pub fn write_json_atomic(path: &Path, object: &Map<String, Value>) -> Result<(),
 
 fn remove_file(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             Err(format!("Could not delete {name}."))
         }
@@ -547,8 +542,13 @@ fn remove_file(path: &Path) -> Result<(), String> {
     }
 }
 
-/// A file and its new content, or nothing if the file has to go.
-type Request = (PathBuf, Option<Map<String, Value>>);
+type JournalWork = Box<dyn FnOnce(&mut Journal) -> io::Result<()> + Send>;
+
+enum Request {
+    Save(PathBuf, Map<String, Value>),
+    Remove(PathBuf),
+    Journal(JournalWork),
+}
 
 /// Saves files on a thread of its own, in the order of the requests.
 pub struct LocalFiles {
@@ -557,13 +557,15 @@ pub struct LocalFiles {
 }
 
 impl LocalFiles {
-    pub fn new(on_error: async_channel::Sender<String>) -> Self {
+    pub fn new(mut journal: Journal, on_error: async_channel::Sender<String>) -> Self {
         let (sender, requests) = mpsc::channel::<Request>();
         let worker = thread::spawn(move || {
-            while let Ok((path, object)) = requests.recv() {
-                let result = match &object {
-                    Some(object) => write_json_atomic(&path, object),
-                    None => remove_file(&path),
+            while let Ok(request) = requests.recv() {
+                let result = match request {
+                    Request::Save(path, object) => write_json_atomic(&path, &object),
+                    Request::Remove(path) => remove_file(&path),
+                    Request::Journal(work) => work(&mut journal)
+                        .map_err(|error| format!("Could not use the activity journal: {error}.")),
                 };
                 if let Err(message) = result {
                     let _ = on_error.try_send(message);
@@ -577,16 +579,20 @@ impl LocalFiles {
     }
 
     pub fn save(&self, path: PathBuf, object: Map<String, Value>) {
-        self.request(path, Some(object));
+        self.request(Request::Save(path, object));
     }
 
     pub fn remove(&self, path: PathBuf) {
-        self.request(path, None);
+        self.request(Request::Remove(path));
     }
 
-    fn request(&self, path: PathBuf, object: Option<Map<String, Value>>) {
+    pub fn journal(&self, work: impl FnOnce(&mut Journal) -> io::Result<()> + Send + 'static) {
+        self.request(Request::Journal(Box::new(work)));
+    }
+
+    fn request(&self, request: Request) {
         if let Some(sender) = &self.sender {
-            let _ = sender.send((path, object));
+            let _ = sender.send(request);
         }
     }
 }
@@ -604,22 +610,16 @@ fn local_today() -> Date {
     Zoned::now().date()
 }
 
-fn now_epoch_ms() -> i64 {
-    Zoned::now().timestamp().as_millisecond()
-}
-
 fn date_minus_days(date: Date, days: i64) -> Date {
-    date.checked_sub(jiff::Span::new().days(days))
-        .unwrap_or(date)
+    date.checked_sub(Span::new().days(days)).unwrap_or(date)
 }
 
+/// How often each app was opened. Without the salt, nobody can find out which apps they are.
 #[derive(Clone, Debug)]
 pub struct Usage {
     salt: String,
     counts: HashMap<String, i32>,
-    timestamps: HashMap<String, i64>,
     days: HashMap<Date, i32>,
-    last: i64,
     activations: i32,
 }
 
@@ -628,9 +628,7 @@ impl Default for Usage {
         let mut usage = Self {
             salt: String::new(),
             counts: HashMap::new(),
-            timestamps: HashMap::new(),
             days: HashMap::new(),
-            last: 0,
             activations: 0,
         };
         usage.clear();
@@ -639,21 +637,19 @@ impl Default for Usage {
 }
 
 impl Usage {
-    pub fn load(&mut self, object: &Map<String, Value>) {
+    /// Returns whether there is something to go on with. Otherwise, the journal has no meaning anymore.
+    pub fn load(&mut self, object: &Map<String, Value>) -> bool {
         let salt = text_field(object, "salt", 40);
         if !Uuid::parse_str(&salt).is_ok_and(|u| !u.is_nil()) {
             self.clear();
-            return;
+            return false;
         }
         self.salt = salt;
         self.counts.clear();
-        self.timestamps.clear();
         self.days.clear();
         self.activations = 0;
 
-        let saved = object.get("counts").and_then(Value::as_object);
-        let times = object.get("lastUsed").and_then(Value::as_object);
-        if let Some(saved) = saved {
+        if let Some(saved) = object.get("counts").and_then(Value::as_object) {
             for (k, v) in saved {
                 if self.counts.len() >= MAX_USAGE {
                     break;
@@ -663,16 +659,10 @@ impl Usage {
                     let clamped = val.min(999);
                     self.counts.insert(k.clone(), clamped);
                     self.activations = self.activations.saturating_add(clamped);
-                    if let Some(time) = times.and_then(|t| t.get(k)).and_then(Value::as_i64)
-                        && time > 0
-                    {
-                        self.timestamps.insert(k.clone(), time);
-                    }
                 }
             }
         }
         self.activations = i32_field(object, "activations", self.activations).max(0);
-        self.last = i64_field(object, "lastActivation", 0).max(0);
 
         let today = local_today();
         let cutoff = date_minus_days(today, 30);
@@ -689,20 +679,15 @@ impl Usage {
                 }
             }
         }
+        true
     }
 
     pub fn json(&self) -> Map<String, Value> {
         let mut saved = Map::new();
-        let mut times = Map::new();
         let mut history = Map::new();
         let ordered_counts: BTreeMap<&String, &i32> = self.counts.iter().collect();
         for (k, &v) in ordered_counts {
             saved.insert(k.clone(), json!(v));
-            if let Some(&time) = self.timestamps.get(k)
-                && time > 0
-            {
-                times.insert(k.clone(), json!(time));
-            }
         }
         let ordered_days: BTreeMap<&Date, &i32> = self.days.iter().collect();
         for (day, &v) in ordered_days {
@@ -711,18 +696,16 @@ impl Usage {
         let value = json!({
             "salt": self.salt,
             "counts": saved,
-            "lastUsed": times,
             "days": history,
-            "lastActivation": self.last,
             "activations": self.activations,
         });
         value.as_object().cloned().unwrap_or_default()
     }
 
-    fn key(&self, app: &str) -> String {
+    fn fingerprint(&self, id: &str) -> String {
         let mut hasher = Sha256::new();
         hasher.update(self.salt.as_bytes());
-        hasher.update(app.as_bytes());
+        hasher.update(id.as_bytes());
         let digest = hasher.finalize();
         let mut hex = String::with_capacity(64);
         for byte in digest {
@@ -732,45 +715,42 @@ impl Usage {
         hex
     }
 
+    /// What the journal calls an app or a collection.
+    pub fn key(&self, id: &str) -> Key {
+        Key::new(&self.fingerprint(id))
+    }
+
+    /// The place of an app in the journal. A window without an app has none.
+    pub fn place(&self, app: &str, collection: &str) -> Option<Place> {
+        let is_app = !app.is_empty() && !app.starts_with("window:");
+        is_app.then(|| Place {
+            app: self.key(app),
+            collection: Some(self.key(collection)),
+        })
+    }
+
     pub fn count(&self, app: &str) -> u32 {
-        let count = self.counts.get(&self.key(app)).copied();
+        let count = self.counts.get(&self.fingerprint(app)).copied();
         count.unwrap_or(0).unsigned_abs()
     }
 
-    pub fn last_used(&self, app: &str) -> i64 {
-        self.timestamps.get(&self.key(app)).copied().unwrap_or(0)
-    }
-
-    pub fn last_activation(&self) -> i64 {
-        self.last
-    }
-
-    pub fn total(&self) -> i32 {
-        self.activations
-    }
-
-    pub fn tracked(&self) -> usize {
-        self.counts.len()
-    }
-
-    pub fn activity(&self, date: Date) -> i32 {
-        self.days.get(&date).copied().unwrap_or(0)
-    }
-
-    pub fn activity_days_back(&self, days_ago: i64) -> (Date, i32) {
-        let day = date_minus_days(local_today(), days_ago);
-        (day, self.activity(day))
+    /// The plain counts, for the page Activity.
+    pub fn history(&self) -> History {
+        let count = |count: i32| count.unsigned_abs();
+        let apps = self.counts.iter();
+        let days = self.days.iter();
+        History {
+            events: Vec::new(),
+            counts_by_app: apps.map(|(app, &n)| (Key::new(app), count(n))).collect(),
+            counts_by_day: days.map(|(&day, &n)| (day_of(day), count(n))).collect(),
+            total: count(self.activations),
+        }
     }
 
     pub fn record(&mut self, app: &str) {
-        if app.is_empty() || app.starts_with("window:") {
-            return;
-        }
-        let identifier = self.key(app);
+        let identifier = self.fingerprint(app);
         let date = local_today();
         let cutoff = date_minus_days(date, 30);
-        self.last = now_epoch_ms();
-        self.timestamps.insert(identifier.clone(), self.last);
         self.activations = self.activations.saturating_add(1);
         let entry = self.days.entry(date).or_insert(0);
         *entry = entry.saturating_add(1);
@@ -793,7 +773,6 @@ impl Usage {
                 .min_by(|(ka, va), (kb, vb)| va.cmp(vb).then_with(|| kb.cmp(ka)))
                 .map(|(k, _)| k.clone())
         {
-            self.timestamps.remove(&weakest_key);
             self.counts.remove(&weakest_key);
         }
     }
@@ -801,16 +780,12 @@ impl Usage {
     pub fn clear(&mut self) {
         self.salt = Uuid::new_v4().hyphenated().to_string();
         self.counts.clear();
-        self.timestamps.clear();
         self.days.clear();
-        self.last = 0;
         self.activations = 0;
     }
 
     pub fn remove(&mut self, app: &str) {
-        let key = self.key(app);
-        self.counts.remove(&key);
-        self.timestamps.remove(&key);
+        self.counts.remove(&self.fingerprint(app));
     }
 }
 
@@ -831,7 +806,7 @@ pub fn config_dir() -> PathBuf {
     xdg_home("XDG_CONFIG_HOME", ".config").join("desktop-collections")
 }
 
-/// Data that belongs to this computer: usage counts and the previous link handlers.
+/// Data that belongs to this computer: which apps were opened, and the previous link handlers.
 pub fn state_dir() -> PathBuf {
     xdg_home("XDG_STATE_HOME", ".local/state").join("desktop-collections")
 }

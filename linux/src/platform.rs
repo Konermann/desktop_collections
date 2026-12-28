@@ -1,4 +1,5 @@
 //! Typed in-process CLI arguments, UI commands, and controller events.
+use crate::activity::Past;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -258,12 +259,13 @@ pub enum UiCommand {
     EnableShortcuts {
         on: bool,
     },
-    ClearUsage,
+    /// Forget which apps were opened.
+    ClearPast,
     /// Remove everything that is saved about an app.
     ForgetApp {
         app: String,
     },
-    RefreshUsage,
+    RequestPast,
     AddLink {
         app: String,
     },
@@ -362,6 +364,8 @@ pub enum Event {
     },
     Settings(Box<Preferences>),
     Diagnostics(Diagnostics),
+    /// Everything for the page Activity.
+    Past(Box<Past>),
     Setup(Setup),
     Notice(Notice),
     ShortcutResult(ShortcutResult),
@@ -533,7 +537,6 @@ pub struct Preferences {
     pub notice: Notice,
     pub ready: bool,
     pub independent: bool,
-    pub usage: Usage,
     /// The user has not decided yet what the app may do.
     pub first_start: bool,
     /// Whether a new collection finds a desktop that no other one uses.
@@ -672,25 +675,6 @@ pub struct Link {
     pub id: String,
     pub app: String,
     pub name: String,
-}
-
-#[derive(Clone, Default)]
-pub struct Usage {
-    pub total: u32,
-    pub tracked: u32,
-    /// When an app was opened for the last time, as people say it, and the exact time.
-    pub last: String,
-    pub last_date: String,
-    pub apps: Vec<Count>,
-    pub recent: Vec<Count>,
-}
-
-#[derive(Clone, Default)]
-pub struct Count {
-    pub id: String,
-    pub name: String,
-    pub count: u32,
-    pub date: String,
 }
 
 #[derive(Clone, Default)]

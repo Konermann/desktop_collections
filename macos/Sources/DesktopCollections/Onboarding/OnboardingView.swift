@@ -73,8 +73,8 @@ struct OnboardingView: View {
                 )
                 SettingsDivider()
                 choice(
-                    "Count how often you open each app",
-                    detail: "Apps that you use often get larger icons. The counts stay on this Mac.",
+                    "Remember which apps you open",
+                    detail: "Apps that you use often get larger icons, and the page Activity shows your habits. All of it stays on this Mac.",
                     isOn: $model.choices.storeUsageStatistics
                 )
                 SettingsDivider()

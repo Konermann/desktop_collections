@@ -32,6 +32,8 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/settings/bubbles/` | The bubbles with the apps of each collection |
 | `src/settings/pictures/` | The moving pictures of the options |
 | `src/settings/keyboard/` | The drawn keyboard on the page Shortcuts. `plan.rs` knows where the keys are, and `actions.rs` which of them are lit. |
+| `src/settings/activity/` | The page Activity. `summary.rs` calculates what its charts show. |
+| `src/activity.rs` | What is known about opened apps, for both threads |
 | `src/style.rs`, `src/icons.rs` | Colors, font and pictures of apps |
 | `src/backend/controller.rs` | The state and everything that happens to it |
 | `src/backend/model.rs` | Rows, colors, search, and which window belongs to which app. It only calculates. |
@@ -41,7 +43,8 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/backend/desktop_entries.rs` | Finding apps and what starts them |
 | `src/backend/links.rs` | Checking links and choosing an app for them |
 | `src/backend/delivery.rs` | Starting apps, and the next one if the first cannot open a link |
-| `src/backend/preferences.rs` | Files with settings and activity |
+| `src/backend/preferences.rs` | Files with settings and counts, and the thread that saves them |
+| `src/backend/journal.rs` | A line for each opened app |
 | `src/backend/starting_apps.rs` | The apps that have a place from the start |
 | `setup.py` | Install, update, remove, start at login, become the default app for links |
 | `assets/fonts/` | The font Inter, with only the characters that the app needs |

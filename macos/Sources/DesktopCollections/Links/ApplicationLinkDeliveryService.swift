@@ -20,6 +20,7 @@ final class ApplicationLinkDeliveryService {
         in configuration: DesktopConfiguration?,
         completion: @escaping (LinkDeliveryResult) -> Void
     ) {
+        app.switcherCoordinator.usageController.leave(app.switcherCoordinator.activationService.capturePreviousApplication())
         let runningApplication = resolver.runningApplication(for: target)
         let item = SwitcherItem(
             id: target.reference.id,

@@ -69,19 +69,24 @@ final class SettingsScene {
         app.window.setContentSize(Self.size)
     }
 
-    func image(of tab: SettingsTab) -> CGImage {
+    /// - Parameter prepare: Changes the page once it is open.
+    func image(of tab: SettingsTab, height: CGFloat = SettingsScene.size.height, prepare: (AppCoordinator) -> Void = { _ in }) -> CGImage {
+        let size = NSSize(width: Self.size.width, height: height)
+        app.window.setContentSize(size)
         app.settingsWindowModel.selectTab(tab)
         app.settingsWindowCoordinator.refreshSelectedPage()
+        Self.settle(app.window.contentView!)
+        prepare(app)
         let page = Self.picture(of: app.window.contentView!)
         let listWidth = SettingsWindowMetrics.sidebarWidth + 16
         let list = MainActor.assumeIsolated {
-            let content = PageList(selected: tab).frame(width: listWidth, height: Self.size.height)
+            let content = PageList(selected: tab).frame(width: listWidth, height: size.height)
             let renderer = ImageRenderer(content: content.environment(\.colorScheme, .light))
             renderer.scale = 2
             return renderer.cgImage!
         }
 
-        let canvas = SceneCanvas(size: NSSize(width: Self.size.width + 100, height: Self.size.height + 100), scale: 2)
+        let canvas = SceneCanvas(size: NSSize(width: size.width + 100, height: size.height + 100), scale: 2)
         let wallpaper = DesktopScene(display: .laptop, collection: .work, size: canvas.size).wallpaper(scale: 1)
         let frame = canvas.bounds.insetBy(dx: 50, dy: 50)
         canvas.draw {
@@ -100,11 +105,15 @@ final class SettingsScene {
     }
 
     /// Pages update a moment after something has changed.
-    private static func picture(of view: NSView) -> CGImage {
-        for _ in 0..<3 {
+    private static func settle(_ view: NSView) {
+        for _ in 0..<4 {
             view.layoutSubtreeIfNeeded()
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
+    }
+
+    private static func picture(of view: NSView) -> CGImage {
+        settle(view)
         let picture = SceneCanvas(size: view.bounds.size, scale: 2)
         let bitmap = NSBitmapImageRep(cgImage: picture.image)
         bitmap.size = view.bounds.size

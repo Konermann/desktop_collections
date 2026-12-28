@@ -57,6 +57,8 @@ do {
     let settings = try SettingsScene()
     try write(settings.image(of: .collections), to: images.appendingPathComponent("settings-collections.jpg"), as: .jpeg)
     try write(settings.image(of: .appSwitcher), to: images.appendingPathComponent("settings-switcher.jpg"), as: .jpeg)
+    let activity = settings.image(of: .statistics, height: 1180, prepare: DemoActivity.show)
+    try write(activity, to: images.appendingPathComponent("settings-activity.jpg"), as: .jpeg)
     try? FileManager.default.removeItem(at: workspace)
 } catch {
     try? FileManager.default.removeItem(at: workspace)

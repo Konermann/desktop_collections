@@ -6,8 +6,9 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ### Added
 
-- A welcome window asks once what the app may do: use shortcuts, start at login, open links, count how often you open each app, and install updates. Nothing changes before you choose *Continue*. If you used the app before, it does not appear.
+- A welcome window asks once what the app may do: use shortcuts, start at login, open links, remember which apps you open, and install updates. Nothing changes before you choose *Continue*. If you used the app before, it does not appear.
 - The *Shortcuts* page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do.
+- The *Activity* page shows when you used which apps, by day, hour and app, and from which app you went on to which. Click anything in a chart to filter all others. For this, the app remembers the hour, the collection and the app before, for a year at most and only on this computer. What it counted before stays.
 - Browsers and file managers have a window of their own in each collection. You can turn it off for each app.
 - *Forget...* in the menu of an app removes it from all collections, the links and the statistics. **Factory Reset** deletes everything and shows the welcome window again.
 - Web pages on your computer (`.html`) open in the browser of the collection, not only links to websites. If you use link routing already, turn web links off and on again once. An editor that you chose for these files keeps them.

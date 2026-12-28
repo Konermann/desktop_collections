@@ -36,6 +36,7 @@ use crate::platform::{
     ShortcutResult, UiCommand, Welcome,
 };
 use crate::style::{FONT, Palette, SEMIBOLD, tooltip_box};
+use activity::Activity;
 use add_list::{AddList, Goal};
 use bubbles::{Bubbles, Place};
 use dialog::Dialog;
@@ -193,20 +194,37 @@ pub struct Settings {
     welcome: Welcome,
     preview: Entity<Preview>,
     keyboard: Entity<Keyboard>,
-    body: Entity<Body>,
+    activity: Activity,
+    /// The page below the title.
+    body: Entity<Part>,
 }
 
-/// The page below the title.
-struct Body {
+/// A part of the window with a view of its own, so that it can be drawn again without the others.
+struct Part {
     settings: WeakEntity<Settings>,
+    draw: Draw,
 }
 
-impl Render for Body {
+type Draw = fn(&mut Settings, &mut Window, &mut Context<Settings>) -> AnyElement;
+
+impl Part {
+    fn new(settings: &Entity<Settings>, draw: Draw, cx: &mut Context<Settings>) -> Entity<Self> {
+        cx.new(|cx| {
+            cx.observe(settings, |_: &mut Self, _, cx| cx.notify())
+                .detach();
+            Self {
+                settings: settings.downgrade(),
+                draw,
+            }
+        })
+    }
+}
+
+impl Render for Part {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self
-            .settings
-            .update(cx, |me, cx| me.scrolling_page(window, cx));
-        page.unwrap_or_else(|_| div().into_any_element())
+        let draw = self.draw;
+        let part = self.settings.update(cx, |me, cx| draw(me, window, cx));
+        part.unwrap_or_else(|_| div().into_any_element())
     }
 }
 
@@ -251,18 +269,19 @@ impl Settings {
         })
         .detach();
         let me = cx.entity();
-        let body = cx.new(|cx| {
-            cx.observe(&me, |_: &mut Body, _, cx| cx.notify()).detach();
-            Body {
-                settings: me.downgrade(),
-            }
-        });
+        let body = Part::new(&me, Self::scrolling_page, cx);
         let preview = cx.new(|cx| Preview::new(palette, theme.clone(), cx));
         let keyboard = cx.new(|cx| Keyboard::new(palette, cx));
         cx.subscribe(&keyboard, |_, _, _: &keyboard::Changed, cx| cx.notify())
             .detach();
-        cx.observe_window_activation(window, |me, _, cx| me.follow_keys(cx))
-            .detach();
+        cx.observe_window_activation(window, |me, window, cx| {
+            me.follow_keys(cx);
+            if window.is_window_active() && me.page.get() == Page::Activity {
+                // Somebody was in other apps.
+                me.send(UiCommand::RequestPast);
+            }
+        })
+        .detach();
         let bubbles = cx.new(|cx| Bubbles::new(&me, preview.clone(), palette, window, cx));
         cx.subscribe_in(&bubbles, window, |me, _, event, window, cx| {
             me.bubbles_event(event, window, cx);
@@ -319,6 +338,7 @@ impl Settings {
             drag: None,
             handles: [(); 2].map(|()| [(); 2].map(|()| cx.focus_handle().tab_stop(true))),
             welcome: Welcome::default(),
+            activity: Activity::new(&me, cx),
             body,
         };
         settings.page_opened(cx);
@@ -337,6 +357,11 @@ impl Settings {
         self.preview
             .update(cx, |preview, cx| preview.set_data(data, cx));
         self.take_notice(self.data.notice.clone(), cx);
+        if self.page.get() == Page::Activity && !old.ready && self.data.ready {
+            // Before, no app had a name.
+            self.send(UiCommand::RequestPast);
+        }
+        self.name_collections();
         if self.data.first_start {
             // Also after a factory reset.
             self.page.set(Page::default());
@@ -441,6 +466,10 @@ impl Settings {
             Page::Collections => {
                 self.bubbles.update(cx, |bubbles, _| bubbles.restart());
                 "Drag apps to where you need them. Hold Ctrl to keep an app in both places."
+            }
+            Page::Activity => {
+                self.send(UiCommand::RequestPast);
+                ""
             }
             Page::Diagnostics => {
                 self.start_diagnostics(cx);
@@ -693,7 +722,7 @@ impl Settings {
             }
             Page::Links => self.links_page(cx),
             Page::General => self.general_page(cx),
-            Page::Activity => self.activity_page(cx),
+            Page::Activity => self.activity_page(window, cx),
             Page::Diagnostics => self.diagnostics_page(cx),
         };
         div()
@@ -804,6 +833,9 @@ impl Settings {
                 area.child(embed(self.keyboard.clone(), window, |style| {
                     style.w_full().h(px(height)).flex_shrink_0()
                 }))
+            })
+            .when(page == Page::Activity, |area| {
+                area.children(self.activity_filters(cx))
             })
             .child(if page == Page::Collections {
                 self.collections_page(window, cx)

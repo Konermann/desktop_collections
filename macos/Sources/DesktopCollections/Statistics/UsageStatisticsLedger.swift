@@ -1,10 +1,17 @@
 import Foundation
 
 final class UsageStatisticsLedger {
+    /// Where somebody was: an app, as the settings call it, and its collection.
+    struct Place {
+        var app: String
+        var collection: UUID?
+    }
+
     static let minimumRecordInterval: TimeInterval = 1.5
     static let maximumThrottleEntries = SwitcherUsageSizingPolicy.maximumTrackedApps * 2
 
     private let store: UsageStatisticsStore
+    private let journal: ActivityJournal
     private let saveDelay: TimeInterval
     private let queue = DispatchQueue(label: "io.github.konermann.desktopcollections.usage-statistics")
     private let queueKey = DispatchSpecificKey<Void>()
@@ -17,6 +24,7 @@ final class UsageStatisticsLedger {
 
     init(store: UsageStatisticsStore, saveDelay: TimeInterval = 4) {
         self.store = store
+        journal = ActivityJournal(url: store.url.deletingLastPathComponent().appendingPathComponent("activity.tsv"))
         self.saveDelay = max(saveDelay, 0)
         archive = store.load()
         queue.setSpecific(key: queueKey, value: ())
@@ -27,6 +35,8 @@ final class UsageStatisticsLedger {
         for rawKey: String,
         displayName: String,
         relatedRawKeys: [String] = [],
+        collection: UUID? = nil,
+        origin: Place? = nil,
         monotonicTime: TimeInterval = ProcessInfo.processInfo.systemUptime,
         date: Date = Date()
     ) {
@@ -50,6 +60,7 @@ final class UsageStatisticsLedger {
             if didMerge {
                 self.isDirty = true
                 self.syncSizingScoreCache()
+                self.rename(relatedFingerprints, to: fingerprint)
             }
 
             if let previousTime = allFingerprints.compactMap({
@@ -69,6 +80,14 @@ final class UsageStatisticsLedger {
             }
             self.pruneThrottleEntriesIfNeeded()
             self.archive.record(fingerprint: fingerprint, displayName: displayName, at: date)
+            if let place = Self.place(Place(app: rawKey, collection: collection)) {
+                let event = ActivityEvent(
+                    hour: ActivityEvent.hour(of: date),
+                    place: place,
+                    origin: origin.flatMap(Self.place)
+                )
+                self.journal.append(event)
+            }
             self.syncSizingScoreCache()
             self.isDirty = true
             self.scheduleSave()
@@ -91,26 +110,50 @@ final class UsageStatisticsLedger {
         return result
     }
 
-    func snapshot(displayNamesByRawKey: [String: String] = [:]) -> UsageStatisticsSnapshot {
-        synchronized {
-            let candidates = displayNamesByRawKey.reduce(
-                into: [String: (rank: Int, name: String)]()
-            ) { result, entry in
-                guard let fingerprint = UsageAppKey.fingerprint(for: entry.key) else {
-                    return
+    func snapshot() -> UsageStatisticsSnapshot {
+        synchronized { archive.snapshot() }
+    }
+
+    /// Everything for the page Activity. Reading a year takes a moment, so it does not happen on the main thread.
+    func loadHistory(completion: @escaping (_ history: ActivityHistory, _ names: [ActivityKey: String]) -> Void) {
+        queue.async { [self] in
+            let counts = archive.snapshot()
+            var history = ActivityHistory(events: journal.events(), total: counts.totalActivationCount)
+            var names: [ActivityKey: String] = [:]
+            for app in counts.apps {
+                if let key = ActivityKey(fingerprint: app.fingerprint) {
+                    history.countsByApp[key] = app.activationCount
+                    names[key] = app.displayName
                 }
-                let name = UsageAppKey.sanitizedDisplayName(entry.value)
-                let isRuntime = UsageAppKey.isRuntimeIdentifier(entry.key)
-                let isUnknown = name == "Unknown App"
-                let rank = (isUnknown ? 2 : 0) + (isRuntime ? 1 : 0)
-                if let existing = result[fingerprint],
-                   existing.rank < rank || (existing.rank == rank && existing.name <= name) {
-                    return
-                }
-                result[fingerprint] = (rank, name)
             }
-            let overrides = candidates.mapValues { $0.name }
-            return archive.snapshot(displayNameOverrides: overrides)
+            for day in counts.recentDays where day.activationCount > 0 {
+                history.countsByDay[Int(day.date.timeIntervalSince1970 / 86_400)] = day.activationCount
+            }
+            DispatchQueue.main.async { completion(history, names) }
+        }
+    }
+
+    private static func place(_ place: Place) -> ActivityEvent.Place? {
+        ActivityKey(identifier: place.app).map {
+            ActivityEvent.Place(app: $0, collection: place.collection.flatMap { ActivityKey(identifier: $0.uuidString) })
+        }
+    }
+
+    /// Two names turned out to belong to the same app.
+    private func rename(_ fingerprints: Set<String>, to fingerprint: String) {
+        guard let name = ActivityKey(fingerprint: fingerprint) else {
+            return
+        }
+        let others = Set(fingerprints.compactMap(ActivityKey.init(fingerprint:)))
+        journal.change { event in
+            var event = event
+            if others.contains(event.place.app) {
+                event.place.app = name
+            }
+            if let origin = event.origin, others.contains(origin.app) {
+                event.origin?.app = name
+            }
+            return event
         }
     }
 
@@ -124,6 +167,7 @@ final class UsageStatisticsLedger {
             isDirty = true
             _ = persistIfNeeded()
             try? store.removeDamagedCopy()
+            journal.clear()
         }
     }
 
@@ -135,6 +179,15 @@ final class UsageStatisticsLedger {
         }
 
         return synchronized {
+            let keys = Set(fingerprints.compactMap(ActivityKey.init(fingerprint:)))
+            journal.change { event in
+                guard !keys.contains(event.place.app) else {
+                    return nil
+                }
+                var event = event
+                event.origin = event.origin.flatMap { keys.contains($0.app) ? nil : $0 }
+                return event
+            }
             let removedCount = archive.removeRecords(fingerprints: fingerprints)
             guard removedCount > 0 else {
                 return 0

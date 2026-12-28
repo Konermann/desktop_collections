@@ -1,4 +1,4 @@
-use super::controller::{setup_steps, time_ago, typed_text};
+use super::controller::{setup_steps, typed_text};
 use super::dbus_service::without_markup;
 use super::delivery::{Target, targets};
 use super::kwin::ScreenInfo;
@@ -15,6 +15,7 @@ use super::preferences::{
     Usage, default_shortcuts, normalize_shortcut_text, parse_preferences, preferences_json,
     read_json, write_json_atomic,
 };
+use crate::activity::{History, hour_now};
 use crate::platform::{Mark, QuickMode, Setup, Welcome, link_address};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -1391,47 +1392,31 @@ fn the_welcome_window_sets_up_only_what_is_chosen() {
 }
 
 #[test]
-fn times_are_said_as_people_say_them() {
-    let now = 1_766_800_000_000;
-    let ago = |minutes: i64| time_ago(now - minutes * 60_000, now);
-    assert_eq!(ago(0), "Now");
-    assert_eq!(ago(1), "1 minute ago");
-    assert_eq!(ago(59), "59 minutes ago");
-    assert_eq!(ago(60), "1 hour ago");
-    assert_eq!(ago(23 * 60 + 59), "23 hours ago");
-    assert_eq!(ago(24 * 60), "Yesterday");
-    assert_eq!(ago(3 * 24 * 60), "3 days ago");
-    assert!(ago(30 * 24 * 60).ends_with("2025"));
-    // Nothing was counted yet, and clocks can go back.
-    assert_eq!(time_ago(0, now), "");
-    assert_eq!(ago(-5), "Now");
-}
-
-#[test]
 fn migrates_usage_without_inventing_dates() {
     let mut source = Usage::default();
-    source.load(&Map::new());
+    assert!(!source.load(&Map::new()));
     source.record(EDITOR_ID);
     let mut legacy = source.json();
-    legacy.remove("lastUsed");
-    legacy.remove("lastActivation");
     legacy.remove("days");
     legacy.remove("activations");
     let mut restored = Usage::default();
-    restored.load(&legacy);
+    assert!(restored.load(&legacy));
     assert_eq!(restored.count(EDITOR_ID), 1);
-    assert_eq!(restored.total(), 1);
-    assert_eq!(restored.last_used(EDITOR_ID), 0);
-    assert_eq!(restored.activity_days_back(0).1, 0);
+    assert_eq!(restored.history().total, 1);
+    assert_eq!(restored.history().counts_by_day, HashMap::new());
 
     restored.record(EDITOR_ID);
-    source.load(&restored.json());
-    assert_eq!(source.total(), 2);
-    assert_eq!(source.activity_days_back(0).1, 1);
-    assert!(source.last_used(EDITOR_ID) > 0);
+    assert!(source.load(&restored.json()));
+    let history = source.history();
+    let editor = source.place(EDITOR_ID, "alpha").unwrap();
+    assert_eq!(history.total, 2);
+    assert_eq!(history.counts_by_app, [(editor.app, 2)].into());
+    assert_eq!(history.counts_by_day, [(hour_now() / 24, 1)].into());
+    assert_eq!(editor.collection, Some(source.key("alpha")));
+    assert_eq!(source.place("window:5", "alpha"), None);
     source.clear();
-    assert_eq!(source.total(), 0);
-    assert_eq!(source.activity_days_back(0).1, 0);
+    assert_eq!(source.history(), History::default());
+    assert_ne!(source.key(EDITOR_ID), editor.app);
 }
 
 #[test]

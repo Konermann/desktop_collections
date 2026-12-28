@@ -18,7 +18,6 @@ use gpui::{
 };
 use plan::{Key, Model, Plan, Shape, code};
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Instant;
 
 const LARGEST_WIDTH: f32 = 660.0;
 /// Space around the keys.
@@ -44,7 +43,6 @@ pub struct Keyboard {
     used: SoftValues<u32>,
     lit: SoftValues<u32>,
     down: SoftValues<u32>,
-    last_frame: Instant,
     _layout: Subscription,
 }
 
@@ -67,7 +65,6 @@ impl Keyboard {
             used: SoftValues::default(),
             lit: SoftValues::default(),
             down: SoftValues::default(),
-            last_frame: Instant::now(),
             _layout: cx.on_keyboard_layout_change(move |cx| {
                 let _ = me.update(cx, |me, cx| me.look_at_keyboard(cx));
             }),
@@ -186,7 +183,7 @@ impl Keyboard {
     // Drawing
 
     /// Moves the lights on to this moment.
-    fn step(&mut self, window: &Window, cx: &Context<Self>) {
+    fn animate(&mut self, window: &Window, cx: &Context<Self>) {
         let looks = self.board.looks();
         let goals = |wanted: &[Look]| -> BTreeMap<u32, f64> {
             let keys = looks.iter().filter(|(_, look)| wanted.contains(look));
@@ -195,18 +192,8 @@ impl Keyboard {
         self.used.goals = goals(&[Look::Used]);
         self.lit.goals = goals(&[Look::Lit, Look::Pressed]);
         self.down.goals = goals(&[Look::Pressed]);
-        let now = Instant::now();
-        // After a rest, the first picture is only the beginning.
-        let seconds = (now - self.last_frame).as_secs_f64().min(1.0 / 60.0);
-        self.last_frame = now;
-        let seconds = (!cx.reduce_motion()).then_some(seconds);
-        let mut is_moving = false;
         for values in [&mut self.used, &mut self.lit, &mut self.down] {
-            values.step(seconds);
-            is_moving |= values.is_moving();
-        }
-        if is_moving {
-            window.request_animation_frame();
+            values.animate(window, cx);
         }
     }
 
@@ -479,7 +466,7 @@ pub fn height(window: &Window) -> f32 {
 impl Render for Keyboard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
-        self.step(window, cx);
+        self.animate(window, cx);
         let width = super::page_width(window).min(LARGEST_WIDTH);
         let unit = ((width - 2.0 * EDGE) / self.plan.width)
             .min((box_height(window) - 2.0 * EDGE) / plan::HEIGHT);

@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import random
 import struct
 import subprocess
 import sys
@@ -69,6 +70,42 @@ WINDOWS = [
     ("org.kde.neochat", "Climbing group", "Work", 850, 250, 400, 480),
     ("org.mozilla.firefox", "Sprint board", "Work", 150, 40, 960, 600),
 ]
+
+
+def fingerprint(name):
+    """What the app calls an app or a collection in the files about its use."""
+    return hashlib.sha256(f"{SALT}{name}".encode()).hexdigest()
+
+
+def remember_days(count):
+    """Robin works in the morning and studies in the afternoon. The rest is for the evening and the weekend."""
+    numbers = random.Random(42)
+    now = int(time.time() + time.localtime().tm_gmtoff) // 3600
+    lines, last = [], None
+    for hour in range((now // 24 - count + 1) * 24, now + 1):
+        # The year 1970 started on a Thursday.
+        is_weekend = (hour // 24 + 3) % 7 >= 5
+        chances = {
+            "Work": 0.92 if 9 <= hour % 24 <= 13 and not is_weekend else 0,
+            "Study": 0.7 if 14 <= hour % 24 <= 18 and not is_weekend else 0.1,
+            "Personal": 0.55 if 19 <= hour % 24 <= 22 else 0.3 if is_weekend else 0,
+        }
+        collection = next((name for name, chance in chances.items() if numbers.random() < chance), None)
+        if not collection or not 9 <= hour % 24 <= 22:
+            continue
+        uses = {
+            app: uses
+            for app, (_, _, collections, uses, options) in APPS.items()
+            if collection in collections or "quick" in options
+        }
+        for _ in range(numbers.randint(2, 9)):
+            others = [app for app in uses if (app, collection) != last]
+            app = numbers.choices(others, [uses[other] for other in others])[0]
+            names = f"{app}.desktop", collection, f"{last[0]}.desktop" if last else "", last[1] if last else ""
+            keys = [fingerprint(name)[:12] if name else "-" for name in names]
+            lines.append("\t".join([str(hour), *keys]) + "\n")
+            last = app, collection
+    return "".join(lines)
 
 
 class Canvas:
@@ -217,12 +254,10 @@ def prepare(dark):
         shortcutsEnabled=True,
         appearance="system",
     )
-    counts = {
-        hashlib.sha256(f"{SALT}{identifier}.desktop".encode()).hexdigest(): uses
-        for identifier, (_, _, _, uses, _) in APPS.items()
-    }
-    usage = Path.home() / ".local/state/desktop-collections/usage.json"
-    write(usage, json.dumps({"salt": SALT, "counts": counts}))
+    counts = {fingerprint(f"{app}.desktop"): uses for app, (_, _, _, uses, _) in APPS.items()}
+    state = Path.home() / ".local/state/desktop-collections"
+    write(state / "usage.json", json.dumps({"salt": SALT, "counts": counts}))
+    write(state / "activity.tsv", remember_days(120))
     desktop.start_app()
     return desktop
 
@@ -260,13 +295,14 @@ def main():
     subprocess.run([SETUP, "links-enable", "web", "editor"], check=True)
     desktop.tell_app("--settings")
     time.sleep(1)
-    # As large as in the pictures of the Mac.
-    desktop.script(
-        "const settings = workspace.activeWindow, frame = settings.frameGeometry;\n"
-        "const content = settings.clientGeometry;\n"
-        "settings.frameGeometry = {x: 100, y: 0, width: 980 + frame.width - content.width,\n"
-        "    height: 850 + frame.height - content.height};\n"
-    )
+
+    def resize_settings(height):
+        desktop.script(
+            "const settings = workspace.activeWindow, frame = settings.frameGeometry;\n"
+            "const content = settings.clientGeometry;\n"
+            "settings.frameGeometry = {x: 100, y: 0, width: 980 + frame.width - content.width,\n"
+            f"    height: {height} + frame.height - content.height}};\n"
+        )
 
     def capture_settings(name):
         # A move of the pointer hides the frame that shows where the keyboard is.
@@ -274,6 +310,8 @@ def main():
             wayland.move_pointer(180, y)
         capture(f"settings-{name}", "--activewindow")
 
+    # As large as in the pictures of the Mac.
+    resize_settings(850)
     # The list of pages has the focus first, and Tab goes on with the page.
     press("Down", "Down", "Down")
     capture_settings("shortcuts")
@@ -285,6 +323,10 @@ def main():
     capture_settings("switcher")
     press("Up")
     capture_settings("collections")
+    # The last 30 days.
+    press(*["Down"] * 6, "Tab", "Tab", "Return")
+    resize_settings(1080)
+    capture_settings("activity")
     return desktop.close()
 
 

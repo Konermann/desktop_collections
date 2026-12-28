@@ -1,3 +1,4 @@
+mod activity;
 mod backend;
 mod icons;
 mod layout;
@@ -398,6 +399,7 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
                             settings.update(*state, window, cx);
                         }
                         Event::Diagnostics(state) => settings.set_diagnostics(state, cx),
+                        Event::Past(past) => settings.set_past(*past, cx),
                         Event::Setup(state) => settings.set_setup(state, cx),
                         Event::Notice(notice) => settings.take_notice(notice, cx),
                         Event::ShortcutResult(result) => {

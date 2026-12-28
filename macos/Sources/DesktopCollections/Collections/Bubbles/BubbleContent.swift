@@ -68,8 +68,9 @@ struct BubbleContent: Equatable {
 struct BubbleColor: Equatable {
     let hex: UInt32
 
-    /// Without red and green, which have a meaning in the switcher.
-    static let collections = [0x8b5cf6, 0xf59e0b, 0x14b8a6, 0xec4899, 0x84cc16, 0x6366f1, 0xf97316, 0x06b6d4].map(BubbleColor.init)
+    /// Without red and green, which have a meaning in the switcher. People with a color blindness can tell the first
+    /// five apart, and all neighbors.
+    static let collections = [0x8b5cf6, 0xf59e0b, 0x14b8a6, 0xdb2777, 0xa16207, 0x0891b2, 0x84cc16, 0xc026d3].map(BubbleColor.init)
     static let quickAccess = BubbleColor(hex: 0x0a84ff)
     static let searchOnly = BubbleColor(hex: 0x8e8e93)
     static let hidden = BubbleColor(hex: 0x6e6e74)

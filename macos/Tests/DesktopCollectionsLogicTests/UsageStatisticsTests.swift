@@ -28,10 +28,10 @@ func testUsageStatisticsUsePseudonymousBoundedKeys() throws {
     let snapshot = archive.snapshot(now: now)
     try expect(snapshot.totalActivationCount == 302, "aggregate totals should survive per-app retention pruning")
     try expect(
-        snapshot.trackedAppCount == SwitcherUsageSizingPolicy.maximumTrackedApps,
+        snapshot.apps.count == SwitcherUsageSizingPolicy.maximumTrackedApps,
         "per-app statistics should remain bounded"
     )
-    try expect(snapshot.topApps.first?.displayName == "Private Browser", "statistics should retain a safe display label")
+    try expect(snapshot.apps.first?.displayName == "Private Browser", "statistics should retain a safe display label")
 }
 
 func testUsageStatisticsLedgerSerializesConcurrentUpdates() throws {
@@ -53,7 +53,7 @@ func testUsageStatisticsLedgerSerializesConcurrentUpdates() throws {
 
     let snapshot = ledger.snapshot()
     try expect(snapshot.totalActivationCount == 120, "concurrent events should be serialized without lost updates")
-    try expect(snapshot.trackedAppCount == 120, "concurrent app records should remain distinct")
+    try expect(snapshot.apps.count == 120, "concurrent app records should remain distinct")
 
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
     let mode = (attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
@@ -95,16 +95,16 @@ func testUsageStatisticsLedgerThrottlesAndClearsDeterministically() throws {
     ledger.flush()
     let mergedSnapshot = ledger.snapshot()
     try expect(mergedSnapshot.totalActivationCount == 3, "related activation aliases should count only once")
-    try expect(mergedSnapshot.trackedAppCount == 2, "related app identities should merge into one statistics row")
+    try expect(mergedSnapshot.apps.count == 2, "related app identities should merge into one statistics row")
     try expect(
-        mergedSnapshot.topApps.contains { $0.displayName == "Browser Work" },
+        mergedSnapshot.apps.contains { $0.displayName == "Browser Work" },
         "the stable switcher identity should supply the merged app name"
     )
 
     ledger.clear()
     let clearedSnapshot = ledger.snapshot()
     try expect(
-        clearedSnapshot.totalActivationCount == 0 && clearedSnapshot.trackedAppCount == 0,
+        clearedSnapshot.totalActivationCount == 0 && clearedSnapshot.apps.count == 0,
         "clearing statistics should synchronously remove all records"
     )
 }
@@ -123,14 +123,14 @@ func testUsageStatisticsLedgerRemovesOneAppDeterministically() throws {
     let snapshot = ledger.snapshot()
 
     try expect(removedCount == 1, "per-app removal should report the deleted statistics row")
-    try expect(snapshot.trackedAppCount == 1, "per-app removal should retain only unrelated tracked apps")
-    try expect(snapshot.topApps.map(\.displayName) == ["Kept"], "per-app removal should preserve unrelated app data")
+    try expect(snapshot.apps.count == 1, "per-app removal should retain only unrelated tracked apps")
+    try expect(snapshot.apps.map(\.displayName) == ["Kept"], "per-app removal should preserve unrelated app data")
     try expect(snapshot.totalActivationCount == 2, "aggregate lifetime activity should remain historical")
 
     let reloaded = UsageStatisticsLedger(store: UsageStatisticsStore(url: url), saveDelay: 60)
     let reloadedSnapshot = reloaded.snapshot()
-    try expect(reloadedSnapshot.trackedAppCount == 1, "per-app removal should be persisted synchronously")
-    try expect(reloadedSnapshot.topApps.map(\.displayName) == ["Kept"], "removed app must not return after reload")
+    try expect(reloadedSnapshot.apps.count == 1, "per-app removal should be persisted synchronously")
+    try expect(reloadedSnapshot.apps.map(\.displayName) == ["Kept"], "removed app must not return after reload")
     try expect(reloadedSnapshot.totalActivationCount == 2, "persisted aggregate history should remain intact")
 }
 
@@ -143,27 +143,11 @@ func testUsageStatisticsLedgerHandlesCanonicalDuplicateKeys() throws {
     let ledger = UsageStatisticsLedger(store: store, saveDelay: 0)
     let stableID = "com.example.editor"
     let firstRuntimeID = "__desktopcollections_runtime_pid__:101:\(stableID)"
-    let secondRuntimeID = "__desktopcollections_runtime_pid__:202:\(stableID)"
     ledger.recordUsage(for: stableID, displayName: "Editor", monotonicTime: 1, date: Date(timeIntervalSince1970: 100))
     ledger.flush()
 
     let scores = ledger.sizingScores(for: [stableID, stableID, firstRuntimeID])
-    let snapshot = ledger.snapshot(displayNamesByRawKey: [
-        stableID: "Editor",
-        firstRuntimeID: "Zed Editor",
-        secondRuntimeID: "Alternate Editor"
-    ])
 
     try expect(scores[stableID] == 1, "duplicate sizing keys should return the recorded score without trapping")
     try expect(scores[firstRuntimeID] == 1, "runtime aliases should reuse the stable app score")
-    try expect(snapshot.topApps.first?.displayName == "Editor", "the exact stable identity should win over runtime aliases")
-
-    let aliasOnlySnapshot = ledger.snapshot(displayNamesByRawKey: [
-        firstRuntimeID: "Zed Editor",
-        secondRuntimeID: "Alternate Editor"
-    ])
-    try expect(
-        aliasOnlySnapshot.topApps.first?.displayName == "Alternate Editor",
-        "runtime-only display aliases should still resolve deterministically"
-    )
 }

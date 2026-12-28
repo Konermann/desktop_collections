@@ -53,7 +53,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .shortcuts: "The keys for the switcher and your collections."
         case .links: "Which browser and editor open your links."
         case .settings: "Start, updates and reset."
-        case .statistics: "How often you open each app."
+        case .statistics: "When you use which apps."
         case .spaces: "Find out why something does not work."
         }
     }

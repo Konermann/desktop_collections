@@ -2,34 +2,34 @@
 use super::dbus_service::{self, ServiceEvent};
 use super::delivery::{self, Report, Target};
 use super::desktop_entries::{self, DesktopCatalog};
+use super::journal::Journal;
 use super::kwin::{self, KWinHandle, KWinReports, KWinSnapshot, ScreenInfo};
 use super::links::{
     self, MAX_WEB_LINK, automatic_app, browser_family, editor_scheme, is_browser, previous_apps,
     route_link, without_link_choices,
 };
 use super::model::{
-    self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection, Inventory,
-    Item, MAX_DESKTOPS, Places, Preferences as ModelPreferences, QUICK_ROW, Reason, Selection,
-    SwitcherModel, UNSORTED_ROW, Workspace, build_model, build_model_with, collection_index,
-    desktop_targets, extra_desktops, find_collection, free_desktop, inventory, local_window,
-    matching_collection, own_desktops, replace_missing_desktops, resolve_activation,
-    sharing_collections, spread_collections, target_desktop, visible_collection,
+    self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection,
+    DESKTOP_FILE_ID, Inventory, Item, MAX_DESKTOPS, Places, Preferences as ModelPreferences,
+    QUICK_ROW, Reason, Selection, SwitcherModel, UNSORTED_ROW, Workspace, build_model,
+    build_model_with, collection_index, desktop_targets, extra_desktops, find_collection,
+    free_desktop, inventory, local_window, matching_collection, own_desktops,
+    replace_missing_desktops, resolve_activation, sharing_collections, spread_collections,
+    target_desktop, visible_collection,
 };
 use super::preferences::{
     self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
 };
 use super::shortcuts::{Keys, ShortcutEvent, ShortcutsManager, key_to_show};
 use super::starting_apps;
+use crate::activity::{Opened, Past, Place, hour_now};
 use crate::platform::{
     self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
-    CollectionPreview, Count, Diagnostics, DiagnosticsWindow, Event, Link, Notice, OptionValue,
-    Options, Output, OverlayUpdate, Preferences as UiPreferences, Preview, QuickMode, Row, RowKind,
-    Rule, Search, Setup, Shortcut, ShortcutResult, Tile, UNSORTED, UiCommand, Usage as UiUsage,
-    Welcome, monotonic_micros,
+    CollectionPreview, Diagnostics, DiagnosticsWindow, Event, Link, Notice, OptionValue, Options,
+    Output, OverlayUpdate, Preferences as UiPreferences, Preview, QuickMode, Row, RowKind, Rule,
+    Search, Setup, Shortcut, ShortcutResult, Tile, UNSORTED, UiCommand, Welcome, monotonic_micros,
 };
 use futures_lite::FutureExt;
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::os::unix::process::CommandExt;
@@ -110,7 +110,8 @@ pub fn spawn_controller(
     desktop_entries::spawn_application_watcher(app_watch_tx);
 
     let (file_err_tx, file_errors) = async_channel::bounded::<String>(8);
-    let files = LocalFiles::new(file_err_tx);
+    let journal = Journal::new(preferences::state_dir().join("activity.tsv"));
+    let files = LocalFiles::new(journal, file_err_tx);
 
     let handle = thread::Builder::new()
         .name("dc-controller".to_string())
@@ -181,6 +182,8 @@ struct Operation {
     launch_action: String,
     token: String,
     desktops: HashMap<String, String>,
+    /// Where the user was before.
+    origin: Option<Place>,
     before_launch: HashSet<String>,
     launch_origin: String,
     launch_pid: u32,
@@ -441,7 +444,9 @@ impl Controller {
         let prefs = parse_preferences(&settings.object);
         let first_start = settings.missing;
         let mut usage = ModelUsage::default();
-        usage.load(&statistics.object);
+        if !usage.load(&statistics.object) && statistics.error.is_empty() {
+            files.journal(Journal::clear);
+        }
         let settings_error = settings.error;
         let usage_error = statistics.error;
         let problem = [&settings_error, &usage_error];
@@ -962,9 +967,9 @@ impl Controller {
                 self.change_shortcut(&id, &key, force).await;
             }
             UiCommand::EnableShortcuts { on } => self.enable_shortcuts(on).await,
-            UiCommand::ClearUsage => self.clear_usage(),
+            UiCommand::ClearPast => self.clear_past(),
             UiCommand::ForgetApp { app } => self.forget_app(&app),
-            UiCommand::RefreshUsage => self.schedule_settings(),
+            UiCommand::RequestPast => self.send_past(),
             UiCommand::AddLink { app } => self.add_link(&app),
             UiCommand::RemoveLink { id } => self.remove_link(&id),
             UiCommand::OpenConfig => self.open_config_dir(),
@@ -1209,7 +1214,7 @@ impl Controller {
         if let Some(op) = self.operation.take()
             && op.url_handed_off
         {
-            self.mark_used(&op.item.app);
+            self.mark_used(&op);
         }
 
         self.last_opened = monotonic_micros();
@@ -1686,9 +1691,11 @@ impl Controller {
             .unwrap_or(&item.app)
             .to_string();
 
+        let origin = self.origin();
         self.operation = Some(Operation {
             serial,
             phase: Phase::Desktops,
+            origin,
             collection: item.collection.clone(),
             item,
             kind: activation.kind,
@@ -1718,6 +1725,22 @@ impl Controller {
             return;
         }
         self.send_desktops();
+    }
+
+    /// Where the user is before the switcher or a link brings them somewhere else. Hidden apps appear
+    /// nowhere.
+    fn origin(&self) -> Option<Place> {
+        let (window, collection) = if self.visible {
+            (self.previous.as_ref()?, &self.previous_collection)
+        } else {
+            (self.kwin_snapshot.active_window()?, &self.prefs.active)
+        };
+        let app = self.running.app_for_window.get(&window.id)?;
+        let is_hidden = self.prefs.apps.get(app).is_some_and(|rule| rule.blocked);
+        if is_hidden || app == DESKTOP_FILE_ID {
+            return None;
+        }
+        self.usage.place(app, collection)
     }
 
     fn start_collection(&mut self, id: &str, browsing: bool) {
@@ -2340,8 +2363,8 @@ impl Controller {
         };
         self.operation_deadline = None;
         self.set_notice(status.to_owned(), !succeeded);
-        if succeeded && !op.item.app.is_empty() {
-            self.mark_used(&op.item.app);
+        if succeeded {
+            self.mark_used(&op);
         }
         if self.metrics {
             eprintln!(
@@ -2845,7 +2868,6 @@ impl Controller {
             .collect();
 
         let mut apps: Vec<platform::Application> = Vec::new();
-        let mut used: Vec<Count> = Vec::new();
 
         for (id, app) in &self.running.apps {
             let is_running = self.running.windows_for_app.contains_key(id);
@@ -2859,15 +2881,6 @@ impl Controller {
             } else {
                 rule_model.name.clone()
             };
-            let count = self.usage.count(id);
-            if count > 0 {
-                used.push(Count {
-                    id: id.clone(),
-                    name: display_name.clone(),
-                    count,
-                    date: format_epoch_ms(self.usage.last_used(id), "%-d %b"),
-                });
-            }
             let mut actions = vec![Choice {
                 id: String::new(),
                 name: "Automatic".to_string(),
@@ -2903,18 +2916,6 @@ impl Controller {
             });
         }
         apps.sort_by(|a, b| model::natural_cmp(&a.name, &b.name));
-        used.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
-
-        let mut recent = Vec::with_capacity(7);
-        for offset in (0..=6).rev() {
-            let (date, count) = self.usage.activity_days_back(offset);
-            recent.push(Count {
-                id: String::new(),
-                name: date.strftime("%a").to_string(),
-                count: count.max(0) as u32,
-                date: date.strftime("%-d %b").to_string(),
-            });
-        }
 
         let shortcuts: Vec<Shortcut> = self
             .shortcuts
@@ -2970,17 +2971,6 @@ impl Controller {
             notice: self.message.clone(),
             ready: self.ready(),
             independent: self.work.independent_outputs,
-            usage: UiUsage {
-                total: self.usage.total().max(0) as u32,
-                tracked: self.usage.tracked() as u32,
-                last: time_ago(
-                    self.usage.last_activation(),
-                    Timestamp::now().as_millisecond(),
-                ),
-                last_date: format_epoch_ms(self.usage.last_activation(), "%-d %b %Y at %H:%M"),
-                apps: used,
-                recent,
-            },
             first_start: self.first_start,
             free_desktop: free_desktop(&self.prefs, &self.work).is_some(),
             extra_desktops: extra_desktops(&self.prefs, &self.work).len(),
@@ -3075,20 +3065,51 @@ impl Controller {
         }
     }
 
-    fn mark_used(&mut self, app: &str) {
-        if self.prefs.track && !self.first_start {
-            self.usage.record(app);
-            self.usage_save_deadline = Some(Instant::now() + USAGE_SAVE_DEBOUNCE);
-            self.schedule_settings();
+    fn mark_used(&mut self, operation: &Operation) {
+        let app = &operation.item.app;
+        let Some(place) = self.usage.place(app, &operation.collection) else {
+            return;
+        };
+        if !self.prefs.track || self.first_start {
+            return;
+        }
+        self.usage.record(app);
+        self.usage_save_deadline = Some(Instant::now() + USAGE_SAVE_DEBOUNCE);
+        // The counts and the journal only have a meaning together.
+        if self.usage_error.is_empty() {
+            let opened = Opened {
+                hour: hour_now(),
+                place,
+                origin: operation.origin,
+            };
+            self.files.journal(move |journal| journal.append(&opened));
         }
     }
 
-    fn clear_usage(&mut self) {
+    /// Everything for the page Activity. Reading a year takes a moment, so the thread for files does it.
+    fn send_past(&self) {
+        let mut history = self.usage.history();
+        let name = |id: &String| (self.usage.key(id), id.clone());
+        let apps = self.running.apps.keys().map(name).collect();
+        let collections = self.prefs.collections.iter();
+        let collections = collections.map(|collection| name(&collection.id)).collect();
+        let ui = self.ui_tx.clone();
+        self.files.journal(move |journal| {
+            let events = journal.events();
+            let result = events.map(|events| history.events = events);
+            let past = Past::new(history, apps, collections);
+            let _ = ui.try_send(Event::Past(Box::new(past)));
+            result
+        });
+    }
+
+    fn clear_past(&mut self) {
         self.usage.clear();
         self.usage_error.clear();
         self.usage_save_deadline = None;
+        self.files.journal(Journal::clear);
         self.save_usage();
-        self.schedule_settings();
+        self.send_past();
     }
 
     fn set_collection_active(&mut self, id: &str) {
@@ -3436,6 +3457,13 @@ impl Controller {
         self.prefs.forget(app);
         self.usage.remove(app);
         self.save_usage();
+        let key = self.usage.key(app);
+        self.files.journal(move |journal| {
+            journal.change(|mut opened| {
+                opened.origin = opened.origin.filter(|origin| origin.app != key);
+                (opened.place.app != key).then_some(opened)
+            })
+        });
         self.changed_preferences();
     }
 
@@ -3537,6 +3565,7 @@ impl Controller {
         self.usage_save_deadline = None;
         self.files.remove(self.config_dir.join("settings.json"));
         self.files.remove(self.state_dir.join("usage.json"));
+        self.files.journal(Journal::clear);
         self.first_start = true;
         self.needs_first_apps = true;
         self.add_first_apps();
@@ -3959,34 +3988,6 @@ fn effective_dark(appearance: ModelAppearance, system_dark: bool) -> bool {
 
 fn new_id() -> String {
     Uuid::new_v4().to_string()
-}
-
-/// How long ago something happened. After a week it is a date.
-pub fn time_ago(then: i64, now: i64) -> String {
-    let ago = |count: i64, unit: &str| {
-        let plural = if count == 1 { "" } else { "s" };
-        format!("{count} {unit}{plural} ago")
-    };
-    let minutes = (now - then).max(0) / 60_000;
-    match minutes {
-        _ if then <= 0 => String::new(),
-        0 => "Now".to_owned(),
-        1..60 => ago(minutes, "minute"),
-        60..1440 => ago(minutes / 60, "hour"),
-        1440..2880 => "Yesterday".to_owned(),
-        2880..10080 => ago(minutes / 1440, "day"),
-        _ => format_epoch_ms(then, "%-d %b %Y"),
-    }
-}
-
-fn format_epoch_ms(ms: i64, fmt: &str) -> String {
-    if ms <= 0 {
-        return String::new();
-    }
-    let Ok(ts) = Timestamp::from_millisecond(ms) else {
-        return String::new();
-    };
-    ts.to_zoned(TimeZone::system()).strftime(fmt).to_string()
 }
 
 fn spawn_detached(program: &str, args: &[&str]) {

@@ -484,6 +484,46 @@ pub fn chip(
     chip.child(div().max_w(px(260.0)).truncate().child(name))
 }
 
+/// A few choices next to each other. One of them is always on.
+pub fn segments<Value: Copy + PartialEq + 'static>(
+    name: &'static str,
+    choices: impl IntoIterator<Item = (&'static str, Value)>,
+    current: Value,
+    me: &Settings,
+    cx: &Context<Settings>,
+    choose: fn(&mut Settings, Value),
+) -> Stateful<Div> {
+    let p = me.palette;
+    let segment = |(title, value): (&'static str, Value)| {
+        let on = value == current;
+        control(title, title, true, Help::None, p, cx, move |me, _, _, _| {
+            choose(me, value);
+        })
+        .role(Role::RadioButton)
+        .aria_toggled(Toggled::from(on))
+        .h_full()
+        .px(px(13.0))
+        .rounded(px(6.0))
+        .map(|segment| {
+            if on {
+                segment.bg(p.accent).text_color(rgb(0xffffff))
+            } else {
+                segment.hover(move |style| style.bg(p.ink(0.06)))
+            }
+        })
+        .child(title)
+    };
+    row()
+        .id(name)
+        .role(Role::RadioGroup)
+        .aria_label(name)
+        .flex_shrink_0()
+        .h(px(24.0))
+        .rounded(px(6.0))
+        .bg(p.button)
+        .children(choices.into_iter().map(segment))
+}
+
 /// Stands for a bubble outside of the page Collections.
 pub fn dot(color: Color, filled: bool) -> Div {
     let color = rgb(color.0);

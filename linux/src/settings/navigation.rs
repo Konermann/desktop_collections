@@ -44,7 +44,7 @@ impl Page {
             Self::Shortcuts => "The keys for the switcher and your collections.",
             Self::Links => "Which browser and editor open your links.",
             Self::General => "Start, updates and reset.",
-            Self::Activity => "How often you open each app.",
+            Self::Activity => "When you use which apps.",
             Self::Diagnostics => "Find out why something does not work.",
         }
     }
