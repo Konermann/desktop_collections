@@ -55,6 +55,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - Both ends of the sliders for icon sizes work with the keyboard and with VoiceOver. Tab goes from one to the other.
 - Safari and other apps that macOS keeps in another folder count as one app, also in the list of browsers.
 - Copies of an app with the same name can be told apart in the lists of browsers and editors.
+- The app always starts again after the one-line installer has updated it. In rare cases, it stayed closed.
 
 ## [0.2.0] - 2026-12-23
 
