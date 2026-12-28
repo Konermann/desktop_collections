@@ -9,8 +9,9 @@ private final class FakeDesktops: DesktopSpaces {
         var errorDescription: String? { "The Dock does not answer." }
     }
 
-    private(set) var spaces: [String: [SpaceID]]
-    private(set) var changes: [String] = []
+    // The changer works in the background while a test looks at them.
+    @Locked private(set) var spaces: [String: [SpaceID]]
+    @Locked private(set) var changes: [String] = []
     private var newest: SpaceID = 1000
     var refuses = false
     /// How often somebody still sees a desktop that they are leaving.
@@ -58,6 +59,21 @@ private final class FakeDesktops: DesktopSpaces {
 
     func closeMissionControl() throws {
         changes.append("close")
+    }
+}
+
+@propertyWrapper
+private final class Locked<Value> {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(wrappedValue: Value) {
+        value = wrappedValue
+    }
+
+    var wrappedValue: Value {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }
 
