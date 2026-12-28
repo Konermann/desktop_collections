@@ -224,6 +224,11 @@ final class SettingsStore {
             where !knownIDs.insert(settings.configurations[index].id).inserted {
             settings.configurations[index].id = UUID()
         }
+        // No Mac has that many desktops. Without a number, a collection gets one like on the first start.
+        for index in settings.configurations.indices {
+            settings.configurations[index].assignments =
+                settings.configurations[index].assignments.filter { (1...1_000).contains($0.value) }
+        }
         for index in settings.configurations.indices where settings.configurations[index].colorNumber == nil {
             settings.configurations[index].colorNumber =
                 DesktopConfiguration.unusedColorNumber(beside: settings.configurations)

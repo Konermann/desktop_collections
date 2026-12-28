@@ -96,6 +96,20 @@ func testSettingsDefaultsAreBackfilled() throws {
     }
 }
 
+func testImpossibleDesktopNumbersCountAsMissing() throws {
+    let desktops: DesktopNumbers = ["m1": [1: 101, 2: 102, 3: 103]]
+    let numbers = [Int.min, 2, .max]
+    var settings = AppSettings(
+        selectedConfigurationID: nil,
+        configurations: numbers.map { DesktopConfiguration(id: UUID(), name: "Work", assignments: ["m1": $0]) }
+    )
+    SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1")], desktops: desktops)
+    try expect(
+        settings.configurations.map { $0.assignments["m1"] } == [1, 2, 3],
+        "a number that no Mac has should not stop the app: \(settings.configurations)"
+    )
+}
+
 func testLoadedShortcutConflictsAreDisabledDeterministically() throws {
     let configuration = DesktopConfiguration(id: UUID(), name: "One", assignments: [:])
     var settings = AppSettings(

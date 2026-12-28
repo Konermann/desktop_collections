@@ -45,8 +45,9 @@ final class ActivityJournal {
         }
     }
 
-    func events() -> [ActivityEvent] {
-        read()?.events ?? []
+    /// Something older than a year was written while the clock was wrong.
+    func events(now: Int = ActivityEvent.hour(of: Date())) -> [ActivityEvent] {
+        (read()?.events ?? []).filter { $0.hour >= now - Self.hoursToKeep }
     }
 
     /// Changes all events. Without a result, an event goes away.

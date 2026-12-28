@@ -182,10 +182,11 @@ func testActivityJournalKeepsAYearAndForgetsApps() throws {
     let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
     try expect(mode == 0o600, "only the user should be able to read the journal")
 
-    // An incomplete line must not take the next one along, and must not get lost with the first change.
+    // An incomplete line must not take the next one along, and must not get lost with the first change. The one before
+    // it comes from a clock that was wrong.
     let file = try FileHandle(forUpdating: url)
     try file.seekToEnd()
-    try file.write(contentsOf: Data("49957".utf8))
+    try file.write(contentsOf: Data("12\t00000000000b\t-\t-\t-\n49957".utf8))
     try file.close()
     open("Editor", after: "Browser", at: now, 40)
     ledger.flush()

@@ -113,6 +113,7 @@ do {
     try suite.run("native Desktop Space map rejects incomplete targets", testNativeDesktopSpaceMapRejectsIncompleteTargets)
     try suite.run("native Desktop Space map rejects non-bijective displays", testNativeDesktopSpaceMapRejectsNonBijectiveDisplays)
     try suite.run("settings defaults are backfilled", testSettingsDefaultsAreBackfilled)
+    try suite.run("impossible desktop numbers count as missing", testImpossibleDesktopNumbersCountAsMissing)
     try suite.run("loaded shortcut conflicts are disabled", testLoadedShortcutConflictsAreDisabledDeterministically)
     try suite.run("onboarding consent policy", testOnboardingConsentPolicy)
     try suite.run("settings navigation groups", testSettingsNavigationGroupsCoverEveryTabOnce)
