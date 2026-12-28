@@ -17,6 +17,7 @@ struct RingChart: View {
                         ring: controller.ring,
                         controller: controller,
                         shownNodes: shownNodes,
+                        isPointedAt: pointer.app != nil,
                         point: { place, isInside in
                             if isInside {
                                 pointAt(place)
@@ -76,6 +77,8 @@ private struct RingPicture: View {
     let ring: ActivityRing
     let controller: UsageStatisticsController
     let shownNodes: Set<Int>
+    /// Otherwise, the shown apps belong to the filter, and nothing moves.
+    let isPointedAt: Bool
     let point: (ActivityEvent.Place, Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
@@ -83,9 +86,9 @@ private struct RingPicture: View {
         GeometryReader { area in
             let circle = Circle(size: area.size)
             ZStack {
-                TimelineView(.animation(minimumInterval: 1 / 120, paused: shownNodes.isEmpty || reducesMotion)) { time in
+                MovingTimeline(isMoving: isTravelling) { time in
                     Canvas { context, _ in
-                        draw(in: &context, circle, seconds: time.date.timeIntervalSinceReferenceDate)
+                        draw(in: &context, circle, seconds: time.timeIntervalSinceReferenceDate)
                     }
                 }
                 .accessibilityHidden(true)
@@ -94,6 +97,10 @@ private struct RingPicture: View {
                 }
             }
         }
+    }
+
+    private var isTravelling: Bool {
+        isPointedAt && !shownNodes.isEmpty && !reducesMotion
     }
 
     private func icon(_ index: Int) -> some View {
@@ -151,7 +158,7 @@ private struct RingPicture: View {
                 ),
                 style: StrokeStyle(lineWidth: 1 + 6 * (Double(line.count) / highest).squareRoot(), lineCap: .round)
             )
-            if isShown, !reducesMotion {
+            if isShown, isTravelling {
                 drawTravellers(in: &context, curve, line: line, seconds: seconds)
             }
         }

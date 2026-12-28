@@ -72,8 +72,8 @@ private struct MovingPicture: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: start == nil)) { timeline in
-            let played = start.map { max(timeline.date.timeIntervalSince($0), 0) } ?? 0
+        MovingTimeline(isMoving: start != nil, picturesPerSecond: 60) { time in
+            let played = start.map { max(time.timeIntervalSince($0), 0) } ?? 0
             PictureDrawing(shapes: scene.shapes(at: played.truncatingRemainder(dividingBy: scene.length)))
         }
         .frame(maxWidth: PictureScene.size.width)
