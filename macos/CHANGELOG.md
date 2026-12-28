@@ -19,7 +19,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - The *Collections* page shows collections as bubbles with their apps. Drag an app into another bubble to move it, or hold Command to keep it in both. Bubbles overlap where they share apps. Quick Access, *Only in search* and hidden apps are bubbles too, and the small switcher above follows every change.
 - Arrange the bubbles as you like: drag them, throw them, push others aside, or move them with Option and the arrow keys. They stay where you leave them, and Command-Z takes it back. The order in the switcher only changes with *Move Up* and *Move Down* in the menu of a collection.
 - Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
-- The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps.
+- The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps, and its text stays large enough to read.
 - A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
 - The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. If your system asks for less motion, all of this rests.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.

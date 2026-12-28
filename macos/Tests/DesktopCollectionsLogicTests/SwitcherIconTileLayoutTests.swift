@@ -25,10 +25,39 @@ func testSwitcherTileContentStaysInsideTile() throws {
     }
 }
 
+func testSmallTilesHoldTheirContent() throws {
+    for (count, room) in [(4, NSSize(width: 772, height: 230)), (8, NSSize(width: 772, height: 230)), (6, NSSize(width: 552, height: 163))] {
+        let rows = [layoutRow(itemCount: 3, name: "Study"), layoutRow(itemCount: count, name: "Work")]
+        let engine = SwitcherLayoutEngine(
+            visibleFrame: NSRect(x: 0, y: 0, width: 1512, height: 944),
+            displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
+            selectedRowID: rows[1].configuration.id,
+            orderedDisplayIDs: ["m1"]
+        )
+        let metrics = engine.smallMetrics(in: room)
+        for appearance in [metrics.currentAppearance, metrics.neighborAppearance] {
+            for iconScale in [0.7, 1, 1.3] {
+                let tile = makeTile(appearance: appearance, iconScale: iconScale, note: "Switch to International Projects")
+                let context = "\(count) apps, names: \(appearance.hasLabels), icon: \(iconScale)"
+                for view in tile.subviews where !view.isHidden && !view.frame.isEmpty {
+                    try expect(tile.bounds.contains(view.frame), "\(type(of: view)) should stay inside the tile: \(context)")
+                }
+                try expect(tile.bounds.contains(tile.imageLayer.frame), "the icon should stay inside the tile: \(context)")
+                try expect(
+                    abs(tile.imageLayer.frame.width - appearance.imageSize * iconScale) <= 1, "the text should not take from the icon: \(context)"
+                )
+                // Besides the number of the app.
+                let shown = texts(in: tile).filter { !$0.isHidden && !$0.frame.isEmpty && $0.content.text != "1" }
+                try expect(shown.count == (appearance.hasLabels ? 2 : 0), "the name and the note should both be there or not: \(context)")
+            }
+        }
+    }
+}
+
 func testLongNotesContinueOnASecondLine() throws {
     for isCurrent in [true, false] {
         let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent)
-        let lineHeight = SwitcherRowAppearance.lineHeight(.systemFont(ofSize: appearance.placementFontSize, weight: .semibold))
+        let lineHeight = appearance.lineHeight(.systemFont(ofSize: appearance.placementFontSize, weight: .semibold))
         for (note, lineCount) in [
             ("In Study", 1), ("From Personal", 1), ("M1 D2, M2 D4", 1),
             ("Switch to Personal", isCurrent ? 1 : 2), ("In International Projects, Study", 2),

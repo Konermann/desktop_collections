@@ -29,7 +29,7 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | `Collections` | Adding and switching collections, which desktops they have, and the pages Collections and Desktops | `CollectionActionsController`, `CollectionDesktops` |
 | `Collections/Bubbles` | The bubbles with the apps of each collection | `BubblesView`, `BubbleScene`, `BubbleLayout` |
 | `Switcher` | Everything around Option+Tab, one folder per step in the picture above | `SwitcherCoordinator` |
-| `Switcher/Settings` | Switcher page, and the small switcher that stays above it and above the bubbles. The real code draws it. | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
+| `Switcher/Settings` | Switcher page, and the small switcher that stays above it and above the bubbles. The real code draws it, with the sizes from `SmallSwitcherLayout`. | `SwitcherPageModel`, `SwitcherPreviewRenderer` |
 | `Spaces` | Reading and switching the desktops of macOS | `SpaceService`, `SpaceSwitcher` |
 | `Links` | Checking links, finding the visible collection and handing links to an app | `IncomingURLCoordinator`, `IncomingLinkPolicy` |
 | `Onboarding` | Welcome window | `OnboardingCoordinator` |

@@ -50,7 +50,9 @@ final class SwitcherRenderingController {
         renderer.beginRenderPass()
         app.switcherCoordinator.placementController.updateNames()
         let displayedRows = displayedSwitcherRows()
-        let metrics = switcherLayoutMetrics(displayedRows: displayedRows)
+        let metrics = preview?.overlayView.map { small in
+            layoutEngine(displayedRows: displayedRows).smallMetrics(in: small.frame.size)
+        } ?? switcherLayoutMetrics(displayedRows: displayedRows)
         var rowIndexByConfigurationID: [UUID: Int] = [:]
         rowIndexByConfigurationID.reserveCapacity(app.switcherCoordinator.rows.count)
         for (idx, row) in app.switcherCoordinator.rows.enumerated() {
@@ -279,6 +281,7 @@ final class SwitcherRenderingController {
             let titleValue = switcherCollectionTitle(for: row, appearance: appearance)
 
             rowView.titleHeight = appearance.titleHeight
+            rowView.titleSpacing = metrics.spacing.title
             rowView.iconRowWidth = metrics.iconRowWidth
             rowView.iconFlowHeight = appearance.grid.height(items: row.items.count, in: metrics.iconRowWidth)
             rowView.iconFlow.grid = appearance.grid
@@ -287,7 +290,7 @@ final class SwitcherRenderingController {
                 at: slot,
                 text: titleText,
                 attributedTitle: titleValue,
-                fontSize: appearance.titleFont.pointSize,
+                appearance: appearance,
                 isCurrent: isCurrentRow,
                 toolTip: leadsToSettings(row) ? "Open, but in no collection. Click to sort them." : nil,
                 onClick: titleAction(for: row, at: rowIndex)
@@ -329,7 +332,8 @@ final class SwitcherRenderingController {
             rowView.iconFlow.finishTilePass(
                 activeCount: row.items.count,
                 emptyMessage: isSearching ? "No matching apps" : "No apps",
-                isCurrentRow: isCurrentRow
+                messageFontSize: appearance.messageFontSize,
+                alpha: isCurrentRow ? 1 : appearance.dimmed
             )
 
             return RenderedSwitcherRow(
@@ -413,24 +417,31 @@ final class SwitcherRenderingController {
         displayedRows: [(row: SwitcherCollectionRow, role: String)]
     ) -> SwitcherLayoutMetrics {
         DesktopCollectionsProfiler.measure("Switcher.layoutMetrics", thresholdMs: 2) {
-            SwitcherLayoutEngine(
-                visibleFrame: visibleFrameOverride ?? (screen ?? switcherScreen())?.visibleFrame ?? .zero,
-                displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
-                selectedRowID: selectedSwitcherRow()?.configuration.id,
-                orderedDisplayIDs: app.displays.map(\.id),
-                desktopNames: app.settings.desktopNames ?? [:],
-                titleOverridesByRowID: Dictionary(uniqueKeysWithValues: displayedRows.map {
-                    ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
-                }),
-                fitsIconSizesToAvailableSpace: app.switcherCoordinator.optionsController
-                    .shouldFitIconSizesToAvailableSpace,
-                fitToSpaceIconSizeRange: app.switcherCoordinator.optionsController
-                    .fitToSpaceIconSizeRange,
-                usageIconSizeRange: app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled ?
-                    app.switcherCoordinator.optionsController.usageIconSizeRange :
-                    .defaultUsage
-            ).metrics()
+            layoutEngine(for: screen, displayedRows: displayedRows).metrics()
         }
+    }
+
+    private func layoutEngine(
+        for screen: NSScreen? = nil,
+        displayedRows: [(row: SwitcherCollectionRow, role: String)]
+    ) -> SwitcherLayoutEngine {
+        SwitcherLayoutEngine(
+            visibleFrame: visibleFrameOverride ?? (screen ?? switcherScreen())?.visibleFrame ?? .zero,
+            displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
+            selectedRowID: selectedSwitcherRow()?.configuration.id,
+            orderedDisplayIDs: app.displays.map(\.id),
+            desktopNames: app.settings.desktopNames ?? [:],
+            titleOverridesByRowID: Dictionary(uniqueKeysWithValues: displayedRows.map {
+                ($0.row.configuration.id, switcherCollectionTitleText(for: $0.row))
+            }),
+            fitsIconSizesToAvailableSpace: app.switcherCoordinator.optionsController
+                .shouldFitIconSizesToAvailableSpace,
+            fitToSpaceIconSizeRange: app.switcherCoordinator.optionsController
+                .fitToSpaceIconSizeRange,
+            usageIconSizeRange: app.switcherCoordinator.optionsController.isAdaptiveSizingEnabled ?
+                app.switcherCoordinator.optionsController.usageIconSizeRange :
+                .defaultUsage
+        )
     }
 
     /// Nil only without any display, for example while a closed laptop loses its monitor.

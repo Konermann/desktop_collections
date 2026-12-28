@@ -1,7 +1,7 @@
 # Settings
 
 - The pages, sorted by how much people need them: Collections, Switcher, Desktops, Shortcuts, Links, General. Then, as *Advanced*, Activity and Diagnostics.
-- The **small switcher** stays above Collections and Switcher. It shows the real apps and follows every change at once.
+- The **small switcher** stays above Collections and Switcher. It shows the real apps and follows every change. While the pointer passes over options, it waits until the pointer rests.
 - Apps get their places only on the page Collections.
 
 ## Bubbles

@@ -38,6 +38,7 @@ Both apps draw the same switcher, and the [test cases](../fixtures/switcher-layo
 - Icons of the current collection grow and shrink with the free space, from 100% to 200% of 64 points. If the apps do not fit into one line, they continue on the next.
 - Often used apps are up to 130% as large as others, rarely used ones 70%.
 - The user can change both ranges or turn them off.
+- The small switcher in the settings is no scaled picture, because nobody could read its text. Its icons shrink, but no text is smaller than 9 points. Other collections show only icons, and in a small window the current one does too.
 
 ## Search
 

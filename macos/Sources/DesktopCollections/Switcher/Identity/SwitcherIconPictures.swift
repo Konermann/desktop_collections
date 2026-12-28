@@ -6,6 +6,8 @@ import AppKit
 /// shows the best picture that it has, and gets the right one from the background a moment later.
 final class SwitcherIconPictures {
     static let shared = SwitcherIconPictures()
+    /// For the small switcher in the settings, where each pixel counts.
+    static let small = SwitcherIconPictures(isExact: true, memoryLimit: 4 << 20)
 
     /// In pixels. The graphics card makes a picture up to a third smaller without a visible difference.
     private static let sizes = [48, 64, 96, 128, 192, 256, 384, 512, 768, 1024]
@@ -39,13 +41,16 @@ final class SwitcherIconPictures {
         }
     }
 
+    /// Whether each size gets a picture of its own.
+    private let isExact: Bool
     private let pictures = NSCache<Key, CGImage>()
     private var waiting: [Key: [(CGImage) -> Void]] = [:]
     private let queue = OperationQueue()
     /// The sizes that were shown last, the newest at the end.
     private var recentSizes: [Int] = []
 
-    init(memoryLimit: Int = 32 << 20) {
+    init(isExact: Bool = false, memoryLimit: Int = 32 << 20) {
+        self.isExact = isExact
         pictures.totalCostLimit = memoryLimit
         queue.name = "io.github.konermann.desktopcollections.icon-pictures"
         queue.maxConcurrentOperationCount = 4
@@ -59,7 +64,7 @@ final class SwitcherIconPictures {
         isDark: Bool,
         whenReady: @escaping (CGImage) -> Void
     ) -> CGImage? {
-        let size = Self.sizes.first { CGFloat($0) >= pixels.rounded() } ?? Self.sizes[Self.sizes.count - 1]
+        let size = pictureSize(for: Int(pixels.rounded()))
         if recentSizes.last != size {
             recentSizes.removeAll { $0 == size }
             recentSizes = recentSizes.suffix(3) + [size]
@@ -78,6 +83,10 @@ final class SwitcherIconPictures {
         }
         let quickKey = Key(icon: icon, size: Self.quickSize, isDark: isDark)
         return keep(Self.draw(icon, quickKey), for: quickKey)
+    }
+
+    private func pictureSize(for pixels: Int) -> Int {
+        isExact ? max(pixels, 1) : Self.sizes.first { $0 >= pixels } ?? Self.sizes[Self.sizes.count - 1]
     }
 
     /// Prepares pictures before somebody needs them, the most important ones first.

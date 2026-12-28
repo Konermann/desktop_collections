@@ -126,9 +126,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
 
-        selectionLayer.cornerRadius = 12
         selectionLayer.isHidden = true
-        accentLayer.cornerRadius = 12
         accentLayer.isHidden = true
         imageLayer.contentsGravity = .resizeAspect
         layer?.addSublayer(selectionLayer)
@@ -173,7 +171,8 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             currentAppearance?.placementLabelWidth != config.appearance.placementLabelWidth ||
             currentAppearance?.contentSpacing != config.appearance.contentSpacing ||
             currentAppearance?.appNameFont.pointSize != config.appearance.appNameFont.pointSize ||
-            currentAppearance?.placementFontSize != config.appearance.placementFontSize {
+            currentAppearance?.placementFontSize != config.appearance.placementFontSize ||
+            currentAppearance?.hasLabels != config.appearance.hasLabels {
             currentAppearance = config.appearance
             layoutChanged = true
         }
@@ -225,11 +224,12 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     }
 
     /// A long note continues on a second line.
-    private func noteLineCount(width: CGFloat) -> Int {
-        guard !currentNote.isEmpty else {
+    private func noteLineCount(width: CGFloat, limit: Int) -> Int {
+        guard !currentNote.isEmpty, limit > 0 else {
             return 0
         }
-        let isLong = currentNote.contains(" ") && SwitcherTextPictures.shared.width(of: currentNote, noteLabel.content.font) > width
+        let isLong = limit > 1 && currentNote.contains(" ") &&
+            SwitcherTextPictures.shared.width(of: currentNote, noteLabel.content.font) > width
         noteLabel.content.lineCount = isLong ? 2 : 1
         return noteLabel.content.lineCount
     }
@@ -245,14 +245,8 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
     }
 
-    /// Less than usual in the settings, where the switcher appears smaller.
     private var pixelsPerPoint: CGFloat {
-        guard let window else {
-            return 2
-        }
-        let exact = convert(NSSize(width: 1, height: 1), to: nil).width * window.backingScaleFactor
-        // Tiny errors would keep equal names from sharing a picture.
-        return (exact * 1_000).rounded() / 1_000
+        window?.backingScaleFactor ?? 2
     }
 
     private func layoutContent() {
@@ -264,10 +258,10 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         needsChildLayout = false
 
         let spacing = appearance.contentSpacing
-        let nameLineHeight = SwitcherRowAppearance.lineHeight(appearance.appNameFont)
+        let nameLineHeight = appearance.lineHeight(appearance.appNameFont)
         let noteWidth = min(bounds.width - 4, appearance.placementLabelWidth)
-        let noteHeight = SwitcherRowAppearance.lineHeight(noteLabel.content.font) *
-            CGFloat(noteLineCount(width: noteWidth))
+        let noteHeight = appearance.lineHeight(noteLabel.content.font) *
+            CGFloat(noteLineCount(width: noteWidth, limit: appearance.noteLineLimit))
         let textHeight = appearance.textHeight(noteHeight: noteHeight)
         let imageSize = appearance.iconSize(
             wanted: currentImageSize,
@@ -278,9 +272,10 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let highlightFrame = bounds.insetBy(dx: 3, dy: 3)
-        selectionLayer.frame = highlightFrame
-        accentLayer.frame = highlightFrame
+        for layer in [selectionLayer, accentLayer] {
+            layer.frame = bounds.insetBy(dx: appearance.borderInset, dy: appearance.borderInset)
+            layer.cornerRadius = appearance.cornerRadius
+        }
         let imageX = floor((bounds.width - imageSize) / 2)
         imageLayer.frame = NSRect(x: imageX, y: y, width: imageSize, height: imageSize)
         imageLayer.opacity = Float(currentImageAlpha)
@@ -288,6 +283,9 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         CATransaction.commit()
         y += imageSize + spacing
 
+        for label in [nameLabel, noteLabel] where label.isHidden == appearance.hasLabels {
+            label.isHidden = !appearance.hasLabels
+        }
         let nameWidth = min(bounds.width - 4, appearance.appNameLabelWidth)
         let nameX = floor((bounds.width - nameWidth) / 2)
         place(nameLabel, NSRect(x: nameX, y: y, width: nameWidth, height: nameLineHeight))
@@ -300,7 +298,9 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             let badgeFont = badgeLabel.content.font
             let badgeHeight = ceil(badgeFont.ascender - badgeFont.descender + 2)
             let badgeWidth: CGFloat = 18
-            place(badgeLabel, NSRect(x: bounds.width - badgeWidth - 6, y: 4, width: badgeWidth, height: badgeHeight))
+            let inset = appearance.borderInset
+            let x = bounds.width - badgeWidth - inset - 3
+            place(badgeLabel, NSRect(x: x, y: inset + 1, width: badgeWidth, height: badgeHeight))
         }
     }
 
@@ -317,7 +317,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         lastPictureRequest += 1
         let request = lastPictureRequest
         show(currentImage.flatMap { icon in
-            SwitcherIconPictures.shared.picture(
+            (currentAppearance?.isSmall == true ? SwitcherIconPictures.small : .shared).picture(
                 of: icon,
                 pixels: imageLayer.bounds.width * lastPixelsPerPoint,
                 isDark: effectiveAppearance.isDark

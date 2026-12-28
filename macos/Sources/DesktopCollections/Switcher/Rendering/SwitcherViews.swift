@@ -18,7 +18,7 @@ final class SwitcherPanel: NSPanel {
 
 final class SwitcherOverlayView: NSView {
     weak var switcherContentView: NSView?
-    /// For the preview in the settings. It shows everything smaller if it does not fit, and takes no keys.
+    /// The small switcher in the settings takes no keys.
     var isPreview = false
     var panelSize = NSSize(width: 560, height: 124) {
         didSet {
@@ -39,13 +39,6 @@ final class SwitcherOverlayView: NSView {
         super.layout()
         guard let switcherContentView else {
             return
-        }
-        if isPreview {
-            let scale = min(frame.width / panelSize.width, frame.height / panelSize.height, 1)
-            let size = NSSize(width: frame.width / scale, height: frame.height / scale)
-            if scale > 0, bounds.size != size {
-                setBoundsSize(size)
-            }
         }
         let targetFrame = NSRect(
             x: floor((bounds.width - panelSize.width) / 2),
@@ -261,6 +254,15 @@ final class SwitcherConnectionView: NSView {
         }
     }
 
+    var lineWidth: CGFloat {
+        get { lineLayer.lineWidth }
+        set {
+            if newValue != lineLayer.lineWidth {
+                lineLayer.lineWidth = newValue
+            }
+        }
+    }
+
     /// Drawing into a bitmap as large as the panel would take longer than everything else in it.
     private let lineLayer = CAShapeLayer()
 
@@ -268,7 +270,6 @@ final class SwitcherConnectionView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         lineLayer.fillColor = nil
-        lineLayer.lineWidth = 2.5
         lineLayer.lineCap = .round
         layer?.addSublayer(lineLayer)
     }
@@ -361,7 +362,6 @@ final class SwitcherIconFlowView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = true
-        emptyLabel.font = .systemFont(ofSize: 11)
         emptyLabel.textColor = .tertiaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.translatesAutoresizingMaskIntoConstraints = true
@@ -387,7 +387,7 @@ final class SwitcherIconFlowView: NSView {
         return tile
     }
 
-    func finishTilePass(activeCount: Int, emptyMessage: String?, isCurrentRow: Bool) {
+    func finishTilePass(activeCount: Int, emptyMessage: String?, messageFontSize: CGFloat, alpha: CGFloat) {
         activeTileCount = activeCount
         if activeCount < iconPool.count {
             for idx in activeCount..<iconPool.count {
@@ -400,9 +400,11 @@ final class SwitcherIconFlowView: NSView {
             if emptyLabel.stringValue != emptyMessage {
                 emptyLabel.stringValue = emptyMessage
             }
-            let targetAlpha: CGFloat = isCurrentRow ? 1 : 0.36
-            if emptyLabel.alphaValue != targetAlpha {
-                emptyLabel.alphaValue = targetAlpha
+            if emptyLabel.font?.pointSize != messageFontSize {
+                emptyLabel.font = .systemFont(ofSize: messageFontSize)
+            }
+            if emptyLabel.alphaValue != alpha {
+                emptyLabel.alphaValue = alpha
             }
             if emptyLabel.isHidden {
                 emptyLabel.isHidden = false
@@ -446,7 +448,7 @@ final class SwitcherIconFlowView: NSView {
             let row = index / columns
             let column = index % columns
             let rowWidth = grid.width(columns: min(columns, activeTileCount - row * columns))
-            let x = max(0, (width - rowWidth) / 2) + CGFloat(column) * stepX
+            let x = max(0, floor((width - rowWidth) / 2)) + CGFloat(column) * stepX
             let y = CGFloat(row) * stepY
             let targetFrame = NSRect(origin: NSPoint(x: x, y: y), size: grid.itemSize)
             if tile.frame != targetFrame {

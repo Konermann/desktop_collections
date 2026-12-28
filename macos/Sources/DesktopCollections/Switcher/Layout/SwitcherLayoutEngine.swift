@@ -2,12 +2,22 @@ import AppKit
 import Foundation
 
 struct SwitcherLayoutMetrics {
+    /// Space around the rows, between two of them, and between a title and its icons. The last one is how thick the
+    /// lines between equal apps are.
+    struct Spacing {
+        var edge: CGFloat = 18
+        var rows: CGFloat = 10
+        var title: CGFloat = 5
+        var line: CGFloat = 2.5
+    }
+
     var panelWidth: CGFloat
     var panelHeight: CGFloat
     var iconRowWidth: CGFloat
     var iconColumns: Int
     var currentAppearance: SwitcherRowAppearance
     var neighborAppearance: SwitcherRowAppearance
+    var spacing = Spacing()
 }
 
 struct SwitcherRowAppearance {
@@ -21,9 +31,21 @@ struct SwitcherRowAppearance {
     var horizontalSpacing: CGFloat
     var verticalSpacing: CGFloat
     var contentSpacing: CGFloat
-
-    /// Space kept free between the tile border and its content.
-    static let tilePadding: CGFloat = 5
+    /// Space kept free between the edge of the tile and its content.
+    var tilePadding: CGFloat = 5
+    /// How far the border of a tile is from its edge.
+    var borderInset: CGFloat = 3
+    var cornerRadius: CGFloat = 12
+    /// Whether it is the small switcher in the settings.
+    var isSmall = false
+    /// How visible a row is that is not the current one.
+    var dimmed: CGFloat = 0.36
+    /// Whether the name and a note are below the icon, and a number beside it.
+    var hasLabels = true
+    /// A long note continues on another line.
+    var noteLineLimit = 2
+    /// For the words in a row without apps.
+    var messageFontSize: CGFloat = 11
 
     var noteFont: NSFont {
         .systemFont(ofSize: placementFontSize, weight: .semibold)
@@ -34,21 +56,25 @@ struct SwitcherRowAppearance {
     }
 
     var titleHeight: CGFloat {
-        ceil(titleFont.ascender - titleFont.descender + 4)
+        ceil(titleFont.ascender - titleFont.descender + (isSmall ? 1 : 4))
     }
 
-    static func lineHeight(_ font: NSFont) -> CGFloat {
-        ceil(font.ascender - font.descender + 2)
+    func lineHeight(_ font: NSFont) -> CGFloat {
+        ceil(font.ascender - font.descender + (isSmall ? 0 : 2))
     }
 
     /// Height below the icon for the app name and a note.
     func textHeight(noteHeight: CGFloat) -> CGFloat {
-        contentSpacing + Self.lineHeight(appNameFont) + (noteHeight > 0 ? contentSpacing + noteHeight : 0)
+        guard hasLabels else {
+            return 0
+        }
+        return contentSpacing + lineHeight(appNameFont) + (noteHeight > 0 ? contentSpacing + noteHeight : 0)
     }
 
-    /// Icons enlarged by usage give way to the labels, so text never crosses the tile border.
+    /// Icons enlarged by usage give way to the labels, so text never crosses the tile border. Whole points keep the
+    /// edges of an icon sharp.
     func iconSize(wanted: CGFloat, tileHeight: CGFloat, textHeight: CGFloat) -> CGFloat {
-        min(wanted, max(0, floor(tileHeight - Self.tilePadding * 2 - textHeight)))
+        min(wanted.rounded(), max(0, floor(tileHeight - tilePadding * 2 - textHeight)))
     }
 }
 
@@ -82,6 +108,7 @@ struct SwitcherLayoutEngine {
         let maxWidth = max(224, maxPanelWidth - 56)
         let usage = CGFloat(usageIconSizeRange.normalized(for: .usage).maximum)
         let fitRange = fitToSpaceIconSizeRange.normalized(for: .fitToSpace)
+        let spacing = SwitcherLayoutMetrics.Spacing()
         let usual = Self.rowAppearance(isCurrent: true, maximumIconScale: usage)
         let neighbor = Self.rowAppearance(isCurrent: false, maximumIconScale: usage)
         let currentRow = displayedRows.first { isSelectedRow($0.row) }?.row
@@ -110,13 +137,13 @@ struct SwitcherLayoutEngine {
             max(224, min(maxWidth, max(currentWidth, neighborsWidth)))
         }
         func panelHeight(_ currentHeight: CGFloat, in width: CGFloat) -> CGFloat {
-            let title = neighbor.titleHeight + SwitcherRowContainerView.titleToFlowSpacing
+            let title = neighbor.titleHeight + spacing.title
             let neighbors = neighborRows.map { title + neighbor.grid.height(items: $0.items.count, in: width) }
-            let spacing = CGFloat(max(displayedRows.count - 1, 0)) * SwitcherRowsCanvasView.rowSpacing
-            return neighbors.reduce(currentHeight, +) + spacing + 2 * SwitcherRowsCanvasView.edgeInset
+            let between = CGFloat(max(displayedRows.count - 1, 0)) * spacing.rows
+            return neighbors.reduce(currentHeight, +) + between + 2 * spacing.edge
         }
         func currentHeight(in width: CGFloat, grid: SwitcherTileGrid, titleHeight: CGFloat) -> CGFloat {
-            titleHeight + SwitcherRowContainerView.titleToFlowSpacing + grid.height(items: count, in: width)
+            titleHeight + spacing.title + grid.height(items: count, in: width)
         }
         func fits(_ scale: CGFloat) -> Bool {
             let grid = currentGrid(scale)
@@ -146,12 +173,13 @@ struct SwitcherLayoutEngine {
             iconRowWidth: rowWidth,
             iconColumns: grid.columns(in: rowWidth),
             currentAppearance: appearance,
-            neighborAppearance: neighbor
+            neighborAppearance: neighbor,
+            spacing: spacing
         )
     }
 
     /// The largest number that fits, or the smallest one if none does.
-    private static func largest(from low: Double, to high: Double, where fits: (CGFloat) -> Bool) -> CGFloat {
+    static func largest(from low: Double, to high: Double, where fits: (CGFloat) -> Bool) -> CGFloat {
         var low = CGFloat(low), high = CGFloat(high)
         guard fits(low) else {
             return low

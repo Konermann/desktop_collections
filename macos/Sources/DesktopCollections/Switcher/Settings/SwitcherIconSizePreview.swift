@@ -11,7 +11,7 @@ struct SwitcherIconSizePreview: Equatable {
     /// The appearance has to come from the layout of the switcher, so the sizes are the real ones.
     init(appearance: SwitcherRowAppearance, usageRange: SwitcherIconSizeRange?, place: String?) {
         let textHeight = appearance.textHeight(
-            noteHeight: SwitcherRowAppearance.lineHeight(appearance.noteFont)
+            noteHeight: appearance.lineHeight(appearance.noteFont)
         )
         func size(_ scale: Double) -> CGFloat {
             appearance.iconSize(

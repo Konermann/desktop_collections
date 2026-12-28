@@ -58,7 +58,7 @@ final class SwitcherRenderer {
         at slot: Int,
         text: String,
         attributedTitle: NSAttributedString,
-        fontSize: CGFloat,
+        appearance: SwitcherRowAppearance,
         isCurrent: Bool,
         toolTip: String?,
         onClick: (() -> Void)?
@@ -76,7 +76,7 @@ final class SwitcherRenderer {
             titleOverlayView.addSubview(title)
             titleOverlayPool.append(title)
         }
-        let title = titleOverlayPool[slot]
+        let title = titleOverlayPool[slot], fontSize = appearance.titleFont.pointSize
         if title.isHidden {
             title.isHidden = false
         }
@@ -87,7 +87,7 @@ final class SwitcherRenderer {
             titleFontSizeCacheBySlot[slot] = fontSize
             titleIsCurrentCacheBySlot[slot] = isCurrent
             title.attributedStringValue = Self.centered(attributedTitle)
-            title.alphaValue = isCurrent ? 1 : 0.36
+            title.alphaValue = isCurrent ? 1 : appearance.dimmed
         }
         title.onClick = onClick
         // Beside the title of the current row, a click closes the switcher.
@@ -125,6 +125,8 @@ final class SwitcherRenderer {
         }
         rowsCanvas?.activeRows = Array(rowPool.prefix(activeRowCount))
         rowsCanvas?.activeTitles = Array(titleOverlayPool.prefix(activeRowCount))
+        rowsCanvas?.spacing = metrics.spacing
+        connectionView?.lineWidth = metrics.spacing.line
         overlayView?.panelSize = NSSize(width: metrics.panelWidth, height: metrics.panelHeight)
         overlayView?.layout()
         rowsCanvas?.layoutRowsAndTitles()

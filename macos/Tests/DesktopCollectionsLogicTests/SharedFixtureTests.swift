@@ -60,18 +60,52 @@ private struct LayoutFixture: Decodable {
         var smallTile: [Double]
     }
 
-    struct Case: Decodable {
+    struct ExpectedSmall: Decodable {
+        struct Other: Decodable {
+            var icon: Double
+            var tile: [Double]
+            var gap: [Double]
+            var title: Double
+        }
+
+        var names: Bool
+        var columns: Int
+        var content: [Double]
+        var icon: Double
+        var tile: [Double]
+        var gap: [Double]
+        var fonts: [Double]
+        var other: Other
+    }
+
+    struct Case<Result: Decodable>: Decodable {
         var name: String
         var screen: [Double]
+        /// For the small switcher in the settings.
+        var room: [Double]?
         var rows: [Int]
         var current: Int
         var fit: Bool
         var fitRange: [Double]
         var usageRange: [Double]
-        var expected: Expected
+        var expected: Result
+
+        var engine: SwitcherLayoutEngine {
+            let rows = rows.map { layoutRow(itemCount: $0, name: "A") }
+            return SwitcherLayoutEngine(
+                visibleFrame: NSRect(x: 0, y: 0, width: screen[0], height: screen[1]),
+                displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
+                selectedRowID: rows[current].configuration.id,
+                orderedDisplayIDs: ["m1"],
+                fitsIconSizesToAvailableSpace: fit,
+                fitToSpaceIconSizeRange: SwitcherIconSizeRange(minimum: fitRange[0], maximum: fitRange[1]),
+                usageIconSizeRange: SwitcherIconSizeRange(minimum: usageRange[0], maximum: usageRange[1])
+            )
+        }
     }
 
-    var cases: [Case]
+    var cases: [Case<Expected>]
+    var smallCases: [Case<ExpectedSmall>]
 }
 
 func fixture<Value: Decodable>(_ name: String, as type: Value.Type) throws -> Value {
@@ -162,22 +196,7 @@ func testSharedSearchFixtures() throws {
 
 func testSharedLayoutFixtures() throws {
     for layoutCase in try fixture("switcher-layout-cases.json", as: LayoutFixture.self).cases {
-        let rows = layoutCase.rows.map { layoutRow(itemCount: $0, name: "A") }
-        let metrics = SwitcherLayoutEngine(
-            visibleFrame: NSRect(x: 0, y: 0, width: layoutCase.screen[0], height: layoutCase.screen[1]),
-            displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
-            selectedRowID: rows[layoutCase.current].configuration.id,
-            orderedDisplayIDs: ["m1"],
-            fitsIconSizesToAvailableSpace: layoutCase.fit,
-            fitToSpaceIconSizeRange: SwitcherIconSizeRange(
-                minimum: layoutCase.fitRange[0],
-                maximum: layoutCase.fitRange[1]
-            ),
-            usageIconSizeRange: SwitcherIconSizeRange(
-                minimum: layoutCase.usageRange[0],
-                maximum: layoutCase.usageRange[1]
-            )
-        ).metrics()
+        let metrics = layoutCase.engine.metrics()
         let current = metrics.currentAppearance
         let small = metrics.neighborAppearance
         let expected = layoutCase.expected
@@ -192,6 +211,41 @@ func testSharedLayoutFixtures() throws {
         ]
         try expect(metrics.iconColumns == expected.columns, layoutCase.name)
         try expect(sizes.allSatisfy { abs(Double($0) - $1) < 0.1 }, "\(layoutCase.name): \(sizes)")
+    }
+}
+
+func testSmallSwitcherPassesTheSharedCases() throws {
+    for layoutCase in try fixture("switcher-layout-cases.json", as: LayoutFixture.self).smallCases {
+        let room = try require(layoutCase.room, "\(layoutCase.name): the small switcher needs some room")
+        let metrics = layoutCase.engine.smallMetrics(in: NSSize(width: room[0], height: room[1]))
+        let current = metrics.currentAppearance, other = metrics.neighborAppearance
+        let expected = layoutCase.expected
+        let sizes: [(CGFloat, Double)] = [
+            (metrics.iconRowWidth, expected.content[0]),
+            (metrics.panelHeight, expected.content[1]),
+            (current.imageSize, expected.icon),
+            (current.itemSize.width, expected.tile[0]),
+            (current.itemSize.height, expected.tile[1]),
+            (current.horizontalSpacing, expected.gap[0]),
+            (current.verticalSpacing, expected.gap[1]),
+            (current.titleFont.pointSize, expected.fonts[0]),
+            (current.appNameFont.pointSize, expected.fonts[1]),
+            (current.placementFontSize, expected.fonts[2]),
+            (other.imageSize, expected.other.icon),
+            (other.itemSize.width, expected.other.tile[0]),
+            (other.itemSize.height, expected.other.tile[1]),
+            (other.horizontalSpacing, expected.other.gap[0]),
+            (other.verticalSpacing, expected.other.gap[1]),
+            (other.titleFont.pointSize, expected.other.title)
+        ]
+        try expect(metrics.iconColumns == expected.columns && current.hasLabels == expected.names, layoutCase.name)
+        try expect(sizes.allSatisfy { abs(Double($0) - $1) < 0.1 }, "\(layoutCase.name): \(sizes)")
+
+        // Nobody can read smaller texts, and nothing may be cut.
+        let fonts = [current.titleFont, current.appNameFont, current.noteFont, other.titleFont]
+        try expect(fonts.allSatisfy { $0.pointSize >= 9 }, "\(layoutCase.name): all texts should be readable")
+        try expect(metrics.panelHeight <= room[1] && metrics.iconRowWidth <= room[0], "\(layoutCase.name): everything should fit")
+        try expect(!other.hasLabels, "\(layoutCase.name): only the current row has names")
     }
 }
 

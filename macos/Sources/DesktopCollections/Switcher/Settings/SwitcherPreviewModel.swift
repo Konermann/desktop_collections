@@ -1,5 +1,5 @@
+import AppKit
 import Combine
-import Foundation
 
 /// What the preview shows: the current settings, one of the bubbles, or the option under the pointer or with the
 /// keyboard focus. The rest of the page does not watch this, so nothing else has to be drawn when the pointer moves.
@@ -10,7 +10,14 @@ final class SwitcherPreviewModel: ObservableObject {
     @Published private(set) var revision = 0
     /// What the page "Collections" says about the thing under the pointer.
     @Published private var explanation: String?
-    private var pendingLeave: DispatchWorkItem?
+    /// What the pointer is on, which the preview shows as soon as the pointer rests there.
+    private var pointed: SwitcherPreviewRenderer.Variant?
+    private var pendingChange: DispatchWorkItem?
+    private var lastChange: TimeInterval = 0
+    /// How long the pointer has to rest, and what counts as rest, in points.
+    private static let rest = 0.08, stillness = 10.0
+    /// Where the pointer is.
+    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
 
     init(app: AppCoordinator) {
         renderer = SwitcherPreviewRenderer(app: app)
@@ -42,23 +49,39 @@ final class SwitcherPreviewModel: ObservableObject {
         }
     }
 
-    /// On the way from one option to the next, the preview does not go back in between.
+    /// Options that the pointer only passes change nothing, and every change is complete before the next one.
     func point(at variant: SwitcherPreviewRenderer.Variant, isPointedAt: Bool) {
-        if isPointedAt {
-            pendingLeave?.cancel()
-            self.variant = variant
-        } else if self.variant == variant {
-            let leave = DispatchWorkItem { [weak self] in
-                self?.variant = nil
-            }
-            pendingLeave = leave
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: leave)
+        guard isPointedAt || pointed == variant else {
+            return
         }
+        pointed = isPointedAt ? variant : nil
+        let fades = lastChange + Motion[.highlight].time - ProcessInfo.processInfo.systemUptime
+        showPointed(after: max(fades, Self.rest))
+    }
+
+    /// Waits on if the pointer has moved until then.
+    private func showPointed(after seconds: TimeInterval) {
+        pendingChange?.cancel()
+        let last = pointer()
+        let change = DispatchWorkItem { [weak self] in
+            guard let self, self.variant != self.pointed else {
+                return
+            }
+            let now = self.pointer()
+            guard hypot(now.x - last.x, now.y - last.y) < Self.stillness else {
+                return self.showPointed(after: Self.rest)
+            }
+            self.variant = self.pointed
+            self.lastChange = ProcessInfo.processInfo.systemUptime
+        }
+        pendingChange = change
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: change)
     }
 
     /// Shows the result of a click, even if the pointer is still there.
     func showSettings() {
-        pendingLeave?.cancel()
+        pendingChange?.cancel()
+        pointed = nil
         variant = nil
     }
 

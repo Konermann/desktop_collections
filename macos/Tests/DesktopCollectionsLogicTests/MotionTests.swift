@@ -133,3 +133,48 @@ func testTheSlidersStayOnTheDisplay() throws {
         try expect(window.maxX + size.width > screen.maxX || panel.minX > window.maxX, "with enough space, nothing should be covered")
     }
 }
+
+func testPreviewWaitsUntilThePointerRests() throws {
+    let preview = SwitcherPreviewModel(app: testApp)
+    var place = CGPoint.zero
+    preview.pointer = { place }
+    let first = SwitcherPreviewRenderer.Variant.option(.fitsIcons, isOn: false), second = SwitcherPreviewRenderer.Variant.quickAccess(.hidden)
+    var changes = 0
+    let observer = preview.$variant.dropFirst().sink { _ in changes += 1 }
+    defer { observer.cancel() }
+    func wait(_ seconds: Double) {
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    for option in [first, second, first, second] {
+        preview.point(at: option, isPointedAt: true)
+        wait(0.02)
+        preview.point(at: option, isPointedAt: false)
+    }
+    wait(0.12)
+    try expect(changes == 0 && preview.variant == nil, "options that the pointer only passes should change nothing")
+    preview.point(at: first, isPointedAt: true)
+    for _ in 0..<12 {
+        place.x += 4
+        wait(0.02)
+    }
+    try expect(changes == 0, "a long way over an option is no rest")
+    preview.point(at: first, isPointedAt: false)
+    wait(0.12)
+
+    preview.point(at: first, isPointedAt: true)
+    wait(0.12)
+    try expect(preview.variant == first, "the option below the pointer should be visible")
+    // The next one arrives before the first one says that the pointer is gone.
+    preview.point(at: second, isPointedAt: true)
+    preview.point(at: first, isPointedAt: false)
+    wait(0.12)
+    try expect(preview.variant == first, "a change should be complete before the next one")
+    wait(Motion[.highlight].time)
+    try expect(preview.variant == second && changes == 2, "then the next option should follow")
+
+    preview.showSettings()
+    try expect(preview.variant == nil, "a click should show its result at once")
+    wait(0.1)
+    try expect(preview.variant == nil, "it should stay visible while the pointer is still there")
+}
