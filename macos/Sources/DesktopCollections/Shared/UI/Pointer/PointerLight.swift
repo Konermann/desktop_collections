@@ -128,17 +128,17 @@ final class LightView: NSView {
             return fade(to: 0)
         }
         let goal = convert(place, from: nil)
-        let isNear = bounds.insetBy(dx: -Self.radius, dy: -Self.radius).contains(goal)
+        guard bounds.insetBy(dx: -Self.radius, dy: -Self.radius).contains(goal) else {
+            return fade(to: 0)
+        }
         CATransaction.begin()
         // A light that was off starts at the pointer and does not come from somewhere else.
         CATransaction.setDisableActions(isScrolling || light.opacity == 0)
         CATransaction.setAnimationDuration(0.12)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-        if isNear {
-            light.position = goal
-        }
+        light.position = goal
         CATransaction.commit()
-        fade(to: isNear ? 1 : 0)
+        fade(to: 1)
     }
 
     private func fade(to opacity: Float) {
