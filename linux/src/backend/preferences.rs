@@ -19,6 +19,8 @@ use uuid::Uuid;
 
 pub const FILE_LIMIT: usize = 1024 * 1024;
 const MAX_USAGE: usize = 256;
+/// More than anybody opens in a day, so that a damaged file cannot lead to sums that are too large.
+const MAX_DAY: i64 = 1_000_000;
 /// Since version 2, the settings contain only real decisions about windows in every collection and
 /// about desktops that come and go with the collections. Sizes are relative since then.
 const SETTINGS_VERSION: i32 = 2;
@@ -708,11 +710,10 @@ impl Usage {
                 if self.counts.len() >= MAX_USAGE {
                     break;
                 }
-                let val = v.as_i64().unwrap_or(0) as i32;
+                let val = v.as_i64().unwrap_or(0).clamp(0, 999) as i32;
                 if k.len() == 64 && val > 0 {
-                    let clamped = val.min(999);
-                    self.counts.insert(k.clone(), clamped);
-                    self.activations = self.activations.saturating_add(clamped);
+                    self.counts.insert(k.clone(), val);
+                    self.activations = self.activations.saturating_add(val);
                 }
             }
         }
@@ -726,7 +727,7 @@ impl Usage {
                     && day >= cutoff
                     && day <= today
                 {
-                    let val = v.as_i64().unwrap_or(0) as i32;
+                    let val = v.as_i64().unwrap_or(0).clamp(0, MAX_DAY) as i32;
                     if val > 0 {
                         self.days.insert(day, val);
                     }
