@@ -15,7 +15,7 @@ flowchart LR
     choose --> go["Bring the app to the front,<br/>then switch the other displays<br/>Activation"]
 ```
 
-The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background.
+The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background. Each name is drawn once and then shown as a picture (`SwitcherText`), because labels took macOS longer than everything else in the switcher.
 
 After a choice, `SwitcherTransitionController` first activates the app. macOS then shows the desktop with its window. All other displays get the desktops of the collection from `SpaceSwitcher`.
 
