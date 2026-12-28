@@ -104,7 +104,6 @@ struct SettingsRow<Control: View>: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 40)
-        .leaning(1, 0)
         .rowHighlight()
     }
 }
@@ -175,7 +174,7 @@ private struct PointingObserver: ViewModifier {
     func body(content: Content) -> some View {
         content
             .focused($isFocused)
-            .onHover(perform: action)
+            .onHoverAtRest(action)
             .onChange(of: isFocused, perform: action)
     }
 }

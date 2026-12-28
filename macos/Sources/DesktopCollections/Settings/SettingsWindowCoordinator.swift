@@ -134,7 +134,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     private func hosting(_ page: some View) -> NSView {
-        let view = NSHostingView(rootView: page.buttonStyle(.lively))
+        let view = ScrollingHostingView(rootView: page.buttonStyle(.lively))
         view.sizingOptions = []
         return view
     }

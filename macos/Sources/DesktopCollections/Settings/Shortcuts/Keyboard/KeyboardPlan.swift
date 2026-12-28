@@ -87,6 +87,11 @@ struct KeyboardPlan: Equatable {
         self.keys = keys
     }
 
+    /// - Parameter place: In widths of a normal key. A high Return key comes last, so the key beside its notch goes first.
+    func key(at place: CGPoint) -> Key? {
+        keys.first { $0.frame.contains(place) }
+    }
+
     private static func normal(_ codes: [UInt16]) -> [(UInt16, CGFloat)] {
         codes.map { ($0, 1) }
     }

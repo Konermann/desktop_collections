@@ -37,8 +37,7 @@ struct DangerButtonStyle: ButtonStyle {
                 .overlay(shape.strokeBorder(Color(nsColor: DangerColor.text).opacity(isRed ? 0 : 0.35)))
                 .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.18 : 0)))
                 .opacity(isEnabled ? 1 : 0.4)
-                .modifier(GivingWay(isPressed: configuration.isPressed))
-                .onHover { isPointedAt = $0 }
+                .modifier(GivingWay(isPressed: configuration.isPressed, isPointedAt: $isPointedAt))
                 .animation(Motion.follow(.highlight), value: isPointedAt)
         }
     }
@@ -75,8 +74,7 @@ struct AnswerButtonStyle: ButtonStyle {
                 .background(isDangerous ? Color(nsColor: DangerColor.area) : Color.primary.opacity(0.08), in: shape)
                 .overlay(shape.fill((isDangerous ? Color.black : Color.primary).opacity(isEnabled ? tint : 0)))
                 .opacity(isEnabled ? 1 : 0.4)
-                .modifier(GivingWay(isPressed: configuration.isPressed))
-                .onHover { isPointedAt = $0 }
+                .modifier(GivingWay(isPressed: configuration.isPressed, isPointedAt: $isPointedAt))
                 .animation(Motion.follow(.highlight), value: isPointedAt)
         }
     }
@@ -124,7 +122,6 @@ struct DangerRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .leaning(1, 0)
         .rowHighlight(Color(nsColor: DangerColor.text).opacity(0.7))
     }
 }

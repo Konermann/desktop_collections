@@ -120,7 +120,7 @@ private struct RingPicture: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { point(place, $0) }
+        .onHoverAtRest { point(place, $0) }
         .animation(Motion.follow(.highlight), value: isShown)
         .animation(Motion.follow(.highlight), value: isNeighbor)
         .accessibilityLabel(name)

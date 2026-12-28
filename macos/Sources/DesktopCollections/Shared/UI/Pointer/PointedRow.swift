@@ -1,46 +1,4 @@
-import Combine
 import SwiftUI
-
-/// Whether somebody scrolls right now. What is below the pointer then changes so fast that nothing should react to it.
-final class Scrolling {
-    static let shared = Scrolling()
-    /// How long a page rests between two parts of the same movement.
-    private static let pause = 0.12
-
-    let changes = CurrentValueSubject<Bool, Never>(false)
-    private var end: DispatchWorkItem?
-
-    private init() {
-        // The wheel of a mouse only sends these.
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(goOn), name: NSScrollView.didLiveScrollNotification, object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(stop), name: NSScrollView.didEndLiveScrollNotification, object: nil
-        )
-    }
-
-    var isActive: Bool {
-        changes.value
-    }
-
-    @objc private func goOn() {
-        end?.cancel()
-        let end = DispatchWorkItem { [weak self] in self?.stop() }
-        self.end = end
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pause, execute: end)
-        if !isActive {
-            changes.send(true)
-        }
-    }
-
-    @objc private func stop() {
-        end?.cancel()
-        if isActive {
-            changes.send(false)
-        }
-    }
-}
 
 /// The row of a box under the pointer. One highlight slides from row to row.
 final class PointedRow: ObservableObject {
@@ -64,20 +22,11 @@ final class PointedRow: ObservableObject {
     @Published private(set) var highlight = Highlight()
     private(set) var row: Row?
     private var leaving: DispatchWorkItem?
-    private var scrolling: AnyCancellable?
-
-    init() {
-        scrolling = Scrolling.shared.changes.dropFirst().sink { [weak self] isScrolling in
-            isScrolling ? self?.fade() : self?.show()
-        }
-    }
 
     func enter(_ row: Row) {
         leaving?.cancel()
         self.row = row
-        if !Scrolling.shared.isActive {
-            show()
-        }
+        show()
     }
 
     /// There is a line between two rows. The highlight waits for the next one instead of starting anew.
@@ -88,7 +37,7 @@ final class PointedRow: ObservableObject {
         leaving?.cancel()
         let leaving = DispatchWorkItem { [weak self] in
             self?.row = nil
-            self?.fade()
+            self?.highlight.isVisible = false
         }
         self.leaving = leaving
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: leaving)
@@ -109,12 +58,6 @@ final class PointedRow: ObservableObject {
         let new = Highlight(frame: row.frame, color: row.color, isVisible: true, slides: highlight.isVisible)
         if new != highlight {
             highlight = new
-        }
-    }
-
-    private func fade() {
-        if highlight.isVisible {
-            highlight.isVisible = false
         }
     }
 }
@@ -158,39 +101,49 @@ private struct RowGroup: ViewModifier {
     }
 }
 
+/// Highlight and leaning share one area for the pointer, because SwiftUI looks at each of them whenever a page scrolls.
 private struct RowHighlight: ViewModifier {
     /// Changes without a new picture of the row.
     private final class Place {
         let id = UUID()
         var frame = CGRect.zero
+        var isPointedAt = false
     }
 
     let color: Color
+    let reach: CGFloat
     @Environment(\.rowGroup) private var group
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.isEnabled) private var isEnabled
     @State private var place = Place()
+    @State private var lean: CGFloat = 0
 
     func body(content: Content) -> some View {
-        if let group {
-            content
-                .background(GeometryReader { area in
-                    let frame = area.frame(in: .named(group.space))
-                    Color.clear
-                        .onAppear { place.frame = frame }
-                        .onChange(of: frame) { frame in
-                            place.frame = frame
-                            group.move(place.id, to: frame)
-                        }
-                })
-                .onHover { isInside in
-                    if isInside {
-                        group.enter(PointedRow.Row(id: place.id, frame: place.frame, color: color))
-                    } else {
-                        group.leave(place.id)
+        content
+            .transformEffect(CGAffineTransform(translationX: lean, y: 0))
+            .animation(Motion.follow(.lean), value: lean)
+            .background(GeometryReader { area in
+                let frame = area.frame(in: group.map { .named($0.space) } ?? .local)
+                Color.clear
+                    .onAppear { place.frame = frame }
+                    .onChange(of: frame) { frame in
+                        place.frame = frame
+                        group?.move(place.id, to: frame)
                     }
+            })
+            .contentShape(Rectangle())
+            .onContinuousHoverAtRest { location in
+                lean = location.map { isEnabled && !reducesMotion ? Motion.lean(to: $0.x, in: place.frame.width, reach: reach) : 0 } ?? 0
+                guard place.isPointedAt != (location != nil) else {
+                    return
                 }
-        } else {
-            content
-        }
+                place.isPointedAt.toggle()
+                if place.isPointedAt {
+                    group?.enter(PointedRow.Row(id: place.id, frame: place.frame, color: color))
+                } else {
+                    group?.leave(place.id)
+                }
+            }
     }
 }
 
@@ -212,8 +165,8 @@ extension View {
         modifier(RowGroup())
     }
 
-    /// Marks the row under the pointer.
-    func rowHighlight(_ color: Color = .accentColor) -> some View {
-        modifier(RowHighlight(color: color))
+    /// Marks the row under the pointer. Its content leans toward the pointer a little.
+    func rowHighlight(_ color: Color = .accentColor, leaning reach: CGFloat = 1) -> some View {
+        modifier(RowHighlight(color: color, reach: reach))
     }
 }

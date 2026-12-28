@@ -107,6 +107,12 @@ enum Motion {
         let place = min(max(place, -1), 1), rest = 1 - place * place
         return place * rest * rest * 3.4939
     }
+
+    /// The same in points, for a pointer that is somewhere in a length. Only half points, because text that rests between two
+    /// pixels would be blurred.
+    static func lean(to place: CGFloat, in length: CGFloat, reach: CGFloat) -> CGFloat {
+        length > 0 ? (lean(at: 2 * place / length - 1) * reach * self[.lean].strength * 2).rounded() / 2 : 0
+    }
 }
 
 /// A number or a way.

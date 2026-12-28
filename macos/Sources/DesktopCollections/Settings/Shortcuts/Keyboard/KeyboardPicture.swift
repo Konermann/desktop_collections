@@ -19,14 +19,18 @@ struct KeyboardPicture: View {
                     KeyView(code: key.id, text: model.labels[key.id] ?? "", look: looks[key.id] ?? .plain, unit: unit, notch: key.notch * unit)
                         .equatable()
                         .frame(width: frame.width, height: frame.height)
-                        .onHover { isPointedAt in
-                            if isPointedAt {
-                                model.pointedKey = key.id
-                            } else if model.pointedKey == key.id {
-                                model.pointedKey = nil
-                            }
-                        }
                         .offset(x: frame.minX, y: frame.minY)
+                }
+            }
+            .allowsHitTesting(false)
+            .overlay {
+                // One area for the pointer instead of one for each key, because SwiftUI looks at each of them whenever the
+                // list below scrolls.
+                Color.clear.contentShape(Rectangle()).onContinuousHoverAtRest { place in
+                    let key = place.flatMap { model.plan.key(at: CGPoint(x: ($0.x - Self.edge) / unit, y: ($0.y - Self.edge) / unit)) }
+                    if model.pointedKey != key?.id {
+                        model.pointedKey = key?.id
+                    }
                 }
             }
         }
@@ -61,25 +65,35 @@ private struct KeyView: View, Equatable {
     let unit: CGFloat
     let notch: CGFloat
 
+    /// All looks are there as finished pictures, and only their opacity changes. A change of the colors and the glow would
+    /// draw every key again for each picture.
     var body: some View {
         let shape = KeyShape(notch: notch, radius: unit * 0.14)
         let isLit = look == .lit || look == .pressed
+        ZStack {
+            picture(shape, fill: Color(nsColor: .controlBackgroundColor), stroke: .primary.opacity(0.14), text: .primary.opacity(0.6))
+            picture(shape, fill: Color.accentColor.opacity(0.2), stroke: .accentColor.opacity(0.55), text: .primary)
+                .opacity(look == .used ? 1 : 0)
+            picture(shape, fill: Color.accentColor.gradient, stroke: .clear, text: .white)
+                .background(shape.fill(Color.accentColor).shadow(color: .accentColor.opacity(0.55), radius: 6))
+                .opacity(isLit ? 1 : 0)
+        }
+        // The lower edge makes it look like a key. It disappears while the key is down.
+        .transformEffect(CGAffineTransform(translationX: 0, y: look == .pressed ? 1.5 : 0))
+        .background(shape.fill(Color.primary.opacity(0.2)).offset(y: 1.5))
+        .animation(Motion.follow(.highlight), value: look)
+    }
+
+    private func picture(_ shape: KeyShape, fill: some ShapeStyle, stroke: Color, text: Color) -> some View {
         shape
-            .fill(isLit ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor)))
-            .overlay(shape.fill(Color.accentColor.opacity(look == .used ? 0.2 : 0)))
-            .overlay(shape.stroke(look == .used ? Color.accentColor.opacity(0.55) : Color.primary.opacity(isLit ? 0 : 0.14), lineWidth: 1))
+            .fill(fill)
+            .overlay(shape.stroke(stroke, lineWidth: 1))
             .overlay(alignment: alignment) {
                 legend
-                    .foregroundStyle(isLit ? Color.white : look == .used ? Color.primary : Color.primary.opacity(0.6))
+                    .foregroundStyle(text)
                     .padding(.horizontal, unit * 0.13)
                     .padding(.vertical, unit * 0.08)
             }
-            // The lower edge makes it look like a key. It disappears while the key is down.
-            .background(shape.fill(Color.primary.opacity(isLit ? 0.35 : 0.2)).offset(y: look == .pressed ? 0 : 1.5))
-            .shadow(color: Color.accentColor.opacity(isLit ? 0.55 : 0), radius: isLit ? 6 : 0)
-            .offset(y: look == .pressed ? 1.5 : 0)
-            .animation(Motion.follow(.highlight), value: look)
-            .contentShape(shape)
     }
 
     @ViewBuilder
