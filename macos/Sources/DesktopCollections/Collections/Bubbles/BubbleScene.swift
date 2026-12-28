@@ -425,6 +425,17 @@ struct BubbleScene {
         return cloud
     }
 
+    /// The light that each bubble should have.
+    func lights(from pointer: CGPoint?, at time: Double) -> [BubbleID: SIMD2<Double>] {
+        var lights: [BubbleID: SIMD2<Double>] = [:]
+        for id in bubbles {
+            if let home = disc(of: id, at: time) {
+                lights[id] = BubbleLight.goal(from: pointer.map { SIMD2($0) }, on: home)
+            }
+        }
+        return lights
+    }
+
     /// The home of a bubble, or the disc with the apps of a group that it shares.
     private func disc(of id: BubbleID, group: Int? = nil, at time: Double, swelling: Double = 0) -> BubbleLayout.Disc? {
         let pose = pose(of: group.map { .branch(id, group: $0) } ?? .home(id), at: time)

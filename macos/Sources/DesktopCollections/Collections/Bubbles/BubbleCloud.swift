@@ -15,6 +15,8 @@ struct BubbleCloud {
     var opacity: Float = 1
     /// How much it stands out from the others.
     var emphasis: Float = 0
+    /// See `BubbleLight`.
+    var light = SIMD2<Float>(BubbleLight.rest)
     /// Makes every bubble look different.
     var seed: Float = 0
 
@@ -62,14 +64,14 @@ struct BubbleCloud {
     }
 
     /// Writes the numbers that the shader reads, in the same order.
-    func write(to numbers: inout [SIMD4<Float>], _ light: CloudRenderer.Light) {
-        let direction = lobes.first?.light(from: light) ?? .zero
-        let reach = Self.glow + light.pull
+    /// - Parameter pull: How far its outline comes closer to the pointer.
+    func write(to numbers: inout [SIMD4<Float>], pull: Double) {
+        let reach = Self.glow + pull
         let frame = lobes.reduce(CGRect.null) { $0.union($1.frame) }.insetBy(dx: -reach, dy: -reach)
         numbers.append(SIMD4(color.components, opacity))
         // The second color goes into both directions, so that neighbors do not become more similar.
         numbers.append(SIMD4(color.turned(by: Int(seed).isMultiple(of: 2) ? 0.45 : -0.45), emphasis))
-        numbers.append(SIMD4(direction.x, direction.y, seed, 0))
+        numbers.append(SIMD4(light.x, light.y, seed, 0))
         numbers.append(SIMD4(Float(frame.minX), Float(frame.minY), Float(frame.maxX), Float(frame.maxY)))
         numbers.append(SIMD4(Float(lobes.count), Float(bridges.count), Float(bridges.map(\.covers.count).reduce(0, +)), 0))
         for lobe in lobes {
@@ -85,6 +87,22 @@ struct BubbleCloud {
                 numbers[numbers.count - 1].w = bridge.narrowness
             }
         }
+    }
+}
+
+/// The light on a bubble. It shows where the light comes from, and is as long as there is much of it, up to 1.
+enum BubbleLight {
+    /// From the upper left, as long as there is no pointer.
+    static let rest = SIMD2(-0.5524, -0.8336)
+
+    /// It comes from the pointer. Close to the middle of the bubble it fades, because it has no direction there. With the
+    /// same strength everywhere, the reflection would jump to the other side.
+    static func goal(from pointer: SIMD2<Double>?, on disc: BubbleLayout.Disc) -> SIMD2<Double> {
+        guard let pointer else {
+            return rest
+        }
+        let way = pointer - SIMD2(disc.center), half = disc.radius / 2
+        return way * (1 / max((way * way).sum() + half * half, 0.001).squareRoot())
     }
 }
 
@@ -125,15 +143,6 @@ struct CloudLobe {
     fileprivate var frame: CGRect {
         let reach = Double(-radius) * 1.25
         return CGRect(x: Double(center.x), y: Double(center.y), width: 0, height: 0).insetBy(dx: reach, dy: reach)
-    }
-
-    /// The direction of the light, with a length of 1.
-    fileprivate func light(from light: CloudRenderer.Light) -> SIMD2<Float> {
-        let way = SIMD2(Float(light.pointer.x), Float(light.pointer.y)) - center, share = Float(light.share)
-        // Close to the middle, the way to the pointer would turn too fast.
-        let toPointer = way / ((way * way).sum().squareRoot() + radius * 0.4)
-        let direction = SIMD2<Float>(-0.55, -0.83) * (1 - 0.8 * share) + toPointer * share
-        return direction / max((direction * direction).sum().squareRoot(), 0.001)
     }
 
     fileprivate var numbers: [SIMD4<Float>] {

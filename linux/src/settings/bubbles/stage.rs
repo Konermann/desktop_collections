@@ -143,7 +143,9 @@ impl Stage {
         }
         let (chosen, open) = (self.chosen.as_ref(), self.open.as_deref());
         self.looks.follow(&self.pointer, chosen, open);
+        let place = self.pointer.position();
         if !is_animated {
+            self.looks.shine(self.scene.lights(place, time));
             self.looks.step(None);
             return Next::default();
         }
@@ -152,8 +154,9 @@ impl Stage {
         } else {
             past.min(FIRST_STEP)
         };
+        self.scene.advance(time, seconds, place);
+        self.looks.shine(self.scene.lights(place, time));
         self.looks.step(Some(seconds));
-        self.scene.advance(time, seconds, self.pointer.position());
         let is_moving = self.scene.is_moving(time);
         let points_elsewhere = is_moving && self.point(Pointer::look_again);
         self.goes_on = is_moving || self.looks.is_moving() || self.pointer.is_dragging();

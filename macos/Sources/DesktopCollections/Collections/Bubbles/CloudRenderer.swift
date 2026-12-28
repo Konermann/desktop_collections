@@ -6,8 +6,6 @@ final class CloudRenderer {
     struct Light {
         var isDark = false
         var pointer = CGPoint.zero
-        /// How much light comes from the pointer instead of the top left.
-        var share = 0.0
         /// How far the outlines come closer to the pointer.
         var pull = 0.0
         /// How much light the bubbles reflect.
@@ -122,7 +120,7 @@ final class CloudRenderer {
         _ clouds: [BubbleCloud], _ light: Light, size: CGSize, scale: CGFloat, into texture: MTLTexture
     ) -> MTLCommandBuffer? {
         numbers.removeAll(keepingCapacity: true)
-        clouds.forEach { $0.write(to: &numbers, light) }
+        clouds.forEach { $0.write(to: &numbers, pull: light.pull) }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = .clear

@@ -19,14 +19,29 @@ const GLOW: f64 = 30.0;
 pub struct Light {
     pub is_dark: bool,
     pub pointer: Point,
-    /// How much light comes from the pointer instead of the top left.
-    pub share: f64,
     /// How far the outlines come closer to the pointer.
     pub pull: f64,
     /// How much light the bubbles reflect.
     pub shine: f64,
     /// The time for the streams of color inside the bubbles.
     pub time: f64,
+}
+
+/// The light on a bubble as long as there is no pointer: from the upper left.
+///
+/// It shows where the light comes from, and is as long as there is much of it, up to 1.
+const LIGHT_AT_REST: Point = Point {
+    x: -0.5524,
+    y: -0.8336,
+};
+
+/// The light on a bubble. It comes from the pointer. Close to the middle it fades, because it has no
+/// direction there. With the same strength everywhere, the reflection would jump to the other side.
+pub fn light_from(pointer: Option<Point>, home: Disc) -> Point {
+    pointer.map_or(LIGHT_AT_REST, |pointer| {
+        let (way, half) = (pointer - home.center, home.radius / 2.0);
+        way * (1.0 / (way.dot(way) + half * half).max(0.001).sqrt())
+    })
 }
 
 #[derive(Default)]
@@ -37,6 +52,8 @@ pub struct Cloud {
     pub opacity: f64,
     /// How much it stands out from the others.
     pub emphasis: f64,
+    /// See [`light_from`].
+    pub light: Point,
     /// Makes every bubble look different.
     seed: f64,
 }
@@ -58,7 +75,7 @@ pub fn numbers(clouds: &[Cloud], light: &Light, size: Size, scale: f64) -> Vec<F
         four([light.time, clouds.len() as f64, 0.0, 0.0]),
     ];
     for cloud in clouds {
-        cloud.write(&mut numbers, light);
+        cloud.write(&mut numbers, light.pull);
     }
     numbers
 }
@@ -122,18 +139,17 @@ impl Cloud {
         })
     }
 
-    /// The numbers that the shader reads, in the same order.
-    fn write(&self, numbers: &mut Vec<Four>, light: &Light) {
-        let direction = self.lobes.first().map(|lobe| lobe.light(light));
-        let direction = direction.unwrap_or_default();
+    /// The numbers that the shader reads, in the same order. `pull` is how far the outline comes closer to
+    /// the pointer.
+    fn write(&self, numbers: &mut Vec<Four>, pull: f64) {
         let [red, green, blue] = self.color.parts();
         numbers.push([red, green, blue, self.opacity as f32]);
         // The second color goes into both directions, so that neighbors do not become more similar.
         let is_even = self.seed as i64 % 2 == 0;
         let [red, green, blue] = self.color.turned(if is_even { 0.45 } else { -0.45 });
         numbers.push([red, green, blue, self.emphasis as f32]);
-        numbers.push(four([direction.x, direction.y, self.seed, 0.0]));
-        numbers.push(four(self.frame(GLOW + light.pull)));
+        numbers.push(four([self.light.x, self.light.y, self.seed, 0.0]));
+        numbers.push(four(self.frame(GLOW + pull)));
         let covers = self.bridges.iter().map(|bridge| bridge.covers.len()).sum();
         let counts = [self.lobes.len(), self.bridges.len(), covers, 0];
         numbers.push(four(counts.map(|count| count as f64)));
@@ -216,16 +232,6 @@ impl Lobe {
         ]
     }
 
-    /// The direction of the light, with a length of 1.
-    fn light(&self, light: &Light) -> Point {
-        let way = light.pointer - self.disc.center;
-        // Close to the middle, the way to the pointer would turn too fast.
-        let to_pointer = way * (1.0 / (way.length() + self.disc.radius * 0.4));
-        let from_top = Point::new(-0.55, -0.83) * (1.0 - 0.8 * light.share);
-        let direction = from_top + to_pointer * light.share;
-        direction * (1.0 / direction.length().max(0.001))
-    }
-
     fn depth(&self, point: Point) -> f64 {
         let way = point - self.disc.center;
         let length = way.length().max(0.001);
@@ -305,7 +311,10 @@ impl Bridge {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::soft_values::SoftValues;
     use super::*;
+    use crate::motion::Kind;
+    use serde::Deserialize;
 
     fn disc(x: f64, radius: f64) -> Disc {
         Disc {
@@ -396,6 +405,7 @@ mod tests {
     fn the_shader_finds_all_numbers() {
         let mut cloud = Cloud {
             opacity: 0.5,
+            light: Point::new(0.5, -0.25),
             seed: 1.0,
             ..Cloud::default()
         };
@@ -406,7 +416,6 @@ mod tests {
         cloud.cover(disc(155.0, 20.0), || calm(3.0));
         let light = Light {
             pointer: Point::new(100.0, 500.0),
-            share: 1.0,
             pull: 9.0,
             ..Light::default()
         };
@@ -417,12 +426,57 @@ mod tests {
         assert_eq!(numbers.len(), 3 + 5 + 2 * 3 + 2 + 3 + 5);
         assert_eq!(numbers[0], [800.0, 500.0, 100.0, 500.0]);
         assert_eq!((numbers[2][1], numbers[3][3]), (2.0, 0.5));
+        assert_eq!(numbers[5], [0.5, -0.25, 1.0, 0.0]);
         assert_eq!(numbers[6], [-14.0, -114.0, 286.5, 114.0]);
         assert_eq!(numbers[7], [2.0, 1.0, 1.0, 0.0]);
         assert_eq!(numbers[16], [155.0, 0.0, 20.0, 0.0]);
         // It belongs to the first bridge, which is halfway to its narrowest shape.
         assert_eq!(numbers[18][2..], [0.0, 0.5]);
-        // The light comes from the pointer far below.
-        assert!(numbers[5][1] > 0.95, "{:?}", numbers[5]);
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Cases {
+        light_at_rest: [f64; 2],
+        /// The place of the pointer, and the light.
+        light: Vec<[f64; 4]>,
+    }
+
+    #[test]
+    fn the_light_follows_the_pointer_across_a_bubble() {
+        let cases = include_str!("../../../../shared/fixtures/motion-cases.json");
+        let cases: Cases = serde_json::from_str(cases).unwrap();
+        let home = disc(300.0, 80.0);
+        let light = |x: f64, y: f64| light_from(Some(home.center + Point::new(x, y)), home);
+        let [x, y] = cases.light_at_rest;
+        assert_eq!(light_from(None, home), Point::new(x, y));
+        for [x, y, right, down] in cases.light {
+            let light = light(x * home.radius, y * home.radius);
+            assert!(
+                light.distance(Point::new(right, down)) < 0.0001,
+                "{light:?}"
+            );
+        }
+
+        // A fast pointer, once through the middle and once a bit below it.
+        for height in [0.0, 12.0] {
+            let mut lights = SoftValues::default();
+            // A new bubble has its light at once.
+            lights.place("work", light(-200.0, height));
+            assert!(lights.get(&"work").x < -0.9 && !lights.is_moving());
+            let mut weakest: f64 = 1.0;
+            for picture in 0..240 {
+                let last: Point = lights.get(&"work");
+                let x = (f64::from(picture) * 80.0 - 200.0).min(200.0);
+                lights.place("work", light(x, height));
+                lights.step(Some(1.0 / 120.0), |_| Kind::Shine.standard().time);
+                let now = lights.get(&"work");
+                assert!(now.distance(last) < 0.07, "{picture}: {last:?}, {now:?}");
+                weakest = weakest.min(now.length());
+            }
+            // It fades on its way to the other side, instead of turning around.
+            assert!(weakest < 0.35, "{weakest}");
+            assert!(lights.get(&"work").x > 0.9 && !lights.is_moving());
+        }
     }
 }

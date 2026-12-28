@@ -2,21 +2,20 @@ import AppKit
 
 /// What a moment looks like, apart from where everything is.
 struct BubbleLooks {
-    enum Attraction {
-        case light, outlines
-    }
-
     /// The time for the motion of the outlines.
     var wobble = 3.0
     /// How much each bubble stands out.
-    var emphasis = SoftValues<BubbleID>()
+    var emphasis = SoftValues<BubbleID, Double>()
     /// How much each bubble makes room for a dragged app.
-    var swelling = SoftValues<BubbleID>()
+    var swelling = SoftValues<BubbleID, Double>()
+    /// The light on each bubble, see `BubbleLight`.
+    var light = SoftValues<BubbleID, SIMD2<Double>>()
     /// How much larger each icon is than usual.
-    var growth = SoftValues<String>()
-    /// What the pointer attracts, and how much.
-    var attraction = SoftValues<Attraction>()
-    /// Where the light and the outlines think that the pointer is. They come after it.
+    var growth = SoftValues<String, Double>()
+    /// Whether the outlines come closer to the pointer, and how much they do it now.
+    var isAttracted = false
+    private(set) var attraction = Soft<Double>()
+    /// Where the outlines think that the pointer is. They come after it.
     private(set) var pointer = Soft<SIMD2<Double>>()
     private(set) var pointerGoal = SIMD2<Double>.zero
     var pointedAt: BubbleScene.Element?
@@ -27,29 +26,26 @@ struct BubbleLooks {
     var renamed: BubbleID?
 
     var isMoving: Bool {
-        emphasis.isMoving || swelling.isMoving || growth.isMoving || attraction.isMoving || pointer.value != pointerGoal
+        emphasis.isMoving || swelling.isMoving || light.isMoving || growth.isMoving ||
+            attraction != Soft(value: isAttracted ? 1 : 0) || pointer.value != pointerGoal
     }
 
     mutating func point(at place: CGPoint) {
         // One that was gone starts at its new place.
-        if attraction[.light] == 0 {
+        if attraction.value == 0 {
             pointer = Soft(value: SIMD2(place))
         }
         pointerGoal = SIMD2(place)
     }
 
     mutating func step(by seconds: Double?) {
-        let time = Motion[.highlight].time
+        let time = Motion[.highlight].time, slowTime = Motion[.shine].time
         emphasis.step(by: seconds, time: time)
         swelling.step(by: seconds, time: time)
         growth.step(by: seconds, time: time)
-        attraction.step(by: seconds, time: Motion[.shine].time)
-        if let seconds {
-            pointer.follow(pointerGoal, time: Motion[.shine].time, for: seconds)
-        }
-        if seconds == nil || (pointer.value - pointerGoal).length < 0.3 && pointer.speed.length < 3 {
-            pointer = Soft(value: pointerGoal)
-        }
+        light.step(by: seconds, time: slowTime)
+        attraction.reach(isAttracted ? 1 : 0, time: slowTime, for: seconds, near: 0.002)
+        pointer.reach(pointerGoal, time: slowTime, for: seconds, near: 0.3)
     }
 }
 
@@ -135,11 +131,12 @@ final class BubbleCanvas {
             cloud.color = color
             cloud.opacity = Float(opacity)
             cloud.emphasis = Float(looks.emphasis[id])
+            cloud.light = SIMD2(looks.light[id])
             return cloud
         }
         let light = CloudRenderer.Light(
             isDark: style.isDark, pointer: CGPoint(x: looks.pointer.value.x, y: looks.pointer.value.y),
-            share: looks.attraction[.light], pull: looks.attraction[.outlines] * 4 * Motion[.follow].strength,
+            pull: looks.attraction.value * 4 * Motion[.follow].strength,
             shine: Motion[.shine].strength, time: looks.wobble
         )
         if let clouds = clouds as? CAMetalLayer {

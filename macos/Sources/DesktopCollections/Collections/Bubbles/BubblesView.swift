@@ -187,8 +187,7 @@ final class BubblesView: NSView, NSViewToolTipOwner {
             clock.start()
         } else {
             clock.stop()
-            looks.step(by: nil)
-            canvas.draw(scene, at: now, looks)
+            draw(at: now, after: nil)
         }
     }
 
@@ -207,9 +206,8 @@ final class BubblesView: NSView, NSViewToolTipOwner {
             }
             return
         }
-        looks.step(by: seconds)
         scene.advance(to: now, by: seconds, pointer: pointer.position)
-        canvas.draw(scene, at: now, looks)
+        draw(at: now, after: seconds)
         let isMoving = scene.isMoving(at: now)
         if isMoving {
             popovers.follow()
@@ -221,6 +219,13 @@ final class BubblesView: NSView, NSViewToolTipOwner {
         if !clock.isFast, !wobbles {
             clock.stop()
         }
+    }
+
+    /// - Parameter seconds: How long the last picture was there. Without them, all looks are there at once.
+    private func draw(at time: Double, after seconds: Double?) {
+        looks.light.follow(scene.lights(from: pointer.position, at: time))
+        looks.step(by: seconds)
+        canvas.draw(scene, at: time, looks)
     }
 
     private func updateLooks() {
@@ -243,7 +248,7 @@ final class BubblesView: NSView, NSViewToolTipOwner {
             if case .app(let id) = pointer.pointedAt { id } else { nil }
         }()
         looks.growth.goals = grown.map { [$0: pointer.isDragging ? 0.10 : 0.05] } ?? [:]
-        looks.attraction.goals = pointer.position == nil ? [:] : pointer.isDragging ? [.light: 1] : [.light: 1, .outlines: 1]
+        looks.isAttracted = pointer.position != nil && !pointer.isDragging
         pointer.position.map { looks.point(at: $0) }
         bar.highlight(pointer.draggedApp == nil ? nil : pointer.target)
     }

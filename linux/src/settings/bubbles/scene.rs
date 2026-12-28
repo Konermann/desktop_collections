@@ -1,7 +1,7 @@
 //! Where everything is on the page right now. It moves smoothly if the apps change, and gives way if
 //! somebody touches it.
 use super::arrangement::{Arrangement, ChosenPlaces, Space, Title};
-use super::cloud::{Cloud, Waves};
+use super::cloud::{Cloud, Waves, light_from};
 use super::content::{App, Bubble, Content, Place, Places};
 use super::geometry::{Point, Rect};
 use super::layout::{Disc, Layout};
@@ -599,6 +599,19 @@ impl Scene {
             }
         }
         Some(cloud)
+    }
+
+    /// The light that each bubble should have now.
+    pub fn lights(
+        &self,
+        pointer: Option<Point>,
+        time: f64,
+    ) -> impl Iterator<Item = (Place, Point)> {
+        let places = self.bubbles.iter().map(|shown| &shown.bubble.place);
+        places.filter_map(move |place| {
+            let home = self.disc(&Part::Home(place.clone()), time, 0.0)?;
+            Some((place.clone(), light_from(pointer, home)))
+        })
     }
 
     /// The home of a bubble, or the disc with apps that it shares.

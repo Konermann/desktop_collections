@@ -26,7 +26,7 @@
 - Moving bubbles never changes the order of the collections, because shortcuts and desktops depend on it. *Move Up* and *Move Down* do.
 - Undo takes back each change of apps and bubbles, the last one first, and redo does it again. Neither brings back a forgotten app or a removed collection.
 - Bubbles are soft: a fast pointer takes them along a bit, a slow one does not. They push each other away, stretch in the direction in which they move, and pull the bubbles along that they share apps with. Two that change places go around each other. Whatever gets stuck on its way slips through the others.
-- They arrive softly and never swing. The shine on their edges is faint, comes from the upper left and follows the pointer.
+- They arrive softly and never swing. The shine on their edges is faint, comes from the upper left and follows the pointer. While the pointer crosses the middle of a bubble, it fades and comes back at the other side, so it never jumps.
 - Everything that is possible with the pointer is also possible with the keyboard and for a screen reader. The arrow keys reach every name, button and app. With Option on the Mac or Alt on Linux, they move a bubble. The line below the switcher says what the keys do.
 - If the system asks for less motion, nothing moves by itself, and changes appear at once.
 

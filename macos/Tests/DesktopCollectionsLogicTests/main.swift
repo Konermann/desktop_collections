@@ -77,6 +77,7 @@ do {
     try suite.run("matching desktops to collections", testMatchingDesktopsToCollections)
     try suite.run("Cancel never deletes anything", testCancelNeverDeletesAnything)
     try suite.run("questions name their losses", testQuestionsNameTheirLosses)
+    try suite.run("light follows the pointer across a bubble", testLightFollowsThePointerAcrossABubble)
     try suite.run("highlight follows the pointer from row to row", testHighlightFollowsThePointerFromRowToRow)
     try suite.run("nothing reacts while a page scrolls", testNothingReactsWhileAPageScrolls)
     try suite.run("small switcher passes the shared cases", testSmallSwitcherPassesTheSharedCases)
