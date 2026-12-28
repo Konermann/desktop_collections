@@ -377,6 +377,8 @@ pub enum Event {
         token: Option<String>,
         /// Whether the user wants to sort the apps without a place.
         sorts: bool,
+        /// Width and height of all displays.
+        displays: Vec<[u32; 2]>,
     },
     Appearance {
         dark: bool,

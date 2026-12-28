@@ -245,10 +245,6 @@ impl Settings {
                 }
                 return;
             }
-            "escape" => {
-                cx.stop_propagation();
-                return self.answer(None, window, cx);
-            }
             "tab" => step(!key.modifiers.shift),
             "down" | "right" if !is_typing => step(true),
             "up" | "left" if !is_typing => step(false),
@@ -372,6 +368,13 @@ impl Settings {
             .role(Role::AlertDialog)
             .aria_label(question.spoken())
             .track_focus(&dialog.focus)
+            .capture_key_down(cx.listener(|me, event: &KeyDownEvent, window, cx| {
+                // Before the text field, which would only delete the word.
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    me.answer(None, window, cx);
+                }
+            }))
             .on_key_down(cx.listener(|me, event, window, cx| me.dialog_key(event, window, cx)))
             .occlude()
             .rounded(px(26.0))

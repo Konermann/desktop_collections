@@ -397,7 +397,7 @@ impl Settings {
             // Before, no app had a name.
             self.send(UiCommand::RequestPast);
         }
-        self.name_collections();
+        self.update_collections();
         if self.data.first_start {
             // Also after a factory reset.
             self.page.set(Page::default());
@@ -489,6 +489,9 @@ impl Settings {
         self.comes_from = if is_below { GLIDE } else { -GLIDE };
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.open = Open::Nothing;
+        // Nobody tells a picture that is gone that the pointer has left it.
+        self.pictures.clear();
+        self.focused_picture = None;
         self.recording.clear();
         self.manual_shortcut.clear();
         self.shortcut_feedback = None;

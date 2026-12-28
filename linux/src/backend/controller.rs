@@ -1187,6 +1187,7 @@ impl Controller {
             toggle: false,
             token,
             sorts,
+            displays: self.display_sizes(),
         });
     }
 
@@ -1201,6 +1202,7 @@ impl Controller {
             toggle: true,
             token: None,
             sorts: false,
+            displays: self.display_sizes(),
         });
     }
 
@@ -2805,6 +2807,15 @@ impl Controller {
                 id: d.id.clone(),
                 name: d.name.clone(),
             })
+            .collect()
+    }
+
+    /// GPUI rounds the scale of a display, so it does not know them exactly.
+    fn display_sizes(&self) -> Vec<[u32; 2]> {
+        let screens = self.kwin_snapshot.screens.iter();
+        let length = |length: i32| length.max(0) as u32;
+        screens
+            .map(|screen| [screen.geometry.width, screen.geometry.height].map(length))
             .collect()
     }
 

@@ -3,14 +3,14 @@
 use super::charts::{HEADING, chart};
 use super::ring::{Line, Ring};
 use super::{Settings, words};
-use crate::activity::Key;
+use crate::activity::{Key, Place};
 use crate::icons::growing_icon;
 use crate::settings::lively::light;
 use crate::settings::widgets::{CORNER, Help, control, row};
 use gpui::{
     AnyElement, Bounds, Context, LineCap, PathBuilder, PathStyle, Pixels, Point, Rgba,
-    StrokeOptions, Window, canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px,
-    rgb, size,
+    SharedString, StrokeOptions, Window, canvas, div, linear_color_stop, linear_gradient, point,
+    prelude::*, px, rgb, size,
 };
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -25,10 +25,10 @@ const GROWTH: f32 = 1.25;
 /// How strong a line is, and how much an icon and its name stand out.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Light {
-    Line(usize, usize),
+    Line([Place; 2]),
     /// An icon that is not part of what the pointer shows.
-    Faded(usize),
-    Large(usize),
+    Faded(Place),
+    Large(Place),
 }
 
 fn side(width: f32) -> f32 {
@@ -65,6 +65,7 @@ impl Settings {
                     .any(|(other, _)| shown.contains(&other))
         };
         let mut goals = BTreeMap::new();
+        let nodes = &me.ring.nodes;
         for line in &me.ring.lines {
             let is_shown = shown.contains(&line.start) || shown.contains(&line.end);
             let strength = match is_shown {
@@ -72,18 +73,20 @@ impl Settings {
                 true => 0.85,
                 false => 0.07,
             };
-            goals.insert(Light::Line(line.start, line.end), strength);
+            let ends = [line.start, line.end].map(|node| nodes[node].place);
+            goals.insert(Light::Line(ends), strength);
         }
-        for node in 0..me.ring.nodes.len() {
-            if shown.contains(&node) {
-                goals.insert(Light::Large(node), 1.0);
-            } else if !shown.is_empty() && !is_part(node) {
-                goals.insert(Light::Faded(node), 1.0);
+        for (index, node) in nodes.iter().enumerate() {
+            if shown.contains(&index) {
+                goals.insert(Light::Large(node.place), 1.0);
+            } else if !shown.is_empty() && !is_part(index) {
+                goals.insert(Light::Faded(node.place), 1.0);
             }
         }
         me.lights.goals = goals;
         me.lights.animate(window, cx);
-        let is_travelling = !shown.is_empty() && !cx.reduce_motion();
+        // Without the pointer, the shown apps belong to the filter, and nothing moves.
+        let is_travelling = me.pointed_app.is_some() && !shown.is_empty() && !cx.reduce_motion();
         if is_travelling {
             window.request_animation_frame();
         }
@@ -114,7 +117,9 @@ impl Settings {
     /// Under the pointer, here or in the list of apps. Without any, the chosen app.
     fn shown_nodes(&self) -> Vec<usize> {
         let me = &self.activity;
-        if let Some(node) = me.pointed_node {
+        let pointed = me.pointed_node;
+        let mut nodes = me.ring.nodes.iter();
+        if let Some(node) = nodes.position(|node| Some(node.place) == pointed) {
             return vec![node];
         }
         let app = me.pointed_app.or(me.filter.app);
@@ -153,11 +158,12 @@ impl Settings {
         let p = self.palette;
         let me = &self.activity;
         let node = me.ring.nodes[index];
-        let key = node.place.app;
+        let place = node.place;
+        let key = place.app;
         let app = self.used_app(key);
         let is_chosen = me.filter.app == Some(key);
-        let large = me.lights.get(&Light::Large(index)) as f32;
-        let faded = me.lights.get(&Light::Faded(index)) as f32;
+        let large = me.lights.get(&Light::Large(place)) as f32;
+        let faded = me.lights.get(&Light::Faded(place)) as f32;
         let length = (ICON * 0.9) * (1.0 + (GROWTH - 1.0) * large);
         let icon = growing_icon(
             &self.theme,
@@ -178,7 +184,9 @@ impl Settings {
             me.activity
                 .choose(|filter| filter.app = (!is_chosen).then_some(key));
         };
-        let id = ("activity-node", index);
+        // After a click, there can be another app at this position.
+        let collection = place.collection.map_or(0, |key| key.0);
+        let id = SharedString::from(format!("activity-node-{:x}-{collection:x}", key.0));
         control(id, app.name.clone(), true, Help::None, p, cx, choose)
             .aria_value(neighbors.join(", "))
             .absolute()
@@ -190,8 +198,8 @@ impl Settings {
             .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
                 let pointed = &mut me.activity.pointed_node;
                 if *is_there {
-                    *pointed = Some(index);
-                } else if *pointed == Some(index) {
+                    *pointed = Some(place);
+                } else if *pointed == Some(place) {
                     *pointed = None;
                 }
                 me.point_at_app(key, *is_there, cx);
@@ -229,7 +237,7 @@ impl Settings {
                     curve: circle.curve(nodes.map(|node| node.angle)),
                     width: 1.0 + 6.0 * (line.count as f32 / highest).sqrt(),
                     colors: nodes.map(|node| color(node.place.collection)),
-                    strength: me.lights.get(&Light::Line(line.start, line.end)) as f32,
+                    strength: me.lights.get(&Light::Line(nodes.map(|node| node.place))) as f32,
                     dots: (is_travelling && is_shown).then(|| {
                         let is_forward = shown.contains(&line.start);
                         [0.0, 0.5].map(|start| {

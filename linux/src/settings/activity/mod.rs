@@ -16,7 +16,7 @@ use super::widgets::{
     place_chip, section, segments,
 };
 use super::{INSET, LEFT, Part, Settings, embed, page_width};
-use crate::activity::{Key, Past, hour_now};
+use crate::activity::{Key, Past, Place, hour_now};
 use crate::platform::{Application, UiCommand};
 use crate::style::SEMIBOLD;
 use gpui::{
@@ -68,7 +68,7 @@ pub struct Activity {
     pointed_hour: Option<(usize, usize)>,
     pointer: Point<Pixels>,
     pointed_app: Option<Key>,
-    pointed_node: Option<usize>,
+    pointed_node: Option<Place>,
 
     charts: [Entity<Part>; 4],
     grid: Rc<Cell<gpui::Bounds<Pixels>>>,
@@ -163,7 +163,20 @@ impl Activity {
         let ways: Vec<_> = self.summary.ways.iter().filter(is_known).copied().collect();
         let groups: Vec<Key> = self.groups.iter().map(|group| group.key).collect();
         self.ring = Ring::new(&ways, &groups);
-        self.pointed_node = None;
+        // Something that goes away does not say that the pointer has left it.
+        let mut nodes = self.ring.nodes.iter();
+        if let Some(pointed) = self.pointed_node
+            && !nodes.any(|node| node.place == pointed)
+        {
+            self.pointed_node = None;
+            self.pointed_app = None;
+        }
+        let mut apps = self.summary.apps.iter();
+        if let Some(pointed) = self.pointed_app
+            && !apps.any(|app| app.key == pointed)
+        {
+            self.pointed_app = None;
+        }
     }
 
     fn choose(&mut self, change: impl FnOnce(&mut Filter)) {
@@ -193,20 +206,22 @@ impl Settings {
             me.filter = Filter::default();
             me.has_chosen_span = false;
         }
-        if me
-            .filter
-            .collection
-            .is_some_and(|key| !me.known.contains(&key))
-        {
-            me.filter.collection = None;
-        }
         self.name_collections();
         self.activity.summarize();
         cx.notify();
     }
 
-    /// Collections can get another name, order or color while the page is open.
-    pub(super) fn name_collections(&mut self) {
+    /// Collections can get another name, order or color while the page is open, and one can go.
+    pub(super) fn update_collections(&mut self) {
+        let keys = |me: &Activity| me.groups.iter().map(|group| group.key).collect::<Vec<_>>();
+        let before = keys(&self.activity);
+        self.name_collections();
+        if keys(&self.activity) != before {
+            self.activity.summarize();
+        }
+    }
+
+    fn name_collections(&mut self) {
         let me = &mut self.activity;
         let Some(past) = &me.past else {
             return;
@@ -221,6 +236,10 @@ impl Settings {
             })
         });
         me.groups = groups.collect();
+        // Nobody could see or remove a filter for a collection that is gone.
+        if me.filter.collection.is_some() && me.group(me.filter.collection).is_none() {
+            me.filter.collection = None;
+        }
     }
 
     /// An app in the charts, even if the settings do not list it.

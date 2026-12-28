@@ -350,7 +350,8 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             toggle,
             token,
             sorts,
-        } => show_settings(shell, cx, request, toggle, token, sorts).await,
+            displays,
+        } => show_settings(shell, cx, request, toggle, token, sorts, &displays).await,
         Event::Appearance { dark, theme } => {
             let (settings, overlay, colors, theme_changed) = {
                 let mut shell = shell.borrow_mut();
@@ -389,7 +390,11 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
                     handle.update(app, |settings, window, cx| match other {
                         Event::Settings(state) => {
                             if has_new_look {
-                                let look = settings_look(state.first_start, cx);
+                                let displays = state.outputs.iter();
+                                let displays: Vec<_> = displays
+                                    .map(|output| [output.width, output.height])
+                                    .collect();
+                                let look = settings_look(state.first_start, &displays, cx);
                                 window.set_window_title(look.title);
                                 if !window.is_maximized() && !window.is_fullscreen() {
                                     window.resize(look.size);
@@ -561,18 +566,25 @@ struct Look {
 }
 
 /// The settings start as a small window with a few questions.
-fn settings_look(first_start: bool, cx: &App) -> Look {
+fn settings_look(first_start: bool, displays: &[[u32; 2]], cx: &App) -> Look {
     let (title, width, height, least_width) = if first_start {
         ("Welcome to Desktop Collections", 680.0, 640.0, 560.0)
     } else {
         ("Desktop Collections", 1060.0, 800.0, 840.0)
     };
     let smallest = size(px(least_width), px(560.0));
-    let displays = cx.displays();
-    let displays = displays.iter().map(|display| display.bounds().size);
+    let mut sizes: Vec<Size<Pixels>> = displays
+        .iter()
+        .map(|[width, height]| size(px(*width as f32), px(*height as f32)))
+        .collect();
+    if sizes.is_empty() {
+        // KWin has not answered yet. These are too small if the scale is 125%, for example.
+        let displays = cx.displays();
+        sizes.extend(displays.iter().map(|display| display.bounds().size));
+    }
     Look {
         title,
-        size: fitting(size(px(width), px(height)), smallest, displays),
+        size: fitting(size(px(width), px(height)), smallest, sizes),
         smallest,
     }
 }
@@ -581,9 +593,10 @@ fn settings_look(first_start: bool, cx: &App) -> Look {
 fn fitting(
     wanted: Size<Pixels>,
     smallest: Size<Pixels>,
-    displays: impl Iterator<Item = Size<Pixels>>,
+    displays: impl IntoIterator<Item = Size<Pixels>>,
 ) -> Size<Pixels> {
     displays
+        .into_iter()
         .fold(wanted, |size, display| {
             size.min(&gpui::size(
                 display.width - px(60.0),
@@ -600,6 +613,7 @@ async fn show_settings(
     toggle: bool,
     token: Option<String>,
     sorts: bool,
+    displays: &[[u32; 2]],
 ) {
     let existing = shell.borrow().settings;
     let (bridge, palette, theme, setup, page, first_start) = {
@@ -652,7 +666,7 @@ async fn show_settings(
     }
     let settings_bridge = bridge.clone();
     let task = cx.update(move |cx| {
-        let look = settings_look(first_start, cx);
+        let look = settings_look(first_start, displays, cx);
         cx.open_window(
             WindowOptions {
                 app_id: Some(APP_ID.into()),
