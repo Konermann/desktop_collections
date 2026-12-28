@@ -1,5 +1,5 @@
 //! Moves parts of a finished picture, together with everything that lies above them.
-use gpui::{Bounds, PrimitiveBatch, Quad, ScaledPixels, Scene};
+use gpui::{Bounds, Point, PrimitiveBatch, Quad, ScaledPixels, Scene};
 use gpui_platform_linux::Shift;
 
 pub type Area = Bounds<ScaledPixels>;
@@ -41,12 +41,32 @@ pub struct Group {
 }
 
 impl Group {
-    fn takes(&self, part: Part, area: &Area, mask: &Area) -> bool {
-        let is_covering = |(level, cover): &(Level, Area)| {
-            part.is_above(*level) && cover.intersects(&area.intersect(mask))
-        };
-        self.ground.is_none_or(|ground| part.is_above(ground))
-            && self.shift.takes(area, mask)
+    /// Without what covers it.
+    pub fn new(ground: Option<Level>, area: Area, offset: Point<f32>) -> Self {
+        Self {
+            shift: Shift {
+                area,
+                first_path: 0,
+                covers: Vec::new(),
+                offset,
+                scale: 1.0,
+                opacity: 1.0,
+            },
+            ground,
+            covers: Vec::new(),
+        }
+    }
+
+    pub fn changes_something(&self) -> bool {
+        let shift = &self.shift;
+        shift.offset != Point::default() || shift.scale != 1.0 || shift.opacity != 1.0
+    }
+
+    fn takes(&self, part: Part, visible: &Area) -> bool {
+        let is_covering =
+            |(level, cover): &(Level, Area)| part.is_above(*level) && cover.intersects(visible);
+        self.shift.takes(visible)
+            && self.ground.is_none_or(|ground| part.is_above(ground))
             && !self.covers.iter().any(is_covering)
     }
 }
@@ -54,17 +74,21 @@ impl Group {
 /// Moves everything that belongs to one of the groups, or to several of them. The renderer does it for
 /// paths.
 pub fn move_groups(scene: &mut Scene, mut groups: Vec<Group>) -> Vec<Shift> {
-    if groups.is_empty() {
+    let areas = groups.iter().map(|group| group.shift.area);
+    let Some(everything) = areas.reduce(|all, area| all.union(&area)) else {
         return Vec::new();
-    }
+    };
     find_paths(scene, &mut groups);
     macro_rules! move_all {
         ($list:ident, $part:expr, $area:ident, $also:expr) => {
             for (index, found) in scene.$list.iter_mut().enumerate() {
+                let visible = found.$area.intersect(&found.content_mask.bounds);
+                if !everything.intersects(&visible) {
+                    continue;
+                }
                 let part = $part(index, found.order);
-                let (area, mask) = (found.$area, found.content_mask.bounds);
                 for group in &groups {
-                    if group.takes(part, &area, &mask) {
+                    if group.takes(part, &visible) {
                         let shift = &group.shift;
                         found.content_mask.bounds = shift.mask(found.content_mask.bounds);
                         found.$area = shift.bounds(found.$area);
@@ -235,18 +259,9 @@ mod tests {
                 order: scene.quads[index].order,
             }
         };
-        let group = Group {
-            shift: Shift {
-                area: area(200.0, 400.0).scale(1.0),
-                first_path: 0,
-                covers: Vec::new(),
-                offset: point(1.0, 0.0),
-                scale: 1.0,
-                opacity: 1.0,
-            },
-            ground: Some(level(200.0)),
-            covers: vec![(level(500.0), area(500.0, 90.0).scale(1.0))],
-        };
+        let row = area(200.0, 400.0).scale(1.0);
+        let mut group = Group::new(Some(level(200.0)), row, point(1.0, 0.0));
+        group.covers = vec![(level(500.0), area(500.0, 90.0).scale(1.0))];
         let shifts = move_groups(&mut scene, vec![group]);
         assert_eq!(
             lefts(&scene),

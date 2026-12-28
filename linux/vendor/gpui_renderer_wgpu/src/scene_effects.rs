@@ -36,16 +36,13 @@ pub struct Shift {
 }
 
 impl Shift {
-    fn contains(&self, bounds: &Bounds<ScaledPixels>) -> bool {
+    /// Whether something belongs to it of which only this is visible.
+    pub fn takes(&self, visible: &Bounds<ScaledPixels>) -> bool {
         let edge = ScaledPixels(0.5);
-        bounds.left() >= self.area.left() - edge
-            && bounds.right() <= self.area.right() + edge
-            && bounds.top() >= self.area.top() - edge
-            && bounds.bottom() <= self.area.bottom() + edge
-    }
-
-    pub fn takes(&self, bounds: &Bounds<ScaledPixels>, mask: &Bounds<ScaledPixels>) -> bool {
-        self.contains(&bounds.intersect(mask))
+        visible.left() >= self.area.left() - edge
+            && visible.right() <= self.area.right() + edge
+            && visible.top() >= self.area.top() - edge
+            && visible.bottom() <= self.area.bottom() + edge
     }
 
     pub fn takes_path(&self, index: usize, visible: Bounds<ScaledPixels>) -> bool {
@@ -53,13 +50,13 @@ impl Shift {
             index >= *first && area.intersects(&visible)
         };
         index >= self.first_path
-            && self.contains(&visible)
+            && self.takes(&visible)
             && !self.covers.iter().any(is_above)
     }
 
     /// Something that is cut off inside of the area stays cut off. The area itself does not move.
     pub fn mask(&self, mask: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
-        if mask != self.area && self.contains(&mask) {
+        if mask != self.area && self.takes(&mask) {
             self.bounds(mask)
         } else {
             mask

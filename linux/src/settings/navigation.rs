@@ -2,9 +2,11 @@
 use super::icons::{Symbol, symbol};
 use super::lively::{Id, highlight, leaning};
 use super::widgets::{column, control, row};
-use super::{Page, Settings};
+use super::{Page, Settings, embed};
 use crate::style::BOLD;
-use gpui::{Context, Div, KeyDownEvent, Role, SharedString, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Div, KeyDownEvent, Role, SharedString, Window, div, prelude::*, px,
+};
 
 /// The list floats above the page, with this much space around it.
 const MARGIN: f32 = 8.0;
@@ -58,7 +60,14 @@ impl Page {
 }
 
 impl Settings {
-    pub fn navigation(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub fn navigation(&self, window: &Window) -> AnyElement {
+        embed(self.sidebar.clone(), window, |style| {
+            let style = style.absolute().w(px(WIDTH));
+            style.left(px(MARGIN)).top(px(MARGIN)).bottom(px(MARGIN))
+        })
+    }
+
+    pub(super) fn page_list(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette;
         let entry = |page: Page| {
             let selected = self.page.get() == page;
@@ -118,11 +127,7 @@ impl Settings {
                 me.show_page(all[next], window, cx);
                 cx.stop_propagation();
             }))
-            .absolute()
-            .left(px(MARGIN))
-            .top(px(MARGIN))
-            .bottom(px(MARGIN))
-            .w(px(WIDTH))
+            .size_full()
             .overflow_y_scroll()
             .p(px(10.0))
             .rounded(px(18.0))
@@ -130,5 +135,6 @@ impl Settings {
             .child(list(&PAGES))
             .child(advanced)
             .child(list(&ADVANCED))
+            .into_any_element()
     }
 }

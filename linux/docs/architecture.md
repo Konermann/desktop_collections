@@ -31,7 +31,7 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/settings/` | The settings and the welcome window, with one file for each page. `widgets.rs` has the controls that all pages share. |
 | `src/settings/bubbles/` | The bubbles with the apps of each collection |
 | `src/settings/pictures/` | The moving pictures of the options |
-| `src/settings/keyboard/` | The drawn keyboard on the page Shortcuts. `plan.rs` knows where the keys are, and `actions.rs` which of them are lit. |
+| `src/settings/keyboard/` | The drawn keyboard on the page Shortcuts. `plan.rs` knows where the keys are, `actions.rs` which of them are lit, and `keycap.rs` paints one. |
 | `src/settings/activity/` | The page Activity. `summary.rs` calculates what its charts show. |
 | `src/settings/lively/` | Lets everything react to the pointer |
 | `src/activity.rs` | What is known about opened apps, for both threads |
@@ -64,6 +64,8 @@ The small switcher above the pages *Collections* and *Switcher* is a view of its
 ## How the settings follow the pointer
 
 GPUI draws a page again if anything on it changes, which takes far too long for each move of the pointer. So the pages only leave marks in their picture: rectangles that nobody can see, whose color says for example "this row leans". Right before a picture is shown, `vendor/gpui_platform_linux` passes a copy of it to `settings/lively/effects.rs`. The effect finds the marks, puts the light on the boxes around the pointer and moves whatever leans. The page itself stays as it is.
+
+Parts that change on their own, such as a moving picture, are views of their own. `embed` in `settings/mod.rs` keeps the picture of such a view until it changes. But if GPUI draws a view again, it also draws all views inside of it again. So whatever lies around a moving part goes in with `put` instead.
 
 ## How the bubbles work
 

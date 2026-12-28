@@ -8,14 +8,14 @@ use crate::platform::QuickMode;
 pub const SIZE: (f64, f64) = (150.0, 72.0);
 
 /// A part of a small drawing.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
     pub kind: Kind,
     pub color: Ink,
     pub opacity: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Plate {
         frame: Rect,
@@ -36,7 +36,7 @@ pub enum Kind {
     Text(String, Point),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ink {
     /// Quick Access, or the app that the picture is about.
     Special,
@@ -87,6 +87,16 @@ impl Scene {
             Self::Answer(Question::StaysOnDesktop, _) | Self::Windows { .. } => 4.2,
             _ => 3.4,
         }
+    }
+
+    /// How long nothing moves from this moment on, in seconds.
+    pub fn rest(self, seconds: f64) -> f64 {
+        const STEP: f64 = 1.0 / 60.0;
+        let now = self.shapes(seconds);
+        let steps = ((self.length() - seconds) / STEP) as u32;
+        let is_still = |step: &u32| self.shapes(seconds + f64::from(*step) * STEP) == now;
+        let still = (1..=steps).take_while(is_still).count();
+        still as f64 * STEP
     }
 
     /// The first moment is also the result.
@@ -622,6 +632,29 @@ mod tests {
                     last = shapes;
                 }
             }
+        }
+    }
+
+    #[test]
+    fn nothing_moves_while_a_picture_rests() {
+        for scene in [
+            Scene::Quick(QuickMode::Separate),
+            Scene::Answer(Question::SearchesAllCollections, true),
+            Scene::Answer(Question::StaysOnDesktop, false),
+        ] {
+            let (mut seconds, mut rested) = (0.0, 0.0);
+            while seconds < scene.length() {
+                let rest = scene.rest(seconds);
+                for part in [0.5, 1.0] {
+                    assert_eq!(scene.shapes(seconds), scene.shapes(seconds + rest * part));
+                }
+                rested += rest;
+                seconds += rest.max(1.0 / 60.0);
+            }
+            assert!(
+                rested > 1.0,
+                "{scene:?} moves nearly all the time: {rested}"
+            );
         }
     }
 }

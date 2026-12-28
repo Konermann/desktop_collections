@@ -1,6 +1,7 @@
 //! What the keys do, and which of them are lit: those of the shortcut under the pointer, or those that
 //! go with the keys that somebody holds.
 use super::plan::code;
+use gpui::SharedString;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +76,7 @@ impl Action {
 
 /// What is written on the keys.
 #[derive(Default, PartialEq)]
-pub struct Labels(pub BTreeMap<u32, String>);
+pub struct Labels(pub BTreeMap<u32, SharedString>);
 
 impl Labels {
     /// The keys with a name as in a shortcut. An unknown one has none.
@@ -98,8 +99,9 @@ impl Labels {
             "Any letter" => return [16..=25, 30..=38, 44..=50].into_iter().flatten().collect(),
             "Any digit" => return code::DIGITS.to_vec(),
             _ => {
-                let same =
-                    |(_, label): &(&u32, &String)| label.to_lowercase() == name.to_lowercase();
+                let same = |(_, label): &(&u32, &SharedString)| {
+                    label.to_lowercase() == name.to_lowercase()
+                };
                 let written = self.0.iter().find(same).map(|(code, _)| *code);
                 // Some layouts have the digits only together with Shift.
                 let digit = || {
@@ -181,7 +183,7 @@ impl Board {
             } else if !self.pointed_actions.is_empty() {
                 self.pointed_actions.contains(&action.id)
             } else {
-                !(&action.held | &action.choices).is_disjoint(&keys)
+                !action.held.is_disjoint(&keys) || !action.choices.is_disjoint(&keys)
             }
         };
         self.actions.iter().filter(is_shown).collect()
@@ -268,7 +270,7 @@ mod tests {
     }
 
     fn board() -> Board {
-        let labels = Labels(BTreeMap::from([(2, "1".to_owned()), (21, "Z".to_owned())]));
+        let labels = Labels(BTreeMap::from([(2, "1".into()), (21, "Z".into())]));
         let action = |id: &str, name: &str, names: &[&str]| {
             Action::new(everywhere(id), name, &[keys(names)], &labels)
         };
@@ -300,7 +302,7 @@ mod tests {
 
     #[test]
     fn names_become_keys() {
-        let labels = Labels(BTreeMap::from([(21, "Z".to_owned()), (44, "Y".to_owned())]));
+        let labels = Labels(BTreeMap::from([(21, "Z".into()), (44, "Y".into())]));
         assert_eq!(labels.codes("Y"), [44]);
         assert_eq!(labels.codes("z"), [21]);
         assert_eq!(labels.codes("0"), [11]);

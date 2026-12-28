@@ -1,6 +1,7 @@
 //! What a page tells about its parts, inside of its own picture.
 use gpui::{
-    Bounds, Canvas, Corners, Edges, Hsla, PaintQuad, Pixels, Quad, Rgba, Styled, canvas, fill, px,
+    Bounds, Canvas, Corners, Edges, Hsla, PaintQuad, Pixels, Quad, Rgba, Styled, Window, canvas,
+    fill, px,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
@@ -104,6 +105,11 @@ const HUE: f32 = 16.0;
 const ALPHA: f32 = 0.0001;
 
 impl Mark {
+    /// It lies below everything that comes after it.
+    pub fn paint(self, bounds: Bounds<Pixels>, window: &mut Window) {
+        window.paint_quad(self.quad(bounds));
+    }
+
     fn quad(self, bounds: Bounds<Pixels>) -> PaintQuad {
         let both = |id: Id| (id.place as f32, id.row as f32);
         let (kind, [a, b, c, d, e]) = match self {
@@ -240,7 +246,7 @@ fn unpack(number: f32, alpha: f32) -> Rgba {
 pub fn mark(mark: Mark) -> Canvas<()> {
     canvas(
         |_, _, _| {},
-        move |bounds, (), window, _| window.paint_quad(mark.quad(bounds)),
+        move |bounds, (), window, _| mark.paint(bounds, window),
     )
     .absolute()
     .inset(px(0.0))

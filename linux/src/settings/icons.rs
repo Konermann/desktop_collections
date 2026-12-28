@@ -1,13 +1,17 @@
 //! Small drawings for buttons and pages, in the style of the symbols of macOS. They have the color of
-//! the text around them.
+//! the text around them. GPUI draws each one only once and keeps the picture.
 use super::Page;
-use gpui::{
-    IntoElement, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, StrokeOptions,
-    Styled, canvas, point, px, rgb,
-};
+use gpui::{IntoElement, Rgba, SharedString, Styled, TransformationMatrix, canvas, px, rgb};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f32::consts::TAU;
+use std::fmt::Write;
+use std::rc::Rc;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Space for the lines around the picture, in points.
+const EDGE: f32 = 2.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Symbol {
     Page(Page),
     Plus,
@@ -27,70 +31,66 @@ pub enum Symbol {
     CrossedEye,
 }
 
-/// Draws on a grid of 16 by 16 points.
+/// Draws on a grid of 16 by 16 points, as the path of an SVG.
+#[derive(Default)]
 struct Pen {
-    lines: PathBuilder,
-    dots: PathBuilder,
-    origin: Point<Pixels>,
-    scale: f32,
+    lines: String,
+    dots: String,
 }
 
 type Place = (f32, f32);
 
 impl Pen {
-    fn at(&self, (x, y): Place) -> Point<Pixels> {
-        point(
-            self.origin.x + px(x * self.scale),
-            self.origin.y + px(y * self.scale),
-        )
-    }
-
     fn line(&mut self, points: &[Place]) {
-        if let Some((first, rest)) = points.split_first() {
-            let first = self.at(*first);
-            self.lines.move_to(first);
-            for next in rest {
-                let next = self.at(*next);
-                self.lines.line_to(next);
-            }
+        for (index, (x, y)) in points.iter().enumerate() {
+            let step = if index == 0 { 'M' } else { 'L' };
+            let _ = write!(self.lines, "{step}{x} {y}");
         }
     }
 
     fn shape(&mut self, points: &[Place]) {
         self.line(points);
-        self.lines.close();
+        self.close();
+    }
+
+    /// Goes back to where the line has started.
+    fn close(&mut self) {
+        self.lines.push('Z');
+    }
+
+    /// Goes on from the last point.
+    fn line_to(&mut self, (x, y): Place) {
+        let _ = write!(self.lines, "L{x} {y}");
     }
 
     /// Goes on from the last point. Every curve has its end and two points that pull it.
     fn curves(&mut self, curves: &[(Place, Place, Place)]) {
-        for &(to, first, second) in curves {
-            let (to, first, second) = (self.at(to), self.at(first), self.at(second));
-            self.lines.cubic_bezier_to(to, first, second);
+        for ((x, y), first, second) in curves {
+            let (first, second) = (
+                format!("{} {}", first.0, first.1),
+                format!("{} {}", second.0, second.1),
+            );
+            let _ = write!(self.lines, "C{first} {second} {x} {y}");
         }
     }
 
     /// Goes from one point to the other, clockwise on a circle.
     fn arc(&mut self, from: Place, to: Place, radius: f32, large: bool) {
-        let (from, to) = (self.at(from), self.at(to));
-        let radius = px(radius * self.scale);
-        self.lines.move_to(from);
-        self.lines
-            .arc_to(point(radius, radius), px(0.0), large, true, to);
+        self.line(&[from]);
+        self.arc_to(to, radius, large);
+    }
+
+    fn arc_to(&mut self, (x, y): Place, radius: f32, large: bool) {
+        let large = u8::from(large);
+        let _ = write!(self.lines, "A{radius} {radius} 0 {large} 1 {x} {y}");
     }
 
     fn circle(&mut self, middle: Place, radius: f32) {
-        let (from, to, radius) = self.half_circle(middle, radius);
-        circle(&mut self.lines, from, to, radius);
+        self.lines.push_str(&circle(middle, radius));
     }
 
     fn dot(&mut self, middle: Place, radius: f32) {
-        let (from, to, radius) = self.half_circle(middle, radius);
-        circle(&mut self.dots, from, to, radius);
-    }
-
-    fn half_circle(&self, (x, y): Place, radius: f32) -> (Point<Pixels>, Point<Pixels>, Pixels) {
-        let (left, right) = ((x - radius, y), (x + radius, y));
-        (self.at(left), self.at(right), px(radius * self.scale))
+        self.dots.push_str(&circle(middle, radius));
     }
 
     /// A rectangle with round corners.
@@ -102,16 +102,12 @@ impl Pen {
             ((x + radius, bottom), (x, bottom - radius)),
             ((x, y + radius), (x + radius, y)),
         ];
-        let start = self.at((x + radius, y));
-        let round = px(radius * self.scale);
-        self.lines.move_to(start);
+        self.line(&[(x + radius, y)]);
         for (from, to) in corners {
-            let (from, to) = (self.at(from), self.at(to));
-            self.lines.line_to(from);
-            self.lines
-                .arc_to(point(round, round), px(0.0), false, true, to);
+            self.line_to(from);
+            self.arc_to(to, radius, false);
         }
-        self.lines.close();
+        self.close();
     }
 
     fn page(&mut self, page: Page) {
@@ -152,13 +148,11 @@ impl Pen {
             Page::Links => {
                 self.line(&[(7.5, 5.2), (10.0, 2.7)]);
                 self.curves(&[((13.9, 6.4), (12.6, 0.2), (16.2, 4.2))]);
-                let end = self.at((10.7, 9.7));
-                self.lines.line_to(end);
+                self.line_to((10.7, 9.7));
                 self.curves(&[((7.1, 9.8), (9.7, 10.7), (8.2, 10.7))]);
                 self.line(&[(8.5, 10.8), (6.0, 13.3)]);
                 self.curves(&[((2.1, 9.6), (3.4, 15.8), (-0.2, 11.8))]);
-                let end = self.at((5.3, 6.3));
-                self.lines.line_to(end);
+                self.line_to((5.3, 6.3));
                 self.curves(&[((8.9, 6.2), (6.3, 5.3), (7.8, 5.3))]);
             }
             Page::General => {
@@ -187,8 +181,7 @@ impl Pen {
                     ((8.9, 3.6), (6.6, 9.6), (8.9, 6.8)),
                     ((7.5, 2.0), (8.9, 2.6), (8.4, 2.0)),
                 ]);
-                let end = self.at((6.6, 2.0));
-                self.lines.line_to(end);
+                self.line_to((6.6, 2.0));
                 self.line(&[(4.75, 9.6)]);
                 self.curves(&[
                     ((7.2, 14.2), (4.75, 12.4), (5.4, 14.2)),
@@ -262,7 +255,7 @@ impl Pen {
                     ((15.1, 8.0), (4.4, 2.1), (11.6, 2.1)),
                     ((0.9, 8.0), (11.6, 13.9), (4.4, 13.9)),
                 ]);
-                self.lines.close();
+                self.close();
                 self.circle((8.0, 8.0), 2.1);
             }
             Symbol::CrossedEye => {
@@ -273,43 +266,105 @@ impl Pen {
     }
 }
 
-fn circle(path: &mut PathBuilder, from: Point<Pixels>, to: Point<Pixels>, radius: Pixels) {
-    path.move_to(from);
-    for end in [to, from] {
-        path.arc_to(point(radius, radius), px(0.0), false, true, end);
+fn circle((x, y): Place, radius: f32) -> String {
+    let (left, right) = (x - radius, x + radius);
+    let half = format!("A{radius} {radius} 0 0 1");
+    format!("M{left} {y}{half} {right} {y}{half} {left} {y}Z")
+}
+
+/// Everything in an icon that has the same color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Part {
+    Symbol(Symbol),
+    Circle,
+    CheckMark,
+    Cross,
+    Triangle,
+    ExclamationMark,
+}
+
+/// The name under which GPUI keeps the picture, and what it draws.
+struct Drawing {
+    name: SharedString,
+    svg: String,
+}
+
+thread_local! {
+    /// Each part in every size that was needed so far.
+    static DRAWINGS: RefCell<HashMap<(Part, u32), Rc<Drawing>>> = RefCell::default();
+}
+
+impl Part {
+    fn drawing(self, size: f32) -> Rc<Drawing> {
+        let new = || {
+            Rc::new(Drawing {
+                name: format!("{self:?}-{size}").into(),
+                svg: self.svg(size),
+            })
+        };
+        DRAWINGS.with_borrow_mut(|known| {
+            let known = known.entry((self, size.to_bits()));
+            known.or_insert_with(new).clone()
+        })
     }
-    path.close();
+
+    fn svg(self, size: f32) -> String {
+        let mut pen = Pen::default();
+        // How many units of the grid a point is.
+        let point = 16.0 / size;
+        // Most lines have the same width in every size.
+        let width = match self {
+            Self::Symbol(Symbol::Check | Symbol::Choose | Symbol::Close) => 1.5 * point,
+            Self::Symbol(Symbol::Page(_)) => 1.1 * point,
+            Self::Symbol(_) => 1.2 * point,
+            Self::CheckMark | Self::Cross => 1.4 * point,
+            Self::Circle | Self::ExclamationMark => 1.5,
+            Self::Triangle => 2.4,
+        };
+        match self {
+            Self::Symbol(symbol) => pen.draw(symbol),
+            Self::Circle => pen.dot((8.0, 8.0), 7.8),
+            Self::CheckMark => pen.line(&[(4.9, 8.4), (7.1, 10.7), (11.0, 5.4)]),
+            Self::Cross => {
+                pen.line(&[(5.4, 5.4), (10.6, 10.6)]);
+                pen.line(&[(10.6, 5.4), (5.4, 10.6)]);
+            }
+            Self::Triangle => {
+                // The wide line makes the corners round.
+                pen.shape(&[(8.0, 2.4), (14.4, 13.4), (1.6, 13.4)]);
+                pen.dots.clone_from(&pen.lines);
+            }
+            Self::ExclamationMark => {
+                pen.line(&[(8.0, 5.7), (8.0, 9.2)]);
+                pen.dot((8.0, 11.8), 0.95);
+            }
+        }
+        let (start, length) = (-EDGE * point, 16.0 + 2.0 * EDGE * point);
+        let Pen { lines, dots } = pen;
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='{start} {start} {length} {length}'>\
+             <path d='{lines}' fill='none' stroke='#000' stroke-width='{width}' \
+             stroke-linecap='round' stroke-linejoin='round'/><path d='{dots}'/></svg>"
+        )
+    }
 }
 
-fn stroke(width: f32) -> PathBuilder {
-    PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
-        line_width: width,
-        line_cap: LineCap::Round,
-        line_join: LineJoin::Round,
-        ..StrokeOptions::default()
-    }))
-}
-
-pub fn symbol(symbol: Symbol, size: f32) -> impl IntoElement {
-    let width = match symbol {
-        Symbol::Check | Symbol::Choose | Symbol::Close => 1.5,
-        Symbol::Page(_) => 1.1,
-        _ => 1.2,
-    };
+/// Parts above each other, from the lowest on. Without a color, a part has the one of the text around it.
+fn icon<const COUNT: usize>(parts: [(Part, Option<Rgba>); COUNT], size: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
-        move |bounds, (), window, _| {
-            let mut pen = Pen {
-                lines: stroke(width),
-                dots: PathBuilder::fill(),
-                origin: bounds.origin,
-                scale: size / 16.0,
-            };
-            pen.draw(symbol);
-            for path in [pen.lines, pen.dots] {
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, window.text_style().color);
-                }
+        move |area, (), window, cx| {
+            for (part, color) in parts {
+                let color = color.map_or_else(|| window.text_style().color, Into::into);
+                let drawing = part.drawing(size);
+                let _ = window.paint_svg(
+                    area.dilate(px(EDGE)),
+                    drawing.name.clone(),
+                    Some(drawing.svg.as_bytes()),
+                    TransformationMatrix::unit(),
+                    color,
+                    cx,
+                );
             }
         },
     )
@@ -317,86 +372,98 @@ pub fn symbol(symbol: Symbol, size: f32) -> impl IntoElement {
     .flex_shrink_0()
 }
 
-const CHECK: &[&[Place]] = &[&[(4.9, 8.4), (7.1, 10.7), (11.0, 5.4)]];
-const CROSS: &[&[Place]] = &[&[(5.4, 5.4), (10.6, 10.6)], &[(10.6, 5.4), (5.4, 10.6)]];
+pub fn symbol(symbol: Symbol, size: f32) -> impl IntoElement {
+    icon([(Part::Symbol(symbol), None)], size)
+}
 
 /// A colored circle with a check mark.
 pub fn done(color: Rgba, size: f32) -> impl IntoElement {
-    badge(color, rgb(0xffffff), CHECK, size)
+    kept(color, rgb(0xffffff), size)
 }
 
 /// The same for something that stays. `behind` is the color around it, which shines through the mark.
 pub fn kept(color: Rgba, behind: Rgba, size: f32) -> impl IntoElement {
-    badge(color, behind, CHECK, size)
+    let parts = [(Part::Circle, color), (Part::CheckMark, behind)];
+    icon(parts.map(|(part, color)| (part, Some(color))), size)
 }
 
 /// A colored circle with a cross, for something that goes.
 pub fn gone(color: Rgba, behind: Rgba, size: f32) -> impl IntoElement {
-    badge(color, behind, CROSS, size)
-}
-
-fn badge(
-    color: Rgba,
-    mark: Rgba,
-    lines: &'static [&'static [Place]],
-    size: f32,
-) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            let mut pen = Pen {
-                lines: stroke(1.4),
-                dots: PathBuilder::fill(),
-                origin: bounds.origin,
-                scale: size / 16.0,
-            };
-            pen.dot((8.0, 8.0), 7.8);
-            for line in lines {
-                pen.line(line);
-            }
-            if let Ok(path) = pen.dots.build() {
-                window.paint_path(path, color);
-            }
-            if let Ok(path) = pen.lines.build() {
-                window.paint_path(path, mark);
-            }
-        },
-    )
-    .size(px(size))
-    .flex_shrink_0()
+    let parts = [(Part::Circle, color), (Part::Cross, behind)];
+    icon(parts.map(|(part, color)| (part, Some(color))), size)
 }
 
 /// A colored triangle with an exclamation mark.
 pub fn problem(color: Rgba, size: f32) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, (), window, _| {
-            let scale = size / 16.0;
-            let pen = |lines: PathBuilder| Pen {
-                lines,
-                dots: PathBuilder::fill(),
-                origin: bounds.origin,
-                scale,
-            };
-            let corners = [(8.0, 2.4), (14.4, 13.4), (1.6, 13.4)];
-            // The wide line makes the corners round.
-            for path in [PathBuilder::fill(), stroke(2.4 * scale)] {
-                let mut triangle = pen(path);
-                triangle.shape(&corners);
-                if let Ok(path) = triangle.lines.build() {
-                    window.paint_path(path, color);
-                }
+    let parts = [
+        (Part::Triangle, color),
+        (Part::ExclamationMark, rgb(0xffffff)),
+    ];
+    icon(parts.map(|(part, color)| (part, Some(color))), size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::SvgRenderer;
+    use std::sync::Arc;
+
+    /// How much of the picture is covered, row by row.
+    fn picture(part: Part, size: f32) -> Vec<Vec<u8>> {
+        let renderer = SvgRenderer::new(Arc::new(()));
+        let svg = renderer.parse_svg(part.svg(size).as_bytes()).unwrap();
+        let picture = renderer.render_parsed(&svg, 4.0).unwrap();
+        let width = picture.size(0).width.0 as usize;
+        let (pixels, _) = picture.as_bytes(0).unwrap().as_chunks::<4>();
+        let pixels: Vec<u8> = pixels.iter().map(|pixel| pixel[3]).collect();
+        pixels.chunks_exact(width).map(<[u8]>::to_vec).collect()
+    }
+
+    #[test]
+    fn icons_are_complete() {
+        let pages = [
+            Page::Collections,
+            Page::Switcher,
+            Page::Desktops,
+            Page::Shortcuts,
+            Page::Links,
+            Page::General,
+            Page::Activity,
+            Page::Diagnostics,
+        ];
+        let symbols = [
+            Symbol::Plus,
+            Symbol::More,
+            Symbol::Remove,
+            Symbol::Add,
+            Symbol::Pencil,
+            Symbol::Trash,
+            Symbol::Reset,
+            Symbol::Close,
+            Symbol::Choose,
+            Symbol::Check,
+            Symbol::Eye,
+            Symbol::CrossedEye,
+        ];
+        let others = [
+            Part::Circle,
+            Part::CheckMark,
+            Part::Cross,
+            Part::Triangle,
+            Part::ExclamationMark,
+        ];
+        let symbols = pages.map(Symbol::Page).into_iter().chain(symbols);
+        for part in symbols.map(Part::Symbol).chain(others) {
+            for size in [10.0, 16.0, 24.0] {
+                let rows = picture(part, size);
+                let covered = rows.iter().flatten().filter(|pixel| **pixel > 200).count();
+                assert!(covered > 40, "{part:?} is empty: {covered}");
+                // Nothing is cut off.
+                let sides = rows.iter().flat_map(|row| [row[0], row[row.len() - 1]]);
+                let mut edge = rows[0].iter().chain(&rows[rows.len() - 1]).copied();
+                let is_free = edge.all(|pixel| pixel == 0) && sides.max() == Some(0);
+                assert!(is_free, "{part:?} touches the edge in size {size}");
             }
-            let mut mark = pen(stroke(1.5 * scale));
-            mark.line(&[(8.0, 5.7), (8.0, 9.2)]);
-            mark.dot((8.0, 11.8), 0.95);
-            for path in [mark.lines, mark.dots] {
-                if let Ok(path) = path.build() {
-                    window.paint_path(path, rgb(0xffffff));
-                }
-            }
-        },
-    )
-    .size(px(size))
-    .flex_shrink_0()
+        }
+    }
 }

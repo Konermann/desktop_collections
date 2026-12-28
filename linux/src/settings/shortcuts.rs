@@ -144,8 +144,10 @@ impl Settings {
     /// A line that lights up its keys on the keyboard, and is lit while they are.
     fn linked(&self, ids: Vec<ActionId>, line: impl IntoElement, cx: &Context<Self>) -> AnyElement {
         let p = self.palette;
+        // The line for all collections is another one than the line for the first of them.
+        let count = ids.len();
         let name = match ids.first() {
-            Some(ActionId::Everywhere(id)) => format!("line-{id}"),
+            Some(ActionId::Everywhere(id)) => format!("line-{id}-{count}"),
             Some(ActionId::InSwitcher(line)) => format!("line-{line}"),
             None => return line.into_any_element(),
         };
@@ -411,7 +413,11 @@ impl Settings {
             "Shows a line for each of them.",
             p,
             cx,
-            |me, _, _, _| me.each_direct_shortcut = true,
+            |me, _, _, cx| {
+                me.each_direct_shortcut = true;
+                me.keyboard
+                    .update(cx, |keyboard, cx| keyboard.forget_pointer(cx));
+            },
         )
         .rounded(px(7.0))
         .child(alternatives(shortcuts, "to", p));

@@ -1,6 +1,6 @@
 //! Numbers that never jump, for example how much something is lit.
 use gpui::{App, Window};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 /// Numbers that follow their goals softly.
@@ -53,26 +53,25 @@ impl<Key: Ord + Clone> SoftValues<Key> {
 
     /// Without `seconds`, every number reaches its goal at once.
     pub fn step(&mut self, seconds: Option<f64>) {
+        if !self.is_moving() {
+            return;
+        }
         let share = seconds.map_or(1.0, |seconds| 1.0 - (-seconds * 14.0).exp());
-        let keys: BTreeSet<Key> = self
-            .values
-            .keys()
-            .chain(self.goals.keys())
-            .cloned()
-            .collect();
-        for key in keys {
-            let goal = self.goals.get(&key).copied();
-            let end = goal.unwrap_or(0.0);
-            let value = self.get(&key);
-            let value = value + (end - value) * share;
-            if (end - value).abs() > 0.003 {
-                self.values.insert(key, value);
-            } else if let Some(goal) = goal {
-                self.values.insert(key, goal);
-            } else {
-                self.values.remove(&key);
+        for key in self.goals.keys() {
+            if !self.values.contains_key(key) {
+                self.values.insert(key.clone(), 0.0);
             }
         }
+        self.values.retain(|key, value| {
+            let goal = self.goals.get(key);
+            let end = goal.copied().unwrap_or(0.0);
+            *value += (end - *value) * share;
+            let is_there = (end - *value).abs() <= 0.003;
+            if is_there {
+                *value = end;
+            }
+            goal.is_some() || !is_there
+        });
     }
 }
 

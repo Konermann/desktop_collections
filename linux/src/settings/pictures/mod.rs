@@ -15,11 +15,12 @@ use crate::style::{MEDIUM, Palette};
 use gpui::{
     AnyElement, App, BorderStyle, Bounds, Context, Div, Entity, KeyUpEvent, LineCap, LineJoin,
     PathBuilder, PathStyle, Pixels, Render, Rgba, Role, SharedString, Stateful, StrokeOptions,
-    TextAlign, Toggled, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
+    StyleRefinement, Task, TextAlign, Toggled, Window, canvas, div, fill, point, prelude::*, px,
+    quad, rgb, size,
 };
 pub use scene::Scene;
 use scene::{Ink, Kind, SIZE, Shape};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// One of the answers.
 pub struct Card {
@@ -132,6 +133,7 @@ impl Settings {
                 focused: false,
                 start: None,
                 end: None,
+                rest: None,
             })
         };
         self.pictures.entry(id.clone()).or_insert_with(new).clone()
@@ -187,12 +189,15 @@ impl Settings {
     ) -> Card {
         let id = SharedString::from(id);
         let picture = self.picture(&id, scene, cx);
+        // Only this one is drawn again while it plays.
+        let place = StyleRefinement::default().w_full();
+        let place = place.max_w(px(SIZE.0 as f32)).h(px(SIZE.1 as f32));
         Card {
             id,
             name,
             chosen,
             help,
-            picture: picture.clone().into_any_element(),
+            picture: picture.clone().cached(place).into_any_element(),
             scene: Some(picture),
             action,
         }
@@ -210,6 +215,8 @@ pub struct Picture {
     start: Option<Instant>,
     /// How long it still plays after everybody has left, in seconds since the start.
     end: Option<f64>,
+    /// Waits until something in it moves again.
+    rest: Option<Task<()>>,
 }
 
 impl Picture {
@@ -239,8 +246,9 @@ impl Picture {
 }
 
 impl Render for Picture {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut seconds = 0.0;
+        self.rest = None;
         if let Some(start) = self.start {
             let played = start.elapsed().as_secs_f64();
             if self.end.is_some_and(|end| played >= end) {
@@ -248,19 +256,28 @@ impl Render for Picture {
                 self.end = None;
             } else {
                 seconds = played % self.scene.length();
-                window.request_animation_frame();
+                let rest = self.scene.rest(seconds);
+                let rest = self.end.map_or(rest, |end| rest.min(end - played));
+                if rest > 0.0 {
+                    self.rest = Some(cx.spawn(async move |this, cx| {
+                        let timer = cx
+                            .background_executor()
+                            .timer(Duration::from_secs_f64(rest));
+                        timer.await;
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    }));
+                } else {
+                    window.request_animation_frame();
+                }
             }
         }
         let shapes = self.scene.shapes(seconds);
         let p = self.palette;
-        let (width, height) = (SIZE.0 as f32, SIZE.1 as f32);
         canvas(
             |_, _, _| (),
             move |area, (), window, cx| draw(&shapes, area, p, window, cx),
         )
-        .w_full()
-        .max_w(px(width))
-        .h(px(height))
+        .size_full()
     }
 }
 

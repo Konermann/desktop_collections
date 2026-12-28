@@ -71,7 +71,7 @@ const LEFT: f32 = INSET - 8.0;
 /// How far a new page or message glides to its place.
 const GLIDE: f32 = 14.0;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Page {
     #[default]
     Collections,
@@ -205,7 +205,8 @@ pub struct Settings {
     preview: Entity<Preview>,
     keyboard: Entity<Keyboard>,
     activity: Activity,
-    /// The page below the title.
+    /// The list of pages, and the page below its title.
+    sidebar: Entity<Part>,
     body: Entity<Part>,
 }
 
@@ -238,21 +239,30 @@ impl Render for Part {
     }
 }
 
-/// Puts a view in its place. It is only drawn again if it has changed. A screen reader needs all of
-/// them in every picture.
+/// Puts a view in its place. It is only drawn again if it has changed, but then together with
+/// everything that is embedded in it. A screen reader needs all of them in every picture.
 fn embed<V: Render>(
     view: Entity<V>,
     window: &Window,
     place: impl FnOnce(StyleRefinement) -> StyleRefinement,
 ) -> AnyElement {
-    let style = place(StyleRefinement::default());
     if window.is_a11y_active() {
-        let mut space = div();
-        *space.style() = style;
-        space.child(view).into_any_element()
+        put(view, place)
     } else {
-        view.cached(style).into_any_element()
+        view.cached(place(StyleRefinement::default()))
+            .into_any_element()
     }
+}
+
+/// The same for a view with embedded parts that change on their own. It belongs to every picture, so that
+/// the parts that have not changed do not.
+fn put<V: Render>(
+    view: Entity<V>,
+    place: impl FnOnce(StyleRefinement) -> StyleRefinement,
+) -> AnyElement {
+    let mut space = div();
+    *space.style() = place(StyleRefinement::default());
+    space.child(view).into_any_element()
 }
 
 /// The width of the content of a page.
@@ -281,11 +291,21 @@ impl Settings {
         let effects = Rc::<RefCell<Effects>>::default();
         gpui_platform_linux::wayland_set_scene_effects(window, effects.clone());
         let me = cx.entity();
+        let sidebar = Part::new(&me, Self::page_list, cx);
         let body = Part::new(&me, Self::scrolling_page, cx);
         let preview = cx.new(|cx| Preview::new(palette, theme.clone(), cx));
         let keyboard = cx.new(|cx| Keyboard::new(palette, cx));
-        cx.subscribe(&keyboard, |_, _, _: &keyboard::Changed, cx| cx.notify())
-            .detach();
+        cx.subscribe(&keyboard, |me, _, _: &keyboard::Changed, cx| {
+            // Only the list of shortcuts shows it as well.
+            me.body.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.observe_self(|me, cx| {
+            if me.page.get() == Page::Shortcuts {
+                me.update_keyboard(cx);
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |me, window, cx| {
             me.follow_keys(cx);
             if window.is_window_active() && me.page.get() == Page::Activity {
@@ -356,6 +376,7 @@ impl Settings {
             handles: [(); 2].map(|()| [(); 2].map(|()| cx.focus_handle().tab_stop(true))),
             welcome: Welcome::default(),
             activity: Activity::new(&me, cx),
+            sidebar,
             body,
         };
         settings.page_opened(cx);
@@ -502,6 +523,7 @@ impl Settings {
                     keyboard.forget_pointer(cx);
                     keyboard.look_at_keyboard(cx);
                 });
+                self.follow_keys(cx);
                 ""
             }
             _ => "This is how it looks now. Point at a picture to see the difference.",
@@ -746,10 +768,7 @@ impl Settings {
             Page::Collections => div(),
             Page::Switcher => self.switcher_page(window, cx),
             Page::Desktops => self.desktops_page(window, cx),
-            Page::Shortcuts => {
-                self.update_keyboard(cx);
-                self.shortcuts_page(window, cx)
-            }
+            Page::Shortcuts => self.shortcuts_page(window, cx),
             Page::Links => self.links_page(cx),
             Page::General => self.general_page(cx),
             Page::Activity => self.activity_page(window, cx),
@@ -867,7 +886,7 @@ impl Settings {
             .when(page.has_preview(), |area| {
                 // The picture stays in place while the options below it scroll.
                 let height = preview::height(window);
-                area.child(embed(self.preview.clone(), window, |style| {
+                area.child(put(self.preview.clone(), |style| {
                     style.w_full().h(px(height)).flex_shrink_0()
                 }))
             })
@@ -880,12 +899,14 @@ impl Settings {
             .when(page == Page::Activity, |area| {
                 area.children(self.activity_filters(cx))
             })
-            .child(if page == Page::Collections {
-                self.collections_page(window, cx)
-            } else {
-                embed(self.body.clone(), window, |style| {
-                    style.w_full().flex_1().min_h_0()
-                })
+            .child({
+                let place = |style: StyleRefinement| style.w_full().flex_1().min_h_0();
+                match page {
+                    Page::Collections => self.collections_page(window, cx),
+                    // Their pictures and charts move.
+                    Page::Switcher | Page::Activity => put(self.body.clone(), place),
+                    _ => embed(self.body.clone(), window, place),
+                }
             });
         let area = column()
             .absolute()
@@ -897,7 +918,7 @@ impl Settings {
             .child(content);
         div()
             .size_full()
-            .child(self.navigation(cx))
+            .child(self.navigation(window))
             .child(area)
             .children(self.message(window, cx))
     }

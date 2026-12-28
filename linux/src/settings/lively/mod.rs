@@ -17,16 +17,16 @@ pub use mark::{Cover, Id, Lean, Mark, lid, mark};
 
 /// The light of the pointer falls on the element around it.
 pub fn light(radius: f32, color: Rgba, p: Palette) -> Canvas<()> {
-    light_on(Edges::all(true), radius, color, p)
+    mark(lit(Edges::all(true), radius, color, p))
 }
 
-/// The same for a part of something, whose edge does not shine at all sides.
-pub fn light_on(sides: Edges<bool>, radius: f32, color: Rgba, p: Palette) -> Canvas<()> {
-    mark(Mark::Lit {
+/// The same for something that is painted. Its edge shines at these sides.
+pub fn lit(sides: Edges<bool>, radius: f32, color: Rgba, p: Palette) -> Mark {
+    Mark::Lit {
         radius,
         color: color.alpha(if p.dark { 0.17 } else { 0.12 }),
         sides,
-    })
+    }
 }
 
 /// The element around it turns into this color while the pointer is there.

@@ -57,10 +57,11 @@ fn content(data: &Preferences, shows_hidden: bool, open: Option<&str>) -> Conten
         bubbles.push(bubble(Place::Hidden, "Hidden", hidden, Color::HIDDEN));
     }
 
+    let all = places(data);
     let mut apps = Vec::new();
     for app in data.apps.iter().filter(|app| app.rule.editable) {
-        let all = places(data).into_iter().map(|(place, _)| place);
-        let mut own: Places = all.filter(|place| is_in(app, place)).collect();
+        let own = all.iter().filter(|(place, _)| is_in(app, place));
+        let mut own: Places = own.map(|(place, _)| place.clone()).collect();
         if own.contains(&Place::Hidden) && !shows_hidden {
             continue;
         }

@@ -8,7 +8,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Quad, Rgba, ScaledPixels, Scene, Window, canvas,
     linear_color_stop, linear_gradient, point,
 };
-use gpui_platform_linux::{Changes, Drawing, SceneEffects, Shift};
+use gpui_platform_linux::{Changes, Drawing, SceneEffects};
 use std::array;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -175,10 +175,7 @@ impl Effects {
         let mut groups = self.float(&marks, scale);
         groups.extend(self.arrive(&marks, scale, seconds));
         groups.extend(self.lean(&marks, scale, seconds));
-        groups.retain(|group| {
-            let shift = &group.shift;
-            shift.offset != Point::default() || shift.scale != 1.0 || shift.opacity != 1.0
-        });
+        groups.retain(Group::changes_something);
         Changes {
             shifts: move_groups(scene, groups),
             drawing: self.glass(scene, &marks, scale),
@@ -377,22 +374,16 @@ impl Effects {
                 // At rest, text is on whole pixels again.
                 if moves { pixels } else { pixels.round() }
             });
-            let mut covers = found.covers.clone();
-            let touching = |(_, area): &&(Level, Area)| area.intersects(&found.area);
-            covers.extend(above.iter().filter(touching));
+            let mut group = Group::new(Some(found.level), found.area, offset);
+            group.shift.scale = way.scale;
+            group.shift.opacity = way.opacity;
+            if group.changes_something() {
+                let touching = |(_, area): &&(Level, Area)| area.intersects(&found.area);
+                group.covers.clone_from(&found.covers);
+                group.covers.extend(above.iter().filter(touching));
+                groups.push(group);
+            }
             above.push((found.level, found.area));
-            groups.push(Group {
-                shift: Shift {
-                    area: found.area,
-                    first_path: 0,
-                    covers: Vec::new(),
-                    offset,
-                    scale: way.scale,
-                    opacity: way.opacity,
-                },
-                ground: Some(found.level),
-                covers,
-            });
         }
         groups
     }
@@ -433,19 +424,11 @@ impl Effects {
             });
             self.is_moving |= arrival.distance.step(0.0, GLIDE, seconds);
             self.is_moving |= arrival.opacity < 1.0;
-            let shift = Shift {
-                area: found.area,
-                first_path: 0,
-                covers: Vec::new(),
-                offset: point(0.0, (arrival.distance.at * scale).round()),
-                scale: 1.0,
-                opacity: arrival.opacity,
-            };
-            groups.push(Group {
-                shift,
-                ground: Some(found.level),
-                covers: found.covers.clone(),
-            });
+            let offset = point(0.0, (arrival.distance.at * scale).round());
+            let mut group = Group::new(Some(found.level), found.area, offset);
+            group.shift.opacity = arrival.opacity;
+            group.covers.clone_from(&found.covers);
+            groups.push(group);
             arrival.opacity = (arrival.opacity + seconds / APPEARING).min(1.0);
             arrivals.insert(id, arrival);
         }
@@ -484,20 +467,14 @@ impl Effects {
             moves |= state.down.step(goal.y, LEAN, seconds);
             moves |= state.press.step(press, PRESS, seconds);
             self.is_moving |= moves;
-            groups.push(Group {
-                shift: Shift {
-                    area: found.area,
-                    first_path: 0,
-                    covers: Vec::new(),
-                    // Text stays sharp on whole pixels.
-                    offset: point(state.across.at, state.down.at)
-                        .map(|value| (value * scale).round()),
-                    scale: 1.0 - SINKING * state.press.at,
-                    opacity: 1.0,
-                },
-                ground: (lean == Lean::Content).then_some(found.level),
-                covers: found.covers.clone(),
-            });
+            let ground = (lean == Lean::Content).then_some(found.level);
+            // Text stays sharp on whole pixels.
+            let offset = point(state.across.at, state.down.at);
+            let offset = offset.map(|value| (value * scale).round());
+            let mut group = Group::new(ground, found.area, offset);
+            group.shift.scale = 1.0 - SINKING * state.press.at;
+            group.covers.clone_from(&found.covers);
+            groups.push(group);
             if moves || found.is_pointed_at {
                 self.leaning.insert(id, state);
             }
