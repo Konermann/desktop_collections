@@ -43,7 +43,7 @@ struct RingChart: View {
 
     private func pointAt(_ place: ActivityEvent.Place?) {
         pointedPlace = place
-        pointer.app = place?.app
+        pointer.enter(place?.app)
     }
 
     /// Under the pointer, here or in the list of apps. Without any, the chosen app.
@@ -114,15 +114,15 @@ private struct RingPicture: View {
             Image(nsImage: controller.apps[place.app]?.icon ?? NSImage())
                 .resizable()
                 .frame(width: Self.iconSize, height: Self.iconSize)
-                .scaleEffect(isShown ? 1.25 : 1)
+                .scaleEffect(isShown ? 1 + 0.15 * Motion[.lean].strength : 1)
                 .opacity(shownNodes.isEmpty || isShown || isNeighbor ? 1 : 0.35)
                 .padding(5)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { point(place, $0) }
-        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: isShown)
-        .animation(.easeOut(duration: 0.15), value: isNeighbor)
+        .animation(Motion.follow(.highlight), value: isShown)
+        .animation(Motion.follow(.highlight), value: isNeighbor)
         .accessibilityLabel(name)
         .accessibilityValue(ring.neighbors(of: index).prefix(3).map { neighbor in
             "\(controller.name(of: ring.nodes[neighbor.node].place.app)) \(neighbor.count)"

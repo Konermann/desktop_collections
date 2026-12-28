@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Everything that the journal can tell. A click on anything in a chart shows only what belongs to it.
@@ -55,7 +56,35 @@ struct ActivityPage: View {
 
 /// The app under the pointer, in the list and in the round picture at the same time.
 final class ActivityPointer: ObservableObject {
-    @Published var app: ActivityKey?
+    @Published private(set) var app: ActivityKey?
+    /// While the page scrolls, a new app is below the pointer all the time. Only the last one counts.
+    private var latest: ActivityKey?
+    private var scrolling: AnyCancellable?
+
+    init() {
+        scrolling = Scrolling.shared.changes.dropFirst().sink { [weak self] isScrolling in
+            self?.show(isScrolling ? nil : self?.latest)
+        }
+    }
+
+    func enter(_ app: ActivityKey?) {
+        latest = app
+        if !Scrolling.shared.isActive {
+            show(app)
+        }
+    }
+
+    func leave(_ app: ActivityKey) {
+        if latest == app {
+            enter(nil)
+        }
+    }
+
+    private func show(_ app: ActivityKey?) {
+        if self.app != app {
+            self.app = app
+        }
+    }
 }
 
 // MARK: - Filters
@@ -165,15 +194,20 @@ private struct AppsChart: View {
     private static let shortest = 8
 
     @ObservedObject var controller: UsageStatisticsController
-    @ObservedObject var pointer: ActivityPointer
+    /// Only the parts that show the app under it follow it, because the list can be long.
+    let pointer: ActivityPointer
     @State private var showsAll = false
 
     var body: some View {
         let apps = controller.summary.apps
-        SettingsSection("Apps", note: note) {
+        let highest = max(apps.first?.total ?? 1, 1)
+        SettingsSection("Apps") {
+            AppsNote(controller: controller, pointer: pointer)
             SettingsBox(padding: 6) {
-                ForEach(showsAll ? apps : Array(apps.prefix(Self.shortest)), id: \.key) { app in
-                    row(app, highest: apps.first?.total ?? 1)
+                LazyVStack(spacing: 0) {
+                    ForEach(showsAll ? apps : Array(apps.prefix(Self.shortest)), id: \.key) { app in
+                        AppRow(controller: controller, pointer: pointer, app: app, highest: highest)
+                    }
                 }
                 if apps.count > Self.shortest {
                     Button(showsAll ? "Show Fewer" : "Show All \(apps.count) Apps") {
@@ -189,35 +223,50 @@ private struct AppsChart: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .animation(.smooth(duration: 0.35), value: apps)
+        .animation(Motion.follow(.page), value: apps)
+    }
+}
+
+private struct AppsNote: View {
+    @ObservedObject var controller: UsageStatisticsController
+    @ObservedObject var pointer: ActivityPointer
+
+    var body: some View {
+        SectionNote(text: text)
     }
 
-    private var note: String {
+    private var text: String {
         let apps = controller.summary.apps
         if let key = pointer.app ?? controller.filter.app, let app = apps.first(where: { $0.key == key }) {
             return controller.describe(app.counts)
         }
         return apps.count == 1 ? "One app" : "\(apps.count.formatted()) different ones"
     }
+}
 
-    private func row(_ app: ActivitySummary.App, highest: Int) -> some View {
-        let isChosen = controller.filter.app == app.key
-        let isDimmed = controller.filter.app != nil && !isChosen
-        let isPointedAt = pointer.app == app.key
-        return Button {
+private struct AppRow: View {
+    let controller: UsageStatisticsController
+    let pointer: ActivityPointer
+    let app: ActivitySummary.App
+    let highest: Int
+    @State private var isPointedAt = false
+
+    var body: some View {
+        let chosen = controller.filter.app
+        let isChosen = chosen == app.key
+        Button {
             controller.filter.app = isChosen ? nil : app.key
         } label: {
             HStack(spacing: 8) {
                 Image(nsImage: controller.apps[app.key]?.icon ?? NSImage())
                     .resizable()
                     .frame(width: 22, height: 22)
-                    .scaleEffect(isPointedAt ? 1.14 : 1)
                 Text(controller.name(of: app.key))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(-1)
-                CountBar(segments: controller.segments(app.counts), share: Double(app.total) / Double(max(highest, 1)))
-                    .frame(width: 110)
+                CountBar(segments: controller.segments(app.counts), share: Double(app.total) / Double(highest))
+                    .frame(width: 110, height: 10)
                 // The widest number makes all bars start at the same place.
                 Text(highest.formatted())
                     .hidden()
@@ -227,19 +276,16 @@ private struct AppsChart: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 30)
-            .opacity(isDimmed && !isPointedAt ? 0.45 : 1)
+            .opacity(chosen != nil && !isChosen && !isPointedAt ? 0.45 : 1)
         }
         .buttonStyle(.row)
-        .background(Color.accentColor.opacity(isChosen ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .rowHighlight()
-        .onHover { isInside in
-            if isInside {
-                pointer.app = app.key
-            } else if pointer.app == app.key {
-                pointer.app = nil
-            }
-        }
-        .animation(.easeOut(duration: 0.14), value: isPointedAt)
+        .background(
+            Color.accentColor.opacity(isChosen ? 0.22 : isPointedAt ? min(0.09 * Motion[.highlight].strength, 1) : 0),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
+        .onHover { $0 ? pointer.enter(app.key) : pointer.leave(app.key) }
+        .onReceive(pointer.$app) { isPointedAt = $0 == app.key }
+        .animation(Motion.follow(.highlight), value: isPointedAt)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
@@ -250,18 +296,18 @@ private struct CountBar: View {
     let share: Double
 
     var body: some View {
-        GeometryReader { area in
+        Canvas { context, size in
             let gaps = CGFloat(max(segments.count - 1, 0)) * 2
-            let width = max(area.size.width * share, 3 + gaps)
+            let width = max(size.width * share, 3 + gaps)
             let total = CGFloat(max(segments.map(\.count).reduce(0, +), 1))
-            HStack(spacing: 2) {
-                ForEach(segments) { segment in
-                    segment.color.frame(width: max((width - gaps) * CGFloat(segment.count) / total, 1))
-                }
+            context.clip(to: UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4)
+                .path(in: CGRect(x: 0, y: 0, width: width, height: size.height)))
+            var start = CGFloat(0)
+            for segment in segments {
+                let part = max((width - gaps) * CGFloat(segment.count) / total, 1)
+                context.fill(Path(CGRect(x: start, y: 0, width: part, height: size.height)), with: .color(segment.color))
+                start += part + 2
             }
-            .frame(height: 10)
-            .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4))
-            .frame(width: area.size.width, height: area.size.height, alignment: .leading)
         }
         .accessibilityHidden(true)
     }
