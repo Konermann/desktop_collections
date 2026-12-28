@@ -55,9 +55,6 @@ enum SwitcherTileStatus {
         case .unsorted:
             // Wherever its window is, nobody has said that it belongs elsewhere.
             status.mark = .none
-            if opensWindowPerCollection, !status.detail.isEmpty {
-                status.note = "Running"
-            }
         case .assigned, .everywhereMirror, .everywhereWindow:
             break
         }

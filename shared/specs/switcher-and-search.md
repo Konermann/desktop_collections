@@ -25,7 +25,7 @@
 - With two collections the label names both: *In Study, Personal*. With more, it counts them: *In 3 collections*.
 - A desktop that no collection uses has only its number: *On desktop 5*.
 - A green app that is only in search says so: *Only in search*. One without a place is *Not sorted yet*.
-- In its own row, an app without a place has no color, because no place is wrong for it. It says where its window is: *In Study* or *On desktop 5*.
+- In its own row, an app without a place has no color, because no place is wrong for it. It says where its window is: *In Study* or *On desktop 5*. If choosing it opens another window, it is *Running*.
 - An app with a window on all desktops is in every collection, without a color: *All desktops*. Without a place, it is only in its own row.
 - An app without a window is *Not running*, on macOS also *No window*. One that is not installed any more is *Unavailable*.
 - A label that does not fit into one line continues on a second one.

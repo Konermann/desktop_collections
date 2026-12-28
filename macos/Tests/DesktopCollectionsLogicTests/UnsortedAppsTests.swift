@@ -17,6 +17,7 @@ private let terminalID: pid_t = 920_004
 private func withSwitcher(terminalSpaces: Set<SpaceID> = [102], _ test: () throws -> Void) throws {
     app.displays = [display("left")]
     app.desktopSpaceIDByDisplayID = ["left": [1: 101, 2: 102, 3: 103]]
+    app.managedDisplayIDByDisplayID = ["left": "left"]
     app.settings = AppSettings(selectedConfigurationID: work.id, configurations: [work, study, personal])
     app.settings.switcherEverywhereAppsDisplayMode = .separateTopRow
     app.settings.switcherCollectionApps = [
@@ -29,11 +30,19 @@ private func withSwitcher(terminalSpaces: Set<SpaceID> = [102], _ test: () throw
     }
     switcher.discoveryController.runningApplications.refresh()
     let content = switcher.content
+    let terminalWindows = [
+        terminalID: SwitcherKnownWindows(
+            ids: [1], spaceIDs: terminalSpaces, spaceIDsByWindowID: [1: terminalSpaces], isComplete: true
+        )
+    ]
+    switcher.placementService.installKnownWindowsSnapshot(terminalWindows)
     defer {
         switcher.content = content
+        switcher.placementService.invalidateCache()
         switcher.renderingController.visibleFrameOverride = nil
         app.settings.switcherCollectionApps = nil
         app.desktopSpaceIDByDisplayID = [:]
+        app.managedDisplayIDByDisplayID = [:]
         runningTestApps = []
         switcher.discoveryController.runningApplications.refresh()
     }
@@ -43,11 +52,7 @@ private func withSwitcher(terminalSpaces: Set<SpaceID> = [102], _ test: () throw
     switcher.unexpectedAppsController.apply(SwitcherPlacementSnapshot(
         id: UUID(),
         capturedAt: .distantFuture,
-        knownWindowsByProcessID: [
-            terminalID: SwitcherKnownWindows(
-                ids: [1], spaceIDs: terminalSpaces, spaceIDsByWindowID: [1: terminalSpaces], isComplete: true
-            )
-        ],
+        knownWindowsByProcessID: terminalWindows,
         spaceIDsByItemKey: [key: terminalSpaces],
         openWindowSpaceIDsByItemKey: [:],
         openWindowItemKeys: [],
@@ -163,6 +168,24 @@ func testAnAppWithoutAPlaceLeadsToItsWindow() throws {
             !switcher.activationController.applySwitcherCollectionIfNeeded(at: switcher.selectedCollectionIndex, force: true),
             "it is no collection, so there are no desktops to go to"
         )
+    }
+}
+
+func testAnAppWithoutAPlaceSaysWhatChoosingItDoes() throws {
+    // Work is on the screen. A browser opens a window there, unless it has one.
+    for (space, opensWindows, note) in [
+        (SpaceID(101), true, "In Work"), (102, true, "Running"), (101, false, "In Work"), (102, false, "In Study")
+    ] {
+        try withSwitcher(terminalSpaces: [space]) {
+            switcher.placementController.updateNames()
+            let row = try require(switcher.rows.first { $0.kind == .unsorted }, "expected its row")
+            let status = switcher.placementController.status(
+                for: row.items[0], in: row, opensWindowPerCollection: opensWindows
+            )
+            try expect(status.note == note && status.mark == .none, "\(status.note) in \(status.mark) instead of \(note)")
+            let opensOne = status.detail.hasSuffix("Choosing it opens a window here.")
+            try expect(opensOne == (note == "Running"), "the text should say what happens: \(status.detail)")
+        }
     }
 }
 

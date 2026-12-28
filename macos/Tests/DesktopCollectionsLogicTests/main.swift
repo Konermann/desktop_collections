@@ -264,6 +264,7 @@ do {
     try suite.run("an app without a place is a guest where its window is", testAnAppWithoutAPlaceIsAGuestWhereItsWindowIs)
     try suite.run("a search finds apps without a place", testASearchFindsAppsWithoutAPlace)
     try suite.run("an app without a place leads to its window", testAnAppWithoutAPlaceLeadsToItsWindow)
+    try suite.run("an app without a place says what choosing it does", testAnAppWithoutAPlaceSaysWhatChoosingItDoes)
     try suite.run("the title of apps without a place leads to the settings", testTheTitleOfAppsWithoutAPlaceLeadsToTheSettings)
     try suite.run("switcher rows do not promote search-only apps", testSwitcherRowsDoNotPromoteSearchOnlyAppsToUnexpectedItems)
     try suite.run("switcher everywhere multi-window apps follow windows", testSwitcherEverywhereMultiWindowAppsFollowWindows)

@@ -19,15 +19,20 @@ final class SwitcherPlacementController {
             app.switcherCoordinator.rows.first { $0.isCollection && $0.configuration.id == id }
         }
         let isElsewhere = target.map { $0.configuration.id != here } ?? false
-        // Apps without a place are seen from nowhere, so that they name the collection with their window.
-        let isSeenFromNowhere = row.kind == .unsorted && item.collectionRole == .unsorted && !opensWindowPerCollection
-        let viewpoint = target?.configuration.id ?? (isSeenFromNowhere ? row.configuration.id : here)
+        func windows(seenFrom collectionID: UUID) -> SwitcherAppPlacementStatus? {
+            item.application.map { windowStatus(of: $0, in: collectionID) }
+        }
+        // Choosing an app without a place leads to its window, unless it opens another one here.
+        // Seen from nowhere, it names the collection with that window.
+        let hasNoPlace = row.kind == .unsorted && item.collectionRole == .unsorted
+        let opensWindow = opensWindowPerCollection && (!hasNoPlace || windows(seenFrom: here)?.mark == .red)
+        let viewpoint = target?.configuration.id ?? (hasNoPlace && !opensWindow ? row.configuration.id : here)
         return SwitcherTileStatus.status(
             for: item,
             in: isElsewhere ? row : target ?? row,
-            windows: item.application.map { windowStatus(of: $0, in: viewpoint) },
+            windows: windows(seenFrom: viewpoint),
             searchTarget: isElsewhere ? target?.configuration.name : nil,
-            opensWindowPerCollection: opensWindowPerCollection
+            opensWindowPerCollection: opensWindow
         )
     }
 
