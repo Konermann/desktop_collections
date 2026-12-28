@@ -11,6 +11,7 @@ pub mod plasma_protocols;
 pub mod preferences;
 pub mod shortcuts;
 mod starting_apps;
+mod steps;
 
 #[cfg(test)]
 mod tests;

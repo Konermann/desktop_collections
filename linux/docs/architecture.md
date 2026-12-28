@@ -47,6 +47,7 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/backend/preferences.rs` | Files with settings and counts, and the thread that saves them |
 | `src/backend/journal.rs` | A line for each opened app |
 | `src/backend/starting_apps.rs` | The apps that have a place from the start |
+| `src/backend/steps.rs` | What Ctrl+Z takes back in the settings |
 | `setup.py` | Install, update, remove, start at login, become the default app for links |
 | `assets/fonts/` | The font Inter, with only the characters that the app needs |
 | `vendor/` | Changed copies of two GPUI crates. Their READMEs list the changes. |

@@ -101,13 +101,6 @@ fn chosen_places(saved: &BubblePlaces, bubbles: &[Bubble]) -> ChosenPlaces {
     }
 }
 
-/// How the bubbles were arranged before each change, and what somebody has taken back.
-#[derive(Default)]
-pub struct Arrangements {
-    before: Vec<BubblePlaces>,
-    after: Vec<BubblePlaces>,
-}
-
 /// What has to change if somebody drops an app there. Nothing if it stays where it is.
 fn drop_command(app: &bubbles::App, target: &Places, keeps: bool) -> Option<UiCommand> {
     let current = bubbles::places(&app.places, &Places::new(), true);
@@ -437,27 +430,9 @@ impl Settings {
 
     fn change_places(&mut self, next: BubblePlaces) {
         if next != self.data.bubble_places {
-            let last = self.replace_places(next);
-            self.arrangements.before.push(last);
-            self.arrangements.after.clear();
+            self.send(UiCommand::ArrangeBubbles(next.clone()));
+            self.data.bubble_places = next;
         }
-    }
-
-    fn replace_places(&mut self, next: BubblePlaces) -> BubblePlaces {
-        self.send(UiCommand::ArrangeBubbles(next.clone()));
-        std::mem::replace(&mut self.data.bubble_places, next)
-    }
-
-    /// Takes back how somebody has moved the bubbles, or does it `again`.
-    pub fn undo_places(&mut self, again: bool, cx: &mut Context<Self>) {
-        let Arrangements { before, after } = &mut self.arrangements;
-        let Some(next) = if again { after } else { before }.pop() else {
-            return;
-        };
-        let last = self.replace_places(next);
-        let Arrangements { before, after } = &mut self.arrangements;
-        if again { before } else { after }.push(last);
-        cx.notify();
     }
 
     /// Only for somebody who has moved the bubbles.

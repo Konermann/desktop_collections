@@ -22,6 +22,7 @@ use super::preferences::{
 };
 use super::shortcuts::{Keys, ShortcutEvent, ShortcutsManager, key_to_show};
 use super::starting_apps;
+use super::steps::{Choices, Steps};
 use crate::activity::{Opened, Past, Place, hour_now};
 use crate::platform::{
     self, AppFieldValue, Appearance as UiAppearance, Arguments, Choice, Collection as UiCollection,
@@ -357,6 +358,8 @@ struct Controller {
     setup_queue: VecDeque<Vec<String>>,
     /// What the setup helper said last.
     setup: Setup,
+    /// What Ctrl+Z takes back.
+    steps: Steps,
     metrics: bool,
 
     // Appearance state
@@ -495,6 +498,7 @@ impl Controller {
             setup_running: false,
             setup_queue: VecDeque::new(),
             setup: Setup::default(),
+            steps: Steps::default(),
             metrics,
             system_dark,
             icon_theme,
@@ -842,6 +846,14 @@ impl Controller {
     }
 
     async fn handle_ui_command(&mut self, command: UiCommand) {
+        let before = command.can_be_undone().then(|| Choices::of(&self.prefs));
+        self.do_ui_command(command).await;
+        if let Some(before) = before {
+            self.steps.add(before, &self.prefs);
+        }
+    }
+
+    async fn do_ui_command(&mut self, command: UiCommand) {
         match command {
             UiCommand::Closed { session } => self.presentation_closed(session),
             UiCommand::Focus { session, active } => self.presentation_focus(session, active),
@@ -965,6 +977,11 @@ impl Controller {
             UiCommand::ArrangeBubbles(places) => {
                 self.prefs.set_bubble_places(places);
                 self.changed_preferences();
+            }
+            UiCommand::Undo { again } => {
+                if self.steps.take(again, &mut self.prefs) {
+                    self.changed_preferences();
+                }
             }
             UiCommand::FactoryReset => self.factory_reset().await,
             UiCommand::ChangeShortcut { id, key, force } => {
@@ -3326,6 +3343,7 @@ impl Controller {
         }
         let places = std::mem::take(&mut self.prefs.bubble_places);
         self.prefs.set_bubble_places(places);
+        self.steps.clear();
         self.changed_preferences();
         if !gone.is_empty() {
             self.change_desktops(Vec::new(), gone, AfterDesktops::Keep);
@@ -3566,6 +3584,7 @@ impl Controller {
     async fn factory_reset(&mut self) {
         self.shortcuts.disable_async().await;
         self.prefs = parse_preferences(&Map::new());
+        self.steps.clear();
         self.usage.clear();
         self.settings_error.clear();
         self.usage_error.clear();

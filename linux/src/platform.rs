@@ -253,6 +253,10 @@ pub enum UiCommand {
     ResetOptions,
     /// Keep the bubbles of the settings where they are. Without any places, the app arranges them.
     ArrangeBubbles(BubblePlaces),
+    /// Take back the last change of an app or of the bubbles, or do it again.
+    Undo {
+        again: bool,
+    },
     ChangeShortcut {
         id: String,
         key: String,
@@ -290,6 +294,20 @@ pub enum UiCommand {
     FinishWelcome(Welcome),
     /// Forget everything and start with the welcome window again.
     FactoryReset,
+}
+
+impl UiCommand {
+    /// Whether it only changes what Ctrl+Z can bring back.
+    pub fn can_be_undone(&self) -> bool {
+        matches!(
+            self,
+            Self::AppEdit { .. }
+                | Self::AppAssign { .. }
+                | Self::AppPlaces { .. }
+                | Self::ArrangeBubbles(_)
+                | Self::CollectionAdd { .. }
+        )
+    }
 }
 
 /// What the app may do, chosen on the first start.
