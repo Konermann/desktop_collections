@@ -27,7 +27,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - The welcome window offers links to websites as well as links to your editor. Both are on unless you change it.
 - If you start for the first time, the Finder is in Quick Access. Notes, Calendar, Calculator and System Settings are only in search.
 - *Refresh Displays* and *Reset Desktop Numbers* are gone, because the app follows displays and desktops by itself. *Match Desktops* only appears if there is something to do.
-- The switcher opens faster, and the app does much less in the background.
+- The switcher opens faster and reacts at least twice as fast to every key, and the app does much less in the background.
 - Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.

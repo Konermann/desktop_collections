@@ -110,9 +110,12 @@ final class SwitcherIconPictures {
     private func similarPicture(_ key: Key) -> CGImage? {
         let larger = Self.sizes.filter { $0 > key.size }
         let smaller = Self.sizes.filter { $0 < key.size }.reversed()
-        return (larger + smaller).lazy.compactMap { size in
-            self.pictures.object(forKey: Key(icon: key.icon, size: size, isDark: key.isDark))
-        }.first
+        for size in larger + smaller {
+            if let picture = pictures.object(forKey: Key(icon: key.icon, size: size, isDark: key.isDark)) {
+                return picture
+            }
+        }
+        return nil
     }
 
     private func load(_ key: Key, _ whenReady: @escaping (CGImage) -> Void) {

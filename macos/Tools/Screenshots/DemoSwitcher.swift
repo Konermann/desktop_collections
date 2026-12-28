@@ -91,6 +91,7 @@ final class DemoSwitcher {
             fatalError("The switcher panel was not built.")
         }
         bitmap.size = panelSize
+        layers.forEach { Self.sharpenTexts(in: $0, pixelsPerPoint: scale) }
         for layer in layers {
             // Vibrant text only looks right when the window server blends it with the backdrop.
             layer.appearance = NSAppearance(named: .darkAqua)
@@ -98,6 +99,12 @@ final class DemoSwitcher {
             layer.appearance = nil
         }
         return bitmap.cgImage!
+    }
+
+    /// The names are pictures that only have as many pixels as the display needs.
+    private static func sharpenTexts(in view: NSView, pixelsPerPoint: CGFloat) {
+        (view as? SwitcherText)?.content.pixelsPerPoint = pixelsPerPoint
+        view.subviews.forEach { sharpenTexts(in: $0, pixelsPerPoint: pixelsPerPoint) }
     }
 
     /// Frame of a tile inside the panel, with the origin at the top left.

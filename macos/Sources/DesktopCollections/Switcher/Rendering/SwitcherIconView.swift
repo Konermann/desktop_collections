@@ -31,6 +31,13 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             NSColor(calibratedRed: 0.08, green: 0.24, blue: 0.52, alpha: 1)
     }
 
+    private static let badgeColor = numberColor("switcherNumber", alpha: 0.65)
+    private static let selectedBadgeColor = numberColor("switcherSelectedNumber", alpha: 0.9)
+
+    private static func numberColor(_ name: String, alpha: CGFloat) -> NSColor {
+        NSColor(name: name) { NSColor(white: $0.isDark ? 1 : 0, alpha: alpha) }
+    }
+
     /// How a mark colors the tile.
     private struct Accent {
         var color: NSColor
@@ -58,16 +65,15 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     /// Not an image view, because that prepares a placeholder for every new icon, which used to be
     /// most of the time needed to open the switcher.
     let imageLayer = CALayer()
-    private let nameLabel = NSTextField(labelWithString: "")
-    private let noteLabel = NSTextField(labelWithString: "")
-    private let badgeLabel = SwitcherLabelField(labelWithString: "")
+    private let nameLabel = SwitcherText()
+    private let noteLabel = SwitcherText()
+    private let badgeLabel = SwitcherText()
 
     private var currentImage: NSImage?
     private var currentImageSize: CGFloat = 64
     private var currentAppearance: SwitcherRowAppearance?
     private var currentName = ""
     private var currentNote = ""
-    private var measuredNote = (text: "", font: NSFont?.none, width: CGFloat(0), lineCount: 0)
     private var currentBadgeText: String?
     private var currentToolTip: () -> String = { "" }
     private var currentAccessibilityLabel: () -> String = { "" }
@@ -91,7 +97,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     private var mark = SwitcherAppPlacementStatus.Mark.none {
         didSet {
             if mark != oldValue {
-                noteLabel.textColor = Accent(mark)?.color ?? .secondaryLabelColor
+                noteLabel.content.color = Accent(mark)?.color ?? .secondaryLabelColor
                 updateHighlightLayers()
             }
         }
@@ -129,21 +135,10 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         layer?.addSublayer(accentLayer)
         layer?.addSublayer(imageLayer)
 
-        nameLabel.textColor = .labelColor
-        nameLabel.alignment = .center
-        nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.maximumNumberOfLines = 1
-        nameLabel.translatesAutoresizingMaskIntoConstraints = true
         addSubview(nameLabel)
-
-        noteLabel.textColor = .secondaryLabelColor
-        noteLabel.alignment = .center
-        noteLabel.cell?.truncatesLastVisibleLine = true
-        noteLabel.translatesAutoresizingMaskIntoConstraints = true
+        noteLabel.content.color = .secondaryLabelColor
         addSubview(noteLabel)
-
-        badgeLabel.alignment = .right
-        badgeLabel.translatesAutoresizingMaskIntoConstraints = true
+        badgeLabel.content.alignment = .right
         badgeLabel.isHidden = true
         addSubview(badgeLabel)
     }
@@ -185,27 +180,27 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
 
         if currentName != config.name {
             currentName = config.name
-            nameLabel.stringValue = config.name
+            nameLabel.content.text = config.name
         }
-        if nameLabel.font !== config.appearance.appNameFont {
-            nameLabel.font = config.appearance.appNameFont
+        if nameLabel.content.font !== config.appearance.appNameFont {
+            nameLabel.content.font = config.appearance.appNameFont
             layoutChanged = true
         }
 
         if currentNote != config.note {
             currentNote = config.note
-            noteLabel.stringValue = config.note
+            noteLabel.content.text = config.note
             layoutChanged = true
         }
-        if noteLabel.font !== config.noteFont {
-            noteLabel.font = config.noteFont
+        if noteLabel.content.font !== config.noteFont {
+            noteLabel.content.font = config.noteFont
             layoutChanged = true
         }
 
         if currentBadgeText != config.badgeText {
             currentBadgeText = config.badgeText
             if let badgeText = config.badgeText {
-                badgeLabel.stringValue = badgeText
+                badgeLabel.content.text = badgeText
                 badgeLabel.isHidden = false
             } else {
                 badgeLabel.isHidden = true
@@ -213,8 +208,8 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             layoutChanged = true
         }
         if config.badgeText != nil {
-            if badgeLabel.font !== config.badgeFont {
-                badgeLabel.font = config.badgeFont
+            if badgeLabel.content.font !== config.badgeFont {
+                badgeLabel.content.font = config.badgeFont
                 layoutChanged = true
             }
             updateBadgeColor()
@@ -229,20 +224,14 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
     }
 
-    /// A long note continues on a second line. Measuring takes time, so it happens only once.
+    /// A long note continues on a second line.
     private func noteLineCount(width: CGFloat) -> Int {
-        guard !currentNote.isEmpty, let font = noteLabel.font else {
+        guard !currentNote.isEmpty else {
             return 0
         }
-        if measuredNote.text != currentNote || measuredNote.font !== font || measuredNote.width != width {
-            let labelPadding: CGFloat = 4
-            let needed = ceil((currentNote as NSString).size(withAttributes: [.font: font]).width) + labelPadding
-            let lineCount = needed > width && currentNote.contains(" ") ? 2 : 1
-            noteLabel.maximumNumberOfLines = lineCount
-            noteLabel.lineBreakMode = lineCount > 1 ? .byWordWrapping : .byTruncatingTail
-            measuredNote = (currentNote, font, width, lineCount)
-        }
-        return measuredNote.lineCount
+        let isLong = currentNote.contains(" ") && SwitcherTextPictures.shared.width(of: currentNote, noteLabel.content.font) > width
+        noteLabel.content.lineCount = isLong ? 2 : 1
+        return noteLabel.content.lineCount
     }
 
     override func layout() {
@@ -261,7 +250,9 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         guard let window else {
             return 2
         }
-        return convert(NSSize(width: 1, height: 1), to: nil).width * window.backingScaleFactor
+        let exact = convert(NSSize(width: 1, height: 1), to: nil).width * window.backingScaleFactor
+        // Tiny errors would keep equal names from sharing a picture.
+        return (exact * 1_000).rounded() / 1_000
     }
 
     private func layoutContent() {
@@ -275,7 +266,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         let spacing = appearance.contentSpacing
         let nameLineHeight = SwitcherRowAppearance.lineHeight(appearance.appNameFont)
         let noteWidth = min(bounds.width - 4, appearance.placementLabelWidth)
-        let noteHeight = SwitcherRowAppearance.lineHeight(noteLabel.font ?? appearance.noteFont) *
+        let noteHeight = SwitcherRowAppearance.lineHeight(noteLabel.content.font) *
             CGFloat(noteLineCount(width: noteWidth))
         let textHeight = appearance.textHeight(noteHeight: noteHeight)
         let imageSize = appearance.iconSize(
@@ -299,23 +290,27 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
 
         let nameWidth = min(bounds.width - 4, appearance.appNameLabelWidth)
         let nameX = floor((bounds.width - nameWidth) / 2)
-        nameLabel.frame = NSRect(x: nameX, y: y, width: nameWidth, height: nameLineHeight)
+        place(nameLabel, NSRect(x: nameX, y: y, width: nameWidth, height: nameLineHeight))
         y += nameLineHeight + spacing
 
         let noteX = floor((bounds.width - noteWidth) / 2)
-        noteLabel.frame = NSRect(x: noteX, y: y, width: noteWidth, height: noteHeight)
+        place(noteLabel, NSRect(x: noteX, y: y, width: noteWidth, height: noteHeight))
 
         if !badgeLabel.isHidden {
-            let badgeFont = badgeLabel.font ?? NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .semibold)
+            let badgeFont = badgeLabel.content.font
             let badgeHeight = ceil(badgeFont.ascender - badgeFont.descender + 2)
             let badgeWidth: CGFloat = 18
-            badgeLabel.frame = NSRect(
-                x: bounds.width - badgeWidth - 6,
-                y: 4,
-                width: badgeWidth,
-                height: badgeHeight
-            )
+            place(badgeLabel, NSRect(x: bounds.width - badgeWidth - 6, y: 4, width: badgeWidth, height: badgeHeight))
         }
+    }
+
+    /// On whole pixels, rounded the way AppKit does it for a label.
+    private func place(_ text: SwitcherText, _ frame: NSRect) {
+        text.content.pixelsPerPoint = lastPixelsPerPoint
+        text.frame = backingAlignedRect(
+            frame,
+            options: [.alignMinXNearest, .alignMinYInward, .alignWidthNearest, .alignHeightNearest]
+        )
     }
 
     private func showImage() {
@@ -428,7 +423,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         guard !badgeLabel.isHidden else {
             return
         }
-        badgeLabel.textColor = NSColor.secondaryLabelColor.withAlphaComponent(isSelected ? 0.9 : 0.65)
+        badgeLabel.content.color = isSelected ? Self.selectedBadgeColor : Self.badgeColor
     }
 
     private func updateHighlightLayers() {
