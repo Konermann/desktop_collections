@@ -11,3 +11,5 @@ The effects of `src/scene_effects.rs` can change a copy of a picture before the 
 `src/drawing.rs` fills one rectangle of a picture with a shader of the app. It has the place and the depth of that rectangle, so whatever lies above the rectangle also lies above the drawing. `check_shader` tells in a test what is wrong with such a shader.
 
 Pictures and letters between two pixels of the window no longer show a bit of their neighbors in the texture (`tile_limits` in `src/shaders.wgsl`).
+
+The text system remembers the shaped lines of all windows (`KnownLines` in `src/cosmic_text_system.rs`), because the switcher opens a new window each time.

@@ -6,7 +6,9 @@ mod linux;
 
 pub use linux::{current_platform, linux_platform};
 #[cfg(feature = "wayland")]
-pub use gpui_renderer_wgpu::{Changes, Drawing, SceneEffects, Shift, check_shader};
+pub use gpui_renderer_wgpu::{
+    Changes, CosmicTextSystem, Drawing, SceneEffects, Shift, check_shader,
+};
 #[cfg(feature = "wayland")]
 pub use linux::{
     wayland_activate_toplevel_with_token, wayland_held_keys, wayland_key_text,

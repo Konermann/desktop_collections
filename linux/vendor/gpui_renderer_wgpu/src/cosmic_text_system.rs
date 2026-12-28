@@ -59,6 +59,49 @@ struct CosmicTextSystemState {
     font_ids_by_family_cache: FxHashMap<FontKey, SmallVec<[FontId; 4]>>,
     system_font_fallback: String,
     missing_glyph_sink: Option<Arc<dyn MissingGlyphSink>>,
+    // Added for Desktop Collections.
+    known_lines: KnownLines,
+}
+
+/// Added for Desktop Collections: a window only remembers the lines of its last picture, and a new one
+/// knows none. Here the lines of all windows stay for a while.
+#[derive(Default)]
+struct KnownLines {
+    recent: FxHashMap<LineKey, LineLayout>,
+    /// Those of the time before. They are gone the next time unless somebody needs them.
+    older: FxHashMap<LineKey, LineLayout>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct LineKey {
+    text: String,
+    font_size: u32,
+    font_runs: SmallVec<[FontRun; 1]>,
+}
+
+impl KnownLines {
+    const MOST: usize = 1000;
+
+    fn find(&mut self, key: &LineKey) -> Option<LineLayout> {
+        if let Some((key, line)) = self.older.remove_entry(key) {
+            self.insert(key, line);
+        }
+        self.recent.get(key).map(copy_line)
+    }
+
+    fn insert(&mut self, key: LineKey, line: LineLayout) {
+        if self.recent.len() >= Self::MOST {
+            self.older = std::mem::take(&mut self.recent);
+        }
+        self.recent.insert(key, line);
+    }
+}
+
+fn copy_line(line: &LineLayout) -> LineLayout {
+    LineLayout {
+        runs: line.runs.clone(),
+        ..*line
+    }
 }
 
 struct LoadedFont {
@@ -141,6 +184,7 @@ impl CosmicTextSystem {
             font_ids_by_family_cache: FxHashMap::default(),
             system_font_fallback: system_font_fallback.to_string(),
             missing_glyph_sink: None,
+            known_lines: KnownLines::default(),
         }))
     }
 
@@ -160,6 +204,7 @@ impl CosmicTextSystem {
             font_ids_by_family_cache: FxHashMap::default(),
             system_font_fallback: system_font_fallback.to_string(),
             missing_glyph_sink: None,
+            known_lines: KnownLines::default(),
         }))
     }
 }
@@ -170,7 +215,9 @@ impl PlatformTextSystem for CosmicTextSystem {
     }
 
     fn set_missing_glyph_sink(&self, sink: Option<Arc<dyn MissingGlyphSink>>) {
-        self.0.write().missing_glyph_sink = sink;
+        let mut state = self.0.write();
+        state.missing_glyph_sink = sink;
+        state.known_lines = KnownLines::default();
     }
 
     fn all_font_names(&self) -> Vec<String> {
@@ -328,6 +375,7 @@ impl CosmicTextSystemState {
     #[profiling::function]
     fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
         self.font_ids_by_family_cache.clear();
+        self.known_lines = KnownLines::default();
         let db = self.font_system.db_mut();
         for bytes in fonts {
             db.load_font_source(cosmic_text::fontdb::Source::Binary(Arc::new(bytes)));
@@ -591,11 +639,21 @@ impl CosmicTextSystemState {
 
     #[profiling::function]
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
-        if contains_paragraph_separator(text) {
+        let key = LineKey {
+            text: text.to_owned(),
+            font_size: f32::from(font_size).to_bits(),
+            font_runs: font_runs.into(),
+        };
+        if let Some(line) = self.known_lines.find(&key) {
+            return line;
+        }
+        let line = if contains_paragraph_separator(text) {
             self.layout_line_with_separators(text, font_size, font_runs)
         } else {
             self.layout_line_no_separators(text, font_size, font_runs)
-        }
+        };
+        self.known_lines.insert(key, copy_line(&line));
+        line
     }
 
     fn layout_line_with_separators(
