@@ -159,14 +159,17 @@ final class AppSettingsController {
     private func installedEntries(except known: [SwitcherKnownApp]) -> [SwitcherKnownApp] {
         let knownIDs = Set(known.map(\.id))
         let knownPaths = Set(known.compactMap { identities.normalizedPath(identities.switcherLaunchURL(for: $0)) })
-        let copies = app.switcherCoordinator.appIdentityCacheController.parallShortcutApps()
+        let copies = Dictionary(
+            app.switcherCoordinator.appIdentityCacheController.parallShortcutApps().map { ($0.bundlePath, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         return InstalledApplications.urls().compactMap { url in
             // A running Safari reports the target of the link in /Applications.
             let path = url.resolvingSymlinksInPath().path
             guard !knownPaths.contains(url.path), !knownPaths.contains(path) else {
                 return nil
             }
-            let copy = copies.first { $0.bundlePath == url.standardizedFileURL.path }
+            let copy = copies.isEmpty ? nil : copies[url.standardizedFileURL.path]
             let entry = SwitcherKnownApp(
                 id: copy?.bundleID ?? path,
                 name: copy?.displayName ?? url.deletingPathExtension().lastPathComponent

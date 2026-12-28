@@ -47,9 +47,14 @@ func testSwitcherIconSourcePrefersResolvedBundle() throws {
         iconPath: codexPath
     )
     let icons = [codexPath: NSImage(), "/Applications/Other.app": NSImage()]
-    let icon = SwitcherIconSourceResolver.icon(for: item) { icons[$0] }
+    var requests: [String] = []
+    let icon = SwitcherIconSourceResolver.icon(for: item) { path in
+        requests.append(path)
+        return icons[path]
+    }
 
     try expect(icon === icons[codexPath], "the resolved app bundle should own the switcher icon")
+    try expect(requests == [codexPath], "nothing should look for more icons after the right one, but it asked for \(requests)")
 }
 
 func testSwitcherRowsMergedMode() throws {

@@ -130,6 +130,7 @@ do {
     try suite.run("link routing fallback is deterministic", testLinkRoutingFallbackIsDeterministic)
     try suite.run("link routing can require preferred browser family", testLinkRoutingCanRequirePreferredBrowserFamily)
     try suite.run("routed application paths verify bundle identity", testRoutedApplicationPathPolicyVerifiesBundleIdentity)
+    try suite.run("remembered apps notice every replacement", testRememberedAppsNoticeEveryReplacement)
     try suite.run("browser family classification", testBrowserFamilyClassification)
     try suite.run("browser classifier rejects Chrome web apps", testBrowserApplicationClassifierRejectsChromeWebApps)
     try suite.run("browser classifier accepts full and Parall browsers", testBrowserApplicationClassifierAcceptsFullAndParallBrowsers)

@@ -36,6 +36,10 @@ final class CodeEditorResolver {
     }
 
     func preferredEditor(for link: URL, in configuration: DesktopConfiguration) -> CodeEditorResolution? {
+        preferredEditor(for: link, among: assignedEditors(in: configuration), in: configuration)
+    }
+
+    private func assignedEditors(in configuration: DesktopConfiguration) -> [CodeEditorResolution] {
         var candidates: [CodeEditorResolution] = []
         if let explicit = configuration.preferredCodeEditor,
            let editor = resolve(explicit, source: .explicitOverride, configuration: configuration) {
@@ -49,11 +53,16 @@ final class CodeEditorResolver {
         candidates.append(contentsOf: (collectionApps[AppCoordinator.switcherQuickAccessKey] ?? []).compactMap {
             resolve($0, source: .quickAccess, configuration: configuration)
         })
-        if let fallback = fallbackEditor(for: link, in: configuration) {
-            candidates.append(fallback)
-        }
+        return candidates
+    }
 
-        let resolvedCandidates = deduplicated(candidates)
+    private func preferredEditor(
+        for link: URL,
+        among assigned: [CodeEditorResolution],
+        in configuration: DesktopConfiguration
+    ) -> CodeEditorResolution? {
+        let fallback = [fallbackEditor(for: link, in: configuration)].compactMap { $0 }
+        let resolvedCandidates = deduplicated(assigned + fallback)
         guard let selected = CodeEditorRoutingPolicy.preferredCandidate(
             from: resolvedCandidates.map { $0.policyCandidate },
             for: link
@@ -69,9 +78,10 @@ final class CodeEditorResolver {
     func automaticEditor(for configuration: DesktopConfiguration) -> CodeEditorResolution? {
         var configuration = configuration
         configuration.preferredCodeEditor = nil
+        let assigned = assignedEditors(in: configuration)
         let editors = CodeEditorURLScheme.supportedSchemes
             .compactMap { URL(string: "\($0)://file/") }
-            .map { preferredEditor(for: $0, in: configuration) }
+            .map { preferredEditor(for: $0, among: assigned, in: configuration) }
         return editors.allSatisfy { $0?.key == editors[0]?.key } ? editors[0] : nil
     }
 

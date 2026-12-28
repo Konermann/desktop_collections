@@ -6,6 +6,6 @@ enum SwitcherIconSourceResolver {
         for item: SwitcherItem,
         load: (String) -> NSImage? = SwitcherIconCache.shared.icon(forFilePath:)
     ) -> NSImage? {
-        [item.iconPath, item.launchURL?.path, item.id].lazy.compactMap { $0 }.compactMap(load).first
+        item.iconPath.flatMap(load) ?? item.launchURL.flatMap { load($0.path) } ?? load(item.id)
     }
 }

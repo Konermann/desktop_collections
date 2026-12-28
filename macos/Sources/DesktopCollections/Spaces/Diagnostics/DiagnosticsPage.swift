@@ -49,8 +49,8 @@ struct DiagnosticsPage: View {
                 SettingsDivider()
                 SettingsRow(title: "Window ID") {
                     Menu("Choose") {
-                        ForEach(controller.windows, id: \.id) { window in
-                            Button(window.selectionTitle) { controller.windowID = String(window.id) }
+                        ForEach(controller.windows) { window in
+                            Button(window.title) { controller.windowID = String(window.id) }
                         }
                     }
                     .fixedSize()

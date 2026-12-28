@@ -11,20 +11,33 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         target: self,
         action: #selector(toggleStartAtLogin(_:))
     )
+    /// An answer from macOS that came later than a newer one must not count.
+    private var loginItemRequest = 0
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
     func refreshSettings() {
-        refreshStartAtLogin()
         managesDesktops = app.settings.automaticallyManageSpacesForCollections == true
+        // Often takes longer than all the rest of a page, so the page does not wait for it.
+        loginItemRequest += 1
+        let request = loginItemRequest
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status = SMAppService.mainApp.status
+            DispatchQueue.main.async {
+                if let self, self.loginItemRequest == request {
+                    self.showLoginItem(status)
+                }
+            }
+        }
     }
 
     /// What a problem report needs to know about this Mac.
     func logStart() {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let startAtLogin = switch SMAppService.mainApp.status {
+        refreshStartAtLogin()
+        let startAtLogin = switch loginItemStatus {
         case .enabled: "on"
         case .requiresApproval: "needs approval"
         default: "off"
@@ -131,8 +144,15 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
     }
 
     private func refreshStartAtLogin() {
-        loginItemStatus = SMAppService.mainApp.status
-        startAtLoginMenuItem.title = switch loginItemStatus {
+        loginItemRequest += 1
+        showLoginItem(SMAppService.mainApp.status)
+    }
+
+    private func showLoginItem(_ status: SMAppService.Status) {
+        if loginItemStatus != status {
+            loginItemStatus = status
+        }
+        startAtLoginMenuItem.title = switch status {
         case .enabled: "Disable Start at Login"
         case .requiresApproval: "Start at Login Requires Approval"
         default: "Enable Start at Login"

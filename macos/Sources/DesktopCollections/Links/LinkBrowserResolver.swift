@@ -64,7 +64,6 @@ final class LinkBrowserResolver {
 
     func availableBrowsers(for configuration: DesktopConfiguration) -> [LinkBrowserResolution] {
         var candidates = automaticCandidates(for: configuration)
-        candidates.append(contentsOf: installedBrowsers())
         for entries in (app.settings.switcherCollectionApps ?? [:]).values {
             candidates.append(contentsOf: entries.compactMap {
                 resolve($0, source: .available)
