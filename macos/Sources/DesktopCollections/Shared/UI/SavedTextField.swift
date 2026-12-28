@@ -40,7 +40,7 @@ struct SavedTextField: NSViewRepresentable {
         field.placeholderString = placeholder
         field.bezelStyle = .roundedBezel
         field.usesSingleLineMode = true
-        field.setAccessibilityLabel(title)
+        field.setSpokenName(title)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.delegate = context.coordinator

@@ -253,8 +253,9 @@ func testBubblesTellVoiceOverWhatTheyShow() throws {
             "got \(String(describing: labels))"
         )
         let buttons = (stage.view.accessibilityChildren() ?? []).suffix(2).compactMap { $0 as? NSAccessibilityProtocol }
-        let titles = buttons.map { $0.accessibilityTitle() ?? "" }
-        try expect(titles == ["New Collection", "Hidden: 1"], "the buttons should come last, got \(titles)")
+        // VoiceOver asks the cell. Without a name of its own, it has the one of its symbol, such as "add".
+        let names = buttons.map { (NSAccessibility.unignoredDescendant(of: $0) as? NSCell)?.accessibilityLabel() }
+        try expect(names == ["New Collection", "Hidden: 1"], "the buttons should come last, got \(names)")
         try expect(buttons.map { $0.accessibilityRole() } == [.button, .checkBox], "one of them is on or off")
     }
     try withStage { stage in

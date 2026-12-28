@@ -23,7 +23,7 @@ struct PopUpMenuButton: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.target = context.coordinator
         button.action = #selector(Coordinator.didChoose(_:))
-        button.setAccessibilityLabel(title)
+        button.setSpokenName(title)
         return button
     }
 

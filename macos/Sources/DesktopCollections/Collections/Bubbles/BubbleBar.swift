@@ -18,6 +18,7 @@ final class BubbleBar: NSObject {
             button.target = self
         }
         newButton.title = "New Collection"
+        newButton.setSpokenName(newButton.title)
         newButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         newButton.action = #selector(addCollection)
         newButton.toolTip = "Adds a collection. You can also drop an app here."
@@ -28,6 +29,7 @@ final class BubbleBar: NSObject {
 
     func update() {
         hiddenButton.title = model.hiddenCount == 0 ? "Hidden" : "Hidden: \(model.hiddenCount)"
+        hiddenButton.setSpokenName(hiddenButton.title)
         hiddenButton.image = NSImage(systemSymbolName: model.showsHidden ? "eye" : "eye.slash", accessibilityDescription: nil)
         hiddenButton.state = model.showsHidden ? .on : .off
     }

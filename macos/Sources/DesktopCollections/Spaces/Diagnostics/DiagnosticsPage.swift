@@ -76,6 +76,7 @@ struct DiagnosticsPage: View {
         TextField(title, text: text)
             .textFieldStyle(.roundedBorder)
             .frame(width: 110)
+            .accessibilityLabel(title)
     }
 
     private var output: some View {
