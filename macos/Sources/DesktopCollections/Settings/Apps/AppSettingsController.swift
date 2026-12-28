@@ -67,7 +67,7 @@ final class AppSettingsController {
         identities.currentSwitcherBlocklist.contains { $0.id == id }
     }
 
-    /// Running apps without a place. The switcher shows them beside every collection.
+    /// Running apps without a place. The switcher has a row for them above the first collection.
     func appsWithoutPlace() -> [SettingsApp] {
         let assigned = Set(allPlaces.flatMap(entries).map(\.id))
         let records = identities.recordsNotAssigned(in: runningRecords, storedIDs: assigned)

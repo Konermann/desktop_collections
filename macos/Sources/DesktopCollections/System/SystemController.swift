@@ -238,7 +238,8 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
         } else {
             app.settingsService.resetPreferences()
         }
-        app.appSettingsController.forgetUndo()
+        // No step from before fits to what is there now.
+        app.window?.undoManager?.removeAllActions()
         app.saveSettings()
         app.spacesAPI.missionControlWaitTime = app.settings.spacesMissionControlWaitTime ?? 0.3
         app.hotKeyCoordinator.unregisterHotKeys()

@@ -65,9 +65,14 @@ final class MissingSetup: ObservableObject {
     }
 
     private func didFinish(_ step: Step) {
-        guide.finish()
+        // The card can still show how to do the other step.
         if step == .accessibility {
             app.hotKeyCoordinator.installCollectionShortcuts()
+            if guide.goal == .accessibility {
+                guide.finish()
+            }
+        } else if case .shortcuts = guide.goal {
+            guide.finish()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.timeToSeeSuccess) { [weak self] in
             withAnimation(.easeInOut(duration: 0.3)) {

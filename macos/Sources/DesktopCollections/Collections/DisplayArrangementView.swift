@@ -108,7 +108,7 @@ struct DisplayPanel: View {
                         }
                         .help(help(for: number))
                     }
-                    if desktops.count < 20 {
+                    if desktops.count < DesktopShortcuts.desktops.count {
                         Button("More") { showsAllDesktops = true }
                             .buttonStyle(.borderless)
                     }

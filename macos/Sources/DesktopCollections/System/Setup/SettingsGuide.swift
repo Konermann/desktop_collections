@@ -23,6 +23,8 @@ final class SettingsGuide {
     /// How long the card waits for the window of the system settings, or for the way back to it.
     private static let patience: TimeInterval = 20
 
+    /// What the card shows at the moment.
+    private(set) var goal: Goal?
     /// Called while the card is open, to look whether everything is done.
     private let check: () -> Void
     private var panel: NSPanel?
@@ -39,6 +41,7 @@ final class SettingsGuide {
             NSWorkspace.shared.open(page)
         }
         close()
+        self.goal = goal
         isFinished = false
         lastSeen = Date()
         let view = NSHostingView(rootView: SettingsGuideView(goal: goal, close: { [weak self] in self?.close() }))
@@ -78,6 +81,7 @@ final class SettingsGuide {
         timer = nil
         panel?.orderOut(nil)
         panel = nil
+        goal = nil
     }
 
     // MARK: Place
