@@ -52,10 +52,6 @@ func testCollectionsChangeTheirOrder() throws {
     try expect(names() == ["Study", "Work", "Home"], "expected one step down, got \(names())")
     page.move(work.id, by: -1)
     try expect(names() == ["Work", "Study", "Home"], "expected one step up, got \(names())")
-    page.move(work.id, onto: home.id)
-    try expect(names() == ["Study", "Home", "Work"], "a bubble dropped on the last one should become the last")
-    page.move(work.id, onto: study.id)
-    try expect(names() == ["Work", "Study", "Home"], "a bubble dropped on the first one should become the first")
     try expect(page.selectedID == .collection(work.id), "the page should keep showing the same collection")
 }
 

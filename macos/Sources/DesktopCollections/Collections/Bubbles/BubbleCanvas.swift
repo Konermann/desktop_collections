@@ -2,6 +2,10 @@ import AppKit
 
 /// What a moment looks like, apart from where everything is.
 struct BubbleLooks {
+    enum Attraction {
+        case light, outlines
+    }
+
     /// The time for the motion of the outlines.
     var wobble = 3.0
     /// How much each bubble stands out.
@@ -10,8 +14,8 @@ struct BubbleLooks {
     var swelling = SoftValues<BubbleID>()
     /// How much larger each icon is than usual.
     var growth = SoftValues<String>()
-    /// How much the outlines come closer to the pointer.
-    var pull = SoftValues<Int>()
+    /// What the pointer attracts, and how much.
+    var attraction = SoftValues<Attraction>()
     var pointer = CGPoint.zero
     var pointedAt: BubbleScene.Element?
     var focused: BubbleScene.Element?
@@ -21,21 +25,24 @@ struct BubbleLooks {
     var renamed: BubbleID?
 
     var isMoving: Bool {
-        emphasis.isMoving || swelling.isMoving || growth.isMoving || pull.isMoving
+        emphasis.isMoving || swelling.isMoving || growth.isMoving || attraction.isMoving
     }
 
     mutating func step(by seconds: Double?) {
         emphasis.step(by: seconds)
         swelling.step(by: seconds)
         growth.step(by: seconds)
-        pull.step(by: seconds)
+        attraction.step(by: seconds)
     }
 }
 
 /// Draws a scene with layers. A frame only has to move them.
 final class BubbleCanvas {
+    /// Without a display, as for the pictures of the user guide, nobody would see what the graphics card draws.
+    static var drawsPictures = false
+
     let layer = CALayer()
-    private let clouds = CALayer()
+    private let clouds: CALayer = drawsPictures ? CALayer() : CloudRenderer.shared?.makeLayer() ?? CALayer()
     private let ring = CALayer()
     private let label = BubbleDragLabel()
     private var apps: [String: BubbleAppLayer] = [:]
@@ -43,7 +50,6 @@ final class BubbleCanvas {
     private var addButtons: [BubbleID: BubbleAddLayer] = [:]
     /// Bubbles on their way out still need their color.
     private var colors: [BubbleID: BubbleColor] = [:]
-    private var painter: CloudPainter?
     private var style: BubbleStyle?
 
     init() {
@@ -60,10 +66,9 @@ final class BubbleCanvas {
     /// Takes over new names, icons and colors.
     func update(_ content: BubbleContent, _ scale: BubbleLayout.Scale, size: CGSize, _ style: BubbleStyle) {
         self.style = style
-        if size != layer.bounds.size {
-            painter = nil
-        }
         layer.frame = CGRect(origin: .zero, size: size)
+        clouds.frame = layer.bounds
+        clouds.contentsScale = style.pixelsPerPoint
         for app in content.apps {
             added(to: &apps, app.id, BubbleAppLayer.init).show(app.app, scale, style)
         }
@@ -100,35 +105,33 @@ final class BubbleCanvas {
     }
 
     private func drawClouds(_ scene: BubbleScene, at time: Double, _ looks: BubbleLooks, _ style: BubbleStyle) {
-        if painter == nil {
-            painter = CloudPainter(size: layer.bounds.size)
-        }
-        guard let painter else {
-            return
-        }
         let shapes = scene.bubbles.compactMap { id -> BubbleCloud? in
-            let opacity = scene.motion.pose(of: .home(id), at: time)?.opacity ?? 0
+            let opacity = scene.pose(of: .home(id), at: time)?.opacity ?? 0
             guard opacity > 0, let color = colors[id],
                   var cloud = scene.cloud(of: id, at: time, wobble: looks.wobble, swelling: looks.swelling[id]) else {
                 return nil
             }
-            let strength = style.strength(emphasis: looks.emphasis[id])
-            cloud.color = color.components
-            cloud.strength = strength.inside * Float(opacity)
-            cloud.rim = strength.rim * Float(opacity)
-            cloud.pointer = looks.pointer
-            cloud.pull = Float(looks.pull[0])
+            cloud.color = color
+            cloud.opacity = Float(opacity)
+            cloud.emphasis = Float(looks.emphasis[id])
             return cloud
         }
-        clouds.frame = CGRect(origin: .zero, size: painter.size)
-        clouds.contents = painter.picture(of: shapes)
+        let light = CloudRenderer.Light(
+            isDark: style.isDark, pointer: looks.pointer, share: looks.attraction[.light], pull: looks.attraction[.outlines] * 9,
+            time: looks.wobble
+        )
+        if let clouds = clouds as? CAMetalLayer {
+            CloudRenderer.shared?.draw(shapes, light, in: clouds)
+        } else {
+            clouds.contents = CloudRenderer.shared?.picture(of: shapes, light, size: layer.bounds.size, scale: style.pixelsPerPoint)
+        }
     }
 
     private func drawApps(_ scene: BubbleScene, at time: Double, _ looks: BubbleLooks) {
         let width = scene.layout.scale.cell.width
         for (id, app) in apps {
-            guard let pose = scene.motion.pose(of: .app(id), at: time),
-                  scene.motion.isMoving(at: time) || pose.opacity > 0 else {
+            guard let pose = scene.pose(of: .app(id), at: time),
+                  scene.isMoving(at: time) || pose.opacity > 0 else {
                 app.removeFromSuperlayer()
                 apps[id] = nil
                 continue
@@ -141,8 +144,8 @@ final class BubbleCanvas {
 
     private func drawTitles(_ scene: BubbleScene, at time: Double, _ looks: BubbleLooks, _ style: BubbleStyle) {
         for (id, title) in titles {
-            guard let pose = scene.motion.pose(of: .title(id), at: time),
-                  scene.motion.isMoving(at: time) || pose.opacity > 0 else {
+            guard let pose = scene.pose(of: .title(id), at: time),
+                  scene.isMoving(at: time) || pose.opacity > 0 else {
                 title.removeFromSuperlayer()
                 titles[id] = nil
                 continue
@@ -151,8 +154,8 @@ final class BubbleCanvas {
             title.place(pose, showsName: looks.renamed != id, showsDots: isPointedAt && id.collectionID != nil && looks.renamed != id)
         }
         for (id, button) in addButtons {
-            guard let pose = scene.motion.pose(of: .addButton(id), at: time),
-                  scene.motion.isMoving(at: time) || pose.opacity > 0 else {
+            guard let pose = scene.pose(of: .addButton(id), at: time),
+                  scene.isMoving(at: time) || pose.opacity > 0 else {
                 button.removeFromSuperlayer()
                 addButtons[id] = nil
                 continue

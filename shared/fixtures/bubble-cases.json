@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Where the bubbles of the settings are, and what happens to an app that somebody drops on them. A home is a disc with the name of a bubble and the apps that only it has. A shared disc has the apps that several bubbles share. Discs are [x, y, radius]. If bubbles have places already, they stay close to them.",
+  "description": "Where the bubbles of the settings are, how they move, and what happens to an app that somebody drops on them. A home is a disc with the name of a bubble and the apps that only it has. A shared disc has the apps that several bubbles share. Discs are [x, y, radius]. If bubbles have places already, they stay close to them. With an appSize, somebody has chosen these places, and apps with the space around them were that large then.",
   "layoutCases": [
     {
       "name": "three_collections_that_share_apps_with_each_other_and_with_quick_access",
@@ -17,8 +17,8 @@
       "expected": {
         "icon": 36,
         "showsNames": true,
-        "homes": [[267.7, 105.5, 93], [466.7, 114.4, 83.5], [126, 277, 113.5], [394.5, 327.5, 101], [718.5, 114, 101], [648.3, 320.3, 101]],
-        "shared": [[370, 172.2, 40.2], [265.3, 309.1, 40.2]]
+        "homes": [[267.6, 105.5, 93], [470, 106.3, 83.5], [126, 277, 113.5], [403, 327.5, 101], [718.5, 114.2, 101], [648.1, 320.5, 101]],
+        "shared": [[374.2, 173, 40.2], [269.4, 309.8, 40.2]]
       }
     },
     {
@@ -71,8 +71,8 @@
       "expected": {
         "icon": 22,
         "showsNames": false,
-        "homes": [[88.7, 73.4, 64], [277.5, 67.4, 58], [190.7, 172.1, 66], [458.1, 206.6, 52], [330.6, 196.6, 64], [521, 83.7, 74]],
-        "shared": [[185.6, 54.7, 39.5], [256, 218.2, 20.5], [398.4, 234.3, 20.5]]
+        "homes": [[84.4, 73.4, 64], [277.1, 67.4, 58], [188.2, 170.3, 66], [458.8, 204.3, 52], [327.7, 196.6, 64], [525.6, 83.6, 74]],
+        "shared": [[183.2, 52.8, 39.5], [251.2, 225.1, 20.5], [398, 238, 20.5]]
       }
     },
     {
@@ -90,8 +90,8 @@
       "expected": {
         "icon": 45,
         "showsNames": true,
-        "homes": [[216, 113.5, 64], [421.4, 103, 89], [466, 319.1, 89], [105.2, 208.2, 64], [228.2, 334, 93], [697, 300, 93]],
-        "shared": [[115.7, 104.1, 48.9], [302.6, 62.9, 48.9], [362.6, 247.4, 48.9], [254.2, 206.8, 48.9], [561.1, 169.2, 77.9], [100.7, 309, 48.9]]
+        "homes": [[213.6, 111.8, 64], [429.7, 103, 89], [489.4, 303.8, 89], [109.8, 214.4, 64], [237.5, 334, 93], [689.3, 302.4, 93]],
+        "shared": [[108.7, 108.9, 48.9], [306.2, 62.9, 48.9], [372.2, 247.8, 48.9], [265.4, 203, 48.9], [582.4, 146.8, 77.9], [104.2, 322.1, 48.9]]
       }
     },
     {
@@ -145,8 +145,8 @@
       "expected": {
         "icon": 36,
         "showsNames": true,
-        "homes": [[267.7, 105.5, 93], [477.9, 108.5, 96], [126, 277, 113.5], [394.2, 327.5, 101], [718.5, 114.3, 101], [648, 320.5, 101]],
-        "shared": [[370.1, 172.2, 40.2], [266.1, 304.4, 40.2]]
+        "homes": [[267.7, 105.5, 93], [486.4, 108.5, 96], [126, 277, 113.5], [402.5, 327.5, 101], [718.5, 114.4, 101], [648, 320.6, 101]],
+        "shared": [[374.4, 172.9, 40.2], [270.5, 302.8, 40.2]]
       }
     },
     {
@@ -165,8 +165,8 @@
       "expected": {
         "icon": 36,
         "showsNames": true,
-        "homes": [[267.7, 105.5, 93], [467.6, 111.3, 83.5], [126, 277, 113.5], [394.1, 327.5, 101], [718.5, 113.9, 101], [648.3, 320.3, 101]],
-        "shared": [[371.4, 170, 40.2], [266.8, 300.2, 40.2], [472.9, 223.9, 40.2]]
+        "homes": [[267.7, 105.5, 93], [473.4, 109.3, 83.5], [126, 277, 113.5], [397.7, 327.5, 101], [718.5, 114, 101], [648.2, 320.3, 101]],
+        "shared": [[374.9, 172, 40.2], [272.7, 278.7, 40.2], [484.8, 225.4, 40.2]]
       }
     },
     {
@@ -186,8 +186,8 @@
       "expected": {
         "icon": 36,
         "showsNames": true,
-        "homes": [[268.9, 105.5, 93], [467.5, 113.3, 83.5], [126.9, 277, 113.5], [92.5, 81.5, 69], [395, 327.5, 101], [717.6, 113.9, 101], [647.4, 320.3, 101]],
-        "shared": [[371.4, 172.1, 40.2], [267.3, 302.3, 40.2]]
+        "homes": [[267.7, 105.5, 93], [473.3, 110.2, 83.5], [126, 277, 113.5], [91.2, 81.6, 69], [400.6, 327.5, 101], [718.5, 113.8, 101], [648.4, 320.2, 101]],
+        "shared": [[374.6, 172.5, 40.2], [272.2, 288.5, 40.2]]
       }
     },
     {
@@ -206,9 +206,416 @@
       "expected": {
         "icon": 33,
         "showsNames": true,
-        "homes": [[116.9, 102.5, 90], [318.1, 92.5, 80], [292.8, 285.8, 99], [499.8, 331.5, 97], [508.9, 121.7, 97], [707.5, 294, 98]],
-        "shared": [[225.6, 148.2, 38], [402.3, 203.6, 38], [382.3, 375.9, 38]]
+        "homes": [[115.4, 102.5, 90], [327.9, 92.5, 80], [294.4, 284.6, 99], [501.2, 331.5, 97], [518.6, 122.2, 97], [708.8, 293.8, 98]],
+        "shared": [[229.5, 145.9, 38], [408.1, 203.5, 38], [382, 382.1, 38]]
       }
+    },
+    {
+      "name": "chosen_places_stay_exactly_as_they_are",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "places": [[257, 106], [483, 100], [348, 315], [578, 300], [718, 114], [120, 280]],
+      "appSize": 68,
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "expected": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[257, 106, 93], [483, 100, 83.5], [348, 315, 113.5], [578, 300, 101], [718, 114, 101], [120, 280, 101]],
+        "shared": [[373.9, 58.5, 40.2], [475.8, 387, 40.2]]
+      }
+    },
+    {
+      "name": "chosen_places_look_the_same_in_a_larger_window",
+      "size": [1248, 662],
+      "obstacles": [[14, 624, 131, 24], [1142, 624, 92, 24]],
+      "places": [[386, 159], [724, 150], [522, 472], [867, 450], [1077, 171], [180, 420]],
+      "appSize": 102,
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "expected": {
+        "icon": 48,
+        "showsNames": true,
+        "homes": [[386, 159, 124.5], [724, 150, 110.5], [522, 472, 145.5], [867, 450, 130], [1077, 171, 126], [180, 420, 127]],
+        "shared": [[562, 154.8, 57.7], [707.5, 532.8, 57.7]]
+      }
+    },
+    {
+      "name": "chosen_places_in_a_smaller_window_make_icons_smaller",
+      "size": [640, 340],
+      "obstacles": [[14, 302, 131, 24], [534, 302, 92, 24]],
+      "places": [[198, 82], [372, 77], [268, 243], [445, 231], [553, 88], [92, 216]],
+      "appSize": 52.3,
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "expected": {
+        "icon": 30,
+        "showsNames": false,
+        "homes": [[198, 82, 67], [372, 77, 63], [268, 243, 78], [445, 231, 83], [553, 88, 71], [92, 216, 71]],
+        "shared": [[287.1, 83.4, 26.9], [350.2, 186.2, 26.9]]
+      }
+    },
+    {
+      "name": "chosen_places_make_room_for_new_apps",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "places": [[257, 106], [483, 100], [348, 315], [578, 300], [718, 114], [120, 280]],
+      "appSize": 68,
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4, 21, 22, 23]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "expected": {
+        "icon": 33,
+        "showsNames": true,
+        "homes": [[261.5, 124.5, 112], [485, 101, 80], [392.9, 320.5, 108], [612.5, 296.3, 97], [718, 114, 97], [110.5, 292.5, 98]],
+        "shared": [[385.1, 50.5, 38], [517.6, 384, 38]]
+      }
+    },
+    {
+      "name": "two_bubbles_at_the_same_chosen_place_push_each_other_away",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "places": [[257, 106], [483, 100], [348, 315], [590, 290], [640, 250], [120, 280]],
+      "appSize": 68,
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "expected": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[240.9, 105.5, 93], [483, 100, 83.5], [341.8, 303.8, 113.5], [581.3, 327.5, 101], [718.5, 158.1, 101], [113.5, 272.4, 101]],
+        "shared": [[366.4, 87.8, 40.2], [461.7, 388.3, 40.2]]
+      }
+    },
+    {
+      "name": "a_new_bubble_finds_a_gap_between_chosen_places",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "places": [[257, 106], [483, 100], [348, 315], null, [578, 300], [718, 114], [120, 280]],
+      "appSize": 64,
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [90, 25], "apps": []},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "expected": {
+        "icon": 33,
+        "showsNames": true,
+        "homes": [[266.5, 106.1, 90], [483.1, 99.9, 80], [348, 315, 108], [90.5, 103.3, 70], [578, 300, 97], [718, 114, 97], [120.8, 284.8, 98]],
+        "shared": [[381.5, 146.9, 38], [473.9, 376.2, 38]]
+      }
+    }
+  ],
+  "movesDescription": "Somebody moves one bubble to a point, starting from the usual arrangement. While it is held, it is exactly there, or as close as the area allows. Then, somebody lets go of it.",
+  "moveCases": [
+    {
+      "name": "a_bubble_that_moves_into_free_space_leaves_the_others_alone",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "moved": 4,
+      "to": [700, 130],
+      "whileHeld": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[267.7, 105.5, 93], [471.8, 105, 83.5], [126, 277, 113.5], [389.8, 327.5, 101], [700, 130, 101], [607.8, 327.5, 101]],
+        "shared": [[375.6, 171, 40.2], [272, 263.2, 40.2]]
+      },
+      "afterwards": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[267.7, 105.5, 93], [471.8, 105, 83.5], [126, 277, 113.5], [389.8, 327.5, 101], [700, 130, 101], [607.8, 327.5, 101]],
+        "shared": [[375.6, 171, 40.2], [272, 263.2, 40.2]]
+      }
+    },
+    {
+      "name": "a_bubble_pushes_the_others_aside",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "moved": 0,
+      "to": [330, 140],
+      "whileHeld": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[330, 140, 93], [519.6, 112.5, 83.5], [126, 277, 113.5], [424.5, 327.5, 101], [718.5, 115.3, 101], [647.4, 321.2, 101]],
+        "shared": [[420.2, 52.7, 40.2], [281.6, 303.4, 40.2]]
+      },
+      "afterwards": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[330, 140, 93], [519.6, 112.5, 83.5], [126, 277, 113.5], [424.5, 327.5, 101], [718.5, 115.3, 101], [647.4, 321.2, 101]],
+        "shared": [[420.1, 52.7, 40.2], [281.6, 303.3, 40.2]]
+      }
+    },
+    {
+      "name": "two_bubbles_change_places_if_there_is_no_other_way",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "moved": 5,
+      "to": [120, 280],
+      "whileHeld": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[257.1, 105.5, 93], [482.8, 100.5, 83.5], [347.8, 315, 113.5], [577.8, 299.8, 101], [718.5, 114.2, 101], [120, 280, 101]],
+        "shared": [[376.1, 147.7, 40.2], [475.7, 386.9, 40.2]]
+      },
+      "afterwards": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[257.1, 105.5, 93], [482.8, 100.5, 83.5], [347.8, 315, 113.5], [577.8, 299.8, 101], [718.5, 114.2, 101], [120, 280, 101]],
+        "shared": [[374.1, 58.1, 40.2], [475.7, 386.9, 40.2]]
+      }
+    },
+    {
+      "name": "a_bubble_beyond_the_edge_stays_inside",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "moved": 1,
+      "to": [900, -60],
+      "whileHeld": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[300.4, 105.5, 93], [736, 96, 83.5], [126, 277, 113.5], [367.8, 327.5, 101], [503.3, 158.6, 101], [641.3, 327.5, 101]],
+        "shared": [[618.3, 52.7, 40.2], [264.9, 245.7, 40.2]]
+      },
+      "afterwards": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[315.8, 105.5, 93], [736, 96, 83.5], [126, 220.9, 113.5], [329.6, 327.5, 101], [504, 197.9, 101], [699.8, 292.6, 101]],
+        "shared": [[563.7, 52.7, 40.2], [197.1, 349.2, 40.2]]
+      }
+    },
+    {
+      "name": "a_bubble_makes_room_for_the_buttons",
+      "size": [832, 441],
+      "obstacles": [[14, 403, 131, 24], [726, 403, 92, 24]],
+      "bubbles": [
+        {"title": [58, 25], "apps": [1, 2, 3, 4]},
+        {"title": [38, 25], "apps": [5, 6, 4]},
+        {"title": [56, 25], "apps": [7, 8, 9, 10, 11, 12]},
+        {"title": [88, 25], "apps": [13, 14, 15, 12], "note": [92, 14]},
+        {"title": [92, 25], "apps": [16, 17], "note": [76, 14]},
+        {"title": [94, 25], "apps": [18, 19, 20], "note": [64, 14], "hasAddButton": false}
+      ],
+      "moved": 2,
+      "to": [90, 430],
+      "whileHeld": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[267.6, 105.5, 93], [470, 106.2, 83.5], [126, 315, 113.5], [403.5, 327.5, 101], [718.5, 114.2, 101], [648.1, 320.5, 101]],
+        "shared": [[374.2, 173, 40.2], [272, 300.8, 40.2]]
+      },
+      "afterwards": {
+        "icon": 36,
+        "showsNames": true,
+        "homes": [[267.7, 105.5, 93], [470, 106.2, 83.5], [126, 277, 113.5], [403.5, 327.5, 101], [718.5, 114.2, 101], [648.1, 320.5, 101]],
+        "shared": [[374.3, 173, 40.2], [271.5, 299.8, 40.2]]
+      }
+    }
+  ],
+  "motionsDescription": "How discs swing around the place where they rest. A push is a speed in points per second, and a way is how far a disc is away at the beginning. The pointer goes straight from one point to the other in the given number of pictures, and is gone afterwards. If it holds a disc, the disc keeps its distance to the pointer. All expected numbers belong to the discs in their order: the way from the rest in points, the same for what is inside, how much longer a disc is in a direction, and how much its outline vibrates.",
+  "motionCases": [
+    {
+      "name": "a_pushed_bubble_swings_and_comes_to_rest",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [400, 220], "radius": 90}
+      ],
+      "start": [{"disc": 0, "push": [600, -200]}],
+      "picturesPerSecond": 120,
+      "expected": [
+        {"picture": 1, "ways": [[4.66, -1.55]], "delays": [[-0.14, 0.05]], "stretches": [[0, 0]], "unrest": [1]},
+        {"picture": 6, "ways": [[21.2, -7.07]], "delays": [[-2.13, 0.71]], "stretches": [[0.009, -0.007]], "unrest": [0.979]},
+        {"picture": 18, "ways": [[24.98, -8.33]], "delays": [[-1.71, 0.57]], "stretches": [[0.018, -0.014]], "unrest": [0.777]},
+        {"picture": 42, "ways": [[-3.03, 1.01]], "delays": [[1.88, -0.63]], "stretches": [[0.009, -0.007]], "unrest": [0.553]},
+        {"picture": 90, "ways": [[0.82, -0.27]], "delays": [[-0.02, 0.01]], "stretches": [[0.001, -0.001]], "unrest": [0.189]},
+        {"picture": 240, "ways": [[0, 0]], "delays": [[0, 0]], "stretches": [[0, 0]], "unrest": [0]}
+      ]
+    },
+    {
+      "name": "a_bubble_with_a_new_place_goes_there",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [500, 240], "radius": 90}
+      ],
+      "start": [{"disc": 0, "way": [-180, -60]}],
+      "picturesPerSecond": 60,
+      "expected": [
+        {"picture": 2, "ways": [[-167.01, -55.67]], "delays": [[-0.77, -0.26]], "stretches": [[0.003, 0.003]], "unrest": [0.258]},
+        {"picture": 8, "ways": [[-63.23, -21.08]], "delays": [[-6.97, -2.32]], "stretches": [[0.048, 0.036]], "unrest": [0.783]},
+        {"picture": 20, "ways": [[30.05, 10.02]], "delays": [[-2.21, -0.74]], "stretches": [[0.007, 0.005]], "unrest": [0.776]},
+        {"picture": 40, "ways": [[-4.77, -1.59]], "delays": [[-0.15, -0.05]], "stretches": [[0.003, 0.002]], "unrest": [0.404]}
+      ]
+    },
+    {
+      "name": "a_fast_pointer_takes_a_bubble_along",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [400, 220], "radius": 90}
+      ],
+      "pointer": {"from": [280, 220], "to": [540, 240], "pictures": 24},
+      "picturesPerSecond": 120,
+      "expected": [
+        {"picture": 8, "ways": [[1.91, 0.15]], "delays": [[-0.13, -0.01]], "stretches": [[0.001, 0]], "unrest": [0.04]},
+        {"picture": 16, "ways": [[10.09, 0.78]], "delays": [[-1.05, -0.08]], "stretches": [[0.008, 0.001]], "unrest": [0.159]},
+        {"picture": 24, "ways": [[15.9, 1.22]], "delays": [[-1.55, -0.12]], "stretches": [[0.015, 0.002]], "unrest": [0.18]},
+        {"picture": 36, "ways": [[9.52, 0.73]], "delays": [[0.62, 0.05]], "stretches": [[0.007, 0.001]], "unrest": [0.175]},
+        {"picture": 60, "ways": [[-2.7, -0.21]], "delays": [[0.44, 0.03]], "stretches": [[0.005, 0.001]], "unrest": [0.151]}
+      ]
+    },
+    {
+      "name": "a_slow_pointer_hardly_moves_a_bubble",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [400, 220], "radius": 90}
+      ],
+      "pointer": {"from": [380, 220], "to": [400, 220], "pictures": 60},
+      "picturesPerSecond": 120,
+      "expected": [
+        {"picture": 30, "ways": [[0, 0]], "delays": [[0, 0]], "stretches": [[0, 0]], "unrest": [0]},
+        {"picture": 60, "ways": [[0, 0]], "delays": [[0, 0]], "stretches": [[0, 0]], "unrest": [0]}
+      ]
+    },
+    {
+      "name": "a_held_bubble_pushes_another_one_aside",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [200, 220], "radius": 90},
+        {"rest": [420, 230], "radius": 70}
+      ],
+      "pointer": {"from": [180, 200], "to": [300, 205], "pictures": 20, "holds": 0},
+      "picturesPerSecond": 120,
+      "expected": [
+        {"picture": 5, "ways": [[22.43, 0.93], [0, 0]], "delays": [[-1.28, -0.05], [0, 0]], "stretches": [[0.007, 0.001], [0, 0]], "unrest": [0.321, 0]},
+        {"picture": 12, "ways": [[73.8, 3.07], [9.3, 0.44]], "delays": [[-5.65, -0.24], [-0.48, -0.02]], "stretches": [[0.035, 0.003], [-0.002, 0]], "unrest": [0.669, 0.217]},
+        {"picture": 20, "ways": [[123.18, 5.13], [61.37, 2.91]], "delays": [[-8.07, -0.34], [-5.22, -0.25]], "stretches": [[0.013, 0], [-0.034, -0.003]], "unrest": [0.854, 0.655]},
+        {"picture": 40, "ways": [[44.64, 1.84], [42.68, 2.05]], "delays": [[8.31, 0.35], [4.47, 0.21]], "stretches": [[0.036, 0.003], [0.037, 0.004]], "unrest": [0.951, 0.834]},
+        {"picture": 80, "ways": [[-4.93, -0.2], [-5.45, -0.26]], "delays": [[-2.38, -0.1], [-1.55, -0.07]], "stretches": [[-0.004, 0], [-0.008, -0.001]], "unrest": [0.598, 0.524]}
+      ]
+    },
+    {
+      "name": "shared_apps_follow_and_pull_their_other_bubble",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [200, 220], "radius": 90},
+        {"rest": [420, 230], "radius": 70},
+        {"rest": [318, 226], "radius": 46, "homes": [0, 1]}
+      ],
+      "pointer": {"from": [200, 220], "to": [140, 300], "pictures": 18, "holds": 0},
+      "picturesPerSecond": 120,
+      "expected": [
+        {"picture": 6, "ways": [[-16.74, 22.32], [0, 0.01], [-2.35, 3.14]], "delays": [[1.09, -1.45], [0, 0], [0.14, -0.19]], "stretches": [[-0.003, -0.009], [0, 0], [0, -0.001]], "unrest": [0.384, 0, 0.084]},
+        {"picture": 18, "ways": [[-61.77, 82.36], [-2.03, 2.71], [-27.39, 36.51]], "delays": [[4.69, -6.25], [0.19, -0.25], [2.86, -3.81]], "stretches": [[-0.016, -0.056], [-0.001, -0.002], [-0.009, -0.031]], "unrest": [0.82, 0.06, 0.649]},
+        {"picture": 36, "ways": [[-25.38, 33.84], [-13.18, 17.58], [-30.76, 41.02]], "delays": [[-4.25, 5.67], [1.08, -1.44], [-0.38, 0.51]], "stretches": [[-0.008, -0.029], [-0.005, -0.017], [-0.006, -0.021]], "unrest": [0.927, 0.221, 0.68]},
+        {"picture": 90, "ways": [[0.28, -0.37], [2.4, -3.2], [1.36, -1.82]], "delays": [[0.16, -0.21], [0.6, -0.8], [0.63, -0.84]], "stretches": [[-0.002, -0.008], [0, 0.001], [-0.002, -0.007]], "unrest": [0.398, 0.218, 0.407]}
+      ]
+    },
+    {
+      "name": "a_thrown_bubble_bounces_off_the_edge",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [680, 220], "radius": 90}
+      ],
+      "start": [{"disc": 0, "push": [1500, 0]}],
+      "picturesPerSecond": 120,
+      "expected": [
+        {"picture": 4, "ways": [[28.25, 0]], "delays": [[-1.35, 0]], "stretches": [[0.006, 0]], "unrest": [0.992]},
+        {"picture": 8, "ways": [[21.04, 0]], "delays": [[-1.73, 0]], "stretches": [[0.001, 0]], "unrest": [0.961]},
+        {"picture": 16, "ways": [[3.44, 0]], "delays": [[1.72, 0]], "stretches": [[-0.001, 0]], "unrest": [0.884]},
+        {"picture": 40, "ways": [[-6.02, 0]], "delays": [[-0.44, 0]], "stretches": [[0.005, 0]], "unrest": [0.54]}
+      ]
+    },
+    {
+      "name": "a_bubble_that_somebody_holds_beyond_the_edge_hardly_follows",
+      "area": [0, 0, 800, 450],
+      "gap": 18,
+      "margin": 14,
+      "discs": [
+        {"rest": [680, 220], "radius": 90}
+      ],
+      "pointer": {"from": [680, 220], "to": [1080, 220], "pictures": 30, "holds": 0},
+      "picturesPerSecond": 120,
+      "expected": [
+        {"picture": 15, "ways": [[52.3, 0]], "delays": [[-4.99, 0]], "stretches": [[-0.052, 0]], "unrest": [0.756]},
+        {"picture": 30, "ways": [[56.85, 0]], "delays": [[0.09, 0]], "stretches": [[-0.156, 0]], "unrest": [0.901]}
+      ]
     }
   ],
   "dropCases": [

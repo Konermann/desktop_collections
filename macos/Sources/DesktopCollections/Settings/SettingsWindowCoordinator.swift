@@ -35,6 +35,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     func buildWindow() {
+        CloudRenderer.prepare()
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: SettingsWindowMetrics.preferredContentSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

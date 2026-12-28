@@ -12,6 +12,8 @@ final class BubblesView: NSView, NSViewToolTipOwner {
     private lazy var popovers = BubblePopovers(view: self, model: model)
     private lazy var keyboard = BubbleKeyboard(view: self, model: model)
     private var shownContent: BubbleContent?
+    private var shownPlaces = ChosenPlaces()
+    private var shownScale: BubbleLayout.Scale?
     private var shownStyle: BubbleStyle?
     /// An app that somebody drags here from the Finder.
     private var visitor: SettingsApp?
@@ -63,28 +65,35 @@ final class BubblesView: NSView, NSViewToolTipOwner {
         }
         bar.layout(in: bounds)
         let content = model.content
-        if content != shownContent || area != scene.area {
+        if content != shownContent || area != scene.area || model.places != shownPlaces {
             let newID = content.bubbles.last { $0.id.collectionID != nil && shownContent?[$0.id] == nil }?.id
             scene.show(
                 content,
                 titles: Dictionary(uniqueKeysWithValues: content.bubbles.map { ($0.id, BubbleStyle.title(of: $0)) }),
                 in: area,
                 beside: [bar.newButton.frame, bar.hiddenButton.frame],
+                places: model.places,
                 at: isAnimated && shownContent != nil ? now : nil
             ) { [bar] part in
                 bar.origin(of: part, newCollection: newID)
             }
             shownContent = content
+            shownPlaces = model.places
             shownStyle = nil
-            updateToolTips()
             accessibilityElements = nil
-            NSAccessibility.post(element: self, notification: .layoutChanged)
+            didArrange()
         }
-        if shownStyle == nil {
+        if shownStyle == nil || shownScale != scene.layout.scale {
             let style = BubbleStyle(for: self)
             shownStyle = style
+            shownScale = scene.layout.scale
             canvas.update(content, scene.layout.scale, size: bounds.size, style)
         }
+    }
+
+    private func didArrange() {
+        updateToolTips()
+        NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 
     override func layout() {
@@ -110,7 +119,7 @@ final class BubblesView: NSView, NSViewToolTipOwner {
     private func updateToolTips() {
         removeAllToolTips()
         for app in shownContent?.apps ?? [] {
-            if let frame = scene.frame(of: .app(app.id), at: .infinity) {
+            if let frame = scene.frame(of: .app(app.id), at: nil) {
                 addToolTip(frame, owner: self, userData: nil)
             }
         }
@@ -172,6 +181,8 @@ final class BubblesView: NSView, NSViewToolTipOwner {
     private func redraw() {
         updateLooks()
         if isAnimated {
+            // Whatever has happened, the first picture of it should not be late.
+            clock.isFast = true
             clock.start()
         } else {
             clock.stop()
@@ -188,10 +199,14 @@ final class BubblesView: NSView, NSViewToolTipOwner {
         let now = now
         looks.wobble += wobbles ? seconds : 0
         looks.step(by: seconds)
+        scene.advance(to: now, by: seconds, pointer: pointer.position)
         canvas.draw(scene, at: now, looks)
-        let isMoving = scene.motion.isMoving(at: now)
+        let isMoving = scene.isMoving(at: now)
         if isMoving {
             popovers.follow()
+            if pointer.lookAgain() {
+                updateLooks()
+            }
         }
         clock.isFast = isMoving || looks.isMoving || pointer.isDragging
         if !clock.isFast, !wobbles {
@@ -212,14 +227,14 @@ final class BubblesView: NSView, NSViewToolTipOwner {
         case .bubble(let id), .title(let id), .menu(let id), .addButton(let id): looks.emphasis.goals[id, default: 0] += 0.25
         case .app, nil: break
         }
-        for id in receivers {
+        for id in receivers.union(pointer.draggedBubble.map { [$0] } ?? []) {
             looks.emphasis.goals[id] = 1
         }
         let grown = pointer.draggedApp?.id ?? model.openAppID ?? {
             if case .app(let id) = pointer.pointedAt { id } else { nil }
         }()
         looks.growth.goals = grown.map { [$0: pointer.isDragging ? 0.14 : 0.08] } ?? [:]
-        looks.pull.goals = pointer.position == nil || pointer.isDragging ? [:] : [0: 9]
+        looks.attraction.goals = pointer.position == nil ? [:] : pointer.isDragging ? [.light: 1] : [.light: 1, .outlines: 1]
         looks.pointer = pointer.position ?? looks.pointer
         bar.highlight(pointer.draggedApp == nil ? nil : pointer.target)
     }
@@ -248,15 +263,23 @@ final class BubblesView: NSView, NSViewToolTipOwner {
 
     // MARK: Dragging
 
-    func follow(_ element: BubbleScene.Element, by way: CGSize) {
-        scene.drag(element, by: way)
+    func carry(_ element: BubbleScene.Element, by way: CGSize) {
+        scene.carry(element, by: way, at: isAnimated ? now : nil)
         redraw()
     }
 
-    /// Whatever has been dragged goes to its new place, or back.
-    func endFollowing() {
+    /// A bubble stays where somebody lets go of it. An app is not in here, because it belongs into a bubble.
+    func dropBubble() {
+        model.arrange(scene.drop(at: isAnimated ? now : nil))
+        // They are there already.
+        shownPlaces = model.places
+        didArrange()
+    }
+
+    /// Whatever still follows the pointer goes to its new place, or back.
+    func endCarrying() {
         arrange()
-        scene.endDrag(at: isAnimated ? now : nil)
+        scene.putBack(at: isAnimated ? now : nil)
         redraw()
     }
 
@@ -344,7 +367,7 @@ final class BubblesView: NSView, NSViewToolTipOwner {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        element(at: point(of: event)).flatMap { BubbleMenu.menu(for: $0, model) }
+        BubbleMenu.menu(for: element(at: point(of: event)), model)
     }
 
     // MARK: Keyboard

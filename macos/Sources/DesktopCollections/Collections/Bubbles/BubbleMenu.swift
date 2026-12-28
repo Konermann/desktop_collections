@@ -2,13 +2,27 @@ import AppKit
 
 /// Everything that people rarely do with a collection or an app.
 enum BubbleMenu {
-    static func menu(for element: BubbleScene.Element, _ model: CollectionsPageModel) -> NSMenu? {
+    /// - Parameter element: Nothing beside all bubbles.
+    static func menu(for element: BubbleScene.Element?, _ model: CollectionsPageModel) -> NSMenu? {
         switch element {
         case .app(let id):
             return model.content.app(id).map { menu(for: $0.app, model) }
         case .title(let id), .menu(let id), .bubble(let id), .addButton(let id):
-            return id.collectionID.map { menu(for: $0, model) }
+            return id.collectionID.map { menu(for: $0, model) } ?? menuForAll(model)
+        case nil:
+            return menuForAll(model)
         }
+    }
+
+    /// Nothing as long as there is nothing to do.
+    private static func menuForAll(_ model: CollectionsPageModel) -> NSMenu? {
+        guard !model.places.isEmpty else {
+            return nil
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(BlockMenuItem("Arrange Automatically") { model.arrangeAutomatically() })
+        return menu
     }
 
     private static func menu(for id: UUID, _ model: CollectionsPageModel) -> NSMenu {
@@ -20,6 +34,9 @@ enum BubbleMenu {
         menu.addItem(.separator())
         menu.addItem(BlockMenuItem("Move Up", isEnabled: model.canMove(id, by: -1)) { model.move(id, by: -1) })
         menu.addItem(BlockMenuItem("Move Down", isEnabled: model.canMove(id, by: 1)) { model.move(id, by: 1) })
+        if !model.places.isEmpty {
+            menu.addItem(BlockMenuItem("Arrange Automatically") { model.arrangeAutomatically() })
+        }
         menu.addItem(.separator())
         let remove = BlockMenuItem("Remove...", isEnabled: model.canRemove) { model.remove(id) }
         remove.warn(in: menu)

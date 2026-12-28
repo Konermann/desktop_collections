@@ -1,6 +1,6 @@
 import Foundation
 
-private struct BubbleFixture: Decodable {
+struct BubbleFixture: Decodable {
     struct Bubble: Decodable {
         var title: [Double]
         var note: [Double]?
@@ -20,8 +20,15 @@ private struct BubbleFixture: Decodable {
         var size: [Double]
         var obstacles: [[Double]]
         var places: [[Double]?]?
+        /// How large apps were when somebody has chosen these places.
+        var appSize: Double?
         var bubbles: [Bubble]
-        var expected: Expected
+        var expected: Expected?
+        /// The bubble that somebody moves to a point.
+        var moved: Int?
+        var to: [Double]?
+        var whileHeld: Expected?
+        var afterwards: Expected?
 
         func layout() -> BubbleLayout {
             func size(_ sides: [Double]?) -> CGSize {
@@ -33,7 +40,8 @@ private struct BubbleFixture: Decodable {
                 },
                 in: size(self.size),
                 beside: obstacles.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) },
-                near: (places ?? []).map { $0.map { CGPoint(x: $0[0], y: $0[1]) } }
+                near: (places ?? []).map { $0.map { CGPoint(x: $0[0], y: $0[1]) } },
+                appSize: appSize
             )
         }
     }
@@ -47,27 +55,67 @@ private struct BubbleFixture: Decodable {
     }
 
     var layoutCases: [LayoutCase]
+    var moveCases: [LayoutCase]
     var dropCases: [DropCase]
+}
+
+private func check(_ layout: BubbleLayout, _ expected: BubbleFixture.Expected?, _ name: String) throws {
+    let expected = try require(expected, "\(name): there is nothing to compare with")
+    try expect(
+        layout.scale.icon == expected.icon && layout.scale.showsNames == expected.showsNames,
+        "\(name): expected icons of \(expected.icon), got \(layout.scale.icon)"
+    )
+    func values(_ disc: BubbleLayout.Disc) -> [Double] {
+        [disc.center.x, disc.center.y, disc.radius]
+    }
+    for (discs, wanted) in [(layout.homes, expected.homes), (layout.groups.map(\.disc), expected.shared)] {
+        let isSame = discs.count == wanted.count && zip(discs, wanted).allSatisfy { disc, wanted in
+            zip(values(disc), wanted).allSatisfy { abs($0 - $1) < 0.2 }
+        }
+        try expect(isSame, "\(name): expected discs at \(wanted), got \(discs.map(values))")
+    }
 }
 
 func testBubblesAreArrangedLikeOnLinux() throws {
     for example in try fixture("bubble-cases.json", as: BubbleFixture.self).layoutCases {
         let layout = example.layout()
-        let expected = example.expected
-        try expect(
-            layout.scale.icon == expected.icon && layout.scale.showsNames == expected.showsNames,
-            "\(example.name): expected icons of \(expected.icon), got \(layout.scale.icon)"
-        )
-        func values(_ disc: BubbleLayout.Disc) -> [Double] {
-            [disc.center.x, disc.center.y, disc.radius]
-        }
-        for (discs, wanted) in [(layout.homes, expected.homes), (layout.groups.map(\.disc), expected.shared)] {
-            let isSame = discs.count == wanted.count && zip(discs, wanted).allSatisfy { disc, wanted in
-                zip(values(disc), wanted).allSatisfy { abs($0 - $1) < 0.2 }
-            }
-            try expect(isSame, "\(example.name): expected discs at \(wanted), got \(discs.map(values))")
-        }
+        try check(layout, example.expected, example.name)
         try checkApps(of: example, in: layout)
+    }
+}
+
+func testBubblesMakeRoomLikeOnLinux() throws {
+    for example in try fixture("bubble-cases.json", as: BubbleFixture.self).moveCases {
+        let before = example.layout(), moved = try require(example.moved, "\(example.name): nothing moves")
+        let place = try require(example.to.map { CGPoint(x: $0[0], y: $0[1]) }, "\(example.name): it has no goal")
+        let held = before.moving(moved, to: place, from: before.homes.map(\.center))
+        try check(held, example.whileHeld, "\(example.name), while somebody holds it")
+        try check(held.settled(moved), example.afterwards, "\(example.name), afterwards")
+        try checkApps(of: example, in: held.settled(moved))
+    }
+}
+
+/// Nobody should find anything somewhere else after opening the page again.
+func testChosenPlacesNeverChangeByThemselves() throws {
+    let example = try require(try fixture("bubble-cases.json", as: BubbleFixture.self).moveCases.first, "expected a case")
+    var layout = example.layout()
+    var random = 7
+    func next(_ limit: Double) -> Double {
+        random = (random * 1_103_515_245 + 12_345) % 2_147_483_648
+        return Double(random) / 2_147_483_648 * limit
+    }
+    for drag in 0..<60 {
+        let moved = Int(next(Double(layout.homes.count))), goal = CGPoint(x: next(example.size[0]), y: next(example.size[1]))
+        layout = layout.moving(moved, to: goal, from: layout.homes.map(\.center)).settled(moved)
+        try checkApps(of: example, in: layout)
+        var later = example
+        later.places = layout.homes.map { [$0.center.x, $0.center.y] }
+        later.appSize = layout.scale.appSize
+        let again = later.layout()
+        try expect(
+            again.homes == layout.homes && again.apps == layout.apps,
+            "after drag \(drag), everything should be there again, but bubbles are at \(again.homes) instead of \(layout.homes)"
+        )
     }
 }
 
@@ -134,7 +182,8 @@ func testBubblesMoveSmoothly() throws {
         BubblePose(center: CGPoint(x: x, y: 0), size: 10)
     }
     func go(_ motion: inout BubbleMotion, to x: Double, at time: Double?) {
-        motion.move(to: [part: pose(x)], at: time, stretch: CGSize(width: 1, height: 1)) { _, pose, _ in pose } exit: { _, pose in pose }
+        let start = time.map { time in motion.pose(of: part, at: time).map { [part: $0] } ?? [:] }
+        motion.move(to: [part: pose(x)], at: time ?? 0, from: start) { _, pose, _ in pose } exit: { $1.gone }
     }
     var motion = BubbleMotion()
     go(&motion, to: 100, at: nil)
@@ -155,12 +204,6 @@ func testBubblesMoveSmoothly() throws {
     go(&motion, to: 0, at: halfway)
     let x = try require(motion.pose(of: part, at: halfway), "expected the app").center.x
     try expect(abs(x - 250) < 0.01, "a new way should start where the app is, not at \(x)")
-
-    motion.drag([part], by: CGSize(width: 0, height: 40))
-    try expect(motion.pose(of: part, at: halfway + 5)?.center == CGPoint(x: 0, y: 40), "a dragged app follows the pointer")
-    motion.endDrag(at: halfway + 5)
-    try expect(motion.pose(of: part, at: halfway + 5)?.center.y == 40, "it goes back from where it is")
-    try expect(motion.pose(of: part, at: halfway + 6)?.center.y == 0, "it should be back")
 }
 
 func testCloudsGoAroundTheirDiscs() throws {
@@ -176,9 +219,22 @@ func testCloudsGoAroundTheirDiscs() throws {
     for point in [CGPoint(x: 100, y: 180), CGPoint(x: 190, y: 160), CGPoint(x: 320, y: 100)] {
         try expect(cloud.depth(at: point) < 0, "\(point) should be outside")
     }
-    // A bubble can be beside the visible area for a moment while somebody drags it.
-    cloud.color = SIMD3(1, 0, 0)
-    cloud.strength = 0.5
-    let picture = try require(CloudPainter(size: CGSize(width: 60, height: 40)).picture(of: [cloud]), "expected a picture")
-    try expect(picture.width == 20 && picture.height == 14, "expected one pixel for three points")
+    // What the graphics card draws has to end where the pointer thinks that it ends. Some machines for tests have none.
+    guard let renderer = CloudRenderer.shared else {
+        return
+    }
+    cloud.color = BubbleColor(hex: 0xff0000)
+    let picture = try require(renderer.picture(of: [cloud], .init(), size: CGSize(width: 330, height: 200), scale: 1), "expected a picture")
+    let bytes = try require(picture.dataProvider?.data as Data?, "expected its pixels")
+    for x in stride(from: 5, to: 330, by: 9) {
+        for y in stride(from: 5, to: 200, by: 9) {
+            let depth = cloud.depth(at: CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5))
+            let red = bytes[y * picture.bytesPerRow + x * 4 + 2], alpha = bytes[y * picture.bytesPerRow + x * 4 + 3]
+            if depth > 3 {
+                try expect(red > 30 && alpha > 30, "\(x), \(y) is \(depth) inside, but its color is only \(red) of \(alpha)")
+            } else if depth < -29 {
+                try expect(alpha == 0, "\(x), \(y) is \(-depth) outside, but not empty")
+            }
+        }
+    }
 }

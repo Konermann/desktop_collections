@@ -19,10 +19,14 @@
 | the button for a new collection | It is in the new collection. |
 
 - Bubbles stay where they are if something changes. Only if apps would become much smaller, or if bubbles that share an app are too far apart, some change places.
+- A bubble that somebody drags follows the pointer. The others make room, change places with it if there is no other way, and come back as soon as there is room again. A thrown bubble goes on a bit in its direction.
+- From then on, somebody has **chosen the places** of all bubbles. They are saved as parts of the area, together with the size of the apps, so the page looks the same the next time and in windows of other sizes. Bubbles only leave these places if they need more room. *Arrange Automatically* and undo bring back the former arrangement.
+- Moving bubbles never changes the order of the collections, because shortcuts and desktops depend on it. *Move Up* and *Move Down* do.
+- Bubbles swing like soft glass: a fast pointer takes them along a bit, a slow one does not. They push each other away, stretch in the direction in which they move, and pull the bubbles along that they share apps with. The light on their edges comes from the upper left and follows the pointer.
 - Everything that is possible with the pointer is also possible with the keyboard and for a screen reader.
 - If the system asks for less motion, nothing moves by itself, and changes appear at once.
 
-The [test cases](../fixtures/bubble-cases.json) say where bubbles are and what a drop does.
+The [test cases](../fixtures/bubble-cases.json) say where bubbles are, how they move and what a drop does.
 
 ## What cannot be undone
 

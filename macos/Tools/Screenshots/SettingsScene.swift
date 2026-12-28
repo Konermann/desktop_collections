@@ -22,7 +22,7 @@ final class SettingsScene {
     init() throws {
         DesktopShortcuts.store = DesktopKeys()
         app.missingSetup.hasAccess = { true }
-        CloudPainter.pointsPerPixel = 0.5
+        BubbleCanvas.drawsPictures = true
         try DemoSwitcher.writeUsageCounts(identifiedBy: { DemoStory.bundleURL(for: $0).path })
         app.settings = Self.makeSettings()
         app.displays = [

@@ -96,6 +96,8 @@ struct BubbleDrop {
 
 /// What the page says about the thing under the pointer.
 enum BubbleHint {
+    static let whileCarried = "Let go wherever you like it. The order in the switcher stays the same."
+
     static func text(for element: BubbleScene.Element?, in content: BubbleContent) -> String? {
         guard let element else {
             return nil
@@ -117,7 +119,7 @@ enum BubbleHint {
     private static func text(for id: BubbleID, in content: BubbleContent) -> String? {
         switch id {
         case .place(.collection):
-            content[id].map { "Click to see \($0.name) in the switcher. Drag it onto another collection to change the order." }
+            content[id].map { "Click to see \($0.name) in the switcher. Drag or throw it wherever you like it." }
         case .place(.quickAccess):
             "Apps that you need everywhere. Give them a window in each collection, or one on all desktops."
         case .place(.searchOnly):

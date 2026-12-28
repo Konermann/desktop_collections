@@ -36,7 +36,8 @@ The **Collections** page shows every collection as a bubble with its apps. The s
 | See the options of an app | Click it. |
 | Add a collection | Click **New Collection**, or drop an app on it. |
 | Rename a collection | Click its name twice. |
-| Change the order | Drag a collection onto another one. |
+| Arrange the bubbles | Drag or throw them wherever you like, and the others make room. Choose *Arrange Automatically* in the menu **⋯** to start over. |
+| Change the order in the switcher | Choose *Move Up* or *Move Down* in the menu **⋯** of a collection. |
 | Remove a collection | Choose *Remove...* in its menu **⋯**. The app first says what goes and what stays. |
 
 Some bubbles are not collections:

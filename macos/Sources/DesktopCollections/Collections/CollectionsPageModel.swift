@@ -8,6 +8,8 @@ final class CollectionsPageModel: ObservableObject {
         question.ask(on: app.window, answer: answer)
     }
     @Published private(set) var content = BubbleContent()
+    /// Empty if the app arranges the bubbles.
+    @Published private(set) var places = ChosenPlaces()
     /// The bubble that the switcher above shows. Choosing one never switches desktops.
     @Published private(set) var selectedID: BubbleID?
     @Published private(set) var showsHidden = false
@@ -36,6 +38,10 @@ final class CollectionsPageModel: ObservableObject {
         let content = makeContent(visibleID: visible?.id)
         if content != self.content {
             self.content = content
+        }
+        let places = savedPlaces(of: content)
+        if places != self.places {
+            self.places = places
         }
         // For example an app that has just been hidden.
         if let openAppID, content.app(openAppID) == nil {
@@ -103,6 +109,51 @@ final class CollectionsPageModel: ObservableObject {
             return running
         }
         return running + [changed]
+    }
+
+    // MARK: Arranging
+
+    private func savedPlaces(of content: BubbleContent) -> ChosenPlaces {
+        guard let saved = app.settings.bubblePlaces else {
+            return ChosenPlaces()
+        }
+        let middles = content.bubbles.compactMap { bubble in
+            bubble.id.settingsKey.flatMap { saved.places[$0] }.map { place in
+                (bubble.id, CGPoint(x: min(max(place.x, 0), 1), y: min(max(place.y, 0), 1)))
+            }
+        }
+        return ChosenPlaces(middles: Dictionary(uniqueKeysWithValues: middles), appSize: saved.appSize)
+    }
+
+    /// Somebody has moved a bubble. From now on, all of them stay where they are.
+    func arrange(_ chosen: ChosenPlaces) {
+        func rounded(_ part: Double) -> Double {
+            (part * 100_000).rounded() / 100_000
+        }
+        var saved = app.settings.bubblePlaces ?? BubblePlaces(places: [:], appSize: 0)
+        saved.appSize = rounded(chosen.appSize)
+        for (id, middle) in chosen.middles {
+            if let key = id.settingsKey {
+                saved.places[key] = .init(x: rounded(middle.x), y: rounded(middle.y))
+            }
+        }
+        setPlaces(saved)
+    }
+
+    /// The app arranges the bubbles again.
+    func arrangeAutomatically() {
+        setPlaces(nil)
+    }
+
+    private func setPlaces(_ places: BubblePlaces?) {
+        let previous = app.settings.bubblePlaces
+        app.settingsService.setBubblePlaces(places)
+        guard app.settings.bubblePlaces != previous else {
+            return
+        }
+        app.window?.undoManager?.registerUndo(withTarget: self) { $0.setPlaces(previous) }
+        app.saveSettings()
+        refresh()
     }
 
     // MARK: Choosing
@@ -210,19 +261,8 @@ final class CollectionsPageModel: ObservableObject {
             return
         }
         // The service counts the position before the collection leaves its old one.
-        move(from: index, to: offset > 0 ? index + offset + 1 : index + offset)
-    }
-
-    /// Puts a collection at the position of another one.
-    func move(_ id: UUID, onto target: UUID) {
-        guard id != target, let source = index(of: id), let destination = index(of: target) else {
-            return
-        }
-        move(from: source, to: source < destination ? destination + 1 : destination)
-    }
-
-    private func move(from source: Int, to destination: Int) {
-        if let moved = try? app.settingsService.moveConfiguration(from: source, to: destination) {
+        let destination = offset > 0 ? index + offset + 1 : index + offset
+        if let moved = try? app.settingsService.moveConfiguration(from: index, to: destination) {
             didChange("Moved \(moved.name).")
         }
     }

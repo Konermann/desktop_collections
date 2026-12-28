@@ -6,21 +6,53 @@ struct DiscSolver {
         var size: CGSize
         /// Parts of it that are not free.
         var obstacles: [CGRect] = []
+
+        /// The place for a disc that is closest to a point.
+        func nearest(to point: CGPoint, radius: Double) -> CGPoint {
+            var center = point
+            for obstacle in obstacles {
+                let nearest = obstacle.nearest(to: center)
+                let distance = center.distance(to: nearest)
+                if distance < radius, distance > 0 {
+                    center.x += (center.x - nearest.x) / distance * (radius - distance)
+                    center.y += (center.y - nearest.y) / distance * (radius - distance)
+                }
+            }
+            return CGPoint(
+                x: min(max(center.x, radius), max(size.width - radius, size.width / 2)),
+                y: min(max(center.y, radius), max(size.height - radius, size.height / 2))
+            )
+        }
     }
 
+    /// Which homes stay exactly where they are.
+    enum Held: Equatable {
+        case none, all
+        case one(Int)
+    }
+
+    /// Only numbers, because all of them are needed hundreds of times.
     private struct Node {
         var center: CGPoint
         var radius: Double
-        var bubbles: Set<Int>
         /// Where a home would like to be. Nothing for shared apps.
         var start: CGPoint?
     }
 
     private static let steps = 600
+    /// How many places are tried for a disc.
+    private static let columns = 32
+    private static let rows = 18
 
     private let area: Area
     private let scale: BubbleLayout.Scale
+    /// Whether somebody has chosen the places. Then, homes only move to make room, and shared apps come to them.
+    /// Otherwise, bubbles that share apps attract each other, and there is the same space on all sides.
+    private let isFree: Bool
+    private let held: Held
     private var nodes: [Node] = []
+    /// The bubbles that each disc is a part of.
+    private var members: [Set<Int>] = []
     /// For every pair of discs, whether one is the home of a bubble that the other one is a part of.
     private var belongTogether: [Bool] = []
     /// How large the discs are at the moment, as a part of their real size.
@@ -28,9 +60,11 @@ struct DiscSolver {
     private(set) var strain = 0.0
     private(set) var distanceToShared = 0.0
 
-    init(area: Area, scale: BubbleLayout.Scale) {
+    init(area: Area, scale: BubbleLayout.Scale, isFree: Bool = false, held: Held = .none) {
         self.area = area
         self.scale = scale
+        self.isFree = isFree
+        self.held = held
     }
 
     /// Whether there is any hope for discs of these sizes. Discs never fill an area completely.
@@ -45,24 +79,48 @@ struct DiscSolver {
     }
 
     mutating func addHome(radius: Double, at center: CGPoint, bubble: Int) {
-        nodes.append(Node(center: center, radius: radius, bubbles: [bubble], start: center))
+        nodes.append(Node(center: center, radius: radius, start: center))
+        members.append([bubble])
     }
 
     mutating func addGroup(radius: Double, of bubbles: [Int], order: Int) {
         let homes = bubbles.map { nodes[$0].center }
         // Not exactly in the middle, so that it can leave another disc to one side.
-        let center = CGPoint(
+        let middle = CGPoint(
             x: homes.map(\.x).reduce(0, +) / Double(homes.count) + (order.isMultiple(of: 3) ? 2 : -2),
             y: homes.map(\.y).reduce(0, +) / Double(homes.count) + (order.isMultiple(of: 2) ? 3 : -3)
         )
-        nodes.append(Node(center: center, radius: radius, bubbles: Set(bubbles), start: nil))
+        nodes.append(Node(center: isFree ? gap(for: radius, between: bubbles) : middle, radius: radius, start: nil))
+        members.append(Set(bubbles))
+    }
+
+    /// Where a disc fits best between homes that should stay where they are.
+    private func gap(for radius: Double, between bubbles: [Int]) -> CGPoint {
+        var best = (place: CGPoint.zero, cost: Double.infinity)
+        for index in 0..<(Self.columns * Self.rows) {
+            let point = CGPoint(
+                x: area.size.width * (Double(index % Self.columns) + 0.5) / Double(Self.columns),
+                y: area.size.height * (Double(index / Self.columns) + 0.5) / Double(Self.rows)
+            )
+            let place = area.nearest(to: point, radius: radius + scale.margin)
+            var cost = 0.0
+            for (number, node) in nodes.enumerated() {
+                let free = node.center.distance(to: place) - node.radius - radius
+                // It has to touch its own homes, and may not cover the others.
+                cost += bubbles.contains(number) ? max(free + scale.sink, -2 * (free + scale.sink)) : 4 * max(scale.gap - free, 0)
+            }
+            if cost < best.cost {
+                best = (place, cost)
+            }
+        }
+        return best.place
     }
 
     /// - Parameter growing: The discs start small, so that they can still pass each other.
     mutating func solve(growing: Bool) {
-        belongTogether = nodes.flatMap { first in
-            nodes.map { second in
-                (first.start != nil) != (second.start != nil) && !first.bubbles.isDisjoint(with: second.bubbles)
+        belongTogether = nodes.indices.flatMap { first in
+            nodes.indices.map { second in
+                (nodes[first].start != nil) != (nodes[second].start != nil) && !members[first].isDisjoint(with: members[second])
             }
         }
         if growing {
@@ -82,7 +140,7 @@ struct DiscSolver {
                     correct(first, second, pull: pull)
                 }
             }
-            if progress < 0.9 {
+            if !isFree, progress < 0.9 {
                 center(0.08)
             }
             keepInside()
@@ -90,8 +148,16 @@ struct DiscSolver {
         measure()
     }
 
+    private func isHeld(_ index: Int) -> Bool {
+        switch held {
+        case .none: false
+        case .all: nodes[index].start != nil
+        case .one(let home): index == home
+        }
+    }
+
     private mutating func pullToStart(_ strength: Double) {
-        for index in nodes.indices {
+        for index in nodes.indices where !isHeld(index) {
             if let start = nodes[index].start {
                 nodes[index].center.x += (start.x - nodes[index].center.x) * strength
                 nodes[index].center.y += (start.y - nodes[index].center.y) * strength
@@ -118,40 +184,33 @@ struct DiscSolver {
         let length = max((x * x + y * y).squareRoot(), 1e-6)
         x /= length
         y /= length
-        // The smaller one moves more.
+        // The smaller one moves more. Homes come before shared apps, so the first one is the home that attracts the other.
         let share = nodes[second].radius / (nodes[first].radius + nodes[second].radius)
+        let firstShare = isHeld(first) || isFree && shortage < 0 ? 0 : isHeld(second) ? 1 : share
+        let secondShare = isHeld(second) ? 0 : 1 - firstShare
         let move = shortage * (shortage > 0 ? 0.5 : pull)
-        nodes[first].center.x -= x * move * share
-        nodes[first].center.y -= y * move * share
-        nodes[second].center.x += x * move * (1 - share)
-        nodes[second].center.y += y * move * (1 - share)
+        nodes[first].center.x -= x * move * firstShare
+        nodes[first].center.y -= y * move * firstShare
+        nodes[second].center.x += x * move * secondShare
+        nodes[second].center.y += y * move * secondShare
     }
 
     private mutating func keepInside() {
-        for index in nodes.indices {
-            let radius = nodes[index].radius * growth + scale.margin
-            var center = nodes[index].center
-            for obstacle in area.obstacles {
-                let nearest = obstacle.nearest(to: center)
-                let distance = center.distance(to: nearest)
-                if distance < radius, distance > 0 {
-                    center.x += (center.x - nearest.x) / distance * (radius - distance)
-                    center.y += (center.y - nearest.y) / distance * (radius - distance)
-                }
-            }
-            nodes[index].center = CGPoint(
-                x: min(max(center.x, radius), max(area.size.width - radius, area.size.width / 2)),
-                y: min(max(center.y, radius), max(area.size.height - radius, area.size.height / 2))
-            )
+        for index in nodes.indices where !isHeld(index) {
+            nodes[index].center = area.nearest(to: nodes[index].center, radius: nodes[index].radius * growth + scale.margin)
         }
     }
 
     /// Goes a part of the way to the same space on all sides.
     private mutating func center(_ part: Double) {
-        let left = nodes.map { $0.center.x - $0.radius * growth }.min() ?? 0
-        let right = nodes.map { $0.center.x + $0.radius * growth }.max() ?? 0
-        let top = nodes.map { $0.center.y - $0.radius * growth }.min() ?? 0
-        let bottom = nodes.map { $0.center.y + $0.radius * growth }.max() ?? 0
+        var (left, right, top, bottom) = (Double.infinity, -Double.infinity, Double.infinity, -Double.infinity)
+        for node in nodes {
+            let radius = node.radius * growth
+            left = min(left, node.center.x - radius)
+            right = max(right, node.center.x + radius)
+            top = min(top, node.center.y - radius)
+            bottom = max(bottom, node.center.y + radius)
+        }
         for index in nodes.indices {
             nodes[index].center.x += (area.size.width - left - right) / 2 * part
             nodes[index].center.y += (area.size.height - top - bottom) / 2 * part

@@ -19,6 +19,8 @@ final class BubblePointer {
     private var drag: Drag?
     private var keeps = false
     private(set) var target = BubbleTarget.bubbles([])
+    /// What the pointer looks like during a drag.
+    private var cursor: NSCursor?
 
     init(view: BubblesView, model: CollectionsPageModel) {
         self.view = view
@@ -42,9 +44,9 @@ final class BubblePointer {
         draggedApp.map { BubbleDrop(app: $0, target: target, keeps: keeps) }
     }
 
-    /// The bubbles that would take what is being dragged.
+    /// The bubbles that would take the dragged app.
     var receivers: Set<BubbleID> {
-        guard drag != nil, case .bubbles(let bubbles) = target else {
+        guard draggedApp != nil, case .bubbles(let bubbles) = target else {
             return []
         }
         return bubbles
@@ -56,6 +58,16 @@ final class BubblePointer {
         position = point
         pointedAt = view.element(at: point)
         model.explain(BubbleHint.text(for: pointedAt, in: model.content))
+    }
+
+    /// A bubble that swings can leave the pointer, or come to it.
+    /// - Returns: Whether something else is under the pointer now.
+    func lookAgain() -> Bool {
+        guard pressed == nil, drag == nil, let position, view.element(at: position) != pointedAt else {
+            return false
+        }
+        move(to: position)
+        return true
     }
 
     func leave() {
@@ -103,7 +115,7 @@ final class BubblePointer {
             return
         }
         position = point
-        view.follow(element, by: CGSize(width: point.x - pressed.start.x, height: point.y - pressed.start.y))
+        view.carry(element, by: CGSize(width: point.x - pressed.start.x, height: point.y - pressed.start.y))
         update(at: point, modifiers: modifiers)
     }
 
@@ -122,32 +134,31 @@ final class BubblePointer {
 
     /// Also for a key that goes down or up during a drag.
     func update(at point: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        guard let app = draggedApp else {
+            model.explain(BubbleHint.whileCarried)
+            show(.closedHand)
+            return
+        }
         keeps = !modifiers.isDisjoint(with: [.command, .option])
         target = view.target(at: point)
-        if let id = draggedBubble {
-            let place = placeForDraggedBubble(id, at: point)
-            target = .bubbles(place.map { [.collection($0)] } ?? [])
-            model.explain(place.flatMap { model.content[.collection($0)] }.map { "Takes the place of \($0.name)." })
-            NSCursor.closedHand.set()
-        }
-        if let drop {
-            model.explain(drop.explanation(in: model.content))
-            (drop.isCopy ? NSCursor.dragCopy : drop.takesOut ? .disappearingItem : .closedHand).set()
-        }
+        let drop = BubbleDrop(app: app, target: target, keeps: keeps)
+        model.explain(drop.explanation(in: model.content))
+        show(drop.isCopy ? .dragCopy : drop.takesOut ? .disappearingItem : .closedHand)
     }
 
-    /// The other collection under the pointer. Only collections have an order.
-    private func placeForDraggedBubble(_ id: BubbleID, at point: CGPoint) -> UUID? {
-        guard id.collectionID != nil else {
-            return nil
+    /// A pointer with a color or size of its own is drawn again each time that somebody sets it.
+    private func show(_ cursor: NSCursor) {
+        if cursor != self.cursor {
+            self.cursor = cursor
+            cursor.set()
         }
-        return view.bubbles(at: point).filter { $0 != id }.compactMap(\.collectionID).first
     }
 
     func release(at point: CGPoint, modifiers: NSEvent.ModifierFlags) {
         defer { finish(at: point) }
         guard let drag else {
-            if let pressed, view.element(at: point) == pressed.element {
+            // A drag would have started if the pointer had moved. What is below it may have moved a bit.
+            if let pressed {
                 click(pressed.element)
             }
             return
@@ -159,10 +170,8 @@ final class BubblePointer {
             case .bubbles(let bubbles): model.drop(app.app, on: bubbles, keeps: keeps)
             case .newCollection: model.add(with: app.app, keeps: keeps)
             }
-        case .bubble(let id):
-            if let moved = id.collectionID, case .bubbles(let bubbles) = target, let place = bubbles.first?.collectionID {
-                model.move(moved, onto: place)
-            }
+        case .bubble:
+            view.dropBubble()
         }
     }
 
@@ -186,13 +195,14 @@ final class BubblePointer {
     }
 
     private func finish(at point: CGPoint?) {
-        if drag != nil {
+        if cursor != nil {
             NSCursor.arrow.set()
         }
+        cursor = nil
         drag = nil
         pressed = nil
         target = .bubbles([])
-        view.endFollowing()
+        view.endCarrying()
         point.map(move)
     }
 

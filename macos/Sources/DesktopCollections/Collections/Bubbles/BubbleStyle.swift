@@ -40,13 +40,6 @@ struct BubbleStyle {
         focusRing = resolved(.keyboardFocusIndicatorColor)
     }
 
-    /// How visible the inside and the outline of a bubble are.
-    func strength(emphasis: Double) -> (inside: Float, rim: Float) {
-        isDark
-            ? (Float(0.20 + 0.13 * emphasis), Float(0.18 + 0.26 * emphasis))
-            : (Float(0.15 + 0.12 * emphasis), Float(0.16 + 0.28 * emphasis))
-    }
-
     static func width(of text: String, _ font: NSFont) -> Double {
         (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
     }

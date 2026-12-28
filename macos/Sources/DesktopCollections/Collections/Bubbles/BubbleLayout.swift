@@ -44,13 +44,18 @@ struct BubbleLayout {
             gap * 0.78
         }
 
-        /// How deep shared apps reach into the homes that they touch, without covering an app there.
+        /// How deep shared apps reach into the homes that they touch. The rest keeps the outline away from what is there.
         var sink: Double {
-            min(padding, 12)
+            max(min(padding, 12) - 4, 0)
         }
 
         var showsNotes: Bool {
             icon >= 30
+        }
+
+        /// How much space an app takes, with everything around it. The most honest number for how large a scale is.
+        var appSize: Double {
+            cell.height + padding
         }
 
         var cell: CGSize {
@@ -79,7 +84,17 @@ struct BubbleLayout {
 
     /// Two discs may overlap this much without anybody seeing it.
     private static let tolerance = 2.5
+    /// From here on, it looks as if there was not enough room.
+    private static let crowding = 10.0
+    /// A bubble may end up this far away from where somebody has let go of it. Otherwise, smaller icons are better.
+    private static let longestWay = 40.0
+    /// Bubbles may move this far for larger icons, and as far as they grow by that.
+    private static let shortWay = 16.0
+    /// Apps may be slightly larger than before if the window gets a bit smaller, but never as large as in the next scale.
+    private static let sizeTolerance = 1.06
 
+    private var bubbles: [Bubble] = []
+    private var area = DiscSolver.Area(size: .zero)
     private(set) var scale = Scale.all[0]
     private(set) var homes: [Disc] = []
     private(set) var groups: [Group] = []
@@ -95,10 +110,28 @@ struct BubbleLayout {
     /// - Parameters:
     ///   - obstacles: Parts of the area that are not free.
     ///   - places: Where the homes are now. They stay close to it if everything still fits there.
-    init(_ bubbles: [Bubble], in size: CGSize, beside obstacles: [CGRect] = [], near places: [CGPoint?] = []) {
+    ///   - appSize: If somebody has chosen these places, how large apps were then. They only get smaller if it is too tight.
+    init(
+        _ bubbles: [Bubble], in size: CGSize, beside obstacles: [CGRect] = [], near places: [CGPoint?] = [], appSize: Double? = nil
+    ) {
         let groups = Self.groups(of: bubbles)
         let area = DiscSolver.Area(size: size, obstacles: obstacles)
         let starts = BubbleSlots.starts(count: bubbles.count, groups: groups.map(\.bubbles), in: size)
+        if let appSize, places.count == bubbles.count {
+            let start = BubbleSlots.filled(places, with: starts[0])
+            func arranged(growing: Bool) -> Self {
+                Self.largest(bubbles, groups, from: start, growing: growing, isFree: true, in: area, upTo: appSize)
+            }
+            // They push each other away. If icons get much smaller by that, they pass each other.
+            self = arranged(growing: false)
+            if strain >= Self.tolerance || scale.appSize < appSize * 0.72 {
+                let mixed = arranged(growing: true)
+                self = mixed.isBetter(than: self) ? mixed : self
+            }
+            if strain < Self.tolerance {
+                return
+            }
+        }
         self = starts.reduce(into: Self?.none) { best, start in
             let layout = Self.largest(bubbles, groups, from: start, in: area, atLeast: best?.scale)
             if layout.isBetter(than: best) {
@@ -120,6 +153,100 @@ struct BubbleLayout {
         }
     }
 
+    /// The same apps with one bubble somewhere else. The others start where they were, and make room.
+    /// - Parameters:
+    ///   - index: The bubble that somebody moves. It stays exactly at its new place.
+    ///   - places: Where the homes were before.
+    func moving(_ index: Int, to place: CGPoint, from places: [CGPoint]) -> Self {
+        var starts = places
+        let place = area.nearest(to: place, radius: homes[index].radius + scale.margin)
+        starts[index] = place
+        func arranged(_ held: DiscSolver.Held) -> Self {
+            Self(bubbles, groups, from: starts, isFree: true, held: held, scale: scale, in: area)
+        }
+        let free = arranged(.all)
+        guard free.strain >= Self.tolerance else {
+            return free
+        }
+        let pushed = arranged(.one(index))
+        // If the one in the way has no room behind it, it goes to where the other one has come from.
+        let others = homes.indices.filter { $0 != index }
+        guard pushed.strain > Self.crowding,
+              let closest = others.min(by: { depth(of: $0, places, at: place) > depth(of: $1, places, at: place) }) else {
+            return pushed
+        }
+        starts[closest] = places[index]
+        let exchanged = arranged(.one(index))
+        return exchanged.strain < pushed.strain / 2 ? exchanged : pushed
+    }
+
+    /// How deep a point is in a home.
+    private func depth(of index: Int, _ places: [CGPoint], at point: CGPoint) -> Double {
+        homes[index].radius - places[index].distance(to: point)
+    }
+
+    /// The final arrangement after somebody has let go of a bubble.
+    /// - Parameter index: The bubble that should stay where it is.
+    func settled(_ index: Int) -> Self {
+        let places = homes.map(\.center)
+        func arranged(_ scale: Scale, _ held: DiscSolver.Held, growing: Bool = false) -> Self {
+            Self(bubbles, groups, from: places, growing: growing, isFree: true, held: held, scale: scale, in: area)
+        }
+        /// Whether bubbles only move because they need more room now.
+        func isClose(_ layout: Self) -> Bool {
+            zip(layout.homes, homes).allSatisfy { new, old in
+                new.center.distance(to: old.center) < Self.shortWay + 2 * (new.radius - old.radius)
+            }
+        }
+        // Icons grow again as soon as there is enough room. Their names are worth any way.
+        for larger in Scale.all.prefix(while: { $0 != scale }) {
+            let layout = arranged(larger, .one(index))
+            if layout.strain < Self.tolerance, larger.showsNames != scale.showsNames || isClose(layout) {
+                return layout.confirmed()
+            }
+        }
+        guard strain >= Self.tolerance else {
+            return confirmed()
+        }
+        // If it is too tight, the bubble gives way a bit, or all icons get smaller. Names should stay.
+        let scales = Scale.all.drop { $0 != scale }.filter { $0.showsNames == scale.showsNames }
+        for smaller in scales {
+            let held = arranged(smaller, .one(index))
+            if held.strain < Self.tolerance {
+                return held.confirmed()
+            }
+            let relaxed = arranged(smaller, .none)
+            if relaxed.strain < Self.tolerance, relaxed.homes[index].center.distance(to: places[index]) < Self.longestWay {
+                return relaxed.confirmed()
+            }
+        }
+        // The others pass each other, and in the end this one too.
+        for held in [DiscSolver.Held.one(index), .none] {
+            for smaller in scales {
+                let mixed = arranged(smaller, held, growing: true)
+                if mixed.strain < Self.tolerance {
+                    return mixed.confirmed()
+                }
+            }
+        }
+        return confirmed()
+    }
+
+    /// What somebody sees who opens the page the next time, so that nothing has moved until then.
+    private func confirmed() -> Self {
+        var layout = self
+        for _ in 0..<3 {
+            let next = Self(
+                bubbles, in: area.size, beside: area.obstacles, near: layout.homes.map(\.center), appSize: layout.scale.appSize
+            )
+            defer { layout = next }
+            if next.homes == layout.homes {
+                break
+            }
+        }
+        return layout
+    }
+
     /// Only a clearly better arrangement is worth it that bubbles leave their places.
     private func isNearly(as best: Self) -> Bool {
         strain < Self.tolerance && scale.icon >= best.scale.icon * 0.72 && (scale.showsNames || !best.scale.showsNames) &&
@@ -137,21 +264,31 @@ struct BubbleLayout {
         return scale == other.scale ? distanceToShared < other.distanceToShared - 12 : scale.isLarger(than: other.scale)
     }
 
-    /// - Parameter smallest: Nobody needs an arrangement with smaller icons than this.
+    /// - Parameters:
+    ///   - smallest: Nobody needs an arrangement with smaller icons than this.
+    ///   - appSize: Nobody wants larger ones than this.
     private static func largest(
         _ bubbles: [Bubble],
         _ groups: [Group],
         from starts: [CGPoint],
         growing: Bool = true,
+        isFree: Bool = false,
         in area: DiscSolver.Area,
-        atLeast smallest: Scale? = nil
+        atLeast smallest: Scale? = nil,
+        upTo appSize: Double = .infinity
     ) -> Self {
         var layout: Self?
-        for scale in Scale.all {
+        for scale in Scale.all where scale.appSize < appSize * sizeTolerance || scale == Scale.all.last {
             if let layout, layout.strain < tolerance || layout.scale == smallest {
                 break
             }
-            layout = Self(bubbles, groups, from: starts, growing: growing, scale: scale, in: area)
+            if isFree, !growing {
+                // Nobody has to move as long as there is a gap for all shared apps.
+                layout = Self(bubbles, groups, from: starts, isFree: true, held: .all, scale: scale, in: area)
+            }
+            if layout.map({ $0.strain >= tolerance || $0.scale != scale }) ?? true {
+                layout = Self(bubbles, groups, from: starts, growing: growing, isFree: isFree, scale: scale, in: area)
+            }
         }
         return layout ?? Self()
     }
@@ -159,8 +296,17 @@ struct BubbleLayout {
     private init() {}
 
     private init(
-        _ bubbles: [Bubble], _ groups: [Group], from starts: [CGPoint], growing: Bool, scale: Scale, in area: DiscSolver.Area
+        _ bubbles: [Bubble],
+        _ groups: [Group],
+        from starts: [CGPoint],
+        growing: Bool = false,
+        isFree: Bool,
+        held: DiscSolver.Held = .none,
+        scale: Scale,
+        in area: DiscSolver.Area
     ) {
+        self.bubbles = bubbles
+        self.area = area
         self.scale = scale
         self.groups = groups
         let shared = Set(groups.flatMap(\.apps))
@@ -175,7 +321,7 @@ struct BubbleLayout {
         }
         let groupRows = groups.map { DiscRows(cells: $0.apps.count, cell: scale.cell, title: .zero, padding: scale.padding * 0.7) }
 
-        var solver = DiscSolver(area: area, scale: scale)
+        var solver = DiscSolver(area: area, scale: scale, isFree: isFree, held: held)
         guard scale == Scale.all.last || solver.canHold((homeRows + groupRows).map(\.radius)) else {
             strain = .infinity
             return

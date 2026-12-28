@@ -78,10 +78,19 @@ final class SettingsService {
             collectionApps.removeValue(forKey: removedConfiguration.id.uuidString)
             current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
         }
+        setBubblePlaces(current.bubblePlaces)
         if current.selectedConfigurationID == removedConfiguration.id {
             current.selectedConfigurationID = current.configurations[min(index, current.configurations.count - 1)].id
         }
         ensureSelectedConfiguration()
+    }
+
+    /// Only for bubbles that there are.
+    func setBubblePlaces(_ chosen: BubblePlaces?) {
+        let bubbles = current.configurations.map { BubbleID.collection($0.id) } + [.quickAccess, .searchOnly, .hidden]
+        let known = Set(bubbles.map(\.settingsKey))
+        let places = chosen?.places.filter { known.contains($0.key) } ?? [:]
+        current.bubblePlaces = places.isEmpty ? nil : chosen.map { BubblePlaces(places: places, appSize: $0.appSize) }
     }
 
     func selectConfiguration(at index: Int) throws -> DesktopConfiguration {

@@ -18,6 +18,25 @@ struct BubblePose: Equatable {
     /// How visible the name of an app is, or the note below the name of a bubble.
     var names = 1.0
 
+    func moved(by way: SIMD2<Double>) -> BubblePose {
+        var pose = self
+        pose.center = center.moved(x: way.x, y: way.y)
+        return pose
+    }
+
+    var gone: BubblePose {
+        var pose = self
+        pose.opacity = 0
+        return pose
+    }
+
+    /// The same place in an area of another size.
+    func stretched(from before: CGRect, to after: CGRect) -> BubblePose {
+        var pose = self
+        pose.center = CGPoint(x: center.x * after.width / before.width, y: center.y * after.height / before.height)
+        return pose
+    }
+
     fileprivate func moved(toward end: BubblePose, by progress: Double) -> BubblePose {
         func between(_ start: Double, _ end: Double) -> Double {
             start + (end - start) * progress
@@ -29,61 +48,49 @@ struct BubblePose: Equatable {
             names: between(names, end.names)
         )
     }
+
+    /// Whether nobody would see a difference.
+    fileprivate func isNearly(_ other: BubblePose) -> Bool {
+        center.distance(to: other.center) < 0.01 && abs(size - other.size) < 0.01 && opacity == other.opacity && names == other.names
+    }
 }
 
-/// Takes every part smoothly from where it is to where it should be.
+/// Takes every part smoothly from where it is to where it should be, if the apps or the page change.
 struct BubbleMotion {
     static let duration = 0.55
 
     private var starts: [BubblePart: BubblePose] = [:]
     private(set) var ends: [BubblePart: BubblePose] = [:]
     private var startTime = -Double.infinity
-    /// Parts that follow the pointer, and how far.
-    private var dragged: (parts: Set<BubblePart>, way: CGSize)?
 
     func isMoving(at time: Double) -> Bool {
         time - startTime < Self.duration
-    }
-
-    /// Everything that is visible, or still on its way out.
-    func parts(at time: Double) -> [BubblePart] {
-        isMoving(at: time) ? Array(ends.keys) : ends.filter { $0.value.opacity > 0 }.map(\.key)
     }
 
     func pose(of part: BubblePart, at time: Double) -> BubblePose? {
         guard let end = ends[part] else {
             return nil
         }
-        var pose = end
         if isMoving(at: time), let start = starts[part] {
-            pose = start.moved(toward: end, by: Smootherstep.value((time - startTime) / Self.duration))
+            return start.moved(toward: end, by: Smootherstep.value((time - startTime) / Self.duration))
         }
-        if let dragged, dragged.parts.contains(part) {
-            pose.center = pose.center.moved(x: dragged.way.width, y: dragged.way.height)
-        }
-        return pose
+        return end
     }
 
     /// - Parameters:
-    ///   - time: Without a time, everything is there at once.
-    ///   - stretch: How much the area has grown, which everything follows at once.
+    ///   - starts: Where everything is now. Without them, everything is at its new place at once.
     ///   - entrance: Where a new part starts. Gets the starts of the parts before it.
     ///   - exit: Where a part goes that is no longer there.
     mutating func move(
         to new: [BubblePart: BubblePose],
-        at time: Double?,
-        stretch: CGSize,
+        at time: Double,
+        from starts: [BubblePart: BubblePose]?,
         entrance: (BubblePart, BubblePose, [BubblePart: BubblePose]) -> BubblePose,
         exit: (BubblePart, BubblePose) -> BubblePose
     ) {
-        guard let time else {
-            (starts, ends, startTime, dragged) = ([:], new, -.infinity, nil)
+        guard var starts else {
+            (self.starts, ends, startTime) = ([:], new, -.infinity)
             return
-        }
-        var starts = current(at: time)
-        for part in starts.keys {
-            starts[part]?.center.x *= stretch.width
-            starts[part]?.center.y *= stretch.height
         }
         var ends = new
         for (part, pose) in starts where new[part] == nil && pose.opacity > 0 {
@@ -93,26 +100,8 @@ struct BubbleMotion {
         for part in new.keys.sorted(by: { $0.depth < $1.depth }) where starts[part] == nil {
             starts[part] = new[part].map { entrance(part, $0, starts) }
         }
-        (self.starts, self.ends, startTime, dragged) = (starts, ends, time, nil)
-    }
-
-    /// Lets parts follow the pointer.
-    mutating func drag(_ parts: Set<BubblePart>, by way: CGSize) {
-        dragged = (parts, way)
-    }
-
-    /// The dragged parts go back from where they are.
-    mutating func endDrag(at time: Double?) {
-        guard dragged != nil else {
-            return
-        }
-        starts = time.map(current) ?? [:]
-        startTime = time ?? -.infinity
-        dragged = nil
-    }
-
-    private func current(at time: Double) -> [BubblePart: BubblePose] {
-        Dictionary(uniqueKeysWithValues: ends.keys.compactMap { part in pose(of: part, at: time).map { (part, $0) } })
+        let isThere = ends.allSatisfy { part, end in starts[part].map(end.isNearly) ?? true }
+        (self.starts, self.ends, startTime) = (starts, ends, isThere ? -.infinity : time)
     }
 }
 

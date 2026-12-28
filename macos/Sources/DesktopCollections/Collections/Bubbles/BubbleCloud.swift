@@ -1,23 +1,22 @@
 import Foundation
 
-/// A soft shape: discs that flow into each other, with an outline that is always in motion.
+/// The shape of a bubble: discs that flow into each other, with an outline that is always in motion.
+///
+/// The graphics card draws it, see `CloudShader`. Here, it only answers what is under the pointer.
 struct BubbleCloud {
-    /// The outline fades over this distance to both sides.
-    static let edge: Float = 9
     /// How far two parts reach to flow into each other.
-    private static let joint: Float = 30
-    /// How far the pointer attracts the outline.
-    private static let pullWidth: Float = 52
+    static let joint: Float = 30
+    /// The glow goes this far beyond the outline.
+    private static let glow = 30.0
 
     private(set) var lobes: [CloudLobe] = []
     private(set) var bridges: [CloudBridge] = []
-    var color = SIMD3<Float>()
-    /// How visible the inside and the outline are.
-    var strength: Float = 0
-    var rim: Float = 0
-    var pointer = CGPoint.zero
-    /// How much the outline comes closer to the pointer.
-    var pull: Float = 0
+    var color = BubbleColor(hex: 0)
+    var opacity: Float = 1
+    /// How much it stands out from the others.
+    var emphasis: Float = 0
+    /// Makes every bubble look different.
+    var seed: Float = 0
 
     mutating func add(_ disc: BubbleLayout.Disc, waves: CloudWaves) {
         lobes.append(CloudLobe(disc, waves))
@@ -39,90 +38,101 @@ struct BubbleCloud {
 
     /// How far a point is inside. Less than 0 for a point outside.
     func depth(at point: CGPoint) -> Double {
-        var depth: Float = 0
-        withUnsafeMutablePointer(to: &depth) {
-            measure(UnsafeMutableBufferPointer(start: $0, count: 1), x: Float(point.x), step: 0, y: Float(point.y))
-        }
-        return Double(depth)
+        let point = SIMD2(Float(point.x), Float(point.y))
+        let depths = lobes.map { $0.depth(at: point) } + bridges.map { $0.depth(at: point) }
+        return Double(depths.reduce(-1000, Self.joined))
     }
 
-    /// The same for a row of points at once.
-    func measure(_ depths: UnsafeMutableBufferPointer<Float>, x: Float, step: Float, y: Float) {
-        depths.update(repeating: -1000)
+    /// The larger one of two depths, but without an edge where they meet.
+    private static func joined(_ first: Float, _ second: Float) -> Float {
+        let near = max(joint - abs(first - second), 0) / joint
+        return max(first, second) + near * near * joint * 0.25
+    }
+
+    /// Writes the numbers that the shader reads, in the same order.
+    func write(to numbers: inout [SIMD4<Float>], _ light: CloudRenderer.Light) {
+        let direction = lobes.first?.light(from: light) ?? .zero
+        let reach = Self.glow + light.pull
+        let frame = lobes.reduce(CGRect.null) { $0.union($1.frame) }.insetBy(dx: -reach, dy: -reach)
+        numbers.append(SIMD4(color.components, opacity))
+        // The second color goes into both directions, so that neighbors do not become more similar.
+        numbers.append(SIMD4(color.turned(by: Int(seed).isMultiple(of: 2) ? 0.45 : -0.45), emphasis))
+        numbers.append(SIMD4(direction.x, direction.y, seed, 0))
+        numbers.append(SIMD4(Float(frame.minX), Float(frame.minY), Float(frame.maxX), Float(frame.maxY)))
+        numbers.append(SIMD4(Float(lobes.count), Float(bridges.count), 0, 0))
         for lobe in lobes {
-            lobe.join(depths, x: x, step: step, y: y, joint: Self.joint)
+            numbers += lobe.numbers
         }
         for bridge in bridges {
-            bridge.join(depths, x: x, step: step, y: y, joint: Self.joint)
+            numbers += bridge.numbers
         }
-        guard pull > 0 else {
-            return
-        }
-        let pointerX = Float(pointer.x), dy = (y - Float(pointer.y)) / Self.pullWidth
-        for index in depths.indices {
-            let dx = (x + Float(index) * step - pointerX) / Self.pullWidth
-            let near = 1 / (1 + dx * dx + dy * dy)
-            depths[index] += pull * near * near
-        }
-    }
-
-    /// Everything that is visible of it.
-    var frame: CGRect {
-        let reach = Double(Self.edge + Self.joint / 4 + pull)
-        return lobes.reduce(CGRect.null) { $0.union($1.frame.insetBy(dx: -reach, dy: -reach)) }
     }
 }
 
 /// Two, three and five waves around an outline, each with its own strength and angle.
 struct CloudWaves {
-    fileprivate let two: SIMD2<Float>
+    fileprivate var two: SIMD2<Float>
     fileprivate let three: SIMD2<Float>
     fileprivate let five: SIMD2<Float>
 
-    /// - Parameter seed: Makes every outline look different.
-    init(seed: Double, time: Double) {
-        func wave(_ strength: Double, _ angle: Double) -> SIMD2<Float> {
-            SIMD2(Float(strength * cos(angle)), Float(strength * sin(angle)))
+    /// - Parameters:
+    ///   - seed: Makes every outline look different.
+    ///   - motion: A disc gets longer in the direction in which it moves, and vibrates if something touches it.
+    init(seed: Double, time: Double, _ motion: BubblePhysics.Motion = .init()) {
+        func wave(_ height: Double, _ angle: Double) -> SIMD2<Float> {
+            SIMD2(Float(height * cos(angle)), Float(height * sin(angle)))
         }
-        two = wave(0.030, seed * 1.7 + time * 0.50)
-        three = wave(0.026, seed * 2.9 - time * 0.62)
-        five = wave(0.016, seed * 4.1 + time * 0.80)
+        two = wave(0.020, seed * 1.7 + time * 0.50) + SIMD2<Float>(motion.stretch.value)
+        three = wave(0.016, seed * 2.9 - time * 0.62) + wave(0.024 * motion.unrest * cos(time * 16), seed * 5.3)
+        five = wave(0.008, seed * 4.1 + time * 0.80) + wave(0.011 * motion.unrest * sin(time * 25), seed * 3.1)
     }
 }
 
 /// A disc with waves around it.
 struct CloudLobe {
-    private let x: Float
-    private let y: Float
+    private let center: SIMD2<Float>
     private let radius: Float
     private let waves: CloudWaves
 
     fileprivate init(_ disc: BubbleLayout.Disc, _ waves: CloudWaves) {
-        x = Float(disc.center.x)
-        y = Float(disc.center.y)
+        center = SIMD2(Float(disc.center.x), Float(disc.center.y))
         radius = Float(disc.radius)
         self.waves = waves
     }
 
+    /// With its waves, and the soft corner between two parts.
     fileprivate var frame: CGRect {
-        CGRect(x: Double(x), y: Double(y), width: 0, height: 0).insetBy(dx: Double(-radius) * 1.08, dy: Double(-radius) * 1.08)
+        let reach = Double(-radius) * 1.25
+        return CGRect(x: Double(center.x), y: Double(center.y), width: 0, height: 0).insetBy(dx: reach, dy: reach)
     }
 
-    fileprivate func join(_ depths: UnsafeMutableBufferPointer<Float>, x: Float, step: Float, y: Float, joint: Float) {
-        let (a2, b2, a3, b3, a5, b5) = (waves.two.x, waves.two.y, waves.three.x, waves.three.y, waves.five.x, waves.five.y)
-        let radius = radius, left = x - self.x, dy = y - self.y
-        for index in depths.indices {
-            let dx = left + Float(index) * step
-            let length = (dx * dx + dy * dy).squareRoot()
-            let inverse = 1 / max(length, 0.001)
-            // The angle of each wave follows from the one before, without any trigonometry.
-            let c = dx * inverse, s = dy * inverse
-            let c2 = c * c - s * s, s2 = 2 * c * s
-            let c3 = c2 * c - s2 * s, s3 = s2 * c + c2 * s
-            let c5 = c3 * c2 - s3 * s2, s5 = s3 * c2 + c3 * s2
-            let wave = a2 * c2 + b2 * s2 + a3 * c3 + b3 * s3 + a5 * c5 + b5 * s5
-            depths[index] = joined(depths[index], radius * (1 + wave) - length, joint)
+    /// The direction of the light, with a length of 1.
+    fileprivate func light(from light: CloudRenderer.Light) -> SIMD2<Float> {
+        let way = SIMD2(Float(light.pointer.x), Float(light.pointer.y)) - center, share = Float(light.share)
+        // Close to the middle, the way to the pointer would turn too fast.
+        let toPointer = way / ((way * way).sum().squareRoot() + radius * 0.4)
+        let direction = SIMD2<Float>(-0.55, -0.83) * (1 - 0.8 * share) + toPointer * share
+        return direction / max((direction * direction).sum().squareRoot(), 0.001)
+    }
+
+    fileprivate var numbers: [SIMD4<Float>] {
+        [
+            SIMD4(center.x, center.y, radius, 0),
+            SIMD4(waves.two.x, waves.two.y, waves.three.x, waves.three.y),
+            SIMD4(waves.five.x, waves.five.y, 0, 0)
+        ]
+    }
+
+    fileprivate func depth(at point: SIMD2<Float>) -> Float {
+        let way = point - center
+        let length = max((way.x * way.x + way.y * way.y).squareRoot(), 0.001)
+        // The angle of each wave follows from the one before, without any trigonometry.
+        func turned(_ first: SIMD2<Float>, by second: SIMD2<Float>) -> SIMD2<Float> {
+            SIMD2(first.x * second.x - first.y * second.y, first.y * second.x + first.x * second.y)
         }
+        let one = way / length, two = turned(one, by: one), three = turned(two, by: one), five = turned(three, by: two)
+        let wave = (waves.two * two + waves.three * three + waves.five * five).sum()
+        return radius * (1 + wave) - length
     }
 }
 
@@ -149,30 +159,22 @@ struct CloudBridge {
         slope = SIMD2((square - difference * difference).squareRoot(), difference)
     }
 
-    fileprivate func join(_ depths: UnsafeMutableBufferPointer<Float>, x: Float, step: Float, y: Float, joint: Float) {
-        let (wayX, wayY, slopeX, slopeY) = (way.x, way.y, slope.x, slope.y)
-        let (square, startRadius, endRadius) = (square, startRadius, endRadius)
-        let inverse = 1 / square, left = x - start.x, dy = y - start.y
-        for index in depths.indices {
-            let dx = left + Float(index) * step
-            let along = (dx * wayX + dy * wayY) * inverse
-            let side = abs(dx * wayY - dy * wayX) * inverse
-            let position = slopeX * along - slopeY * side
-            let far = side * side + along * along
-            let fromStart = (square * far).squareRoot() - startRadius
-            let fromEnd = (square * max(far + 1 - 2 * along, 0)).squareRoot() - endRadius
-            let fromSide = slopeX * side + slopeY * along - startRadius
-            let distance = position < 0 ? fromStart : position > slopeX ? fromEnd : fromSide
-            depths[index] = joined(depths[index], -distance, joint)
-        }
+    fileprivate var numbers: [SIMD4<Float>] {
+        [SIMD4(start.x, start.y, way.x, way.y), SIMD4(slope.x, slope.y, startRadius, endRadius)]
     }
-}
 
-/// The larger one of two depths, but without an edge where they meet.
-@inline(__always)
-private func joined(_ first: Float, _ second: Float, _ joint: Float) -> Float {
-    let near = max(joint - abs(first - second), 0) / joint
-    return max(first, second) + near * near * joint * 0.25
+    fileprivate func depth(at point: SIMD2<Float>) -> Float {
+        let from = point - start, to = from - way
+        let along = (from * way).sum() / square, side = abs(from.x * way.y - from.y * way.x) / square
+        let position = slope.x * along - slope.y * side
+        if position < 0 {
+            return startRadius - (from * from).sum().squareRoot()
+        }
+        if position > slope.x {
+            return endRadius - (to * to).sum().squareRoot()
+        }
+        return startRadius - slope.x * side - slope.y * along
+    }
 }
 
 /// Starts and ends without a jerk.

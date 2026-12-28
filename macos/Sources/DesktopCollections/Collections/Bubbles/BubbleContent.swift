@@ -21,6 +21,17 @@ enum BubbleID: Hashable {
     var collectionID: UUID? {
         if case .place(.collection(let id)) = self { id } else { nil }
     }
+
+    /// How the settings call it. Nothing for running apps, because they come and go.
+    var settingsKey: String? {
+        switch place {
+        case .collection(let id): id.uuidString
+        case .quickAccess: "quickAccess"
+        case .searchOnly: "searchOnly"
+        case .hidden: "hidden"
+        case nil: nil
+        }
+    }
 }
 
 /// What the bubbles contain.
@@ -91,5 +102,15 @@ struct BubbleColor: Equatable {
 
     var components: SIMD3<Float> {
         SIMD3(Float(hex >> 16 & 255), Float(hex >> 8 & 255), Float(hex & 255)) / 255
+    }
+
+    /// The same color with another hue.
+    /// - Parameter angle: A part of the color circle, in radians.
+    func turned(by angle: Float) -> SIMD3<Float> {
+        let color = components, gray = color.sum() / 3
+        // At right angles to both the gray axis and the color.
+        let side = (SIMD3(color.z, color.x, color.y) - SIMD3(color.y, color.z, color.x)) / Float(3).squareRoot()
+        let turned = color * cos(angle) + side * sin(angle) + gray * (1 - cos(angle))
+        return turned.clamped(lowerBound: .zero, upperBound: .one)
     }
 }
