@@ -1,6 +1,7 @@
 //! The page Shortcuts: each one as the keys of a keyboard. A click on them records new keys.
 use super::icons::Symbol;
 use super::keyboard::{ActionId, Entry};
+use super::lively::pointed_at;
 use super::text_field::{TextField, TextFieldOptions};
 use super::widgets::{
     CORNER, Help, INSET, Kind, ROW_INSET, button, column, command, control, group, row, section,
@@ -161,12 +162,12 @@ impl Settings {
         div()
             .id(SharedString::from(name))
             .relative()
-            .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
-                me.keyboard
-                    .update(cx, |keyboard, cx| keyboard.point_at(&ids, *is_there, cx));
-            }))
             .children(light)
             .child(line)
+            .child(pointed_at(cx.listener(move |me, is_there, _, cx| {
+                me.keyboard
+                    .update(cx, |keyboard, cx| keyboard.point_at(&ids, *is_there, cx));
+            })))
             .into_any_element()
     }
 

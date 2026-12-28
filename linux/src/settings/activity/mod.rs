@@ -21,19 +21,17 @@ use crate::platform::{Application, UiCommand};
 use crate::style::SEMIBOLD;
 use gpui::{
     AnyElement, Bounds, Context, Div, Entity, HighlightStyle, Pixels, Point, SharedString,
-    StyledText, Task, Window, div, prelude::*, px, rgb,
+    StyledText, Window, div, prelude::*, px, rgb,
 };
 use ring::Ring;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use summary::{Counts, Days, Filter, Span, Summary};
 
 /// Between two charts next to each other.
 const GAP: f32 = 20.0;
-/// How long a page rests between two parts of the same scrolling.
-const PAUSE: Duration = Duration::from_millis(120);
 
 /// A collection with something to show.
 struct Group {
@@ -77,8 +75,6 @@ pub struct Activity {
     pointed_hour: Option<(usize, usize)>,
     pointer: Point<Pixels>,
     pointed_app: Option<Pointed>,
-    /// While the page scrolls, no app is the one under the pointer.
-    scrolling: Option<Task<()>>,
 
     charts: [Entity<Part>; 4],
     grid: Rc<Cell<Bounds<Pixels>>>,
@@ -108,7 +104,6 @@ impl Activity {
             pointed_hour: None,
             pointer: Point::default(),
             pointed_app: None,
-            scrolling: None,
             charts: [
                 Part::new(settings, Settings::days_chart, cx),
                 Part::new(settings, Settings::hours_chart, cx),
@@ -287,7 +282,6 @@ impl Settings {
             .child(chart(Chart::Apps, half, self.apps_height()))
             .child(chart(Chart::Ring, half, ring_chart::height(half)));
         column()
-            .on_scroll(cx.listener(|me, _, window, cx| me.activity_scrolls(window, cx)))
             .child(chart(Chart::Days, width, charts::DAYS))
             .child(chart(Chart::Hours, width, charts::HOURS))
             .child(apps)
@@ -458,10 +452,7 @@ impl Settings {
 
     /// The list and the ring show the same app.
     fn point_at_app(&mut self, pointer: Option<Point<Pixels>>, cx: &mut Context<Self>) {
-        let is_still = self.activity.scrolling.is_none();
-        let pointed = pointer
-            .filter(|_| is_still)
-            .and_then(|pointer| self.app_at(pointer));
+        let pointed = pointer.and_then(|pointer| self.app_at(pointer));
         if self.activity.pointed_app != pointed {
             self.activity.pointed_app = pointed;
             self.redraw(Chart::Apps, cx);
@@ -470,9 +461,6 @@ impl Settings {
     }
 
     fn app_at(&self, pointer: Point<Pixels>) -> Option<Pointed> {
-        if !self.scroll.bounds().contains(&pointer) {
-            return None;
-        }
         let me = &self.activity;
         let place = pointer - self.scroll.offset();
         let (list, circle) = (me.list.get(), me.circle.get());
@@ -487,18 +475,6 @@ impl Settings {
             app: node.app,
             node: Some(node),
         })
-    }
-
-    /// Another app is below the pointer all the time then. Only the last one counts.
-    pub(super) fn activity_scrolls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.point_at_app(None, cx);
-        self.activity.scrolling = Some(cx.spawn_in(window, async move |me, cx| {
-            cx.background_executor().timer(PAUSE).await;
-            let _ = me.update_in(cx, |me, window, cx| {
-                me.activity.scrolling = None;
-                me.point_at_app(Some(window.mouse_position()), cx);
-            });
-        }));
     }
 
     /// Draws only this chart again.

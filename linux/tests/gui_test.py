@@ -84,8 +84,8 @@ class Check:
         # The window comes back with the last page.
         self.press(*["Up"] * 7, *["Down"] * page)
 
-    def drag(self, start, end, *keys):
-        """Drag something in the settings, which get a known place first. Points count inside of them."""
+    def place_settings(self):
+        """Give the settings a known size, and return where their content starts."""
         left, top = 60, 40
         self.desktop.script(
             "const settings = workspace.activeWindow, frame = settings.frameGeometry;\n"
@@ -94,6 +94,11 @@ class Check:
             "    width: 980 + frame.width - content.width, height: 740 + frame.height - content.height};\n"
         )
         self.wayland.handle_events(1)
+        return left, top
+
+    def drag(self, start, end, *keys):
+        """Drag something in the settings. Points count inside of them."""
+        left, top = self.place_settings()
         ways = [[a + (b - a) * part / 8 for a, b in zip(start, end)] for part in range(9)]
         for number, (x, y) in enumerate(ways):
             self.wayland.move_pointer(left + int(x), top + int(y))
@@ -294,10 +299,15 @@ def main():
     check.expect_collections(*COLLECTIONS)
     check.close_window()
 
-    step("Clear the statistics")
+    step("Scroll down and clear the statistics")
     check.open_settings(6)
-    # The last button of the page.
-    check.press("Shift+Tab", "Return")
+    # The last button of the page is far below.
+    left, top = check.place_settings()
+    check.wayland.move_pointer(left + 600, top + 400)
+    for _ in range(30):
+        check.wayland.scroll(30)
+        check.wayland.handle_events(0.02)
+    check.click(left + 895, top + 690)
     check.wayland.handle_events(0.5)
     check.press("Return")
     check.wayland.handle_events(0.5)

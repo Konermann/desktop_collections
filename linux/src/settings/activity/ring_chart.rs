@@ -6,11 +6,12 @@ use super::{Settings, words};
 use crate::activity::{Key, Place};
 use crate::icons::growing_icon;
 use crate::motion::Kind;
+use crate::settings::lively::pointer_place;
 use crate::settings::widgets::{CORNER, Help, control, row};
 use gpui::{
-    AnyElement, Bounds, Context, LineCap, MouseMoveEvent, PathBuilder, PathStyle, Pixels, Point,
-    Rgba, SharedString, StrokeOptions, Window, canvas, div, linear_color_stop, linear_gradient,
-    point, prelude::*, px, rgb, size,
+    AnyElement, Bounds, Context, LineCap, PathBuilder, PathStyle, Pixels, Point, Rgba,
+    SharedString, StrokeOptions, Window, canvas, div, linear_color_stop, linear_gradient, point,
+    prelude::*, px, rgb, size,
 };
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -116,20 +117,15 @@ impl Settings {
             .id("activity-ring")
             .relative()
             .size(px(side))
-            .on_mouse_move(cx.listener(|me, event: &MouseMoveEvent, _, cx| {
-                me.point_at_app(Some(event.position), cx);
-            }))
-            .on_hover(cx.listener(|me, is_there: &bool, _, cx| {
-                if !is_there {
-                    me.point_at_app(None, cx);
-                }
-            }))
             .child(
                 self.lines(circle, &shown, is_travelling)
                     .absolute()
                     .inset_0(),
             )
-            .children(icons);
+            .children(icons)
+            .child(pointer_place(cx.listener(|me, place, _, cx| {
+                me.point_at_app(*place, cx);
+            })));
         let picture = row()
             .justify_center()
             .p(px(EDGE))

@@ -4,14 +4,14 @@ use super::{Chart, Settings, words};
 use crate::activity::Key;
 use crate::icons::icon;
 use crate::motion::Kind;
-use crate::settings::lively::{Id, giving_way, highlight, leaning};
+use crate::settings::lively::{Id, giving_way, highlight, ink, leaning, pointed_at, pointer_place};
 use crate::settings::page_width;
 use crate::settings::widgets::{
     CORNER, Help, LEAN, ROW as LIT, column, control, note, plate, row, title,
 };
 use crate::style::{Palette, SEMIBOLD};
 use gpui::{
-    AnyElement, App as Program, Bounds, Context, Div, MouseMoveEvent, Pixels, Point, Rgba, Window,
+    AnyElement, App as Program, Bounds, ClickEvent, Context, Div, Pixels, Point, Rgba, Window,
     canvas, div, fill, outline, point, prelude::*, px, rgb, size,
 };
 use std::collections::BTreeMap;
@@ -232,15 +232,6 @@ impl Settings {
             .when(me.filter.days.is_some() && !is_lit, |column| {
                 column.opacity(0.45)
             })
-            .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
-                let pointed = &mut me.activity.pointed_days;
-                if *is_there {
-                    *pointed = Some(days);
-                } else if *pointed == Some(days) {
-                    *pointed = None;
-                }
-                me.redraw(Chart::Days, cx);
-            }))
             .child(giving_way(mark))
             .child(number)
             .child(
@@ -252,6 +243,17 @@ impl Settings {
             )
             .child(div().w_full().h(px(1.0)).bg(p.ink(0.15)))
             .child(name)
+            .child(pointed_at(cx.listener(
+                move |me, is_there: &bool, _, cx| {
+                    let pointed = &mut me.activity.pointed_days;
+                    if *is_there {
+                        *pointed = Some(days);
+                    } else if *pointed == Some(days) {
+                        *pointed = None;
+                    }
+                    me.redraw(Chart::Days, cx);
+                },
+            )))
             .into_any_element()
     }
 
@@ -347,6 +349,7 @@ impl Settings {
         let name = words::weekday_name(weekday);
         let total = me.summary.hours[weekday].iter().sum();
         let id = ("activity-weekday", weekday);
+        let mark = Id::new(id);
         control(id, name, true, Help::None, p, cx, move |me, _, _, _| {
             me.activity.choose(|filter| {
                 filter.weekday = (!is_chosen).then_some(weekday);
@@ -361,8 +364,10 @@ impl Settings {
         } else {
             p.secondary
         })
-        .hover(move |style| style.text_color(p.label))
         .when(is_part, |name| name.font_weight(SEMIBOLD))
+        // Only the text reacts to the pointer.
+        .child(highlight(mark, 4.0, p.label.alpha(0.0)))
+        .child(ink(mark, p.label))
         .child(&name[..3])
         .into_any_element()
     }
@@ -399,17 +404,10 @@ impl Settings {
         div()
             .id("activity-hours")
             .w_full()
+            .relative()
             .h(px(7.0 * HOUR))
-            .on_mouse_move(cx.listener(|me, event: &MouseMoveEvent, _, cx| {
-                me.point_at_hour(Some(event.position), cx);
-            }))
-            .on_hover(cx.listener(|me, is_there: &bool, _, cx| {
-                if !is_there {
-                    me.point_at_hour(None, cx);
-                }
-            }))
-            .on_click(cx.listener(|me, _, _, cx| {
-                let Some((weekday, hour)) = me.activity.pointed_hour else {
+            .on_click(cx.listener(|me, click: &ClickEvent, _, cx| {
+                let Some((weekday, hour)) = me.hour_at(click.position()) else {
                     return;
                 };
                 me.activity.choose(|filter| {
@@ -420,21 +418,26 @@ impl Settings {
                 cx.notify();
             }))
             .child(picture.size_full())
+            .child(pointer_place(cx.listener(|me, place, _, cx| {
+                me.point_at_hour(*place, cx);
+            })))
+    }
+
+    /// The weekday and the hour of the field that is there.
+    fn hour_at(&self, pointer: Point<Pixels>) -> Option<(usize, usize)> {
+        let area = self.activity.grid.get();
+        let place = pointer - area.origin;
+        let row = (f32::from(place.y) / HOUR).floor();
+        let hour = (place.x / area.size.width * 24.0).floor();
+        let is_inside = (0.0..7.0).contains(&row) && (0.0..24.0).contains(&hour);
+        is_inside.then_some((row as usize, hour as usize))
     }
 
     fn point_at_hour(&mut self, pointer: Option<Point<Pixels>>, cx: &mut Context<Self>) {
-        let me = &mut self.activity;
-        let area = me.grid.get();
-        me.pointed_hour = pointer.and_then(|pointer| {
-            let place = pointer - area.origin;
-            let row = (f32::from(place.y) / HOUR).floor();
-            let hour = (place.x / area.size.width * 24.0).floor();
-            let is_inside = (0.0..7.0).contains(&row) && (0.0..24.0).contains(&hour);
-            is_inside.then_some((row as usize, hour as usize))
-        });
+        self.activity.pointed_hour = pointer.and_then(|pointer| self.hour_at(pointer));
         // On the way out, the fields go back from where the pointer was.
         if let Some(pointer) = pointer {
-            me.pointer = pointer;
+            self.activity.pointer = pointer;
         }
         self.redraw(Chart::Hours, cx);
     }
@@ -502,22 +505,18 @@ impl Settings {
         let nothing = "No apps in this time.";
         let rows = div()
             .id("activity-apps")
+            .relative()
             .h(px(shown.max(1) as f32 * ROW))
-            .on_mouse_move(cx.listener(|me, event: &MouseMoveEvent, _, cx| {
-                me.point_at_app(Some(event.position), cx);
-            }))
-            .on_hover(cx.listener(|me, is_there: &bool, _, cx| {
-                if !is_there {
-                    me.point_at_app(None, cx);
-                }
-            }))
             .map(|rows| {
                 if apps.is_empty() {
                     rows.p(px(7.0)).text_color(p.secondary).child(nothing)
                 } else {
                     rows.child(self.app_rows(shown, [width, numbers], cx).size_full())
                 }
-            });
+            })
+            .child(pointer_place(cx.listener(|me, place, _, cx| {
+                me.point_at_app(*place, cx);
+            })));
         let is_open = self.activity.shows_all_apps;
         let more = (apps.len() > FEW_APPS).then(|| {
             let name = if is_open {

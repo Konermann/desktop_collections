@@ -4,6 +4,7 @@ mod actions;
 mod keycap;
 mod plan;
 
+use super::lively::pointer_place;
 use super::preview::{ABOVE, BELOW, LINE};
 use super::soft_values::SoftValues;
 use super::widgets::{column, note};
@@ -14,8 +15,8 @@ use crate::style::Palette;
 pub use actions::ActionId;
 use actions::{Action, Board, Labels, Look};
 use gpui::{
-    Bounds, Context, EventEmitter, MouseMoveEvent, Pixels, Point, Render, Rgba, SharedString,
-    Subscription, Window, canvas, div, point, prelude::*, px, rgb, size,
+    Bounds, Context, EventEmitter, Pixels, Point, Render, Rgba, SharedString, Subscription, Window,
+    canvas, div, point, prelude::*, px, rgb, size,
 };
 use keycap::Keycap;
 use plan::{Key, Model, Plan, Shape, code};
@@ -338,16 +339,12 @@ impl Render for Keyboard {
             .h(length(plan::HEIGHT))
             .flex_shrink_0()
             .rounded(px(14.0))
+            .relative()
             .bg(p.card)
-            .on_mouse_move(cx.listener(|me, event: &MouseMoveEvent, _, cx| {
-                me.point_at_key(Some(event.position), cx);
-            }))
-            .on_hover(cx.listener(|me, is_there: &bool, _, cx| {
-                if !is_there {
-                    me.point_at_key(None, cx);
-                }
-            }))
-            .child(picture.size_full());
+            .child(picture.size_full())
+            .child(pointer_place(cx.listener(|me, place, _, cx| {
+                me.point_at_key(*place, cx);
+            })));
         let about = SharedString::from(self.board.explanation());
         column()
             .size_full()

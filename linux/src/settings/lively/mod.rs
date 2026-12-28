@@ -7,11 +7,14 @@ mod effects;
 mod floating;
 mod mark;
 mod moving;
+mod resting;
+mod wheel;
 
 pub use effects::{Effects, follow_pointer};
 pub use floating::{Floating, Way};
 use gpui::{Canvas, Rgba, Styled, px};
 pub use mark::{Cover, Id, Lean, Mark, lid, mark};
+pub use resting::{pointed_at, pointer_place};
 
 /// The element around it turns into this color while the pointer is there.
 pub fn highlight(id: Id, radius: f32, color: Rgba) -> Canvas<()> {

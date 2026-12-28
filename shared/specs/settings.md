@@ -53,7 +53,7 @@ The [test cases](../fixtures/bubble-cases.json) say where bubbles are, how they 
 - The highlight fades in below the pointer and slides on to the next row in the same box. Nothing else lights up.
 - What can be clicked leans toward the pointer by 1.5 points at most, and the content of a row by 1 point. Buttons sink a little while they are pressed. Text stays sharp and easy to read.
 - A new page glides in from the side where it is in the list of pages.
-- While a page scrolls, nothing reacts to the pointer.
+- While a page scrolls, nothing reacts to the pointer. With a mouse wheel, the page glides to its new place.
 - If the system asks for less motion, nothing leans or slides.
 - Each kind of movement has a time and a strength, with the same standard in both apps. Sliders for all of them are on the page Diagnostics, and *Reset Settings* brings the standard back.
 - At rest, nothing is drawn. While the pointer moves, only what it changes is drawn again, not the page. A long list only draws the rows in sight.

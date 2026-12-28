@@ -290,6 +290,10 @@ class Wayland:
     def move_pointer(self, x, y):
         self.send(self.input, 9, x * 256, y * 256)
 
+    def scroll(self, way):
+        """Scroll down what is under the pointer, or up if the way is negative."""
+        self.send(self.input, 3, 0, int(way * 256))
+
     def button(self, down):
         self.send(self.input, 2, 0x110, down)
 
