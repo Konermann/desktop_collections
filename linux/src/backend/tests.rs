@@ -1768,6 +1768,7 @@ fn bubbles_stay_where_somebody_has_put_them() {
         ("a", [0.25, 0.5]),
         (BubblePlaces::QUICK, [1.0, 0.0]),
         (BubblePlaces::HIDDEN, [0.125, 0.75]),
+        (BubblePlaces::UNSORTED, [0.5, 0.875]),
     ]);
     let mut more = places.clone();
     more.places.insert("gone".to_string(), [0.5, 0.5]);

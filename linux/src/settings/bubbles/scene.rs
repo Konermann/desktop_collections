@@ -14,6 +14,8 @@ const NAME_SHIFT: f64 = 9.5;
 /// How long a bubble goes on after somebody has let go of it, in seconds, and how far.
 const THROW_TIME: f64 = 0.18;
 const LONGEST_THROW: f64 = 260.0;
+/// How far a key moves a bubble.
+const NUDGE: f64 = 30.0;
 /// How much speed a bubble gets from an app that arrives.
 const ARRIVAL: f64 = 130.0;
 
@@ -309,6 +311,33 @@ impl Scene {
         let layout = self.layout().moving(index, place, &carried.homes);
         self.rearrange(layout.settled(index), time);
         self.carried = None;
+        Some(self.arrangement.places())
+    }
+
+    /// Moves a bubble without a pointer. If another one is in the way, it goes past that one. Returns where
+    /// all bubbles are from now on, or nothing if this one cannot go any farther.
+    pub fn nudge(
+        &mut self,
+        place: &Place,
+        direction: Point,
+        time: Option<f64>,
+    ) -> Option<ChosenPlaces> {
+        let mut bubbles = self.content().bubbles.iter();
+        let index = bubbles.position(|bubble| bubble.place == *place)?;
+        let now = self.layout();
+        let homes: Vec<_> = now.homes.iter().map(|home| home.center).collect();
+        let Rect { width, height, .. } = self.area();
+        let steps = (1..).map(|step| homes[index] + direction * (NUDGE * f64::from(step)));
+        let mut places = steps.take_while(|place| {
+            (0.0..width).contains(&place.x) && (0.0..height).contains(&place.y)
+        });
+        let layout = places.find_map(|place| {
+            let layout = now.moving(index, place, &homes).settled(index);
+            let way = (layout.homes[index].center - homes[index]).dot(direction);
+            let keeps_size = layout.scale().app_size() >= now.scale().app_size();
+            (way > NUDGE / 2.0 && keeps_size).then_some(layout)
+        })?;
+        self.rearrange(layout, time);
         Some(self.arrangement.places())
     }
 

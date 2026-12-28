@@ -182,7 +182,8 @@ struct BubblePhysics {
             }
         }
 
-        /// Discs that share nothing push each other away as soon as they come closer than they are at rest.
+        /// Discs that share nothing push each other away as soon as they come closer than they are at rest. Those that
+        /// still have to pass each other would only block each other by that, so they go around each other.
         private mutating func addContact(_ first: Int, _ second: Int, _ states: [Motion], _ bodies: [Body], _ gap: Double) {
             let rest = Way(bodies[second].rest) - Way(bodies[first].rest)
             let way = rest + states[second].way - states[first].way
@@ -194,12 +195,20 @@ struct BubblePhysics {
             let direction = way / distance, overlap = min(free - distance, 30)
             // They also slow each other down, so that nothing shoots away after a deep overlap.
             let separation = ((states[second].speed - states[first].speed) * direction).sum()
-            let force = max(overlap * 1000 - separation * 24, 0)
+            // How far each of them is on the side of the other one where it belongs.
+            let along = (direction * rest).sum()
+            let hasPassed = Smootherstep.value(2 * along / rest.length)
+            var force = direction * (max(overlap * 1000 - separation * 24, 0) * hasPassed)
+            if hasPassed < 1 {
+                let side = rest - direction * along, length = side.length
+                let turn = length > 0.001 ? side / length : Way(-direction.y, direction.x)
+                force += turn * (overlap * 700 * (1 - hasPassed))
+            }
             // The smaller one moves more.
             let weights = (bodies[first].radius * bodies[first].radius, bodies[second].radius * bodies[second].radius)
             let share = weights.1 / (weights.0 + weights.1)
-            pushes[first] -= direction * force * share * 2
-            pushes[second] += direction * force * (1 - share) * 2
+            pushes[first] -= force * share * 2
+            pushes[second] += force * (1 - share) * 2
             squeezes[first] -= direction.doubled * overlap * 0.5
             squeezes[second] -= direction.doubled * overlap * 0.5
         }

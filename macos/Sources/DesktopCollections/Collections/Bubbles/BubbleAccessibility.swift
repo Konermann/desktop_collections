@@ -34,6 +34,14 @@ enum BubbleAccessibility {
             setAccessibilityLabel(label)
             setAccessibilityRole(role)
             setAccessibilityParent(parent)
+            if case .title(let id) = element {
+                let ways: [(String, SIMD2<Double>)] = [("left", [-1, 0]), ("right", [1, 0]), ("up", [0, -1]), ("down", [0, 1])]
+                setAccessibilityCustomActions(ways.map { name, direction in
+                    NSAccessibilityCustomAction(name: "Move \(name)") { [weak view] in
+                        view?.nudge(id, toward: direction) ?? false
+                    }
+                })
+            }
         }
 
         override func accessibilityFrame() -> NSRect {

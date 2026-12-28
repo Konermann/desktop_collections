@@ -142,6 +142,7 @@ impl Looks {
 
 #[cfg(test)]
 mod tests {
+    use super::super::geometry::Size;
     use super::super::pointer::{Bar, Ground};
     use super::super::scene::tests::{content, show, study, work};
     use super::*;
@@ -153,6 +154,7 @@ mod tests {
         let ground = Ground {
             scene: &scene,
             bar: Bar::default(),
+            size: Size::new(840.0, 440.0),
             time: 0.0,
         };
         let middle = |element: Element| scene.frame(&element, 0.0).unwrap().center();

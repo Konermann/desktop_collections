@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct BubbleFixture: Decodable {
     struct Bubble: Decodable {
@@ -29,6 +29,8 @@ struct BubbleFixture: Decodable {
         var to: [Double]?
         var whileHeld: Expected?
         var afterwards: Expected?
+        /// The arrow keys that move it.
+        var keys: [String]?
 
         func layout() -> BubbleLayout {
             func size(_ sides: [Double]?) -> CGSize {
@@ -56,6 +58,7 @@ struct BubbleFixture: Decodable {
 
     var layoutCases: [LayoutCase]
     var moveCases: [LayoutCase]
+    var keyCases: [LayoutCase]
     var dropCases: [DropCase]
 }
 
@@ -92,6 +95,45 @@ func testBubblesMakeRoomLikeOnLinux() throws {
         try check(held, example.whileHeld, "\(example.name), while somebody holds it")
         try check(held.settled(moved), example.afterwards, "\(example.name), afterwards")
         try checkApps(of: example, in: held.settled(moved))
+    }
+}
+
+func testKeysDoTheSameAsOnLinux() throws {
+    let directions: [String: SIMD2<Double>] = ["left": [-1, 0], "right": [1, 0], "up": [0, -1], "down": [0, 1]]
+    for example in try fixture("bubble-cases.json", as: BubbleFixture.self).keyCases {
+        let ids = example.bubbles.map { _ in BubbleID.collection(UUID()) }
+        func size(_ sides: [Double]?) -> CGSize {
+            sides.map { CGSize(width: $0[0], height: $0[1]) } ?? .zero
+        }
+        let apps = Set(example.bubbles.flatMap(\.apps)).sorted().map { number in
+            let app = SettingsApp(
+                entry: known("\(number)", "App"), name: "App", isRunning: false, places: [], opensWindowPerCollection: false,
+                icon: { NSImage() }
+            )
+            return BubbleContent.App(app: app, bubbles: Set(zip(ids, example.bubbles).filter { $1.apps.contains(number) }.map(\.0)))
+        }
+        var scene = BubbleScene()
+        scene.show(
+            BubbleContent(bubbles: ids.map { .init(id: $0, name: "Bubble", color: .quickAccess) }, apps: apps),
+            titles: Dictionary(uniqueKeysWithValues: zip(ids, example.bubbles.map { BubbleTitle(name: size($0.title), note: size($0.note)) })),
+            in: CGRect(origin: .zero, size: size(example.size)),
+            beside: example.obstacles.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) },
+            at: nil
+        )
+
+        var reached: [BubbleScene.Element] = [.title(ids[0])], index = 0
+        while index < reached.count {
+            let next = directions.values.compactMap { BubbleKeyboard.next(from: reached[index], toward: $0, in: scene) }
+            reached += Set(next).filter { !reached.contains($0) }
+            index += 1
+        }
+        try expect(reached.count == 2 * ids.count + apps.count, "\(example.name): only \(reached.count) elements can be reached")
+
+        let moved = ids[try require(example.moved, "\(example.name): nothing moves")]
+        for key in example.keys ?? [] {
+            _ = scene.nudge(moved, toward: directions[key] ?? .zero, at: nil)
+        }
+        try check(scene.layout, example.afterwards, example.name)
     }
 }
 

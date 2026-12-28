@@ -122,6 +122,7 @@ impl Stage {
         let ground = Ground {
             scene: &self.scene,
             bar: self.bar,
+            size: self.size,
             time: self.time,
         };
         act(&mut self.pointer, &ground)

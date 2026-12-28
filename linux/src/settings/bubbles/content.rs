@@ -21,14 +21,14 @@ impl Place {
         }
     }
 
-    /// The name of its bubble in the settings. Without one, nobody has to know where it was.
-    pub fn settings_key(&self) -> Option<&str> {
+    /// The name of its bubble in the settings.
+    pub fn settings_key(&self) -> &str {
         match self {
-            Self::Collection(id) => Some(id),
-            Self::Quick => Some(BubblePlaces::QUICK),
-            Self::Search => Some(BubblePlaces::SEARCH),
-            Self::Hidden => Some(BubblePlaces::HIDDEN),
-            Self::Unsorted => None,
+            Self::Collection(id) => id,
+            Self::Quick => BubblePlaces::QUICK,
+            Self::Search => BubblePlaces::SEARCH,
+            Self::Hidden => BubblePlaces::HIDDEN,
+            Self::Unsorted => BubblePlaces::UNSORTED,
         }
     }
 }

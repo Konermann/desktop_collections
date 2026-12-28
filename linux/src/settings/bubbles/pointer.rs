@@ -2,7 +2,7 @@
 //! bubble.
 use super::content::{App, Content, Place, Places};
 use super::drop::{Drop, Target, WHILE_CARRIED, hint};
-use super::geometry::{Point, Rect};
+use super::geometry::{Point, Rect, Size};
 use super::scene::{Element, Scene};
 
 /// A click may move this far.
@@ -21,10 +21,19 @@ pub struct Bar {
 pub struct Ground<'a> {
     pub scene: &'a Scene,
     pub bar: Bar,
+    /// The size of the page.
+    pub size: Size,
     pub time: f64,
 }
 
 impl Ground<'_> {
+    /// Whether the pointer is above the bubbles there.
+    fn contains(&self, point: Point) -> bool {
+        let Bar { new, hidden } = self.bar;
+        let page = Rect::new(0.0, 0.0, self.size.width, self.size.height);
+        page.contains(point) && !new.contains(point) && !hidden.contains(point)
+    }
+
     fn target(&self, point: Point) -> Target {
         if self.bar.new.expanded(REACH).contains(point) {
             return Target::NewCollection;
@@ -209,6 +218,10 @@ impl Pointer {
         let (drag, pressed) = (self.drag.take(), self.pressed.take());
         let target = std::mem::take(&mut self.target);
         self.move_to(point, ground);
+        if !ground.contains(point) {
+            // It has left the bubbles during the drag, and nobody says so again.
+            self.leave();
+        }
         Some(match drag {
             // A drag would have started if the pointer had moved. What is below it may have moved a bit.
             None => Act::Click(pressed?.0),
@@ -247,6 +260,7 @@ mod tests {
                 new: Rect::new(16.0, 400.0, 130.0, 24.0),
                 hidden: Rect::new(700.0, 400.0, 90.0, 24.0),
             },
+            size: Size::new(812.0, 440.0),
             time: 0.0,
         }
     }
@@ -345,6 +359,27 @@ mod tests {
         pointer.drag_to(title(study()), false, &ground);
         pointer.cancel();
         assert_eq!(pointer.release(title(study()), false, &ground), None);
+    }
+
+    #[test]
+    fn the_light_goes_out_if_a_drag_ends_somewhere_else() {
+        let scene = scene();
+        let ground = ground(&scene);
+        let mut pointer = Pointer::default();
+        let start = middle(&scene, &app("notes"));
+        let mut drop_at = |x: f64, y: f64| {
+            pointer.press(start, 1, &ground);
+            pointer.drag_to(Point::new(x, y), false, &ground);
+            // The page says this while the drag still goes on.
+            pointer.leave();
+            assert!(pointer.position().is_some());
+            pointer.release(Point::new(x, y), false, &ground);
+            pointer.position()
+        };
+        assert_eq!(drop_at(400.0, -30.0), None);
+        assert_eq!(drop_at(900.0, 200.0), None);
+        assert_eq!(drop_at(740.0, 410.0), None, "a button is above the bubbles");
+        assert_eq!(drop_at(400.0, 200.0), Some(Point::new(400.0, 200.0)));
     }
 
     #[test]

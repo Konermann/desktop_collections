@@ -2,25 +2,42 @@ import Foundation
 
 /// Moves discs until none is where it should not be.
 struct DiscSolver {
-    struct Area {
+    struct Area: Equatable {
         var size: CGSize
         /// Parts of it that are not free.
         var obstacles: [CGRect] = []
 
         /// The place for a disc that is closest to a point.
         func nearest(to point: CGPoint, radius: Double) -> CGPoint {
-            var center = point
+            var center = inside(point, radius: radius)
             for obstacle in obstacles {
                 let nearest = obstacle.nearest(to: center)
                 let distance = center.distance(to: nearest)
-                if distance < radius, distance > 0 {
-                    center.x += (center.x - nearest.x) / distance * (radius - distance)
-                    center.y += (center.y - nearest.y) / distance * (radius - distance)
+                guard distance < radius else {
+                    continue
                 }
+                // Obstacles are at the lower edge. A disc fits above them or beside them.
+                let above = min(max(obstacle.minY - center.y, 0), radius)
+                let beside = (radius * radius - above * above).squareRoot()
+                let way = (radius - distance) / max(distance, 1e-6)
+                let places = [
+                    center.moved(x: (center.x - nearest.x) * way, y: (center.y - nearest.y) * way),
+                    CGPoint(x: center.x, y: obstacle.minY - radius),
+                    CGPoint(x: obstacle.minX - beside, y: center.y),
+                    CGPoint(x: obstacle.maxX + beside, y: center.y)
+                ].filter { place in
+                    obstacle.nearest(to: place).distance(to: place) > radius - 0.01 &&
+                        inside(place, radius: radius).distance(to: place) < 0.01
+                }
+                center = places.min { point.distance(to: $0) < point.distance(to: $1) } ?? center
             }
-            return CGPoint(
-                x: min(max(center.x, radius), max(size.width - radius, size.width / 2)),
-                y: min(max(center.y, radius), max(size.height - radius, size.height / 2))
+            return center
+        }
+
+        private func inside(_ point: CGPoint, radius: Double) -> CGPoint {
+            CGPoint(
+                x: min(max(point.x, radius), max(size.width - radius, size.width / 2)),
+                y: min(max(point.y, radius), max(size.height - radius, size.height / 2))
             )
         }
     }
@@ -37,6 +54,8 @@ struct DiscSolver {
         var radius: Double
         /// Where a home would like to be. Nothing for shared apps.
         var start: CGPoint?
+        /// Nobody has chosen its place, so it makes way for the others.
+        var isNew = false
     }
 
     private static let steps = 600
@@ -78,9 +97,19 @@ struct DiscSolver {
         nodes.map(\.center)
     }
 
-    mutating func addHome(radius: Double, at center: CGPoint, bubble: Int) {
-        nodes.append(Node(center: center, radius: radius, start: center))
-        members.append([bubble])
+    /// - Parameter places: Homes without a place come where most space is.
+    mutating func addHomes(radii: [Double], at places: [CGPoint?]) {
+        let nowhere = CGPoint(x: Double.infinity, y: .infinity)
+        for (index, radius) in radii.enumerated() {
+            let place = places[index]
+            nodes.append(Node(center: place ?? nowhere, radius: radius, start: place ?? nowhere, isNew: place == nil))
+            members.append([index])
+        }
+        for index in nodes.indices where nodes[index].isNew {
+            let place = gap(for: nodes[index].radius, between: [])
+            nodes[index].center = place
+            nodes[index].start = place
+        }
     }
 
     mutating func addGroup(radius: Double, of bubbles: [Int], order: Int) {
@@ -95,6 +124,7 @@ struct DiscSolver {
     }
 
     /// Where a disc fits best between homes that should stay where they are.
+    /// - Parameter bubbles: The homes that it has to touch. Without any, it stays away from all of them.
     private func gap(for radius: Double, between bubbles: [Int]) -> CGPoint {
         var best = (place: CGPoint.zero, cost: Double.infinity)
         for index in 0..<(Self.columns * Self.rows) {
@@ -103,11 +133,15 @@ struct DiscSolver {
                 y: area.size.height * (Double(index / Self.columns) + 0.5) / Double(Self.rows)
             )
             let place = area.nearest(to: point, radius: radius + scale.margin)
-            var cost = 0.0
+            var cost = 0.0, space = Double.infinity
             for (number, node) in nodes.enumerated() {
                 let free = node.center.distance(to: place) - node.radius - radius
+                space = min(space, free)
                 // It has to touch its own homes, and may not cover the others.
                 cost += bubbles.contains(number) ? max(free + scale.sink, -2 * (free + scale.sink)) : 4 * max(scale.gap - free, 0)
+            }
+            if bubbles.isEmpty, cost == 0 {
+                cost = -space
             }
             if cost < best.cost {
                 best = (place, cost)
@@ -151,7 +185,7 @@ struct DiscSolver {
     private func isHeld(_ index: Int) -> Bool {
         switch held {
         case .none: false
-        case .all: nodes[index].start != nil
+        case .all: nodes[index].start != nil && !nodes[index].isNew
         case .one(let home): index == home
         }
     }

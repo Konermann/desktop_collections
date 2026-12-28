@@ -75,8 +75,12 @@ struct Film {
 
 impl Film {
     fn new(places: &ChosenPlaces) -> Self {
+        Self::of(content(), places)
+    }
+
+    fn of(content: Content, places: &ChosenPlaces) -> Self {
         let mut scene = Scene::default();
-        show_at(&mut scene, content(), places, None);
+        show_at(&mut scene, content, places, None);
         Self { scene, time: 10.0 }
     }
 
@@ -136,6 +140,32 @@ impl Film {
 
 fn places() -> [Place; 4] {
     [work(), study(), Place::Quick, Place::Search]
+}
+
+/// Four collections, and three apps in every bubble.
+fn full_content() -> Content {
+    let collections = ["one", "two", "three", "four"];
+    let mut places: Vec<Place> = collections
+        .iter()
+        .map(|id| Place::Collection((*id).to_owned()))
+        .collect();
+    places.extend([Place::Quick, Place::Search]);
+    let app = |index: usize| App {
+        id: format!("app {index}"),
+        places: Places::from([places[index / 3].clone()]),
+        ..App::default()
+    };
+    let bubble = |place: &Place| Bubble {
+        place: place.clone(),
+        name: "Bubble".to_owned(),
+        note: "",
+        color: Color::QUICK,
+        is_visible: false,
+    };
+    Content {
+        bubbles: places.iter().map(bubble).collect(),
+        apps: (0..18).map(app).collect(),
+    }
 }
 
 #[test]
@@ -246,6 +276,46 @@ fn carried_bubbles_stay_where_they_are_dropped() {
     }
     let size = |film: &Film| film.scene.layout().scale().app_size();
     assert_eq!(size(&later), size(&film));
+}
+
+/// Bubbles that only push each other away can never swap.
+#[test]
+fn swapped_bubbles_come_to_rest() {
+    let content = full_content();
+    for (first, second) in [(0, 2), (2, 0), (1, 4), (3, 5), (5, 0)] {
+        for is_cancelled in [false, true] {
+            let mut film = Film::of(content.clone(), &ChosenPlaces::default());
+            let [first, second] = [first, second].map(|index: usize| &content.bubbles[index].place);
+            film.carry(first, film.rest(second) - film.rest(first), 0.4);
+            film.play(0.3);
+            if is_cancelled {
+                film.scene.put_back(Some(film.time));
+            } else {
+                film.scene.drop(Some(film.time));
+            }
+            film.play(3.5);
+            assert!(!film.scene.is_moving(film.time), "{first:?}, {second:?}");
+        }
+    }
+}
+
+#[test]
+fn bubbles_only_move_for_a_reason() {
+    let automatic = ChosenPlaces::default();
+    let mut content = full_content();
+    let mut film = Film::of(content.clone(), &automatic);
+    let rests = |film: &Film| film.scene.layout().homes.clone();
+    let before = rests(&film);
+    // The displays show another collection.
+    content.bubbles[1].is_visible = true;
+    show(&mut film.scene, content.clone(), Some(film.time));
+    assert_eq!(rests(&film), before);
+    // Somebody moves one, and takes that back.
+    film.carry(&content.bubbles[0].place, Point::new(260.0, 120.0), 0.3);
+    film.scene.drop(Some(film.time));
+    assert_ne!(rests(&film), before);
+    show(&mut film.scene, content, Some(film.time));
+    assert_eq!(rests(&film), before);
 }
 
 #[test]

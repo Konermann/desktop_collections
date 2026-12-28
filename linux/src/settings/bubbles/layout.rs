@@ -24,7 +24,7 @@ const SHORT_WAY: f64 = 16.0;
 /// the next scale.
 const SIZE_TOLERANCE: f64 = 1.06;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Bubble {
     /// The size of its name, with everything that stands next to it.
     pub title: Size,
@@ -180,7 +180,7 @@ pub struct Layout {
 impl Layout {
     /// The homes stay close to their `places` if everything still fits there. The obstacles in the area
     /// are not free. If somebody has chosen the places, `app_size` is how large apps were then. They only
-    /// get smaller if it is too tight.
+    /// get smaller if it is too tight, and a home without a place comes into a gap between the others.
     pub fn new(
         bubbles: &[Bubble],
         area: &Area,
@@ -190,15 +190,14 @@ impl Layout {
         let groups = groups(bubbles);
         let sharing: Vec<&[usize]> = groups.iter().map(|group| &group.bubbles[..]).collect();
         let starts = starts(bubbles.len(), &sharing, area.size);
-        let largest = |starts: &[Point], way, smallest, app_size| {
+        let largest = |starts: &[Option<Point>], way, smallest, app_size| {
             Self::largest(bubbles, &groups, starts, way, area, smallest, app_size)
         };
         let is_known = places.len() == bubbles.len();
         if let Some(app_size) = app_size.filter(|_| is_known) {
-            let start = filled(places, &starts[0]);
             let arranged = |is_growing| {
                 let way = Way::chosen(is_growing, Held::Nothing);
-                largest(&start, way, None, app_size)
+                largest(places, way, None, app_size)
             };
             // They push each other away. If icons get much smaller by that, they pass each other.
             let mut layout = arranged(false);
@@ -215,7 +214,7 @@ impl Layout {
         let mut best: Option<Self> = None;
         for start in &starts {
             let smallest = best.as_ref().map(|best| best.scale);
-            let layout = largest(start, Way::automatic(true), smallest, f64::INFINITY);
+            let layout = largest(&known(start), Way::automatic(true), smallest, f64::INFINITY);
             if best.as_ref().is_none_or(|best| layout.is_better(best)) {
                 best = Some(layout);
             }
@@ -229,7 +228,8 @@ impl Layout {
         // They only push each other away. If that is not enough, they pass each other, and in the end
         // some change places.
         for (start, is_growing) in [(&start, false), (&start, true), (&exchanged, true)] {
-            let current = largest(start, Way::automatic(is_growing), None, f64::INFINITY);
+            let way = Way::automatic(is_growing);
+            let current = largest(&known(start), way, None, f64::INFINITY);
             if current.is_nearly_as_good(&best) {
                 return current;
             }
@@ -239,6 +239,11 @@ impl Layout {
 
     pub fn scale(&self) -> &'static Scale {
         &SCALES[self.scale]
+    }
+
+    /// Whether nothing has changed that could need another arrangement.
+    pub fn is_made_for(&self, bubbles: &[Bubble], area: &Area) -> bool {
+        self.bubbles == bubbles && self.area == *area
     }
 
     /// The same apps with one bubble somewhere else, where it stays. The others start at their `places`,
@@ -253,7 +258,7 @@ impl Layout {
             Self::with_scale(
                 &self.bubbles,
                 &self.groups,
-                starts,
+                &known(starts),
                 way,
                 self.scale,
                 &self.area,
@@ -291,7 +296,7 @@ impl Layout {
 
     /// The final arrangement after somebody has let go of a bubble, which should stay where it is.
     pub fn settled(&self, index: usize) -> Self {
-        let places: Vec<Point> = self.homes.iter().map(|home| home.center).collect();
+        let places: Vec<_> = self.homes.iter().map(|home| Some(home.center)).collect();
         let arranged = |scale, way| {
             Self::with_scale(&self.bubbles, &self.groups, &places, way, scale, &self.area)
         };
@@ -325,7 +330,8 @@ impl Layout {
                 return layout.confirmed();
             }
             let relaxed = arranged(smaller, Way::chosen(false, Held::Nothing));
-            let is_near = |home: &Disc| home.center.distance(places[index]) < LONGEST_WAY;
+            let dropped = self.homes[index].center;
+            let is_near = |home: &Disc| home.center.distance(dropped) < LONGEST_WAY;
             if relaxed.strain < TOLERANCE && relaxed.homes.get(index).is_some_and(is_near) {
                 return relaxed.confirmed();
             }
@@ -383,7 +389,7 @@ impl Layout {
     fn largest(
         bubbles: &[Bubble],
         groups: &[Group],
-        starts: &[Point],
+        starts: &[Option<Point>],
         way: Way,
         area: &Area,
         smallest: Option<usize>,
@@ -412,7 +418,7 @@ impl Layout {
     fn with_scale(
         bubbles: &[Bubble],
         groups: &[Group],
-        starts: &[Point],
+        starts: &[Option<Point>],
         way: Way,
         number: usize,
         area: &Area,
@@ -448,9 +454,7 @@ impl Layout {
             layout.strain = f64::INFINITY;
             return layout;
         }
-        for (index, rows) in homes.iter().enumerate() {
-            solver.add_home(rows.radius, starts[index], index);
-        }
+        solver.add_homes(homes.iter().map(|rows| rows.radius), starts);
         for (index, rows) in shared.iter().enumerate() {
             solver.add_group(rows.radius, &groups[index].bubbles, index);
         }
@@ -486,6 +490,10 @@ impl Layout {
     }
 }
 
+fn known(places: &[Point]) -> Vec<Option<Point>> {
+    places.iter().copied().map(Some).collect()
+}
+
 fn groups(bubbles: &[Bubble]) -> Vec<Group> {
     let mut bubbles_of_app: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (index, bubble) in bubbles.iter().enumerate() {
@@ -511,55 +519,59 @@ fn groups(bubbles: &[Bubble]) -> Vec<Group> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::super::geometry::Rect;
     use super::*;
     use serde::Deserialize;
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Fixture {
+    pub struct Fixture {
         layout_cases: Vec<Case>,
         move_cases: Vec<Case>,
+        pub key_cases: Vec<Case>,
     }
 
     #[derive(Clone, Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Case {
-        name: String,
-        size: [f64; 2],
-        obstacles: Vec<[f64; 4]>,
+    pub struct Case {
+        pub name: String,
+        pub size: [f64; 2],
+        pub obstacles: Vec<[f64; 4]>,
         places: Option<Vec<Option<[f64; 2]>>>,
         app_size: Option<f64>,
-        bubbles: Vec<Contents>,
+        pub bubbles: Vec<Contents>,
         expected: Option<Expected>,
         /// For bubbles that somebody moves.
-        moved: Option<usize>,
+        pub moved: Option<usize>,
         to: Option<[f64; 2]>,
         while_held: Option<Expected>,
-        afterwards: Option<Expected>,
+        pub afterwards: Option<Expected>,
+        /// The arrow keys that move it.
+        #[serde(default)]
+        pub keys: Vec<String>,
     }
 
     #[derive(Clone, Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Contents {
-        title: [f64; 2],
+    pub struct Contents {
+        pub title: [f64; 2],
         #[serde(default)]
         note: [f64; 2],
-        apps: Vec<usize>,
+        pub apps: Vec<usize>,
         has_add_button: Option<bool>,
     }
 
     #[derive(Clone, Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Expected {
+    pub struct Expected {
         icon: f64,
         shows_names: bool,
         homes: Vec<[f64; 3]>,
         shared: Vec<[f64; 3]>,
     }
 
-    fn fixture() -> Fixture {
+    pub fn fixture() -> Fixture {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../shared/fixtures/bubble-cases.json"
@@ -590,7 +602,7 @@ mod tests {
         }
 
         /// Both apps should come to the same result.
-        fn check(&self, layout: &Layout, expected: Option<&Expected>, moment: &str) {
+        pub fn check(&self, layout: &Layout, expected: Option<&Expected>, moment: &str) {
             let name = format!("{}{moment}", self.name);
             let expected = expected.unwrap();
             let scale = layout.scale();

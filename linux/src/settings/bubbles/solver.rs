@@ -8,7 +8,7 @@ const STEPS: usize = 600;
 const COLUMNS: usize = 32;
 const ROWS: usize = 18;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Area {
     pub size: Size,
     /// Parts of it that are not free.
@@ -18,23 +18,43 @@ pub struct Area {
 impl Area {
     /// The place for a disc that is closest to a point.
     pub fn nearest(&self, point: Point, radius: f64) -> Point {
-        let mut center = point;
+        let mut center = self.inside(point, radius);
         for obstacle in &self.obstacles {
             let nearest = obstacle.nearest(center);
             let distance = center.distance(nearest);
-            if distance < radius && distance > 0.0 {
-                let way = radius - distance;
-                center = center.moved(
-                    (center.x - nearest.x) / distance * way,
-                    (center.y - nearest.y) / distance * way,
-                );
+            if distance >= radius {
+                continue;
             }
+            // Obstacles are at the lower edge. A disc fits above them or beside them.
+            let above = (obstacle.y - center.y).clamp(0.0, radius);
+            let beside = (radius * radius - above * above).sqrt();
+            let way = (radius - distance) / distance.max(1e-6);
+            let places = [
+                center + (center - nearest) * way,
+                Point::new(center.x, obstacle.y - radius),
+                Point::new(obstacle.x - beside, center.y),
+                Point::new(obstacle.x + obstacle.width + beside, center.y),
+            ];
+            let is_free = |place: &Point| {
+                obstacle.nearest(*place).distance(*place) > radius - 0.01
+                    && self.inside(*place, radius).distance(*place) < 0.01
+            };
+            let places = places.into_iter().filter(is_free);
+            let closest = places.min_by(|first, second| {
+                let way = |place: &Point| point.distance(*place);
+                way(first).total_cmp(&way(second))
+            });
+            center = closest.unwrap_or(center);
         }
+        center
+    }
+
+    fn inside(&self, point: Point, radius: f64) -> Point {
         let inside =
             |place: f64, length: f64| place.max(radius).min((length - radius).max(length / 2.0));
         Point::new(
-            inside(center.x, self.size.width),
-            inside(center.y, self.size.height),
+            inside(point.x, self.size.width),
+            inside(point.y, self.size.height),
         )
     }
 }
@@ -53,6 +73,8 @@ struct Node {
     bubbles: Vec<usize>,
     /// Where a home would like to be. Nothing for shared apps.
     start: Option<Point>,
+    /// Nobody has chosen its place, so it makes way for the others.
+    is_new: bool,
 }
 
 pub struct DiscSolver<'a> {
@@ -104,13 +126,26 @@ impl<'a> DiscSolver<'a> {
         self.nodes.iter().map(|node| node.center).collect()
     }
 
-    pub fn add_home(&mut self, radius: f64, center: Point, bubble: usize) {
-        self.nodes.push(Node {
-            center,
-            radius,
-            bubbles: vec![bubble],
-            start: Some(center),
-        });
+    /// Homes without a place come where most space is.
+    pub fn add_homes(&mut self, radii: impl Iterator<Item = f64>, places: &[Option<Point>]) {
+        let nowhere = Point::new(f64::INFINITY, f64::INFINITY);
+        for (index, (radius, place)) in radii.zip(places).enumerate() {
+            let center = place.unwrap_or(nowhere);
+            self.nodes.push(Node {
+                center,
+                radius,
+                bubbles: vec![index],
+                start: Some(center),
+                is_new: place.is_none(),
+            });
+        }
+        for index in 0..self.nodes.len() {
+            if self.nodes[index].is_new {
+                let place = self.gap(self.nodes[index].radius, &[]);
+                self.nodes[index].center = place;
+                self.nodes[index].start = Some(place);
+            }
+        }
     }
 
     pub fn add_group(&mut self, radius: f64, bubbles: &[usize], order: usize) {
@@ -131,10 +166,12 @@ impl<'a> DiscSolver<'a> {
             radius,
             bubbles: bubbles.to_vec(),
             start: None,
+            is_new: false,
         });
     }
 
-    /// Where a disc fits best between homes that should stay where they are.
+    /// Where a disc fits best between homes that should stay where they are. It has to touch the homes of
+    /// these `bubbles`. Without any, it stays away from all of them.
     fn gap(&self, radius: f64, bubbles: &[usize]) -> Point {
         let (sink, gap) = (self.scale.sink(), self.scale.gap);
         let Size { width, height } = self.area.size;
@@ -145,8 +182,10 @@ impl<'a> DiscSolver<'a> {
                 height * ((index / COLUMNS) as f64 + 0.5) / ROWS as f64,
             );
             let place = self.area.nearest(point, radius + self.scale.margin());
+            let mut space = f64::INFINITY;
             let costs = self.nodes.iter().enumerate().map(|(number, node)| {
                 let free = node.center.distance(place) - node.radius - radius;
+                space = space.min(free);
                 // It has to touch its own homes, and may not cover the others.
                 if bubbles.contains(&number) {
                     (free + sink).max(-2.0 * (free + sink))
@@ -154,7 +193,10 @@ impl<'a> DiscSolver<'a> {
                     4.0 * (gap - free).max(0.0)
                 }
             });
-            let cost: f64 = costs.sum();
+            let mut cost: f64 = costs.sum();
+            if bubbles.is_empty() && cost == 0.0 {
+                cost = -space;
+            }
             if cost < best.1 {
                 best = (place, cost);
             }
@@ -209,7 +251,7 @@ impl<'a> DiscSolver<'a> {
         match self.held {
             Held::Nothing => false,
             Held::One(home) => index == home,
-            Held::All => self.nodes[index].start.is_some(),
+            Held::All => self.nodes[index].start.is_some() && !self.nodes[index].is_new,
         }
     }
 

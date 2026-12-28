@@ -92,7 +92,7 @@ fn content(data: &Preferences, shows_hidden: bool, open: Option<&str>) -> Conten
 /// Where somebody has put these bubbles.
 fn chosen_places(saved: &BubblePlaces, bubbles: &[Bubble]) -> ChosenPlaces {
     let middles = bubbles.iter().filter_map(|bubble| {
-        let [x, y] = *saved.places.get(bubble.place.settings_key()?)?;
+        let [x, y] = *saved.places.get(bubble.place.settings_key())?;
         Some((bubble.place.clone(), Point::new(x, y)))
     });
     ChosenPlaces {
@@ -424,16 +424,15 @@ impl Settings {
 
     // Arranging
 
-    /// Somebody has moved a bubble. From now on, all of them stay where they are.
+    /// Somebody has moved a bubble. From now on, all of them stay where they are. One that is not there at
+    /// the moment gets a new place later, because another one can be at its old one.
     fn keep_places(&mut self, chosen: &ChosenPlaces) {
-        let mut next = self.data.bubble_places.clone();
-        next.app_size = chosen.app_size;
-        for (place, middle) in &chosen.middles {
-            if let Some(key) = place.settings_key() {
-                next.places.insert(key.to_owned(), [middle.x, middle.y]);
-            }
-        }
-        self.change_places(next);
+        let middles = chosen.middles.iter();
+        let places = middles.map(|(place, Point { x, y })| (place.settings_key().into(), [*x, *y]));
+        self.change_places(BubblePlaces {
+            places: places.collect(),
+            app_size: chosen.app_size,
+        });
     }
 
     fn change_places(&mut self, next: BubblePlaces) {
@@ -768,8 +767,8 @@ mod tests {
             "work",
             BubblePlaces::QUICK,
             BubblePlaces::HIDDEN,
+            BubblePlaces::UNSORTED,
             "gone",
-            UNSORTED,
         ];
         data.bubble_places = BubblePlaces {
             places: ids.map(|id| (id.to_owned(), [0.25, 0.5])).into(),
@@ -781,9 +780,10 @@ mod tests {
             assert_eq!(chosen.app_size, 0.2);
             chosen.middles.into_keys().collect::<Places>()
         };
-        assert_eq!(shown(false), Places::from([work(), Place::Quick]));
-        let all = Places::from([work(), Place::Quick, Place::Hidden]);
-        assert_eq!(shown(true), all);
+        let mut places = Places::from([work(), Place::Quick, Place::Unsorted]);
+        assert_eq!(shown(false), places);
+        places.insert(Place::Hidden);
+        assert_eq!(shown(true), places);
     }
 
     #[test]

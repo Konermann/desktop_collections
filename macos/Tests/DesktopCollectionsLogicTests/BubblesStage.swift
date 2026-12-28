@@ -109,15 +109,15 @@ final class BubblesStage {
         update()
     }
 
-    func key(_ keyCode: UInt16, _ characters: String) throws -> NSEvent {
+    func key(_ keyCode: UInt16, _ characters: String, _ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
             characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
         ), "expected a key")
     }
 
-    func press(_ keyCode: UInt16, _ characters: String = "") throws {
-        view.keyDown(with: try key(keyCode, characters))
+    func press(_ keyCode: UInt16, _ characters: String = "", _ modifiers: NSEvent.ModifierFlags = []) throws {
+        view.keyDown(with: try key(keyCode, characters, modifiers))
         update()
     }
 

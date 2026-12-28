@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Both apps arrange them in the same way, which `shared/fixtures/bubble-cases.json` makes sure of.
 struct BubbleLayout {
-    struct Bubble {
+    struct Bubble: Equatable {
         /// The size of its name, with everything that stands next to it.
         var title: CGSize
         /// The size of the note below the name, which disappears when there is little space.
@@ -111,6 +111,7 @@ struct BubbleLayout {
     ///   - obstacles: Parts of the area that are not free.
     ///   - places: Where the homes are now. They stay close to it if everything still fits there.
     ///   - appSize: If somebody has chosen these places, how large apps were then. They only get smaller if it is too tight.
+    ///     A home without a place comes into a gap between the others.
     init(
         _ bubbles: [Bubble], in size: CGSize, beside obstacles: [CGRect] = [], near places: [CGPoint?] = [], appSize: Double? = nil
     ) {
@@ -118,9 +119,8 @@ struct BubbleLayout {
         let area = DiscSolver.Area(size: size, obstacles: obstacles)
         let starts = BubbleSlots.starts(count: bubbles.count, groups: groups.map(\.bubbles), in: size)
         if let appSize, places.count == bubbles.count {
-            let start = BubbleSlots.filled(places, with: starts[0])
             func arranged(growing: Bool) -> Self {
-                Self.largest(bubbles, groups, from: start, growing: growing, isFree: true, in: area, upTo: appSize)
+                Self.largest(bubbles, groups, from: places, growing: growing, isFree: true, in: area, upTo: appSize)
             }
             // They push each other away. If icons get much smaller by that, they pass each other.
             self = arranged(growing: false)
@@ -151,6 +151,11 @@ struct BubbleLayout {
                 return
             }
         }
+    }
+
+    /// Whether nothing has changed that could need another arrangement.
+    func isMade(for bubbles: [Bubble], in size: CGSize, beside obstacles: [CGRect]) -> Bool {
+        self.bubbles == bubbles && area == DiscSolver.Area(size: size, obstacles: obstacles)
     }
 
     /// The same apps with one bubble somewhere else. The others start where they were, and make room.
@@ -270,7 +275,7 @@ struct BubbleLayout {
     private static func largest(
         _ bubbles: [Bubble],
         _ groups: [Group],
-        from starts: [CGPoint],
+        from starts: [CGPoint?],
         growing: Bool = true,
         isFree: Bool = false,
         in area: DiscSolver.Area,
@@ -298,7 +303,7 @@ struct BubbleLayout {
     private init(
         _ bubbles: [Bubble],
         _ groups: [Group],
-        from starts: [CGPoint],
+        from starts: [CGPoint?],
         growing: Bool = false,
         isFree: Bool,
         held: DiscSolver.Held = .none,
@@ -326,9 +331,7 @@ struct BubbleLayout {
             strain = .infinity
             return
         }
-        for (index, rows) in homeRows.enumerated() {
-            solver.addHome(radius: rows.radius, at: starts[index], bubble: index)
-        }
+        solver.addHomes(radii: homeRows.map(\.radius), at: starts)
         for (index, rows) in groupRows.enumerated() {
             solver.addGroup(radius: rows.radius, of: groups[index].bubbles, order: index)
         }

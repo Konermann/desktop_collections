@@ -54,7 +54,9 @@ The options of an app also say how many **windows** it has. With *One in each co
 
 *Forget...* in the menu **⋯** of these options removes the app from all collections, the links and the statistics.
 
-All of this also works with the keyboard. Tab goes to the bubbles, and the arrow keys go through them. Space is like a click, Return renames a collection, Delete takes an app out, and the menu key or Shift+F10 opens the menu of a collection or an app.
+All of this also works with the keyboard. Tab goes to the bubbles, and the arrow keys go through them. Space is like a click, Return renames a collection, Delete takes an app out, and the menu key or Shift+F10 opens the menu of a collection or an app. When you are on the name of a bubble, Alt and an arrow key move it.
+
+Ctrl+Z takes back your last change of apps or bubbles, and Ctrl+Shift+Z does it again.
 
 | Shortcut | What it does |
 | --- | --- |

@@ -349,6 +349,7 @@ impl Preferences {
                 BubblePlaces::QUICK,
                 BubblePlaces::SEARCH,
                 BubblePlaces::HIDDEN,
+                BubblePlaces::UNSORTED,
             ]
             .contains(&key.as_str())
                 || self.collections.iter().any(|entry| entry.id == *key)

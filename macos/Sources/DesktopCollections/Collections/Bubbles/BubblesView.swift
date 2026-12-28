@@ -71,7 +71,8 @@ final class BubblesView: NSView, NSViewToolTipOwner {
                 content,
                 titles: Dictionary(uniqueKeysWithValues: content.bubbles.map { ($0.id, BubbleStyle.title(of: $0)) }),
                 in: area,
-                beside: [bar.newButton.frame, bar.hiddenButton.frame],
+                // Whole points, because half a point more or less is no reason to arrange everything anew.
+                beside: [bar.newButton.frame.integral, bar.hiddenButton.frame.integral],
                 places: model.places,
                 at: isAnimated && shownContent != nil ? now : nil
             ) { [bar] part in
@@ -277,7 +278,23 @@ final class BubblesView: NSView, NSViewToolTipOwner {
 
     /// A bubble stays where somebody lets go of it. An app is not in here, because it belongs into a bubble.
     func dropBubble() {
-        model.arrange(scene.drop(at: isAnimated ? now : nil))
+        didMoveBubbles(to: scene.drop(at: isAnimated ? now : nil))
+    }
+
+    /// Moves a bubble without a pointer.
+    /// - Returns: Whether it could go there.
+    @discardableResult
+    func nudge(_ id: BubbleID, toward direction: SIMD2<Double>) -> Bool {
+        guard let places = scene.nudge(id, toward: direction, at: isAnimated ? now : nil) else {
+            return false
+        }
+        didMoveBubbles(to: places)
+        redraw()
+        return true
+    }
+
+    private func didMoveBubbles(to places: ChosenPlaces) {
+        model.arrange(places)
         // They are there already.
         shownPlaces = model.places
         didArrange()
@@ -396,8 +413,11 @@ final class BubblesView: NSView, NSViewToolTipOwner {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53, pointer.isDragging {
-            pointer.cancel()
+        if pointer.isDragging {
+            // Nothing else than Escape has a meaning now.
+            if event.keyCode == 53 {
+                pointer.cancel()
+            }
         } else if !keyboard.handle(event, in: scene) {
             super.keyDown(with: event)
         }

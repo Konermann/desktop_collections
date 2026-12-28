@@ -118,26 +118,21 @@ final class CollectionsPageModel: ObservableObject {
             return ChosenPlaces()
         }
         let middles = content.bubbles.compactMap { bubble in
-            bubble.id.settingsKey.flatMap { saved.places[$0] }.map { place in
+            saved.places[bubble.id.settingsKey].map { place in
                 (bubble.id, CGPoint(x: min(max(place.x, 0), 1), y: min(max(place.y, 0), 1)))
             }
         }
         return ChosenPlaces(middles: Dictionary(uniqueKeysWithValues: middles), appSize: saved.appSize)
     }
 
-    /// Somebody has moved a bubble. From now on, all of them stay where they are.
+    /// Somebody has moved a bubble. From now on, all of them stay where they are. One that is not there at the moment
+    /// gets a new place later, because another one can be at its old one.
     func arrange(_ chosen: ChosenPlaces) {
         func rounded(_ part: Double) -> Double {
             (part * 100_000).rounded() / 100_000
         }
-        var saved = app.settings.bubblePlaces ?? BubblePlaces(places: [:], appSize: 0)
-        saved.appSize = rounded(chosen.appSize)
-        for (id, middle) in chosen.middles {
-            if let key = id.settingsKey {
-                saved.places[key] = .init(x: rounded(middle.x), y: rounded(middle.y))
-            }
-        }
-        setPlaces(saved)
+        let places = chosen.middles.map { ($0.settingsKey, BubblePlaces.Place(x: rounded($1.x), y: rounded($1.y))) }
+        setPlaces(BubblePlaces(places: Dictionary(uniqueKeysWithValues: places), appSize: rounded(chosen.appSize)))
     }
 
     /// The app arranges the bubbles again.

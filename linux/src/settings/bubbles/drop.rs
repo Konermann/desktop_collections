@@ -182,6 +182,31 @@ pub fn hint(element: &Element, content: &Content) -> Option<String> {
     })
 }
 
+/// The same for somebody who uses the keyboard.
+pub fn hint_for_keys(element: &Element, content: &Content) -> Option<String> {
+    match element {
+        Element::Title(place) | Element::Menu(place) | Element::Bubble(place) => {
+            let name = &content.bubble(place)?.name;
+            let rename = place.collection().map_or("", |_| " Return renames it.");
+            Some(format!(
+                "Space shows {name} in the switcher. Alt with an arrow key moves it.{rename}"
+            ))
+        }
+        Element::App(id) => {
+            let app = content.app(id)?;
+            let delete = if app.places.contains(&Place::Unsorted) {
+                ""
+            } else if app.places.contains(&Place::Hidden) {
+                " Delete shows it again."
+            } else {
+                " Delete takes it out."
+            };
+            Some(format!("Space opens the options of {}.{delete}", app.name))
+        }
+        Element::Add(_) => hint(element, content),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::scene::tests::{content, study, work};

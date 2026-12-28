@@ -38,7 +38,7 @@ struct BubblePlaces: Codable, Equatable {
         var y: Double
     }
 
-    /// By collection, `quickAccess`, `searchOnly` and `hidden`.
+    /// By collection, `quickAccess`, `searchOnly`, `hidden` and `unsorted`.
     var places: [String: Place]
     /// How large an app is with the space around it, compared with the side of a square that is as large as the area.
     var appSize: Double

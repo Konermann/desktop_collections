@@ -46,9 +46,8 @@ impl ChosenPlaces {
     pub fn saved(self) -> Self {
         let rounded = |part: f64| (part * 100_000.0).round() / 100_000.0;
         let middles = self.middles.into_iter();
-        let middles = middles
-            .filter(|(place, _)| place.settings_key().is_some())
-            .map(|(place, Point { x, y })| (place, Point::new(rounded(x), rounded(y))));
+        let middles =
+            middles.map(|(place, Point { x, y })| (place, Point::new(rounded(x), rounded(y))));
         Self {
             middles: middles.collect(),
             app_size: rounded(self.app_size),
@@ -73,6 +72,14 @@ pub struct Disc {
     pub homes: Vec<usize>,
 }
 
+/// How the app has arranged the bubbles itself.
+#[derive(Default)]
+struct Automatic {
+    order: Vec<Place>,
+    places: ChosenPlaces,
+    layout: Layout,
+}
+
 #[derive(Default)]
 pub struct Arrangement {
     pub content: Content,
@@ -84,8 +91,8 @@ pub struct Arrangement {
     disc_of_app: BTreeMap<String, DiscId>,
     groups: Vec<(u32, BTreeSet<String>)>,
     last_group: u32,
-    /// Whether somebody has put the bubbles where they are.
-    is_arranged: bool,
+    /// The bubbles go back there after somebody has moved them.
+    automatic: Automatic,
 }
 
 impl Arrangement {
@@ -97,37 +104,45 @@ impl Arrangement {
             places,
         } = *space;
         let obstacles = obstacles.iter();
-        let layout = Layout::new(
-            &bubbles(&new, titles),
-            &Area {
-                size: Size::new(area.width, area.height),
-                obstacles: obstacles.map(|rect| rect.moved(-area.x, -area.y)).collect(),
-            },
-            &self.starts(&new, places, area),
-            (!places.is_empty()).then(|| places.app_size * side(area)),
-        );
+        let bubbles = bubbles(&new, titles);
+        let free = Area {
+            size: Size::new(area.width, area.height),
+            obstacles: obstacles.map(|rect| rect.moved(-area.x, -area.y)).collect(),
+        };
+        let is_automatic = places.is_empty();
+        let layout = if is_automatic && self.automatic.layout.is_made_for(&bubbles, &free) {
+            self.automatic.layout.clone()
+        } else {
+            let app_size = (!is_automatic).then(|| places.app_size * side(area));
+            let starts = self.starts(&new, places, area);
+            Layout::new(&bubbles, &free, &starts, app_size)
+        };
         self.content = new;
         self.area = area;
-        self.is_arranged = !places.is_empty();
         self.take(layout);
+        if is_automatic {
+            let bubbles = self.content.bubbles.iter();
+            self.automatic = Automatic {
+                order: bubbles.map(|bubble| bubble.place.clone()).collect(),
+                places: self.places(),
+                layout: self.layout.clone(),
+            };
+        }
     }
 
     /// Where the bubbles start before they make room for each other, seen from the corner of the area.
     fn starts(&self, new: &Content, places: &ChosenPlaces, area: Rect) -> Vec<Option<Point>> {
-        let homes = self.places().middles;
         let in_area = |place: &Point| Point::new(place.x * area.width, place.y * area.height);
         let bubbles = new.bubbles.iter().map(|bubble| &bubble.place);
         if !places.is_empty() {
+            let homes = self.places().middles;
             let start = |place: &Place| places.middles.get(place).or_else(|| homes.get(place));
             return bubbles.map(|place| start(place).map(in_area)).collect();
         }
-        if self.is_arranged {
-            // Somebody wants the automatic arrangement back.
-            return Vec::new();
-        }
         // As long as nobody has arranged them, they are in the order of the collections, and swap places
         // with it.
-        let old = self.content.bubbles.iter().map(|bubble| &bubble.place);
+        let homes = &self.automatic.places.middles;
+        let old = self.automatic.order.iter();
         let mut next = old.filter(|place| new.bubble(place).is_some());
         let start = |place: &Place| homes.contains_key(place).then(|| homes.get(next.next()?))?;
         bubbles.map(start).map(|start| start.map(in_area)).collect()

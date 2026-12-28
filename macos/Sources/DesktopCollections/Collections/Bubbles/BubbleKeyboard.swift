@@ -2,6 +2,8 @@ import AppKit
 
 /// Moves through the bubbles with the arrow keys and does with keys what the pointer does.
 final class BubbleKeyboard {
+    private static let arrowKeys: [UInt16: SIMD2<Double>] = [123: [-1, 0], 124: [1, 0], 125: [0, 1], 126: [0, -1]]
+
     private unowned let view: BubblesView
     private let model: CollectionsPageModel
     private var focus: BubbleScene.Element?
@@ -27,7 +29,10 @@ final class BubbleKeyboard {
     }
 
     func hideFocus() {
-        showsFocus = false
+        if showsFocus {
+            showsFocus = false
+            explainFocus()
+        }
     }
 
     func didArrive(with event: NSEvent?) {
@@ -35,6 +40,14 @@ final class BubbleKeyboard {
         if !isFocusThere {
             focus = model.selectedID.map(BubbleScene.Element.title)
         }
+        if showsFocus {
+            explainFocus()
+        }
+    }
+
+    /// Says what the keys do.
+    private func explainFocus() {
+        model.explain(BubbleHint.text(forKeysOn: shownFocus, in: model.content))
     }
 
     /// - Returns: Whether the key means something here.
@@ -45,41 +58,60 @@ final class BubbleKeyboard {
             shownFocus.map(view.showMenu)
             return true
         }
+        let direction = Self.arrowKeys[event.keyCode]
+        if modifiers == .option, let direction, case .title(let id) = shownFocus {
+            view.nudge(id, toward: direction)
+            return true
+        }
         guard modifiers.isEmpty else {
             return false
         }
         switch Int(event.keyCode) {
-        case 123: move(x: -1, y: 0, in: scene)
-        case 124: move(x: 1, y: 0, in: scene)
-        case 125: move(x: 0, y: 1, in: scene)
-        case 126: move(x: 0, y: -1, in: scene)
+        case 123...126: direction.map { move(toward: $0, in: scene) }
         case 49: shownFocus.map(view.activate)
         case 36, 76: activateWithReturn()
         case 51, 117: takeOut()
         default: return false
         }
+        explainFocus()
         return true
     }
 
-    /// The nearest element in a direction. Something beside the way counts as farther away.
-    private func move(x: Double, y: Double, in scene: BubbleScene) {
-        defer { showsFocus = true }
-        guard showsFocus, let focus, let start = view.frame(of: focus) else {
-            focus = isFocusThere ? focus : model.content.bubbles.first.map { .title($0.id) }
-            return
+    /// The first key only shows where the keyboard is.
+    private func move(toward direction: SIMD2<Double>, in scene: BubbleScene) {
+        if let shownFocus {
+            focus = Self.next(from: shownFocus, toward: direction, in: scene) ?? focus
+        } else if !isFocusThere {
+            focus = model.content.bubbles.first.map { .title($0.id) }
         }
-        let elements = scene.content.apps.map { BubbleScene.Element.app($0.id) } +
-            scene.content.bubbles.flatMap { [.title($0.id), .addButton($0.id)] }
-        let ways = elements.compactMap { element -> (element: BubbleScene.Element, cost: Double)? in
-            guard element != focus, let frame = view.frame(of: element) else {
+        showsFocus = true
+    }
+
+    /// The nearest element in a direction. What is more beside the way than ahead only counts if there is nothing else.
+    /// Otherwise, some elements could never be reached.
+    static func next(
+        from focus: BubbleScene.Element, toward direction: SIMD2<Double>, in scene: BubbleScene
+    ) -> BubbleScene.Element? {
+        func place(_ element: BubbleScene.Element) -> SIMD2<Double>? {
+            // An app and the button beside it are in one row, although only the app has a name below.
+            let frame = if case .app(let id) = element { scene.iconFrame(of: .app(id), at: nil) } else { scene.frame(of: element, at: nil) }
+            return frame.map { SIMD2($0.midX, $0.midY) }
+        }
+        guard let start = place(focus) else {
+            return nil
+        }
+        let apps = scene.content.apps.map { BubbleScene.Element.app($0.id) }
+        let bubbles = scene.content.bubbles.flatMap { [BubbleScene.Element.title($0.id), .addButton($0.id)] }
+        let ways = (apps + bubbles).compactMap { element -> (element: BubbleScene.Element, cost: Double)? in
+            guard element != focus, let way = place(element).map({ $0 - start }) else {
                 return nil
             }
-            let wayX = frame.midX - start.midX, wayY = frame.midY - start.midY
-            let ahead = wayX * x + wayY * y
-            let aside = abs(wayX * y) + abs(wayY * x)
-            return ahead > 4 ? (element, ahead + 2.2 * aside) : nil
+            let ahead = (way * direction).sum()
+            let aside = (way - direction * ahead).length
+            return ahead > 4 ? (element, way.length + 0.5 * aside + (aside > ahead ? 10_000 : 0)) : nil
         }
-        self.focus = ways.min { $0.cost < $1.cost }?.element ?? focus
+        // Of an app and a button that are equally close, the app comes first.
+        return ways.min { $0.cost < $1.cost - 0.01 }?.element
     }
 
     /// Like in the Finder, Return changes a name.

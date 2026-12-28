@@ -49,8 +49,8 @@ struct BubbleArrangement {
     private var discOfApp: [String: BubbleDisc] = [:]
     private var groups: [(number: Int, apps: Set<String>)] = []
     private var lastGroup = 0
-    /// Whether somebody has put the bubbles where they are.
-    private var isArranged = false
+    /// How the app has arranged the bubbles itself, in their order. They go back there after somebody has moved them.
+    private var automatic = (ids: [BubbleID](), places: ChosenPlaces(), layout: BubbleLayout([], in: .zero))
 
     /// - Parameters:
     ///   - obstacles: Parts of the area that are not free.
@@ -70,17 +70,23 @@ struct BubbleArrangement {
                 hasAddButton: bubble.id != .unsorted
             )
         }
-        let layout = BubbleLayout(
-            bubbles,
-            in: area.size,
-            beside: obstacles.map { $0.offsetBy(dx: -area.minX, dy: -area.minY) },
-            near: starts(of: new, places, in: area),
-            appSize: places.isEmpty ? nil : places.appSize * Self.side(of: area)
-        )
+        let obstacles = obstacles.map { $0.offsetBy(dx: -area.minX, dy: -area.minY) }
+        var layout = automatic.layout
+        if !places.isEmpty || !layout.isMade(for: bubbles, in: area.size, beside: obstacles) {
+            layout = BubbleLayout(
+                bubbles,
+                in: area.size,
+                beside: obstacles,
+                near: starts(of: new, places, in: area),
+                appSize: places.isEmpty ? nil : places.appSize * Self.side(of: area)
+            )
+        }
         content = new
         self.area = area
-        isArranged = !places.isEmpty
         take(layout)
+        if places.isEmpty {
+            automatic = (new.bubbles.map(\.id), self.places, layout)
+        }
     }
 
     /// The side of a square that is as large as an area.
@@ -90,19 +96,16 @@ struct BubbleArrangement {
 
     /// Where the bubbles start before they make room for each other, seen from the corner of the area.
     private func starts(of new: BubbleContent, _ places: ChosenPlaces, in area: CGRect) -> [CGPoint?] {
-        let homes = self.places.middles
         func inArea(_ place: CGPoint) -> CGPoint {
             CGPoint(x: place.x * area.width, y: place.y * area.height)
         }
         if !places.isEmpty {
+            let homes = self.places.middles
             return new.bubbles.map { (places.middles[$0.id] ?? homes[$0.id]).map(inArea) }
         }
-        guard !isArranged else {
-            // Somebody wants the automatic arrangement back.
-            return []
-        }
         // As long as nobody has arranged them, they are in the order of the collections, and swap places with it.
-        var next = content.bubbles.map(\.id).filter { new[$0] != nil }.makeIterator()
+        let homes = automatic.places.middles
+        var next = automatic.ids.filter { new[$0] != nil }.makeIterator()
         return new.bubbles.map { homes[$0.id] == nil ? nil : next.next().flatMap { homes[$0] }.map(inArea) }
     }
 

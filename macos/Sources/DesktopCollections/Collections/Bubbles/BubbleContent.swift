@@ -22,14 +22,14 @@ enum BubbleID: Hashable {
         if case .place(.collection(let id)) = self { id } else { nil }
     }
 
-    /// How the settings call it. Nothing for running apps, because they come and go.
-    var settingsKey: String? {
+    /// How the settings call it.
+    var settingsKey: String {
         switch place {
         case .collection(let id): id.uuidString
         case .quickAccess: "quickAccess"
         case .searchOnly: "searchOnly"
         case .hidden: "hidden"
-        case nil: nil
+        case nil: "unsorted"
         }
     }
 }

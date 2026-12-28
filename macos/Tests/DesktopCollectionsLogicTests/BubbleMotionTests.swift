@@ -124,14 +124,15 @@ private struct Film {
     var time = 10.0
     let area = CGRect(x: 10, y: 0, width: 812, height: 440)
 
+    private static func app(_ name: String, in bubbles: Set<BubbleID>) -> BubbleContent.App {
+        let settingsApp = SettingsApp(
+            entry: known(name, name), name: name, isRunning: false, places: [], opensWindowPerCollection: false, icon: { NSImage() }
+        )
+        return .init(app: settingsApp, bubbles: bubbles)
+    }
+
     static func content(editorIn editor: Set<BubbleID> = [work]) -> BubbleContent {
-        func app(_ name: String, in bubbles: Set<BubbleID>) -> BubbleContent.App {
-            let settingsApp = SettingsApp(
-                entry: known(name, name), name: name, isRunning: false, places: [], opensWindowPerCollection: false, icon: { NSImage() }
-            )
-            return .init(app: settingsApp, bubbles: bubbles)
-        }
-        return BubbleContent(
+        BubbleContent(
             bubbles: [work, study, .quickAccess, .searchOnly].map { .init(id: $0, name: "Bubble", color: .quickAccess) },
             apps: [
                 app("Editor", in: editor), app("Mail", in: [work, study]), app("Reader", in: [study]),
@@ -140,8 +141,17 @@ private struct Film {
         )
     }
 
-    init(places: ChosenPlaces = .init()) {
-        show(Self.content(), places: places, at: nil)
+    /// Four collections, and three apps in every bubble.
+    static let fullContent: BubbleContent = {
+        let bubbles = (0..<4).map { _ in BubbleID.collection(UUID()) } + [.quickAccess, .searchOnly]
+        return BubbleContent(
+            bubbles: bubbles.map { .init(id: $0, name: "Bubble", color: .quickAccess) },
+            apps: (0..<18).map { app("App \($0)", in: [bubbles[$0 / 3]]) }
+        )
+    }()
+
+    init(_ content: BubbleContent = Self.content(), places: ChosenPlaces = .init()) {
+        show(content, places: places, at: nil)
     }
 
     mutating func show(_ content: BubbleContent, places: ChosenPlaces = .init(), at time: Double?) {
@@ -211,6 +221,44 @@ func testCarriedBubblesStayWhereTheyAreDropped() throws {
         try expect(way < 0.01, "the next time, every bubble should be there again, but one is \(way) away")
     }
     try expect(later.scene.layout.scale == film.scene.layout.scale, "apps should be as large as before")
+}
+
+/// Bubbles that only push each other away can never swap.
+func testSwappedBubblesComeToRest() throws {
+    let bubbles = Film.fullContent.bubbles.map(\.id)
+    for (first, second) in [(0, 2), (2, 0), (1, 4), (3, 5), (5, 0)] {
+        for isCancelled in [false, true] {
+            var film = Film(Film.fullContent)
+            let start = try film.rest(bubbles[first]), other = try film.rest(bubbles[second])
+            try film.carry(bubbles[first], by: CGSize(width: other.x - start.x, height: other.y - start.y), in: 0.4, pause: 0.3)
+            if isCancelled {
+                film.scene.putBack(at: film.time)
+            } else {
+                _ = film.scene.drop(at: film.time)
+            }
+            try film.play(3.5)
+            try expect(!film.scene.isMoving(at: film.time), "\(first) and \(second) should come to rest, cancelled: \(isCancelled)")
+        }
+    }
+}
+
+func testBubblesOnlyMoveForAReason() throws {
+    var film = Film(Film.fullContent)
+    func rests() throws -> [CGPoint] {
+        try Film.fullContent.bubbles.map { try film.rest($0.id) }
+    }
+    let before = try rests()
+    // The displays show another collection.
+    var next = Film.fullContent
+    next.bubbles[1].isVisible = true
+    film.show(next, at: film.time)
+    try expect(try rests() == before, "nothing has changed that needs another arrangement")
+    // Somebody moves one, and takes that back.
+    try film.carry(next.bubbles[0].id, by: CGSize(width: 260, height: 120), in: 0.3)
+    _ = film.scene.drop(at: film.time)
+    try expect(try rests() != before, "the bubble should have a new place")
+    film.show(next, at: film.time)
+    try expect(try rests() == before, "all of them should be back")
 }
 
 func testThrownBubblesGoOnABit() throws {

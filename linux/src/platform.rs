@@ -505,6 +505,7 @@ impl BubblePlaces {
     pub const QUICK: &str = "quickAccess";
     pub const SEARCH: &str = "searchOnly";
     pub const HIDDEN: &str = "hidden";
+    pub const UNSORTED: &str = "unsorted";
 }
 
 /// How the switcher shows Quick Access.

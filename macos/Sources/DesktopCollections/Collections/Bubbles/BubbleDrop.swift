@@ -116,6 +116,25 @@ enum BubbleHint {
         }
     }
 
+    /// The same for somebody who uses the keyboard.
+    static func text(forKeysOn element: BubbleScene.Element?, in content: BubbleContent) -> String? {
+        switch element {
+        case .title(let id), .menu(let id), .bubble(let id):
+            content[id].map { bubble in
+                let rename = id.collectionID == nil ? "" : " Return renames it."
+                return "Space shows \(bubble.name) in the switcher. Option with an arrow key moves it.\(rename)"
+            }
+        case .app(let id):
+            content.app(id).map { app in
+                let places = app.app.places
+                let delete = places.isEmpty ? "" : places == [.hidden] ? " Delete shows it again." : " Delete takes it out."
+                return "Space opens the options of \(app.app.name).\(delete)"
+            }
+        case .addButton, nil:
+            text(for: element, in: content)
+        }
+    }
+
     private static func text(for id: BubbleID, in content: BubbleContent) -> String? {
         switch id {
         case .place(.collection):

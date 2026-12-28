@@ -275,7 +275,8 @@ fn add_forces(forces: &mut [Force], states: &[State], bodies: &[Body], room: &Ro
     }
 }
 
-/// Discs that share nothing push each other away as soon as they come closer than they are at rest.
+/// Discs that share nothing push each other away as soon as they come closer than they are at rest. Those
+/// that still have to pass each other would only block each other by that, so they go around each other.
 fn add_contact(
     forces: &mut [Force],
     (first, second): (usize, usize),
@@ -295,13 +296,26 @@ fn add_contact(
     let overlap = (free - distance).min(30.0);
     // They also slow each other down, so that nothing shoots away after a deep overlap.
     let separation = (states[second].speed - states[first].speed).dot(direction);
-    let force = (overlap * 1000.0 - separation * 24.0).max(0.0);
+    // How far each of them is on the side of the other one where it belongs.
+    let along = direction.dot(rest);
+    let has_passed = smootherstep(2.0 * along / rest.length());
+    let mut force = direction * ((overlap * 1000.0 - separation * 24.0).max(0.0) * has_passed);
+    if has_passed < 1.0 {
+        let side = rest - direction * along;
+        let length = side.length();
+        let turn = if length > 0.001 {
+            side * (1.0 / length)
+        } else {
+            Point::new(-direction.y, direction.x)
+        };
+        force += turn * (overlap * 700.0 * (1.0 - has_passed));
+    }
     // The smaller one moves more.
     let weights = [one.radius * one.radius, two.radius * two.radius];
     let share = weights[1] / (weights[0] + weights[1]);
     let squeeze = doubled(direction) * (overlap * 0.5);
-    forces[first].push -= direction * (force * share * 2.0);
-    forces[second].push += direction * (force * (1.0 - share) * 2.0);
+    forces[first].push -= force * (share * 2.0);
+    forces[second].push += force * ((1.0 - share) * 2.0);
     forces[first].squeeze -= squeeze;
     forces[second].squeeze -= squeeze;
 }

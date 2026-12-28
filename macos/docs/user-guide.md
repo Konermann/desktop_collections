@@ -53,7 +53,9 @@ The options of an app also say how many **windows** it has. With *One in each co
 
 *Forget...* in the menu **⋯** of these options removes the app from all collections, the links and the statistics.
 
-All of this also works with the keyboard. Tab goes to the bubbles, and the arrow keys go through them. Space is like a click, Return renames a collection, Delete takes an app out, and Control+Return opens the menu of a collection or an app.
+All of this also works with the keyboard. Tab goes to the bubbles, and the arrow keys go through them. Space is like a click, Return renames a collection, Delete takes an app out, and Control+Return opens the menu of a collection or an app. When you are on the name of a bubble, Option and an arrow key move it.
+
+Command+Z takes back your last change of apps or bubbles, and Shift+Command+Z does it again.
 
 Copies of an app, for example made with [Parall](https://parall.app), are separate apps, even if they have the same name. Rename them in their options to tell them apart.
 

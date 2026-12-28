@@ -87,7 +87,8 @@ final class SettingsService {
 
     /// Only for bubbles that there are.
     func setBubblePlaces(_ chosen: BubblePlaces?) {
-        let bubbles = current.configurations.map { BubbleID.collection($0.id) } + [.quickAccess, .searchOnly, .hidden]
+        let bubbles = current.configurations.map { BubbleID.collection($0.id) } +
+            [.quickAccess, .searchOnly, .hidden, .unsorted]
         let known = Set(bubbles.map(\.settingsKey))
         let places = chosen?.places.filter { known.contains($0.key) } ?? [:]
         current.bubblePlaces = places.isEmpty ? nil : chosen.map { BubblePlaces(places: places, appSize: $0.appSize) }

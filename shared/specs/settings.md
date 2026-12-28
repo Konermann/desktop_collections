@@ -20,10 +20,12 @@
 
 - Bubbles stay where they are if something changes. Only if apps would become much smaller, or if bubbles that share an app are too far apart, some change places.
 - A bubble that somebody drags follows the pointer. The others make room, change places with it if there is no other way, and come back as soon as there is room again. A thrown bubble goes on a bit in its direction.
-- From then on, somebody has **chosen the places** of all bubbles. They are saved as parts of the area, together with the size of the apps, so the page looks the same the next time and in windows of other sizes. Bubbles only leave these places if they need more room. *Arrange Automatically* and undo bring back the former arrangement.
+- From then on, somebody has **chosen the places** of all visible bubbles, *Not sorted yet* included. They are saved as parts of the area, together with the size of the apps, so the page looks the same the next time and in windows of other sizes. Bubbles only leave these places if they need more room. *Arrange Automatically* and undo bring back exactly the former arrangement.
+- A new bubble looks for a gap between the others, and only pushes them aside if there is none.
 - Moving bubbles never changes the order of the collections, because shortcuts and desktops depend on it. *Move Up* and *Move Down* do.
-- Bubbles swing like soft glass: a fast pointer takes them along a bit, a slow one does not. They push each other away, stretch in the direction in which they move, and pull the bubbles along that they share apps with. The light on their edges comes from the upper left and follows the pointer.
-- Everything that is possible with the pointer is also possible with the keyboard and for a screen reader.
+- Undo takes back each change of apps and bubbles, the last one first, and redo does it again. Neither brings back a forgotten app or a removed collection.
+- Bubbles swing like soft glass: a fast pointer takes them along a bit, a slow one does not. They push each other away, stretch in the direction in which they move, and pull the bubbles along that they share apps with. Two that change places go around each other. The light on their edges comes from the upper left and follows the pointer.
+- Everything that is possible with the pointer is also possible with the keyboard and for a screen reader. The arrow keys reach every name, button and app. With Option on the Mac or Alt on Linux, they move a bubble. The line below the switcher says what the keys do.
 - If the system asks for less motion, nothing moves by itself, and changes appear at once.
 
 The [test cases](../fixtures/bubble-cases.json) say where bubbles are, how they move and what a drop does.

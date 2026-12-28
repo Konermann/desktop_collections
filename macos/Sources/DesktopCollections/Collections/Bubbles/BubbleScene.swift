@@ -34,6 +34,8 @@ struct BubbleScene {
     /// How long a bubble goes on after somebody has let go of it, in seconds, and how far.
     private static let throwTime = 0.18
     private static let longestThrow = 260.0
+    /// How far a key moves a bubble.
+    private static let nudge = 30.0
 
     private var arrangement = BubbleArrangement()
     private var motion = BubbleMotion()
@@ -211,6 +213,26 @@ struct BubbleScene {
         rearrange(layout.moving(bubble.index, to: place, from: carried.homes).settled(bubble.index), at: time)
         self.carried = nil
         return arrangement.places
+    }
+
+    /// Moves a bubble without a pointer. If another one is in the way, it goes past that one.
+    /// - Returns: Where all bubbles are from now on. Nothing if this one cannot go any farther.
+    mutating func nudge(_ id: BubbleID, toward direction: SIMD2<Double>, at time: Double?) -> ChosenPlaces? {
+        guard let index = content.bubbles.firstIndex(where: { $0.id == id }) else {
+            return nil
+        }
+        let now = layout, homes = now.homes.map(\.center), step = direction * Self.nudge
+        var place = homes[index].moved(x: step.x, y: step.y)
+        while CGRect(origin: .zero, size: area.size).contains(place) {
+            let layout = now.moving(index, to: place, from: homes).settled(index)
+            let way = SIMD2(layout.homes[index].center) - SIMD2(homes[index])
+            if (way * direction).sum() > Self.nudge / 2, layout.scale.appSize >= now.scale.appSize {
+                rearrange(layout, at: time)
+                return arrangement.places
+            }
+            place = place.moved(x: step.x, y: step.y)
+        }
+        return nil
     }
 
     /// Whatever somebody carries goes back to where it was.

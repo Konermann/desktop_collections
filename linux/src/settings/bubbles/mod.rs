@@ -505,10 +505,15 @@ impl Bubbles {
             Some(Act::Leave) | None => {}
         }
         if let Some(places) = places {
-            self.shown_places = places.saved();
-            cx.emit(Event::Arrange(self.shown_places.clone()));
+            self.keep(places, cx);
         }
         self.pointer_changed(window, cx);
+    }
+
+    /// Somebody has moved a bubble, and all of them are at their places already.
+    fn keep(&mut self, places: ChosenPlaces, cx: &mut Context<Self>) {
+        self.shown_places = places.saved();
+        cx.emit(Event::Arrange(self.shown_places.clone()));
     }
 
     /// Whatever somebody has dragged goes back.
@@ -588,7 +593,7 @@ impl Bubbles {
         let focused = self.focused().filter(|_| self.shows_focus);
         let text = focused.and_then(|focused| {
             let stage = self.stage.borrow();
-            drop::hint(&focused, stage.scene.content())
+            drop::hint_for_keys(&focused, stage.scene.content())
         });
         self.explain(text, cx);
         cx.notify();
@@ -612,22 +617,28 @@ impl Bubbles {
         // Many keyboards have no key for menus.
         let is_menu_key =
             key.key == "menu" || (key.key == "f10" && key.modifiers == Modifiers::shift());
+        let direction = keyboard::arrow(&key.key);
+        if key.modifiers == Modifiers::alt()
+            && let (Some(direction), Some(Element::Title(place))) = (direction, &focused)
+        {
+            let time = self.time(cx);
+            let places = self.stage.borrow_mut().scene.nudge(place, direction, time);
+            if let Some(places) = places {
+                self.keep(places, cx);
+                self.wake(window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if key.modifiers.modified() && !is_menu_key {
             return;
         }
-        let way = match key.key.as_str() {
-            "left" => Some((-1.0, 0.0)),
-            "right" => Some((1.0, 0.0)),
-            "up" => Some((0.0, -1.0)),
-            "down" => Some((0.0, 1.0)),
-            _ => None,
-        };
         match (key.key.as_str(), focused) {
             // The first key only shows where the keyboard is.
-            (_, None) if way.is_some() => {}
-            (_, Some(focused)) if way.is_some() => {
-                let way = way.unwrap_or_default();
-                let next = keyboard::next(&self.stage.borrow().scene, &focused, way);
+            (_, None) if direction.is_some() => {}
+            (_, Some(focused)) if direction.is_some() => {
+                let direction = direction.unwrap_or_default();
+                let next = keyboard::next(&self.stage.borrow().scene, &focused, direction);
                 self.focused = Some(next.unwrap_or(focused));
                 self.next_focused = None;
             }
