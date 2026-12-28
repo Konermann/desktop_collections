@@ -19,6 +19,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
 - The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps.
 - A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
+- The settings follow the pointer: a soft light lights up whatever is close, rows and buttons lean toward it, and the highlight slides along. If your system asks for less motion, only the light stays.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
 - The switcher knows which apps are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.

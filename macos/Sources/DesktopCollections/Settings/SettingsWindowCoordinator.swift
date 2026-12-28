@@ -96,7 +96,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         }
         app.window.title = selectedTab.title
         app.switcherPageModel.preview.forgetPointer()
-        detail.show(page(selectedTab))
+        detail.show(page(selectedTab), of: selectedTab)
         refreshSelectedPage()
         desktopCollectionsDebugLog("selected settings tab \(selectedTab.title)", category: "Window")
     }
@@ -129,7 +129,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     private func hosting(_ page: some View) -> NSView {
-        let view = NSHostingView(rootView: page)
+        let view = NSHostingView(rootView: page.buttonStyle(.lively))
         view.sizingOptions = []
         return view
     }

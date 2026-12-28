@@ -69,10 +69,7 @@ private struct ShortcutList: View {
     private func line(_ id: KeyAction.ID, isShown: Bool, @ViewBuilder control: () -> some View) -> some View {
         SettingsRow(title: id.title, control: control)
             .frame(minHeight: 50)
-            .background(
-                Color.accentColor.opacity(isShown ? 0.16 : 0),
-                in: RoundedRectangle(cornerRadius: SettingsStyle.boxRadius - 3, style: .continuous).inset(by: 3)
-            )
+            .background(RowLook(strength: isShown ? 0.12 : 0))
             .animation(.easeOut(duration: 0.16), value: isShown)
             .contentShape(Rectangle())
             .onHover { isPointedAt in
@@ -134,7 +131,7 @@ private struct ShortcutList: View {
         Button(action: action) {
             Image(systemName: symbol)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.livelySymbol)
         .help(title)
         .accessibilityLabel(title)
     }

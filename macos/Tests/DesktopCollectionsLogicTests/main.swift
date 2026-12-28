@@ -59,6 +59,8 @@ do {
     try suite.run("matching desktops to collections", testMatchingDesktopsToCollections)
     try suite.run("Cancel never deletes anything", testCancelNeverDeletesAnything)
     try suite.run("questions name their losses", testQuestionsNameTheirLosses)
+    try suite.run("highlight follows the pointer from row to row", testHighlightFollowsThePointerFromRowToRow)
+    try suite.run("light follows the pointer", testLightFollowsThePointer)
     try suite.run("keys fill the drawn keyboard", testKeysFillTheDrawnKeyboard)
     try suite.run("keys and shortcuts show each other", testKeysAndShortcutsShowEachOther)
     try suite.run("held keys show what they do", testHeldKeysShowWhatTheyDo)

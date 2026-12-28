@@ -125,6 +125,8 @@ final class MissingSetup: ObservableObject {
 // MARK: - View
 
 struct MissingSetupView: View {
+    private static let shape = RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous)
+
     @ObservedObject var setup: MissingSetup
 
     var body: some View {
@@ -160,12 +162,13 @@ struct MissingSetupView: View {
             Spacer(minLength: 12)
             if !item.isDone {
                 Button(item.id.button) { setup.perform(item.id) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.livelyMain)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous))
+        .background(Color.accentColor.opacity(0.1), in: Self.shape)
+        .pointerLight(Self.shape)
     }
 }
 

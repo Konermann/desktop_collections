@@ -89,7 +89,7 @@ final class BubblePopovers: NSObject, NSPopoverDelegate {
     }
 
     private func hosting(_ content: some View) -> NSViewController {
-        let controller = NSHostingController(rootView: content)
+        let controller = NSHostingController(rootView: content.buttonStyle(.lively))
         controller.sizingOptions = .preferredContentSize
         return controller
     }

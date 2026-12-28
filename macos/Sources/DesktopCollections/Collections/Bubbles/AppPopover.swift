@@ -103,7 +103,7 @@ private struct AppOptions: View {
                 } label: {
                     Image(systemName: "pencil")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.livelySymbol)
                 .help("Rename")
                 .accessibilityLabel("Rename")
             }

@@ -151,9 +151,9 @@ private struct ActivityFilterBar: View {
             .padding(.horizontal, 11)
             .frame(height: 27)
             .background(Color.accentColor, in: Capsule())
-            .contentShape(Capsule())
+            .pointerLight(Capsule(), color: .white)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.givingWay)
         .help("Remove this filter")
     }
 }
@@ -227,14 +227,11 @@ private struct AppsChart: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 30)
-            .background(
-                Color.accentColor.opacity(isChosen ? 0.22 : isPointedAt ? 0.10 : 0),
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-            )
             .opacity(isDimmed && !isPointedAt ? 0.45 : 1)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GivingWayButtonStyle(sinks: false))
+        .background(Color.accentColor.opacity(isChosen ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .rowHighlight()
         .onHover { isInside in
             if isInside {
                 pointer.app = app.key

@@ -5,6 +5,7 @@ import SwiftUI
 struct KeyboardPicture: View {
     private static let edge: CGFloat = 9
     private static let largestWidth: CGFloat = 660
+    private static let box = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
     @ObservedObject var model: KeyboardModel
 
@@ -14,10 +15,7 @@ struct KeyboardPicture: View {
             let unit = (area.size.width - 2 * Self.edge) / KeyboardPlan.width
             ZStack(alignment: .topLeading) {
                 ForEach(model.plan.keys) { key in
-                    let frame = CGRect(
-                        x: Self.edge + key.frame.minX * unit, y: Self.edge + key.frame.minY * unit,
-                        width: key.frame.width * unit, height: key.frame.height * unit
-                    ).insetBy(dx: 2, dy: key.frame.height == 0.5 ? 1 : 2)
+                    let frame = key.frame(unit: unit, edge: Self.edge)
                     KeyView(code: key.id, text: model.labels[key.id] ?? "", look: looks[key.id] ?? .plain, unit: unit, notch: key.notch * unit)
                         .equatable()
                         .frame(width: frame.width, height: frame.height)
@@ -33,10 +31,9 @@ struct KeyboardPicture: View {
             }
         }
         .aspectRatio(Self.aspectRatio, contentMode: .fit)
-        .background(
-            Color(nsColor: SettingsStyle.boxColor),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
+        .background(Color(nsColor: SettingsStyle.boxColor), in: Self.box)
+        .pointerLight(Self.box)
+        .pointerLight(KeyEdges(keys: model.plan.keys, edge: Self.edge))
         .frame(maxWidth: Self.largestWidth)
         // The list below says the same in words.
         .accessibilityHidden(true)
@@ -48,6 +45,29 @@ struct KeyboardPicture: View {
         let unit = (largestWidth - 2 * edge) / KeyboardPlan.width
         return largestWidth / (KeyboardPlan.height * unit + 2 * edge)
     }()
+}
+
+private extension KeyboardPlan.Key {
+    func frame(unit: CGFloat, edge: CGFloat) -> CGRect {
+        CGRect(
+            x: edge + frame.minX * unit, y: edge + frame.minY * unit,
+            width: frame.width * unit, height: frame.height * unit
+        ).insetBy(dx: 2, dy: frame.height == 0.5 ? 1 : 2)
+    }
+}
+
+/// The edges of all keys at once. The light of the pointer makes them shine like those of a keyboard with a backlight.
+private struct KeyEdges: Shape {
+    let keys: [KeyboardPlan.Key]
+    let edge: CGFloat
+
+    func path(in area: CGRect) -> Path {
+        let unit = (area.width - 2 * edge) / KeyboardPlan.width
+        return keys.reduce(into: Path()) { path, key in
+            let shape = KeyShape(notch: key.notch * unit, radius: unit * 0.14)
+            path.addPath(shape.path(in: key.frame(unit: unit, edge: edge).offsetBy(dx: area.minX, dy: area.minY)))
+        }
+    }
 }
 
 private struct KeyView: View, Equatable {

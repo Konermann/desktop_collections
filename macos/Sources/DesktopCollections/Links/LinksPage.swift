@@ -116,6 +116,8 @@ struct LinksPage: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 40)
+        .leaning(2, 1)
+        .rowHighlight()
     }
 
     private var linksToApps: some View {
@@ -161,12 +163,14 @@ struct LinksPage: View {
             } label: {
                 Image(systemName: "xmark.circle")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.livelySymbol)
             .help("Links can no longer open \(target.name).")
             .accessibilityLabel("Remove \(target.name)")
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
+        .leaning(2, 1)
+        .rowHighlight()
     }
 
     private var safety: some View {

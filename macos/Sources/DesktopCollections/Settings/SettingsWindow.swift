@@ -72,8 +72,7 @@ private struct SettingsSidebar: View {
             ForEach(SettingsTabGroup.allCases, id: \.self) { group in
                 Section {
                     ForEach(group.tabs, id: \.self) { tab in
-                        Label(tab.title, systemImage: tab.symbolName)
-                            .help(tab.helpText)
+                        SettingsSidebarRow(tab: tab)
                     }
                 } header: {
                     if let title = group.title {
@@ -102,12 +101,33 @@ private struct SettingsSidebar: View {
     }
 }
 
+private struct SettingsSidebarRow: View {
+    let tab: SettingsTab
+    @State private var isPointedAt = false
+
+    var body: some View {
+        Label(tab.title, systemImage: tab.symbolName)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .leaning(3, 1)
+            .background(
+                // As large as the background of the selected page.
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(isPointedAt ? 0.12 : 0))
+                    .padding(EdgeInsets(top: -8, leading: -6.5, bottom: -8, trailing: -6))
+            )
+            .onHover { isPointedAt = $0 }
+            .animation(.easeOut(duration: 0.14), value: isPointedAt)
+            .help(tab.helpText)
+    }
+}
+
 final class SettingsDetailController: NSViewController {
     private let model: SettingsWindowModel
     private let setup: MissingSetup
     private let pageArea = NSView()
     private var statusObservers: Set<AnyCancellable> = []
     private weak var page: NSView?
+    private var shownTab: SettingsTab?
 
     init(model: SettingsWindowModel, setup: MissingSetup) {
         self.model = model
@@ -142,6 +162,9 @@ final class SettingsDetailController: NSViewController {
             status.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
         ])
         model.$statusMessage.sink { [weak status] message in
+            if let status, status.isHidden, !message.isEmpty {
+                Self.glide(status, from: -14)
+            }
             status?.isHidden = message.isEmpty
         }.store(in: &statusObservers)
         model.$selectedTab.sink { [weak statusWidth] tab in
@@ -151,10 +174,16 @@ final class SettingsDetailController: NSViewController {
         }.store(in: &statusObservers)
     }
 
-    func show(_ newPage: NSView) {
+    func show(_ newPage: NSView, of tab: SettingsTab) {
         _ = view
+        let isBelow = shownTab.map { $0.position < tab.position } ?? true
+        shownTab = tab
         guard newPage !== page else {
             return
+        }
+        if page != nil {
+            // A page further down in the list comes from below.
+            Self.glide(newPage, from: isBelow ? -14 : 14)
         }
         page?.removeFromSuperview()
         page = newPage
@@ -166,6 +195,31 @@ final class SettingsDetailController: NSViewController {
             newPage.topAnchor.constraint(equalTo: pageArea.topAnchor),
             newPage.bottomAnchor.constraint(equalTo: pageArea.bottomAnchor)
         ])
+    }
+
+    /// Lets a view appear from a place a bit above or below, where negative numbers are below.
+    private static func glide(_ view: NSView, from distance: Double) {
+        view.wantsLayer = true
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.duration = 0.18
+        view.layer?.add(fade, forKey: "fade")
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            return
+        }
+        let glide = CASpringAnimation(keyPath: "transform.translation.y")
+        glide.fromValue = distance
+        glide.toValue = 0
+        glide.stiffness = 220
+        glide.damping = 22
+        glide.duration = glide.settlingDuration
+        view.layer?.add(glide, forKey: "glide")
+    }
+}
+
+private extension SettingsTab {
+    var position: Int {
+        SettingsTabGroup.allCases.flatMap(\.tabs).firstIndex(of: self) ?? 0
     }
 }
 

@@ -31,6 +31,7 @@ struct AddAppsList: View {
                     section("Other apps", results.filter { !$0.isRunning })
                 }
                 .padding(6)
+                .rowGroup()
             }
             .overlay {
                 if results.isEmpty {
@@ -96,7 +97,6 @@ private struct AddAppsRow: View {
     let places: String?
     let isAdded: Bool
     let choose: () -> Void
-    @State private var isPointedAt = false
 
     var body: some View {
         Button(action: choose) {
@@ -119,14 +119,9 @@ private struct AddAppsRow: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 36)
-            .background(
-                Color.primary.opacity(isPointedAt ? 0.07 : 0),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onPointing { isPointedAt = $0 }
+        .buttonStyle(GivingWayButtonStyle(sinks: false))
+        .rowHighlight()
         .accessibilityAddTraits(isAdded ? .isSelected : [])
     }
 }

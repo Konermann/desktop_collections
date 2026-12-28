@@ -70,15 +70,15 @@ struct SettingsBox<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             content
         }
         .padding(padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(nsColor: SettingsStyle.boxColor),
-            in: RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous)
-        )
+        .rowGroup()
+        .background(Color(nsColor: SettingsStyle.boxColor), in: shape)
+        .pointerLight(shape)
     }
 }
 
@@ -96,6 +96,8 @@ struct SettingsRow<Control: View>: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 40)
+        .leaning(2, 1)
+        .rowHighlight()
     }
 }
 
@@ -208,9 +210,9 @@ struct Chip: View {
                 .frame(height: 26)
                 .foregroundStyle(isOn ? Color.white : Color.primary)
                 .background(isOn ? Color.accentColor : Color.primary.opacity(0.07), in: Capsule())
-                .contentShape(Capsule())
+                .pointerLight(Capsule(), color: isOn ? .white : .controlAccentColor)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.givingWay)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

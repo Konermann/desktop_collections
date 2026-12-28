@@ -55,9 +55,8 @@ private struct DrawnDisplay: View {
                     .padding(.top, 5)
             }
             .frame(width: screen.width)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GivingWayButtonStyle(turn: 7))
         .help("Choose the desktop of this display")
         .accessibilityLabel("\(display.name), desktop \(display.desktop)")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -85,6 +84,7 @@ private struct DrawnDisplay: View {
         .frame(width: screen.width, height: screen.height)
         .background(color.opacity(isOpen ? 0.3 : 0.18), in: shape)
         .overlay(shape.strokeBorder(isOpen ? color : Color.secondary.opacity(0.6), lineWidth: isOpen ? 2 : 1))
+        .pointerLight(shape, color: NSColor(color))
     }
 }
 

@@ -37,7 +37,7 @@ struct DangerButtonStyle: ButtonStyle {
                 .overlay(shape.strokeBorder(Color(nsColor: DangerColor.text).opacity(isRed ? 0 : 0.35)))
                 .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.18 : 0)))
                 .opacity(isEnabled ? 1 : 0.4)
-                .contentShape(shape)
+                .modifier(GivingWay(isPressed: configuration.isPressed))
                 .onHover { isPointedAt = $0 }
                 .animation(.easeOut(duration: 0.12), value: isPointedAt)
         }
@@ -74,8 +74,9 @@ struct AnswerButtonStyle: ButtonStyle {
                 .frame(maxWidth: .infinity, minHeight: 32)
                 .background(isDangerous ? Color(nsColor: DangerColor.area) : Color.primary.opacity(0.08), in: shape)
                 .overlay(shape.fill((isDangerous ? Color.black : Color.primary).opacity(isEnabled ? tint : 0)))
+                .pointerLight(shape, color: isDangerous ? .white : .controlAccentColor)
                 .opacity(isEnabled ? 1 : 0.4)
-                .contentShape(shape)
+                .modifier(GivingWay(isPressed: configuration.isPressed))
                 .onHover { isPointedAt = $0 }
                 .animation(.easeOut(duration: 0.12), value: isPointedAt)
         }
@@ -87,15 +88,15 @@ struct DangerZone<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous)
         SettingsSection("Danger zone") {
             VStack(alignment: .leading, spacing: 0) {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(
-                RoundedRectangle(cornerRadius: SettingsStyle.boxRadius, style: .continuous)
-                    .strokeBorder(Color(nsColor: DangerColor.text).opacity(0.45))
-            )
+            .rowGroup()
+            .overlay(shape.strokeBorder(Color(nsColor: DangerColor.text).opacity(0.45)))
+            .pointerLight(shape, color: DangerColor.text)
         }
     }
 }
@@ -125,5 +126,7 @@ struct DangerRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+        .leaning(2, 1)
+        .rowHighlight(Color(nsColor: DangerColor.text).opacity(0.7))
     }
 }

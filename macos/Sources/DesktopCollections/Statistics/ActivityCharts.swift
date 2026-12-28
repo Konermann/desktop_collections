@@ -92,9 +92,8 @@ struct DaysChart: View {
                 in: RoundedRectangle(cornerRadius: 7, style: .continuous)
             )
             .opacity(chosen != nil && chosen != column.days && !isPointedAt ? 0.45 : 1)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.givingWay)
         .onHover { isInside in
             if isInside {
                 pointedDays = column.days

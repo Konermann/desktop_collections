@@ -20,11 +20,13 @@ struct OnboardingView: View {
                 Spacer()
                 Button("Quit", action: model.onQuit)
                 Button("Continue") { model.onContinue(model.choices) }
+                    .buttonStyle(.livelyMain)
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, SettingsStyle.pageInset)
             .padding(.vertical, 16)
         }
+        .buttonStyle(.lively)
         .frame(minWidth: Self.size.width, minHeight: Self.size.height)
     }
 
@@ -102,6 +104,8 @@ struct OnboardingView: View {
         .controlSize(.small)
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+        .leaning(2, 1)
+        .rowHighlight()
     }
 
     private var privacy: some View {
