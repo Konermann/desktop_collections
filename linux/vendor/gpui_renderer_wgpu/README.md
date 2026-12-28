@@ -7,3 +7,7 @@ Desktop Collections shares immutable bind group layouts and pipelines for surfac
 On Wayland, a new or pooled layer-shell window defers initial swapchain configuration until its first frame (`prepare_for_reuse`), skips swapchain reconfiguration when the live configuration already matches, and retries one inline reconfigure/acquire on `Suboptimal`/`Outdated`/`Lost` instead of dropping a frame interval.
 
 The effects of `src/scene_effects.rs` can change a copy of a picture before the renderer draws it, and move its paths. A linear gradient whose angle is 1000 or more is a round light: the rest of the angle is its radius, and the places of its two color stops are its middle.
+
+`src/drawing.rs` fills one rectangle of a picture with a shader of the app. It has the place and the depth of that rectangle, so whatever lies above the rectangle also lies above the drawing. `check_shader` tells in a test what is wrong with such a shader.
+
+Pictures and letters between two pixels of the window no longer show a bit of their neighbors in the texture (`tile_limits` in `src/shaders.wgsl`).

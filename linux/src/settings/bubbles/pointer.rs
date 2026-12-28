@@ -1,7 +1,7 @@
 //! What the pointer does with the bubbles: it points at something, clicks it, or drags an app or a
 //! bubble.
 use super::content::{App, Content, Place, Places};
-use super::drop::{Drop, Target, hint};
+use super::drop::{Drop, Target, WHILE_CARRIED, hint};
 use super::geometry::{Point, Rect};
 use super::scene::{Element, Scene};
 
@@ -36,14 +36,6 @@ impl Ground<'_> {
             self.scene.bubbles_at(point, self.time)
         })
     }
-
-    /// The other collection under the pointer. Only collections have an order.
-    fn other_collection(&self, place: &Place, point: Point) -> Places {
-        let mut others = self.scene.bubbles_at(point, self.time);
-        others.retain(|other| other != place && other.collection().is_some());
-        let others = others.into_iter().filter(|_| place.collection().is_some());
-        others.take(1).collect()
-    }
 }
 
 enum Drag {
@@ -60,11 +52,8 @@ pub enum Act {
         target: Target,
         keeps: bool,
     },
-    /// Puts a collection at the place of another one.
-    Move {
-        collection: String,
-        onto: String,
-    },
+    /// Leaves the carried bubble where it is.
+    Leave,
 }
 
 #[derive(Default)]
@@ -102,6 +91,13 @@ impl Pointer {
         }
     }
 
+    pub fn dragged_bubble(&self) -> Option<&Place> {
+        match &self.drag {
+            Some(Drag::Bubble(place)) => Some(place),
+            _ => None,
+        }
+    }
+
     /// What would happen to the dragged app right now.
     pub fn drop(&self) -> Option<Drop<'_>> {
         self.dragged_app().map(|app| Drop {
@@ -111,30 +107,37 @@ impl Pointer {
         })
     }
 
-    /// The bubbles that would take what is being dragged.
+    /// The bubbles that would take the dragged app.
     pub fn receivers(&self) -> Places {
         match &self.target {
-            Target::Bubbles(places) if self.is_dragging() => places.clone(),
+            Target::Bubbles(places) if self.dragged_app().is_some() => places.clone(),
             _ => Places::new(),
         }
     }
 
     /// What the page says about all this.
     pub fn explanation(&self, content: &Content) -> Option<String> {
-        match (&self.drag, &self.target) {
-            (None, _) => hint(self.pointed_at.as_ref()?, content),
-            (Some(Drag::App(_)), _) => Some(self.drop()?.explanation(content)),
-            (Some(Drag::Bubble(_)), Target::Bubbles(places)) => {
-                let bubble = content.bubble(places.first()?)?;
-                Some(format!("Takes the place of {}.", bubble.name))
-            }
-            _ => None,
+        match &self.drag {
+            None => hint(self.pointed_at.as_ref()?, content),
+            Some(Drag::App(_)) => Some(self.drop()?.explanation(content)),
+            Some(Drag::Bubble(_)) => Some(WHILE_CARRIED.to_owned()),
         }
     }
 
     pub fn move_to(&mut self, point: Point, ground: &Ground) {
         self.position = Some(point);
         self.pointed_at = ground.scene.element(point, ground.time);
+    }
+
+    /// A bubble that swings can leave the pointer, or come to it. Returns whether something else is under
+    /// the pointer now.
+    pub fn look_again(&mut self, ground: &Ground) -> bool {
+        let Some(point) = self.position.filter(|_| !self.is_pressed()) else {
+            return false;
+        };
+        let last = self.pointed_at.take();
+        self.move_to(point, ground);
+        self.pointed_at != last
     }
 
     pub fn leave(&mut self) {
@@ -171,7 +174,7 @@ impl Pointer {
             }
             self.pointed_at = None;
             self.drag = match &element {
-                Some(Element::App(id)) => ground.scene.content.app(id).cloned().map(Drag::App),
+                Some(Element::App(id)) => ground.scene.content().app(id).cloned().map(Drag::App),
                 Some(Element::Title(place) | Element::Bubble(place)) => {
                     Some(Drag::Bubble(place.clone()))
                 }
@@ -184,7 +187,7 @@ impl Pointer {
         }
         self.position = Some(point);
         self.follow(point, keeps, ground);
-        element.map(|element| (element, Point::new(point.x - start.x, point.y - start.y)))
+        element.map(|element| (element, point - start))
     }
 
     /// Whether the app also stays where it was. A key can change that during a drag.
@@ -196,10 +199,9 @@ impl Pointer {
 
     fn follow(&mut self, point: Point, keeps: bool, ground: &Ground) {
         self.keeps = keeps;
-        self.target = match &self.drag {
-            Some(Drag::Bubble(place)) => Target::Bubbles(ground.other_collection(place, point)),
-            _ => ground.target(point),
-        };
+        if self.dragged_app().is_some() {
+            self.target = ground.target(point);
+        }
     }
 
     pub fn release(&mut self, point: Point, keeps: bool, ground: &Ground) -> Option<Act> {
@@ -207,26 +209,16 @@ impl Pointer {
         let (drag, pressed) = (self.drag.take(), self.pressed.take());
         let target = std::mem::take(&mut self.target);
         self.move_to(point, ground);
-        match drag {
-            None => {
-                let (element, _) = pressed?;
-                (element == self.pointed_at).then_some(Act::Click(element))
-            }
-            Some(Drag::App(app)) => Some(Act::Drop {
+        Some(match drag {
+            // A drag would have started if the pointer had moved. What is below it may have moved a bit.
+            None => Act::Click(pressed?.0),
+            Some(Drag::App(app)) => Act::Drop {
                 app: app.id,
                 target,
                 keeps,
-            }),
-            Some(Drag::Bubble(place)) => {
-                let Target::Bubbles(places) = target else {
-                    return None;
-                };
-                Some(Act::Move {
-                    collection: place.collection()?.to_owned(),
-                    onto: places.first()?.collection()?.to_owned(),
-                })
-            }
-        }
+            },
+            Some(Drag::Bubble(_)) => Act::Leave,
+        })
     }
 
     /// Everything stays as it was before the drag.
@@ -296,7 +288,7 @@ mod tests {
             let moved = pointer.drag_to(to, false, &ground);
             assert!(moved.is_some() && pointer.dragged_app().is_some());
             pointer.keep(keeps, &ground);
-            let said = pointer.explanation(&scene.content);
+            let said = pointer.explanation(scene.content());
             let act = pointer.release(to, keeps, &ground);
             assert!(!pointer.is_dragging() && pointer.receivers().is_empty());
             (act.unwrap(), said.unwrap())
@@ -331,31 +323,47 @@ mod tests {
     }
 
     #[test]
-    fn a_collection_takes_the_place_of_another_one() {
+    fn every_bubble_stays_where_somebody_leaves_it() {
         let scene = scene();
         let ground = ground(&scene);
         let mut pointer = Pointer::default();
         let title = |place: Place| middle(&scene, &Element::Title(place));
-        pointer.press(title(work()), 1, &ground);
-        pointer.drag_to(title(study()), false, &ground);
-        assert_eq!(pointer.receivers(), Places::from([study()]));
-        assert_eq!(
-            pointer.explanation(&scene.content).as_deref(),
-            Some("Takes the place of Study.")
-        );
-        let act = pointer.release(title(study()), false, &ground);
-        let expected = Act::Move {
-            collection: "work".to_owned(),
-            onto: "study".to_owned(),
-        };
-        assert_eq!(act, Some(expected));
-        // Quick Access has no place among them, and a key ends every drag.
-        pointer.press(title(Place::Quick), 1, &ground);
-        pointer.drag_to(title(work()), false, &ground);
-        assert_eq!(pointer.release(title(work()), false, &ground), None);
+        for place in [work(), Place::Quick] {
+            pointer.press(title(place.clone()), 1, &ground);
+            let (element, _) = pointer.drag_to(title(study()), false, &ground).unwrap();
+            assert_eq!(element, Element::Title(place.clone()));
+            assert_eq!(pointer.dragged_bubble(), Some(&place));
+            // It lies on another one, but does not go into it.
+            assert!(pointer.receivers().is_empty());
+            let said = pointer.explanation(scene.content());
+            assert_eq!(said.as_deref(), Some(WHILE_CARRIED));
+            let act = pointer.release(title(study()), false, &ground);
+            assert_eq!(act, Some(Act::Leave));
+        }
+        // A key ends every drag.
         pointer.press(title(work()), 1, &ground);
         pointer.drag_to(title(study()), false, &ground);
         pointer.cancel();
         assert_eq!(pointer.release(title(study()), false, &ground), None);
+    }
+
+    #[test]
+    fn something_else_can_come_to_the_pointer() {
+        let mut scene = scene();
+        let mut pointer = Pointer::default();
+        let start = middle(&scene, &app("notes"));
+        pointer.move_to(start, &ground(&scene));
+        assert_eq!(pointer.pointed_at(), Some(&app("notes")));
+        assert!(!pointer.look_again(&ground(&scene)));
+        let away = Point::new(60.0, 0.0);
+        scene.carry(&Element::Bubble(Place::Quick), away, None);
+        assert!(pointer.look_again(&ground(&scene)));
+        assert_ne!(pointer.pointed_at(), Some(&app("notes")));
+        // Whoever presses something means what was there at this moment.
+        pointer.press(start + away, 1, &ground(&scene));
+        scene.carry(&Element::Bubble(Place::Quick), Point::default(), None);
+        assert!(!pointer.look_again(&ground(&scene)));
+        let act = pointer.release(start + away, false, &ground(&scene));
+        assert_eq!(act, Some(Act::Click(Some(app("notes")))));
     }
 }

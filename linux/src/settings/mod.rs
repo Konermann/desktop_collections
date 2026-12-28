@@ -40,6 +40,7 @@ use crate::style::{FONT, Palette, SEMIBOLD, tooltip_box};
 use activity::Activity;
 use add_list::{AddList, Goal};
 use bubbles::{Bubbles, Place};
+use collections::Arrangements;
 use dialog::Dialog;
 use gpui::{
     Anchor, AnyElement, Bounds, Context, Div, Entity, FocusHandle, Focusable, KeyDownEvent, Pixels,
@@ -159,6 +160,7 @@ pub struct Settings {
     /// The number of the last message from the controller.
     last_notice: u64,
     bubbles: Entity<Bubbles>,
+    arrangements: Arrangements,
     /// The bubble that the small switcher shows. Choosing one never switches desktops.
     place: Option<Place>,
     shows_hidden: bool,
@@ -293,6 +295,8 @@ impl Settings {
         })
         .detach();
         let bubbles = cx.new(|cx| Bubbles::new(&me, preview.clone(), palette, window, cx));
+        let floating = bubbles.read(cx).floating();
+        effects.borrow_mut().set_floating(floating);
         cx.subscribe_in(&bubbles, window, |me, _, event, window, cx| {
             me.bubbles_event(event, window, cx);
         })
@@ -322,6 +326,7 @@ impl Settings {
             message: None,
             last_notice: 0,
             bubbles,
+            arrangements: Arrangements::default(),
             place: None,
             shows_hidden: false,
             desktops_of: String::new(),
@@ -377,6 +382,7 @@ impl Settings {
         self.name_collections();
         if self.data.first_start {
             // Also after a factory reset.
+            self.arrangements = Arrangements::default();
             self.page.set(Page::default());
             self.page_opened(cx);
         }
@@ -697,6 +703,13 @@ impl Settings {
                 self.scroll
                     .set_offset(point(offset.x, y.max(-limit).min(px(0.0))));
                 cx.notify();
+            }
+            // A text field takes these keys for itself.
+            key @ ("z" | "y")
+                if event.keystroke.modifiers.control && self.page.get() == Page::Collections =>
+            {
+                let is_again = key == "y" || event.keystroke.modifiers.shift;
+                self.undo_places(is_again, cx);
             }
             "escape" if self.open != Open::Nothing => self.close_open(window, cx),
             "enter" if self.data.first_start && self.focus.is_focused(window) => {

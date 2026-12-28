@@ -1,11 +1,19 @@
 //! What a moment looks like, apart from where everything is.
-use super::cloud::Cloud;
+use super::cloud::{Cloud, Light};
 use super::content::Place;
 use super::geometry::Point;
 use super::motion::Part;
 use super::pointer::Pointer;
 use super::scene::{Element, Scene};
 use crate::settings::soft_values::SoftValues;
+use std::collections::BTreeMap;
+
+/// What the pointer attracts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Attraction {
+    Light,
+    Outlines,
+}
 
 pub struct Looks {
     /// The time for the motion of the outlines.
@@ -16,13 +24,14 @@ pub struct Looks {
     swelling: SoftValues<Place>,
     /// How much larger each icon is than usual.
     growth: SoftValues<String>,
-    /// How much the outlines come closer to the pointer.
-    pull: SoftValues<()>,
+    attraction: SoftValues<Attraction>,
     pointer: Point,
 }
 
 /// How much larger an icon gets at most.
 pub const LARGEST_GROWTH: f64 = 0.15;
+/// How far the outlines come closer to the pointer.
+const PULL: f64 = 9.0;
 
 impl Default for Looks {
     fn default() -> Self {
@@ -31,7 +40,7 @@ impl Default for Looks {
             emphasis: SoftValues::default(),
             swelling: SoftValues::default(),
             growth: SoftValues::default(),
-            pull: SoftValues::default(),
+            attraction: SoftValues::default(),
             pointer: Point::default(),
         }
     }
@@ -42,11 +51,10 @@ impl Looks {
     /// larger.
     pub fn follow(&mut self, pointer: &Pointer, chosen: Option<&Place>, open: Option<&str>) {
         let receivers = pointer.receivers();
-        let dragged = pointer.dragged_app();
-        let swelling = receivers.iter().filter(|_| dragged.is_some());
-        self.swelling.goals = swelling.map(|place| (place.clone(), 7.0)).collect();
+        let swelling = receivers.iter().map(|place| (place.clone(), 7.0));
+        self.swelling.goals = swelling.collect();
 
-        let mut emphasis = std::collections::BTreeMap::new();
+        let mut emphasis = BTreeMap::new();
         emphasis.extend(chosen.map(|place| (place.clone(), 0.65)));
         let pointed_app = match pointer.pointed_at() {
             Some(
@@ -61,17 +69,26 @@ impl Looks {
             Some(Element::App(id)) => Some(id.as_str()),
             None => None,
         };
-        emphasis.extend(receivers.into_iter().map(|place| (place, 1.0)));
+        let lit = receivers
+            .into_iter()
+            .chain(pointer.dragged_bubble().cloned());
+        emphasis.extend(lit.map(|place| (place, 1.0)));
         self.emphasis.goals = emphasis;
 
-        let grown = dragged.map(|app| app.id.as_str()).or(open).or(pointed_app);
+        let dragged = pointer.dragged_app().map(|app| app.id.as_str());
+        let grown = dragged.or(open).or(pointed_app);
         let growth = if pointer.is_dragging() { 0.14 } else { 0.08 };
         self.growth.goals = grown
             .map(|id| (id.to_owned(), growth))
             .into_iter()
             .collect();
-        let near = pointer.position().filter(|_| !pointer.is_dragging());
-        self.pull.goals = near.map(|_| ((), 9.0)).into_iter().collect();
+
+        let attracted: &[Attraction] = match (pointer.position(), pointer.is_dragging()) {
+            (None, _) => &[],
+            (Some(_), true) => &[Attraction::Light],
+            (Some(_), false) => &[Attraction::Light, Attraction::Outlines],
+        };
+        self.attraction.goals = attracted.iter().map(|what| (*what, 1.0)).collect();
         self.pointer = pointer.position().unwrap_or(self.pointer);
     }
 
@@ -80,45 +97,46 @@ impl Looks {
         self.emphasis.step(seconds);
         self.swelling.step(seconds);
         self.growth.step(seconds);
-        self.pull.step(seconds);
+        self.attraction.step(seconds);
     }
 
     pub fn is_moving(&self) -> bool {
         self.emphasis.is_moving()
             || self.swelling.is_moving()
             || self.growth.is_moving()
-            || self.pull.is_moving()
+            || self.attraction.is_moving()
     }
 
     pub fn growth(&self, app: &String) -> f64 {
         self.growth.get(app)
     }
 
+    pub fn light(&self, is_dark: bool) -> Light {
+        Light {
+            is_dark,
+            pointer: self.pointer,
+            share: self.attraction.get(&Attraction::Light),
+            pull: self.attraction.get(&Attraction::Outlines) * PULL,
+            time: self.wobble,
+        }
+    }
+
     /// The bubbles in their colors, also those that are on their way out.
-    pub fn clouds(&self, scene: &Scene, time: f64, dark: bool) -> Vec<Cloud> {
+    pub fn clouds(&self, scene: &Scene, time: f64) -> Vec<Cloud> {
         let bubbles = scene.bubbles.iter().map(|shown| &shown.bubble);
         let clouds = bubbles.filter_map(|bubble| {
             let place = &bubble.place;
-            let opacity = scene.motion.pose(&Part::Home(place.clone()), time)?.opacity as f32;
+            let opacity = scene.pose(&Part::Home(place.clone()), time)?.opacity;
+            if opacity <= 0.0 {
+                return None;
+            }
             let mut cloud = scene.cloud(place, time, self.wobble, self.swelling.get(place))?;
-            let (inside, rim) = strength(self.emphasis.get(place) as f32, dark);
-            cloud.color = bubble.color.parts();
-            cloud.strength = inside * opacity;
-            cloud.rim = rim * opacity;
-            cloud.pointer = self.pointer;
-            cloud.pull = self.pull.get(&()) as f32;
+            cloud.color = bubble.color;
+            cloud.opacity = opacity;
+            cloud.emphasis = self.emphasis.get(place);
             Some(cloud)
         });
         clouds.collect()
-    }
-}
-
-/// How visible the inside and the outline of a bubble are.
-fn strength(emphasis: f32, dark: bool) -> (f32, f32) {
-    if dark {
-        (0.20 + 0.13 * emphasis, 0.18 + 0.26 * emphasis)
-    } else {
-        (0.15 + 0.12 * emphasis, 0.16 + 0.28 * emphasis)
     }
 }
 
@@ -146,9 +164,11 @@ mod tests {
             [work(), study()].map(|place| looks.emphasis.get(&place))
         };
         assert_eq!(follow(&mut looks, &pointer), [0.65, 0.0]);
+        assert_eq!(looks.light(true).share, 0.0);
         pointer.move_to(middle(Element::Title(study())), &ground);
         assert_eq!(follow(&mut looks, &pointer), [0.65, 0.25]);
-        assert_eq!(looks.pull.get(&()), 9.0);
+        let light = looks.light(true);
+        assert_eq!((light.share, light.pull), (1.0, PULL));
 
         // A bubble makes room for an app that somebody holds over it.
         pointer.press(middle(Element::App("notes".to_owned())), 1, &ground);
@@ -157,11 +177,19 @@ mod tests {
         assert_eq!(looks.swelling.get(&study()), 7.0);
         assert!(looks.growth(&"notes".to_owned()) > 0.1);
         assert!(looks.growth(&"notes".to_owned()) < LARGEST_GROWTH);
-        assert_eq!(looks.pull.get(&()), 0.0);
+        // The outlines stay where they are, so that it is clear where the app goes.
+        let light = looks.light(true);
+        assert_eq!((light.share, light.pull), (1.0, 0.0));
 
-        let clouds = looks.clouds(&scene, 0.0, true);
-        assert_eq!(clouds.len(), 3);
-        assert!(clouds[1].strength > clouds[0].strength);
-        assert!(clouds[0].strength > clouds[2].strength);
+        let clouds = looks.clouds(&scene, 0.0);
+        let emphasis: Vec<f64> = clouds.iter().map(|cloud| cloud.emphasis).collect();
+        assert_eq!(emphasis, [0.65, 1.0, 0.0, 0.0]);
+
+        // A bubble stands out while somebody carries it, but nothing gets larger.
+        pointer.cancel();
+        pointer.press(middle(Element::Title(study())), 1, &ground);
+        pointer.drag_to(middle(Element::Title(work())), false, &ground);
+        assert_eq!(follow(&mut looks, &pointer), [0.65, 1.0]);
+        assert_eq!(looks.swelling.get(&work()), 0.0);
     }
 }

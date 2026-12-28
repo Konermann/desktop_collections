@@ -653,12 +653,17 @@ impl WaylandClientStatePtr {
     /// retry would spin against the frame-rate throttle that deferred the draw in the
     /// first place.
     pub fn schedule_frame_retry(&self, surface_id: &ObjectId) {
+        self.schedule_frame_in(surface_id, FRAME_RETRY_INTERVAL);
+    }
+
+    /// Added for Desktop Collections: the same after another time.
+    pub fn schedule_frame_in(&self, surface_id: &ObjectId, delay: Duration) {
         let client = self.get_client();
         let state = client.borrow();
         let surface_id = surface_id.clone();
         let this = self.clone();
         if let Err(err) = state.loop_handle.insert_source(
-            Timer::from_duration(FRAME_RETRY_INTERVAL),
+            Timer::from_duration(delay),
             move |deadline, _, _| {
                 let Some(client) = this.0.upgrade() else {
                     return TimeoutAction::Drop;
@@ -1856,7 +1861,7 @@ pub fn wayland_key_text(key: u32) -> String {
 }
 
 /// Lets effects change the pictures of this window right before they are shown. As long as they move,
-/// there is a picture for every frame of the display.
+/// there is a picture for every frame of the display, up to 120 in a second.
 pub fn wayland_set_scene_effects(
     window: &impl raw_window_handle::HasWindowHandle,
     effects: Rc<RefCell<dyn gpui_renderer_wgpu::SceneEffects>>,

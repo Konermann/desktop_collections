@@ -1,7 +1,9 @@
 //! The collections as soft bubbles that share their apps, always slightly in motion.
 //!
 //! The view only knows how to show a state. What somebody does with the bubbles goes to the settings
-//! window as an event, and comes back as another state.
+//! window as an event, and comes back as another state. It draws itself only if something else is there.
+//! In between, the [`Stage`] moves everything, and the graphics card draws the glass.
+mod arrangement;
 mod cloud;
 mod content;
 mod drawing;
@@ -10,45 +12,45 @@ mod keyboard;
 mod layout;
 mod looks;
 mod motion;
-mod painter;
+mod physics;
 mod pointer;
 mod rows;
 mod scene;
 mod slots;
 mod solver;
+mod stage;
 
 use super::geometry::{self, Point, Rect, Size};
+use super::lively::{Floating, Mark, lid, mark};
 use super::navigation::SIDE;
 use super::preview::{self, Preview};
 use super::text_field::TextField;
 use super::{HEADER, INSET, LEFT, Settings};
 use crate::overlay::text_width;
 use crate::style::Palette;
+pub use arrangement::ChosenPlaces;
+use arrangement::Space;
 pub use content::{App, Bubble, Color, Content, Place, Places, listed};
-use drawing::AppLook;
+use drawing::Drawing;
 pub use drop::{Target, places};
 use gpui::{
-    AccessibleAction, AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Div, Entity,
-    EventEmitter, FocusHandle, FontWeight, KeyDownEvent, Modifiers, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, RenderImage, Role,
-    SharedString, Stateful, Task, Window, canvas, div, point, prelude::*, px, size,
+    AccessibleAction, Bounds, Context, CursorStyle, DispatchPhase, Div, Entity, EventEmitter,
+    FocusHandle, FontWeight, KeyDownEvent, Modifiers, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, Role, SharedString, Stateful,
+    Task, Window, canvas, div, point, prelude::*, px, size,
 };
-use image::{Frame, RgbaImage};
-use looks::Looks;
 use motion::Part;
-use painter::Painter;
 pub use pointer::Bar;
-use pointer::{Act, Ground, Pointer};
+use pointer::{Act, Pointer};
 pub use scene::Element;
-use scene::{Scene, icon_frame};
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use stage::Stage;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::time::Duration;
 
 /// Time between two pictures while only the outlines move.
 const WAVE: Duration = Duration::from_millis(50);
-/// After a pause, nothing should jump.
-const LONGEST_STEP: f64 = 0.1;
 /// Space between the bubbles and the edge of the page.
 const EDGE: f64 = 10.0;
 /// The buttons below the bubbles, and their space to the lower edge.
@@ -63,6 +65,8 @@ pub const BUTTON_SYMBOL: f32 = 12.0;
 #[derive(Clone, Default, PartialEq)]
 pub struct State {
     pub content: Content,
+    /// Where somebody wants the bubbles. Without any places, the app arranges them.
+    pub places: ChosenPlaces,
     /// All apps that the switcher never shows, even if their bubble is not there.
     pub hidden: BTreeSet<String>,
     /// The bubble that the small switcher shows.
@@ -81,7 +85,8 @@ pub enum Event {
     Options(String),
     /// The list of all apps, to add some to a bubble.
     Add(Place),
-    Menu(Element, Bounds<Pixels>),
+    /// The menu of something, or of the free space beside all bubbles.
+    Menu(Option<Element>, Bounds<Pixels>),
     /// Another name for a collection.
     Rename(String),
     Drop {
@@ -90,11 +95,22 @@ pub enum Event {
         /// Whether it also stays where it was.
         keeps: bool,
     },
-    /// Puts a collection at the place of another one.
-    Move {
-        collection: String,
-        onto: String,
-    },
+    /// From now on, all bubbles stay where they are.
+    Arrange(ChosenPlaces),
+}
+
+/// What the page draws of the pointer and the keyboard. Everything else that they do only moves something.
+#[derive(Clone, Default, PartialEq)]
+struct Face {
+    /// The collection that shows the dots for its menu.
+    dots: Option<Place>,
+    /// The bubble whose button is lit.
+    button: Option<Place>,
+    /// The dragged app, and what happens when somebody lets go of it.
+    drop: Option<(String, Target, String)>,
+    cursor: Option<CursorStyle>,
+    /// Where the keyboard is.
+    focused: Option<Element>,
 }
 
 pub struct Bubbles {
@@ -102,24 +118,23 @@ pub struct Bubbles {
     palette: Palette,
     theme: String,
     preview: Entity<Preview>,
-    scene: Scene,
-    looks: Looks,
-    pointer: Pointer,
-    bar: Bar,
-    /// The names of all apps, some of them shorter.
-    names: BTreeMap<String, SharedString>,
-    painter: Option<(Size, Painter)>,
-    clouds: Option<Arc<RenderImage>>,
+    stage: Rc<RefCell<Stage>>,
+    /// The places that the bubbles have right now, apart from the ones that swing.
+    shown_places: ChosenPlaces,
+    /// What the page looks like since it has been drawn.
+    face: Face,
     pub focus: FocusHandle,
     /// Where the keyboard is among the bubbles, and where it goes if that disappears because of a key.
     focused: Option<Element>,
     next_focused: Option<Element>,
     /// Somebody who uses the pointer does not need to see that.
     shows_focus: bool,
-    start: Instant,
-    last_frame: f64,
     /// Nothing has been on the screen yet, so everything is at its place at once.
     is_new: bool,
+    /// Whether the next picture already calls [`Self::step`].
+    is_scheduled: bool,
+    /// Without a graphics card, the processor has better things to do than waves.
+    has_waves: bool,
     wave: Option<Task<()>>,
 }
 
@@ -199,57 +214,75 @@ impl Bubbles {
             palette,
             theme: String::new(),
             preview,
-            scene: Scene::default(),
-            looks: Looks::default(),
-            pointer: Pointer::default(),
-            bar: Bar::default(),
-            names: BTreeMap::new(),
-            painter: None,
-            clouds: None,
+            stage: Rc::default(),
+            shown_places: ChosenPlaces::default(),
+            face: Face::default(),
             focus,
             focused: None,
             next_focused: None,
             shows_focus: false,
-            start: Instant::now(),
-            last_frame: 0.0,
             is_new: true,
+            is_scheduled: false,
+            has_waves: false,
             wave: None,
         }
+    }
+
+    /// The parts of the page that move on their own.
+    pub fn floating(&self) -> Rc<RefCell<dyn Floating>> {
+        self.stage.clone()
     }
 
     /// The page opens again. Nobody knows what the pointer has done in the meantime.
     pub fn restart(&mut self) {
         self.is_new = true;
-        self.pointer = Pointer::default();
-        self.scene.motion.end_drag(None);
+        let mut stage = self.stage.borrow_mut();
+        stage.pointer = Pointer::default();
+        stage.scene.put_back(None);
     }
 
-    fn now(&self) -> f64 {
-        self.start.elapsed().as_secs_f64()
+    /// Now, or nothing if everything should be at its place at once.
+    fn time(&self, cx: &Context<Self>) -> Option<f64> {
+        (!cx.reduce_motion()).then(|| self.stage.borrow().now())
     }
 
-    /// Takes over a new state. Without a time, everything is at its place at once.
-    fn arrange(&mut self, time: Option<f64>, window: &Window) {
+    /// Takes over a new state.
+    fn arrange(&mut self, window: &Window, cx: &Context<Self>) {
+        let time = self.time(cx);
+        let bar = bar(self.state.hidden.len(), window);
         let (size, _) = page(window);
         let area = Rect::new(EDGE, 0.0, size.width - 2.0 * EDGE, size.height);
+        let mut stage = self.stage.borrow_mut();
+        stage.is_dark = self.palette.dark;
+        stage.size = size;
+        stage.chosen.clone_from(&self.state.chosen);
+        stage.open.clone_from(&self.state.open);
         // Nothing may move away from the pointer that holds it.
-        if self.pointer.is_dragging() || area.width <= 0.0 || area.height <= 0.0 {
+        if stage.pointer.is_dragging() || area.width <= 0.0 || area.height <= 0.0 {
             return;
         }
-        let bar = bar(self.state.hidden.len(), window);
-        let content = &self.state.content;
+        let State {
+            content,
+            places,
+            hidden,
+            ..
+        } = &self.state;
         let is_new = std::mem::take(&mut self.is_new);
-        if !is_new && self.scene.content == *content && self.scene.area == area && self.bar == bar {
+        let is_same = stage.scene.content() == content
+            && stage.scene.area() == area
+            && stage.bar == bar
+            && self.shown_places == *places;
+        if is_same && !is_new {
             return;
         }
-        self.bar = bar;
-        let old = &self.scene.content;
+        stage.bar = bar;
+        self.shown_places.clone_from(places);
+        let old = stage.scene.content();
         let mut bubbles = content.bubbles.iter().map(|bubble| &bubble.place);
         let added = bubbles
             .rfind(|place| place.collection().is_some() && old.bubble(place).is_none())
             .cloned();
         // New collections come out of their button, and hidden apps go into theirs.
-        let hidden = &self.state.hidden;
         let origin = |part: &Part| match part {
             Part::Home(Place::Hidden) | Part::Title(Place::Hidden) | Part::Add(Place::Hidden) => {
                 Some(bar.hidden.center())
@@ -264,33 +297,107 @@ impl Bubbles {
         let titles: Vec<_> = titles
             .map(|bubble| drawing::title_size(bubble, window))
             .collect();
-        self.scene.show(
-            content.clone(),
-            &titles,
+        let space = Space {
             area,
-            &[bar.new, bar.hidden],
-            time.filter(|_| !is_new),
-            origin,
-        );
-        let space = self.scene.layout.scale().cell().width - 4.0;
-        let names = self.scene.apps.values().map(|app| {
-            let name = drawing::short_name(&app.name, space, window);
-            (app.id.clone(), name)
+            obstacles: &[bar.new, bar.hidden],
+            places,
+        };
+        let time = time.filter(|_| !is_new);
+        stage
+            .scene
+            .show(content.clone(), &titles, &space, time, origin);
+    }
+
+    // Moments
+
+    /// The next picture differs from the last one, even if nobody draws the page again.
+    fn wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.wave = None;
+        self.stage.borrow_mut().is_awake = true;
+        if !std::mem::replace(&mut self.is_scheduled, true) {
+            cx.on_next_frame(window, |me, window, cx| me.step(window, cx));
+        }
+    }
+
+    /// Moves everything on to the next picture, and asks for one more if there is a need for it.
+    fn step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_scheduled = false;
+        let is_animated = !cx.reduce_motion();
+        // Nobody has to see waves in a window that is not in use.
+        let has_waves = is_animated && self.has_waves && window.is_window_active();
+        let next = {
+            let mut stage = self.stage.borrow_mut();
+            stage.is_awake = false;
+            if !stage.is_visible {
+                return;
+            }
+            let now = stage.now();
+            stage.advance(now, is_animated, has_waves)
+        };
+        if next.points_elsewhere {
+            self.explain_pointer(cx);
+            self.refresh(window, cx);
+        }
+        if next.draws {
+            cx.notify();
+        }
+        if next.goes_on {
+            self.wake(window, cx);
+        } else if has_waves {
+            // It stops by itself if nobody sees the window, because then there is no next picture.
+            self.wave = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(WAVE).await;
+                let _ = this.update_in(cx, |me, window, cx| me.wake(window, cx));
+            }));
+        }
+    }
+
+    fn face(&self, window: &Window) -> Face {
+        let stage = self.stage.borrow();
+        let pointer = &stage.pointer;
+        let (mut dots, mut button) = (None, None);
+        match pointer.pointed_at() {
+            Some(Element::Bubble(place) | Element::Title(place) | Element::Menu(place)) => {
+                let renamed = self.state.renamed.as_ref().map(|(id, _)| id.as_str());
+                let id = place.collection().filter(|id| Some(*id) != renamed);
+                dots = id.map(|_| place.clone());
+            }
+            Some(Element::Add(place)) => button = Some(place.clone()),
+            Some(Element::App(_)) | None => {}
+        }
+        let drop = pointer.drop();
+        let is_copy = drop.as_ref().is_some_and(|drop| drop.is_copy());
+        let cursor = pointer.is_dragging().then_some(if is_copy {
+            CursorStyle::DragCopy
+        } else {
+            CursorStyle::ClosedHand
         });
-        self.names = names.collect();
+        let content = stage.scene.content();
+        let is_focused = self.shows_focus && self.focus.is_focused(window);
+        Face {
+            dots,
+            button,
+            drop: drop.map(|drop| {
+                let label = drop.label(content);
+                (drop.app.id.clone(), drop.target.clone(), label)
+            }),
+            cursor,
+            focused: self.focused().filter(|_| is_focused),
+        }
+    }
+
+    /// Draws the page again if that makes a difference.
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.face != self.face(window) {
+            cx.notify();
+        }
     }
 
     // Places
 
     /// The icon of an app, a button or a name, in the window.
     pub fn place_of(&self, element: &Element, window: &Window) -> Option<Bounds<Pixels>> {
-        let time = self.now();
-        let icon = |part: Part| self.scene.motion.pose(&part, time).map(icon_frame);
-        let frame = match element {
-            Element::App(id) => icon(Part::App(id.clone())),
-            Element::Add(place) => icon(Part::Add(place.clone())),
-            _ => self.scene.frame(element, time),
-        }?;
+        let frame = self.stage.borrow().place_of(element)?;
         let (_, corner) = page(window);
         let frame = frame.moved(corner.x, corner.y);
         Some(Bounds::new(
@@ -299,9 +406,10 @@ impl Bubbles {
         ))
     }
 
-    /// The button that would take the dragged app.
-    pub fn target(&self) -> Option<&Target> {
-        self.pointer.drop().map(|drop| drop.target)
+    /// What would take the dragged app.
+    pub fn target(&self) -> Option<Target> {
+        let stage = self.stage.borrow();
+        stage.pointer.drop().map(|drop| drop.target.clone())
     }
 
     // Pointer
@@ -312,21 +420,19 @@ impl Bubbles {
         Point::new(f64::from(x) - corner.x, f64::from(y) - corner.y)
     }
 
-    fn with_ground<T>(&mut self, act: impl FnOnce(&mut Pointer, &Ground) -> T) -> T {
-        let time = self.now();
-        let ground = Ground {
-            scene: &self.scene,
-            bar: self.bar,
-            time,
-        };
-        act(&mut self.pointer, &ground)
+    /// Says what the pointer does, and shows it.
+    fn pointer_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.explain_pointer(cx);
+        self.refresh(window, cx);
+        self.wake(window, cx);
     }
 
-    /// Says what the pointer does, and draws it.
-    fn pointer_changed(&mut self, cx: &mut Context<Self>) {
-        let text = self.pointer.explanation(&self.scene.content);
+    fn explain_pointer(&self, cx: &mut Context<Self>) {
+        let text = {
+            let stage = self.stage.borrow();
+            stage.pointer.explanation(stage.scene.content())
+        };
         self.explain(text, cx);
-        cx.notify();
     }
 
     fn explain(&self, text: Option<String>, cx: &mut Context<Self>) {
@@ -334,96 +440,119 @@ impl Bubbles {
             .update(cx, |preview, cx| preview.explain(text.map(Into::into), cx));
     }
 
+    fn is_dragging(&self) -> bool {
+        self.stage.borrow().pointer.is_dragging()
+    }
+
+    fn is_pressed(&self) -> bool {
+        self.stage.borrow().pointer.is_pressed()
+    }
+
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.shows_focus = false;
-        if self.pointer.is_dragging() {
+        if self.is_dragging() {
             // Its end got lost.
             self.cancel(cx);
         }
         let point = Self::point(event.position, window);
         let clicks = event.click_count;
-        let renamed = self.with_ground(|pointer, ground| pointer.press(point, clicks, ground));
+        let renamed = self
+            .stage
+            .borrow_mut()
+            .point(|pointer, ground| pointer.press(point, clicks, ground));
         if let Some(id) = renamed {
             cx.emit(Event::Rename(id));
         }
-        self.pointer_changed(cx);
+        self.pointer_changed(window, cx);
     }
 
-    fn move_to(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+    fn move_to(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let point = Self::point(event.position, window);
-        if !self.pointer.is_pressed() {
-            self.with_ground(|pointer, ground| pointer.move_to(point, ground));
+        if !self.is_pressed() {
+            let mut stage = self.stage.borrow_mut();
+            stage.point(|pointer, ground| pointer.move_to(point, ground));
         } else if event.pressed_button == Some(MouseButton::Left) {
             let keeps = event.modifiers.control;
-            let moved = self.with_ground(|pointer, ground| pointer.drag_to(point, keeps, ground));
+            let time = self.time(cx);
+            let mut stage = self.stage.borrow_mut();
+            let moved = stage.point(|pointer, ground| pointer.drag_to(point, keeps, ground));
             if let Some((element, way)) = moved {
-                self.scene.drag(&element, way);
+                stage.scene.carry(&element, way, time);
             }
         } else {
             // Somebody has let go where nobody has noticed it.
             self.cancel(cx);
         }
-        self.pointer_changed(cx);
+        self.pointer_changed(window, cx);
     }
 
-    fn release(&mut self, event: &MouseUpEvent, window: &Window, cx: &mut Context<Self>) {
+    fn release(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         let point = Self::point(event.position, window);
         let keeps = event.modifiers.control;
-        let act = self.with_ground(|pointer, ground| pointer.release(point, keeps, ground));
-        self.end_drag(cx);
+        let time = self.time(cx);
+        let (act, places) = {
+            let mut stage = self.stage.borrow_mut();
+            let act = stage.point(|pointer, ground| pointer.release(point, keeps, ground));
+            let leaves = act == Some(Act::Leave);
+            let places = leaves.then(|| stage.scene.drop(time)).flatten();
+            // An app goes back until the page knows its new place.
+            stage.scene.put_back(time);
+            (act, places)
+        };
         match act {
             Some(Act::Click(element)) => self.activate(element, window, cx),
             Some(Act::Drop { app, target, keeps }) => cx.emit(Event::Drop { app, target, keeps }),
-            Some(Act::Move { collection, onto }) => cx.emit(Event::Move { collection, onto }),
-            None => {}
+            Some(Act::Leave) | None => {}
         }
-        self.pointer_changed(cx);
+        if let Some(places) = places {
+            self.shown_places = places.saved();
+            cx.emit(Event::Arrange(self.shown_places.clone()));
+        }
+        self.pointer_changed(window, cx);
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
-        self.pointer.cancel();
-        self.end_drag(cx);
+    /// Whatever somebody has dragged goes back.
+    fn cancel(&mut self, cx: &Context<Self>) {
+        let time = self.time(cx);
+        let mut stage = self.stage.borrow_mut();
+        stage.pointer.cancel();
+        stage.scene.put_back(time);
     }
 
-    /// Whatever has been dragged goes back, until the page knows its new place.
-    fn end_drag(&mut self, cx: &mut Context<Self>) {
-        let time = (!cx.reduce_motion()).then(|| self.now());
-        self.scene.motion.end_drag(time);
-    }
-
-    fn leave(&mut self, cx: &mut Context<Self>) {
-        self.pointer.leave();
-        self.pointer_changed(cx);
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stage.borrow_mut().pointer.leave();
+        self.pointer_changed(window, cx);
     }
 
     /// Opens the menu of whatever is under the pointer.
-    fn open_menu(&mut self, event: &MouseDownEvent, window: &Window, cx: &mut Context<Self>) {
-        if self.pointer.is_dragging() {
+    fn open_menu(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_dragging() {
             return;
         }
         let point = Self::point(event.position, window);
-        self.with_ground(|pointer, ground| pointer.move_to(point, ground));
-        if let Some(element) = self.pointer.pointed_at() {
-            let pointer = Bounds::new(event.position, size(px(0.0), px(0.0)));
-            cx.emit(Event::Menu(element.clone(), pointer));
-        }
-        self.pointer_changed(cx);
+        let element = {
+            let mut stage = self.stage.borrow_mut();
+            stage.point(|pointer, ground| {
+                pointer.move_to(point, ground);
+                pointer.pointed_at().cloned()
+            })
+        };
+        let pointer = Bounds::new(event.position, size(px(0.0), px(0.0)));
+        cx.emit(Event::Menu(element, pointer));
+        self.pointer_changed(window, cx);
     }
 
     /// A click, or the key that stands for it.
     fn activate(&mut self, element: Option<Element>, window: &Window, cx: &mut Context<Self>) {
+        let place = element.as_ref().and_then(|it| self.place_of(it, window));
         cx.emit(match element {
             Some(Element::App(id)) => Event::Options(id),
             Some(Element::Add(place)) => Event::Add(place),
             Some(Element::Title(place) | Element::Bubble(place)) => Event::Choose(Some(place)),
             None => Event::Choose(None),
             Some(Element::Menu(_)) => {
-                let menu = element.filter(|menu| self.place_of(menu, window).is_some());
-                let place = menu.as_ref().and_then(|menu| self.place_of(menu, window));
-                let (Some(menu), Some(place)) = (menu, place) else {
-                    return;
-                };
-                Event::Menu(menu, place)
+                let Some(place) = place else { return };
+                Event::Menu(element, place)
             }
         });
     }
@@ -438,10 +567,11 @@ impl Bubbles {
 
     /// At first, the keyboard is at the chosen bubble.
     fn focused(&self) -> Option<Element> {
+        let stage = self.stage.borrow();
         let mut known = self.focused.iter().chain(&self.next_focused);
-        let known = known.find(|focused| self.scene.elements().any(|other| other == **focused));
+        let known = known.find(|focused| stage.scene.elements().any(|other| other == **focused));
         known.cloned().or_else(|| {
-            let first = self.scene.content.bubbles.first();
+            let first = stage.scene.content().bubbles.first();
             let first = first.map(|bubble| &bubble.place);
             let chosen = self.state.chosen.as_ref().or(first)?;
             Some(Element::Title(chosen.clone()))
@@ -456,17 +586,20 @@ impl Bubbles {
 
     fn explain_focus(&self, cx: &mut Context<Self>) {
         let focused = self.focused().filter(|_| self.shows_focus);
-        let text = focused.and_then(|focused| drop::hint(&focused, &self.scene.content));
+        let text = focused.and_then(|focused| {
+            let stage = self.stage.borrow();
+            drop::hint(&focused, stage.scene.content())
+        });
         self.explain(text, cx);
         cx.notify();
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
-        if self.pointer.is_dragging() {
+        if self.is_dragging() {
             if key.key == "escape" {
                 self.cancel(cx);
-                self.pointer_changed(cx);
+                self.pointer_changed(window, cx);
                 cx.stop_propagation();
             }
             return;
@@ -494,7 +627,7 @@ impl Bubbles {
             (_, None) if way.is_some() => {}
             (_, Some(focused)) if way.is_some() => {
                 let way = way.unwrap_or_default();
-                let next = keyboard::next(&self.scene, &focused, way, self.now());
+                let next = keyboard::next(&self.stage.borrow().scene, &focused, way);
                 self.focused = Some(next.unwrap_or(focused));
                 self.next_focused = None;
             }
@@ -504,7 +637,8 @@ impl Bubbles {
             }
             ("enter" | "space", Some(focused)) => self.activate(Some(focused), window, cx),
             ("delete" | "backspace", Some(Element::App(app))) => {
-                self.next_focused = keyboard::neighbor(&self.scene.content, &app);
+                let stage = self.stage.borrow();
+                self.next_focused = keyboard::neighbor(stage.scene.content(), &app);
                 self.focused = Some(Element::App(app.clone()));
                 cx.emit(Event::Drop {
                     app,
@@ -514,7 +648,7 @@ impl Bubbles {
             }
             (_, Some(focused)) if is_menu_key => {
                 if let Some(place) = self.place_of(&focused, window) {
-                    cx.emit(Event::Menu(focused, place));
+                    cx.emit(Event::Menu(Some(focused), place));
                 }
             }
             _ => return,
@@ -526,55 +660,6 @@ impl Bubbles {
 
     // Drawing
 
-    /// Moves everything on to this moment, and asks for the next picture if there is a need for one.
-    fn step(&mut self, window: &Window, cx: &mut Context<Self>) -> f64 {
-        let now = self.now();
-        let is_animated = !cx.reduce_motion();
-        self.arrange(is_animated.then_some(now), window);
-        let seconds = (now - self.last_frame).min(LONGEST_STEP);
-        self.last_frame = now;
-        let open = self.state.open.as_deref();
-        let chosen = self.state.chosen.as_ref();
-        self.looks.follow(&self.pointer, chosen, open);
-        self.looks.step(is_animated.then_some(seconds));
-        self.wave = None;
-        // Nobody has to see waves in a window that is not in use.
-        let has_waves = is_animated && window.is_window_active();
-        if has_waves {
-            self.looks.wobble += seconds;
-        }
-        if is_animated && (self.scene.motion.is_moving(now) || self.looks.is_moving()) {
-            window.request_animation_frame();
-        } else if has_waves {
-            // It stops by itself if nobody sees the window, because then nothing is drawn.
-            self.wave = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(WAVE).await;
-                let _ = this.update(cx, |_, cx| cx.notify());
-            }));
-        }
-        now
-    }
-
-    fn clouds(&mut self, now: f64, size: Size, window: &mut Window) -> Option<AnyElement> {
-        let clouds = self.looks.clouds(&self.scene, now, self.palette.dark);
-        if self
-            .painter
-            .as_ref()
-            .is_none_or(|(known, _)| *known != size)
-        {
-            self.painter = Some((size, Painter::new(size)));
-        }
-        let (_, painter) = self.painter.as_mut()?;
-        let picture = painter.picture(&clouds);
-        let (width, height) = (picture.width as u32, picture.height as u32);
-        let picture = RgbaImage::from_raw(width, height, picture.bytes)?;
-        let picture = Arc::new(RenderImage::new([Frame::new(picture)]));
-        if let Some(old) = self.clouds.replace(picture.clone()) {
-            let _ = window.drop_image(old);
-        }
-        Some(drawing::clouds(picture).into_any_element())
-    }
-
     /// Something that a screen reader can find and use.
     fn named(
         &self,
@@ -582,12 +667,9 @@ impl Bubbles {
         id: String,
         label: String,
         drawing: Div,
-        window: &Window,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let is_focused = self.shows_focus
-            && self.focus.is_focused(window)
-            && self.focused().as_ref() == Some(&element);
+        let is_focused = self.face.focused.as_ref() == Some(&element);
         let act = cx.listener(move |me, _: &(), window, cx| {
             me.activate(Some(element.clone()), window, cx);
         });
@@ -602,24 +684,15 @@ impl Bubbles {
     }
 
     /// Names and buttons.
-    fn bubbles(&self, now: f64, window: &Window, cx: &Context<Self>) -> Vec<Stateful<Div>> {
-        let p = self.palette;
+    fn bubbles(&self, drawing: &mut Drawing, cx: &Context<Self>) -> Vec<Stateful<Div>> {
         let renamed = self.state.renamed.as_ref().map(|(id, _)| id.as_str());
+        let scene = &drawing.stage.scene;
         let mut drawn = Vec::new();
-        for shown in &self.scene.bubbles {
+        for shown in &scene.bubbles {
             let (place, name) = (&shown.bubble.place, &shown.bubble.name);
-            let pose = |part: Part| {
-                let pose = self.scene.motion.pose(&part, now);
-                pose.filter(|pose| pose.opacity > 0.0)
-            };
-            let pointed_at = self.pointer.pointed_at();
-            let is_pointed_at = [Element::Bubble, Element::Title, Element::Menu]
-                .iter()
-                .any(|element| pointed_at == Some(&element(place.clone())));
-            if let Some(pose) = pose(Part::Title(place.clone())) {
-                let is_renamed = place.collection().is_some() && place.collection() == renamed;
-                let has_menu = is_pointed_at && place.collection().is_some();
-                let drawing = drawing::title(shown, pose, !is_renamed, has_menu && !is_renamed, p);
+            let is_renamed = place.collection().is_some() && place.collection() == renamed;
+            let has_dots = self.face.dots.as_ref() == Some(place);
+            if let Some(title) = drawing.title(shown, !is_renamed, has_dots) {
                 let here = if shown.bubble.is_visible {
                     ", you are here"
                 } else {
@@ -628,76 +701,79 @@ impl Bubbles {
                 let label = format!("Show {name} in the switcher{here}");
                 let element = Element::Title(place.clone());
                 let id = format!("title-{place:?}");
-                drawn.push(self.named(element, id, label, drawing, window, cx));
+                drawn.push(self.named(element, id, label, title, cx));
             }
             let menu = Element::Menu(place.clone());
-            if let Some(frame) = self.scene.frame(&menu, now) {
+            if let Some(frame) = scene.frame_with(&menu, &|part| scene.rest(&part)) {
                 // The dots are part of the name, and only visible under the pointer.
                 let label = format!("More for {name}");
                 let id = format!("menu-{place:?}");
-                drawn.push(self.named(menu, id, label, drawing::at(frame), window, cx));
+                drawn.push(self.named(menu, id, label, drawing::at(frame), cx));
             }
-            if let Some(pose) = pose(Part::Add(place.clone())) {
+            let is_lit = self.face.button.as_ref() == Some(place);
+            if let Some(button) = drawing.add_button(&shown.bubble, is_lit) {
                 let element = Element::Add(place.clone());
-                let drawing = drawing::add_button(pose, pointed_at == Some(&element), p);
                 let label = format!("Add an app to {name}");
                 let id = format!("add-{place:?}");
-                drawn.push(self.named(element, id, label, drawing, window, cx));
+                drawn.push(self.named(element, id, label, button, cx));
             }
         }
         drawn
     }
 
-    /// The dragged app comes last, so that it is above everything else.
-    fn apps(&self, now: f64, window: &Window, cx: &Context<Self>) -> Vec<Stateful<Div>> {
-        let dragged = self.pointer.dragged_app().map(|app| app.id.as_str());
-        let is_dragged = |app: &App| Some(app.id.as_str()) == dragged;
-        let apps = self.scene.apps.values();
-        let (last, others): (Vec<_>, Vec<_>) = apps.partition(|app| is_dragged(app));
-        let rests = !self.scene.motion.is_moving(now);
-        let drawn = others.into_iter().chain(last).filter_map(|app| {
-            let pose = self.scene.motion.pose(&Part::App(app.id.clone()), now);
-            let pose = pose.filter(|pose| pose.opacity > 0.0)?;
-            let growth = self.looks.growth(&app.id);
-            let look = AppLook {
-                app,
-                name: self.names.get(&app.id).cloned().unwrap_or_default(),
-                pose,
-                scale: self.scene.layout.scale(),
-                growth,
-                is_dragged: is_dragged(app),
-                grid: (rests && growth == 0.0).then(|| f64::from(window.scale_factor())),
-            };
-            let names = self.scene.content.names(&app.places);
-            let label = format!("{}, in {}", app.name, listed(&names));
-            let element = Element::App(app.id.clone());
-            let drawing = look.draw(&self.theme, self.palette);
-            let id = format!("app-{}", app.id);
-            Some(self.named(element, id, label, drawing, window, cx))
-        });
-        drawn.collect()
+    fn app(
+        &self,
+        app: &App,
+        drawing: &mut Drawing,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let names = drawing.stage.scene.content().names(&app.places);
+        let label = format!("{}, in {}", app.name, listed(&names));
+        let icon = drawing.app(app, &self.theme, window)?;
+        let element = Element::App(app.id.clone());
+        Some(self.named(element, format!("app-{}", app.id), label, icon, cx))
     }
 
-    /// Stands in the place of a name until somebody leaves it.
-    fn name_field(&self, now: f64) -> Option<Div> {
-        let (id, field) = self.state.renamed.as_ref()?;
-        let title = Element::Title(Place::Collection(id.clone()));
-        let title = self.scene.frame(&title, now)?;
-        let place = Rect::new(title.center().x - 75.0, title.y - 3.0, 150.0, 24.0);
-        // The bubble behind it does not react to clicks into the field.
-        Some(drawing::at(place).occlude().child(field.clone()))
+    /// Everything on the page, from the lowest to the highest.
+    fn draw(&self, drawing: &mut Drawing, window: &Window, cx: &Context<Self>) -> Div {
+        let scene = &drawing.stage.scene;
+        let dragged = self.face.drop.as_ref().map(|(app, _, label)| (app, label));
+        let is_dragged = |app: &&App| dragged.is_some_and(|(id, _)| app.id == *id);
+        let bubbles = self.bubbles(drawing, cx);
+        let (dragged_app, others): (Vec<_>, Vec<_>) = scene.apps.values().partition(is_dragged);
+        let draw = |apps: Vec<&App>, drawing: &mut Drawing| -> Vec<_> {
+            let apps = apps.into_iter();
+            apps.filter_map(|app| self.app(app, drawing, window, cx))
+                .collect()
+        };
+        let others = draw(others, drawing);
+        let dragged_app = draw(dragged_app, drawing);
+        let focused = self.face.focused.as_ref();
+        let ring = focused.and_then(|focused| drawing.ring(focused));
+        let label = dragged.and_then(|(_, label)| drawing.label(label.clone(), window));
+        let field = self.state.renamed.as_ref().and_then(|(id, field)| {
+            let bubble = scene.content().bubble(&Place::Collection(id.clone()))?;
+            drawing.name_field(bubble, field.clone())
+        });
+        div()
+            .absolute()
+            .inset_0()
+            .child(mark(Mark::Glass))
+            .children(bubbles)
+            .children(others)
+            .child(lid())
+            .children(dragged_app)
+            .children(ring)
+            .children(label)
+            .children(field)
+            // The buttons of the page come next.
+            .child(lid())
     }
 
     /// Follows the pointer everywhere, because it can leave the page without letting go.
     fn pointer_events(&self, cx: &Context<Self>) -> impl IntoElement {
-        let cursor = self.pointer.is_dragging().then(|| {
-            let is_copy = self.pointer.drop().is_some_and(|drop| drop.is_copy());
-            if is_copy {
-                CursorStyle::DragCopy
-            } else {
-                CursorStyle::ClosedHand
-            }
-        });
+        let cursor = self.face.cursor;
         let me = cx.entity();
         canvas(
             |_, _, _| (),
@@ -707,14 +783,14 @@ impl Bubbles {
                 }
                 let moved = me.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture && moved.read(cx).pointer.is_pressed() {
+                    if phase == DispatchPhase::Capture && moved.read(cx).is_pressed() {
                         moved.update(cx, |me, cx| me.move_to(event, window, cx));
                     }
                 });
                 window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture
                         && event.button == MouseButton::Left
-                        && me.read(cx).pointer.is_pressed()
+                        && me.read(cx).is_pressed()
                     {
                         me.update(cx, |me, cx| me.release(event, window, cx));
                     }
@@ -726,20 +802,27 @@ impl Bubbles {
 
 impl Render for Bubbles {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = self.step(window, cx);
-        let (size, _) = page(window);
-        let clouds = self.clouds(now, size, window);
-        let p = self.palette;
-        let is_focused = self.shows_focus && self.focus.is_focused(window);
-        let ring = self.focused().filter(|_| is_focused);
-        let ring = ring.and_then(|focused| self.scene.frame(&focused, now));
-        let label = self.pointer.drop().and_then(|drop| {
-            let app = Part::App(drop.app.id.clone());
-            let icon = icon_frame(self.scene.motion.pose(&app, now)?);
-            let text = drop.label(&self.scene.content);
-            let area = Rect::new(0.0, 0.0, size.width, size.height);
-            Some(drawing::drag_label(text, icon, area, p, window))
-        });
+        let specs = window.gpu_specs();
+        self.has_waves = specs.is_none_or(|specs| !specs.is_software_emulated);
+        self.arrange(window, cx);
+        self.wake(window, cx);
+        self.face = self.face(window);
+        let (content, drawn) = {
+            let stage = self.stage.borrow();
+            let mut drawing = Drawing {
+                stage: &stage,
+                palette: self.palette,
+                grid: window.scale_factor().into(),
+                drawn: Vec::new(),
+            };
+            let content = self.draw(&mut drawing, window, cx);
+            (content, drawing.drawn)
+        };
+        {
+            let mut stage = self.stage.borrow_mut();
+            stage.drawn = drawn;
+            stage.is_visible = true;
+        }
         div()
             .id("bubbles")
             .role(Role::Group)
@@ -757,29 +840,28 @@ impl Render for Bubbles {
                 cx.listener(|me, event, window, cx| me.open_menu(event, window, cx)),
             )
             .on_mouse_move(cx.listener(|me, event, window, cx| {
-                if !me.pointer.is_pressed() {
+                if !me.is_pressed() {
                     me.move_to(event, window, cx);
                 }
             }))
-            .on_hover(cx.listener(|me, over: &bool, _, cx| {
+            .on_hover(cx.listener(|me, over: &bool, window, cx| {
                 if !over {
-                    me.leave(cx);
+                    me.leave(window, cx);
                 }
             }))
-            .on_modifiers_changed(cx.listener(|me, event: &ModifiersChangedEvent, _, cx| {
-                if me.pointer.is_dragging() {
-                    let keeps = event.modifiers.control;
-                    me.with_ground(|pointer, ground| pointer.keep(keeps, ground));
-                    me.pointer_changed(cx);
-                }
-            }))
+            .on_modifiers_changed(
+                cx.listener(|me, event: &ModifiersChangedEvent, window, cx| {
+                    if me.is_dragging() {
+                        let keeps = event.modifiers.control;
+                        me.stage
+                            .borrow_mut()
+                            .point(|pointer, ground| pointer.keep(keeps, ground));
+                        me.pointer_changed(window, cx);
+                    }
+                }),
+            )
             .on_key_down(cx.listener(|me, event, window, cx| me.key(event, window, cx)))
             .child(self.pointer_events(cx))
-            .children(clouds)
-            .children(self.bubbles(now, window, cx))
-            .children(self.apps(now, window, cx))
-            .children(ring.map(|ring| drawing::ring(ring, p)))
-            .children(label)
-            .children(self.name_field(now))
+            .child(content)
     }
 }

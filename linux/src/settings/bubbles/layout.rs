@@ -8,11 +8,21 @@
 use super::geometry::{Point, Size};
 use super::rows::DiscRows;
 use super::slots::{exchanged, filled, starts};
-use super::solver::{Area, DiscSolver};
+use super::solver::{Area, DiscSolver, Held};
 use std::collections::BTreeMap;
 
 /// Two discs may overlap this much without anybody seeing it.
 const TOLERANCE: f64 = 2.5;
+/// From here on, it looks as if there was not enough room.
+const CROWDING: f64 = 10.0;
+/// A bubble may end up this far away from where somebody has let go of it. Otherwise, smaller icons are
+/// better.
+const LONGEST_WAY: f64 = 40.0;
+/// Bubbles may move this far for larger icons, and as far as they grow by that.
+const SHORT_WAY: f64 = 16.0;
+/// Apps may be slightly larger than before if the window gets a bit smaller, but never as large as in
+/// the next scale.
+const SIZE_TOLERANCE: f64 = 1.06;
 
 #[derive(Clone, Default)]
 pub struct Bubble {
@@ -78,9 +88,16 @@ impl Scale {
         self.gap * 0.78
     }
 
-    /// How deep shared apps reach into the homes that they touch, without covering an app there.
+    /// How deep shared apps reach into the homes that they touch. The rest keeps the outline away from
+    /// what is there.
     pub fn sink(&self) -> f64 {
-        self.padding.min(12.0)
+        (self.padding.min(12.0) - 4.0).max(0.0)
+    }
+
+    /// How much space an app takes, with everything around it. The most honest number for how large a
+    /// scale is.
+    pub fn app_size(&self) -> f64 {
+        self.cell().height + self.padding
     }
 
     pub fn shows_notes(&self) -> bool {
@@ -113,8 +130,39 @@ static SCALES: [Scale; 13] = [
     Scale::new(16.0, 4.0, 8.0, false),
 ];
 
+/// How an arrangement comes about.
+#[derive(Clone, Copy)]
+struct Way {
+    /// The discs start small, so that they can still pass each other.
+    is_growing: bool,
+    /// Whether somebody has chosen the places.
+    is_free: bool,
+    held: Held,
+}
+
+impl Way {
+    /// Nobody has chosen any places.
+    fn automatic(is_growing: bool) -> Self {
+        Self {
+            is_growing,
+            is_free: false,
+            held: Held::Nothing,
+        }
+    }
+
+    fn chosen(is_growing: bool, held: Held) -> Self {
+        Self {
+            is_growing,
+            is_free: true,
+            held,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Layout {
+    bubbles: Vec<Bubble>,
+    area: Area,
     /// The position in the list of scales. The first one has the largest icons.
     scale: usize,
     pub homes: Vec<Disc>,
@@ -131,29 +179,57 @@ pub struct Layout {
 
 impl Layout {
     /// The homes stay close to their `places` if everything still fits there. The obstacles in the area
-    /// are not free.
-    pub fn new(bubbles: &[Bubble], area: &Area, places: &[Option<Point>]) -> Self {
+    /// are not free. If somebody has chosen the places, `app_size` is how large apps were then. They only
+    /// get smaller if it is too tight.
+    pub fn new(
+        bubbles: &[Bubble],
+        area: &Area,
+        places: &[Option<Point>],
+        app_size: Option<f64>,
+    ) -> Self {
         let groups = groups(bubbles);
         let sharing: Vec<&[usize]> = groups.iter().map(|group| &group.bubbles[..]).collect();
         let starts = starts(bubbles.len(), &sharing, area.size);
+        let largest = |starts: &[Point], way, smallest, app_size| {
+            Self::largest(bubbles, &groups, starts, way, area, smallest, app_size)
+        };
+        let is_known = places.len() == bubbles.len();
+        if let Some(app_size) = app_size.filter(|_| is_known) {
+            let start = filled(places, &starts[0]);
+            let arranged = |is_growing| {
+                let way = Way::chosen(is_growing, Held::Nothing);
+                largest(&start, way, None, app_size)
+            };
+            // They push each other away. If icons get much smaller by that, they pass each other.
+            let mut layout = arranged(false);
+            if layout.strain >= TOLERANCE || layout.scale().app_size() < app_size * 0.72 {
+                let mixed = arranged(true);
+                if mixed.is_better(&layout) {
+                    layout = mixed;
+                }
+            }
+            if layout.strain < TOLERANCE {
+                return layout;
+            }
+        }
         let mut best: Option<Self> = None;
         for start in &starts {
             let smallest = best.as_ref().map(|best| best.scale);
-            let layout = Self::largest(bubbles, &groups, start, true, area, smallest);
+            let layout = largest(start, Way::automatic(true), smallest, f64::INFINITY);
             if best.as_ref().is_none_or(|best| layout.is_better(best)) {
                 best = Some(layout);
             }
         }
         let best = best.unwrap_or_default();
-        if places.len() != bubbles.len() || places.iter().all(Option::is_none) {
+        if !is_known || places.iter().all(Option::is_none) {
             return best;
         }
         let start = filled(places, &starts[0]);
         let exchanged = exchanged(&start, &sharing, area.size);
         // They only push each other away. If that is not enough, they pass each other, and in the end
         // some change places.
-        for (start, growing) in [(&start, false), (&start, true), (&exchanged, true)] {
-            let current = Self::largest(bubbles, &groups, start, growing, area, None);
+        for (start, is_growing) in [(&start, false), (&start, true), (&exchanged, true)] {
+            let current = largest(start, Way::automatic(is_growing), None, f64::INFINITY);
             if current.is_nearly_as_good(&best) {
                 return current;
             }
@@ -163,6 +239,123 @@ impl Layout {
 
     pub fn scale(&self) -> &'static Scale {
         &SCALES[self.scale]
+    }
+
+    /// The same apps with one bubble somewhere else, where it stays. The others start at their `places`,
+    /// and make room.
+    pub fn moving(&self, index: usize, place: Point, places: &[Point]) -> Self {
+        let mut starts = places.to_vec();
+        let radius = self.homes[index].radius + self.scale().margin();
+        let place = self.area.nearest(place, radius);
+        starts[index] = place;
+        let arranged = |starts: &[Point], held| {
+            let way = Way::chosen(false, held);
+            Self::with_scale(
+                &self.bubbles,
+                &self.groups,
+                starts,
+                way,
+                self.scale,
+                &self.area,
+            )
+        };
+        let free = arranged(&starts, Held::All);
+        if free.strain < TOLERANCE {
+            return free;
+        }
+        let pushed = arranged(&starts, Held::One(index));
+        if pushed.strain <= CROWDING {
+            return pushed;
+        }
+        // If the one in the way has no room behind it, it goes to where the other one has come from.
+        let depth = |other: usize| self.homes[other].radius - places[other].distance(place);
+        let others = (0..self.homes.len()).filter(|other| *other != index);
+        let deepest = others.reduce(|deepest, other| {
+            if depth(other) > depth(deepest) {
+                other
+            } else {
+                deepest
+            }
+        });
+        let Some(closest) = deepest else {
+            return pushed;
+        };
+        starts[closest] = places[index];
+        let exchanged = arranged(&starts, Held::One(index));
+        if exchanged.strain < pushed.strain / 2.0 {
+            exchanged
+        } else {
+            pushed
+        }
+    }
+
+    /// The final arrangement after somebody has let go of a bubble, which should stay where it is.
+    pub fn settled(&self, index: usize) -> Self {
+        let places: Vec<Point> = self.homes.iter().map(|home| home.center).collect();
+        let arranged = |scale, way| {
+            Self::with_scale(&self.bubbles, &self.groups, &places, way, scale, &self.area)
+        };
+        let held = Held::One(index);
+        // Whether bubbles only move because they need more room now.
+        let is_close = |layout: &Self| {
+            let mut homes = layout.homes.iter().zip(&self.homes);
+            homes.all(|(new, old)| {
+                let way = new.center.distance(old.center);
+                way < SHORT_WAY + 2.0 * (new.radius - old.radius)
+            })
+        };
+        let shows_names = self.scale().shows_names;
+        // Icons grow again as soon as there is enough room. Their names are worth any way.
+        for (larger, scale) in SCALES.iter().enumerate().take(self.scale) {
+            let layout = arranged(larger, Way::chosen(false, held));
+            let is_worth_it = scale.shows_names != shows_names || is_close(&layout);
+            if layout.strain < TOLERANCE && is_worth_it {
+                return layout.confirmed();
+            }
+        }
+        if self.strain < TOLERANCE {
+            return self.clone().confirmed();
+        }
+        // If it is too tight, the bubble gives way a bit, or all icons get smaller. Names should stay.
+        let scales = self.scale..SCALES.len();
+        let scales = scales.filter(|&scale| SCALES[scale].shows_names == shows_names);
+        for smaller in scales.clone() {
+            let layout = arranged(smaller, Way::chosen(false, held));
+            if layout.strain < TOLERANCE {
+                return layout.confirmed();
+            }
+            let relaxed = arranged(smaller, Way::chosen(false, Held::Nothing));
+            let is_near = |home: &Disc| home.center.distance(places[index]) < LONGEST_WAY;
+            if relaxed.strain < TOLERANCE && relaxed.homes.get(index).is_some_and(is_near) {
+                return relaxed.confirmed();
+            }
+        }
+        // The others pass each other, and in the end this one too.
+        for held in [held, Held::Nothing] {
+            for smaller in scales.clone() {
+                let mixed = arranged(smaller, Way::chosen(true, held));
+                if mixed.strain < TOLERANCE {
+                    return mixed.confirmed();
+                }
+            }
+        }
+        self.clone().confirmed()
+    }
+
+    /// What somebody sees who opens the page the next time, so that nothing has moved until then.
+    fn confirmed(self) -> Self {
+        let mut layout = self;
+        for _ in 0..3 {
+            let places: Vec<_> = layout.homes.iter().map(|home| Some(home.center)).collect();
+            let app_size = Some(layout.scale().app_size());
+            let next = Self::new(&layout.bubbles, &layout.area, &places, app_size);
+            let is_final = next.homes == layout.homes;
+            layout = next;
+            if is_final {
+                break;
+            }
+        }
+        layout
     }
 
     /// Only a clearly better arrangement is worth it that bubbles leave their places.
@@ -185,19 +378,31 @@ impl Layout {
         }
     }
 
-    /// Nobody needs an arrangement with smaller icons than `smallest`.
+    /// Nobody needs an arrangement with smaller icons than `smallest`, or with larger apps than
+    /// `app_size`.
     fn largest(
         bubbles: &[Bubble],
         groups: &[Group],
         starts: &[Point],
-        growing: bool,
+        way: Way,
         area: &Area,
         smallest: Option<usize>,
+        app_size: f64,
     ) -> Self {
+        let with_scale = |way, scale| Self::with_scale(bubbles, groups, starts, way, scale, area);
         let mut layout = Self::default();
-        for scale in 0..SCALES.len() {
-            layout = Self::with_scale(bubbles, groups, starts, growing, scale, area);
-            if layout.strain < TOLERANCE || smallest == Some(scale) {
+        for (number, scale) in SCALES.iter().enumerate() {
+            if scale.app_size() >= app_size * SIZE_TOLERANCE && number + 1 < SCALES.len() {
+                continue;
+            }
+            // Nobody has to move as long as there is a gap for all shared apps.
+            let stays = way.is_free && !way.is_growing;
+            let held = stays.then(|| with_scale(Way::chosen(false, Held::All), number));
+            layout = match held {
+                Some(held) if held.strain < TOLERANCE => held,
+                _ => with_scale(way, number),
+            };
+            if layout.strain < TOLERANCE || smallest == Some(number) {
                 break;
             }
         }
@@ -208,12 +413,14 @@ impl Layout {
         bubbles: &[Bubble],
         groups: &[Group],
         starts: &[Point],
-        growing: bool,
+        way: Way,
         number: usize,
         area: &Area,
     ) -> Self {
         let scale = &SCALES[number];
         let mut layout = Self {
+            bubbles: bubbles.to_vec(),
+            area: area.clone(),
             scale: number,
             groups: groups.to_vec(),
             ..Self::default()
@@ -235,7 +442,7 @@ impl Layout {
         });
         let shared: Vec<DiscRows> = shared.collect();
 
-        let mut solver = DiscSolver::new(area, scale);
+        let mut solver = DiscSolver::new(area, scale, way.is_free, way.held);
         let radii = homes.iter().chain(&shared).map(|rows| rows.radius);
         if number + 1 < SCALES.len() && !solver.can_hold(radii) {
             layout.strain = f64::INFINITY;
@@ -247,7 +454,7 @@ impl Layout {
         for (index, rows) in shared.iter().enumerate() {
             solver.add_group(rows.radius, &groups[index].bubbles, index);
         }
-        solver.solve(growing);
+        solver.solve(way.is_growing);
         layout.strain = solver.strain;
         layout.distance_to_shared = solver.distance_to_shared;
 
@@ -307,76 +514,228 @@ fn groups(bubbles: &[Bubble]) -> Vec<Group> {
 mod tests {
     use super::super::geometry::Rect;
     use super::*;
-    use serde_json::Value;
+    use serde::Deserialize;
 
-    #[test]
-    fn both_apps_arrange_bubbles_in_the_same_way() {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Fixture {
+        layout_cases: Vec<Case>,
+        move_cases: Vec<Case>,
+    }
+
+    #[derive(Clone, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Case {
+        name: String,
+        size: [f64; 2],
+        obstacles: Vec<[f64; 4]>,
+        places: Option<Vec<Option<[f64; 2]>>>,
+        app_size: Option<f64>,
+        bubbles: Vec<Contents>,
+        expected: Option<Expected>,
+        /// For bubbles that somebody moves.
+        moved: Option<usize>,
+        to: Option<[f64; 2]>,
+        while_held: Option<Expected>,
+        afterwards: Option<Expected>,
+    }
+
+    #[derive(Clone, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Contents {
+        title: [f64; 2],
+        #[serde(default)]
+        note: [f64; 2],
+        apps: Vec<usize>,
+        has_add_button: Option<bool>,
+    }
+
+    #[derive(Clone, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Expected {
+        icon: f64,
+        shows_names: bool,
+        homes: Vec<[f64; 3]>,
+        shared: Vec<[f64; 3]>,
+    }
+
+    fn fixture() -> Fixture {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../shared/fixtures/bubble-cases.json"
         ));
-        let fixture: Value = serde_json::from_str(text).unwrap();
-        let numbers = |value: &Value| -> Vec<f64> {
-            let numbers = value.as_array().into_iter().flatten();
-            numbers.map(|number| number.as_f64().unwrap()).collect()
-        };
-        let size = |value: &Value| match numbers(value)[..] {
-            [width, height] => Size::new(width, height),
-            _ => Size::default(),
-        };
-        let cases = fixture["layoutCases"].as_array().unwrap();
-        for case in cases {
-            let name = case["name"].as_str().unwrap();
-            let bubble = |bubble: &Value| Bubble {
-                title: size(&bubble["title"]),
-                note: size(&bubble["note"]),
-                apps: numbers(&bubble["apps"])
-                    .iter()
-                    .map(|app| *app as usize)
-                    .collect(),
-                has_add_button: bubble["hasAddButton"].as_bool().unwrap_or(true),
-            };
-            let bubbles = case["bubbles"].as_array().unwrap().iter().map(bubble);
-            let bubbles: Vec<Bubble> = bubbles.collect();
-            let obstacles = case["obstacles"].as_array().unwrap().iter();
-            let area = Area {
-                size: size(&case["size"]),
-                obstacles: obstacles
-                    .map(|frame| match numbers(frame)[..] {
-                        [x, y, width, height] => Rect::new(x, y, width, height),
-                        _ => panic!("{name}: an obstacle has four numbers"),
-                    })
-                    .collect(),
-            };
-            let places = case["places"].as_array().into_iter().flatten();
-            let places = places.map(|place| match numbers(place)[..] {
-                [x, y] => Some(Point::new(x, y)),
-                _ => None,
-            });
-            let layout = Layout::new(&bubbles, &area, &places.collect::<Vec<_>>());
+        serde_json::from_str(text).unwrap()
+    }
 
-            let expected = &case["expected"];
-            assert_eq!(
-                expected["icon"].as_f64().unwrap(),
-                layout.scale().icon,
-                "{name}"
-            );
-            assert_eq!(expected["showsNames"], layout.scale().shows_names, "{name}");
-            let shared = layout.groups.iter().map(|group| group.disc).collect();
-            for (what, discs) in [("homes", layout.homes), ("shared", shared)] {
-                let expected = expected[what].as_array().unwrap();
+    impl Case {
+        fn layout(&self) -> Layout {
+            let size = |[width, height]: [f64; 2]| Size::new(width, height);
+            let bubbles = self.bubbles.iter().map(|bubble| Bubble {
+                title: size(bubble.title),
+                note: size(bubble.note),
+                apps: bubble.apps.clone(),
+                has_add_button: bubble.has_add_button.unwrap_or(true),
+            });
+            let obstacles = self.obstacles.iter();
+            let obstacles =
+                obstacles.map(|[x, y, width, height]| Rect::new(*x, *y, *width, *height));
+            let area = Area {
+                size: size(self.size),
+                obstacles: obstacles.collect(),
+            };
+            let places = self.places.iter().flatten();
+            let places = places.map(|place| place.map(|[x, y]| Point::new(x, y)));
+            let (bubbles, places) = (bubbles.collect::<Vec<_>>(), places.collect::<Vec<_>>());
+            Layout::new(&bubbles, &area, &places, self.app_size)
+        }
+
+        /// Both apps should come to the same result.
+        fn check(&self, layout: &Layout, expected: Option<&Expected>, moment: &str) {
+            let name = format!("{}{moment}", self.name);
+            let expected = expected.unwrap();
+            let scale = layout.scale();
+            assert_eq!(expected.icon, scale.icon, "{name}");
+            assert_eq!(expected.shows_names, scale.shows_names, "{name}");
+            let shared: Vec<Disc> = layout.groups.iter().map(|group| group.disc).collect();
+            let discs = [
+                ("homes", &layout.homes, &expected.homes),
+                ("shared", &shared, &expected.shared),
+            ];
+            for (what, discs, expected) in discs {
                 assert_eq!(expected.len(), discs.len(), "{name}: {what}");
                 for (disc, expected) in discs.iter().zip(expected) {
-                    let expected = numbers(expected);
                     let actual = [disc.center.x, disc.center.y, disc.radius];
-                    let is_near = actual
-                        .iter()
-                        .zip(&expected)
-                        .all(|(actual, expected)| (actual - expected).abs() <= 0.2);
+                    let mut numbers = actual.iter().zip(expected);
+                    let is_near =
+                        numbers.all(|(actual, expected)| (actual - expected).abs() <= 0.2);
                     assert!(is_near, "{name}: {what} {actual:?} instead of {expected:?}");
                 }
             }
         }
-        assert!(cases.iter().any(|case| case["places"].is_array()));
+
+        /// Every app has to be in exactly the bubbles that it belongs to, and none may hide another one.
+        fn check_apps(&self, layout: &Layout) {
+            let name = &self.name;
+            let half = layout.scale().icon / 2.0;
+            for (index, bubble) in self.bubbles.iter().enumerate() {
+                let shared = layout.groups.iter();
+                let shared = shared.filter(|group| group.bubbles.contains(&index));
+                let discs = shared.map(|group| group.disc).chain([layout.homes[index]]);
+                let discs: Vec<Disc> = discs.collect();
+                for (app, place) in &layout.apps {
+                    let depths = discs
+                        .iter()
+                        .map(|disc| disc.radius - disc.center.distance(*place));
+                    let depth = depths.fold(f64::NEG_INFINITY, f64::max);
+                    let is_right = if bubble.apps.contains(app) {
+                        depth >= half - 0.01
+                    } else {
+                        depth < -half
+                    };
+                    assert!(
+                        is_right,
+                        "{name}: app {app} is at {place:?}, which is {depth} deep in bubble {index}"
+                    );
+                }
+            }
+            let places = layout
+                .apps
+                .values()
+                .chain(layout.add_buttons.iter().flatten());
+            let places: Vec<Point> = places.copied().collect();
+            for (index, place) in places.iter().enumerate() {
+                let distances = places[..index].iter().map(|other| other.distance(*place));
+                let nearest = distances.fold(f64::INFINITY, f64::min);
+                assert!(
+                    nearest > layout.scale().icon,
+                    "{name}: two icons are only {nearest} apart"
+                );
+            }
+        }
+    }
+
+    fn centers(discs: &[Disc]) -> Vec<Point> {
+        discs.iter().map(|disc| disc.center).collect()
+    }
+
+    #[test]
+    fn both_apps_arrange_bubbles_in_the_same_way() {
+        let cases = fixture().layout_cases;
+        for case in &cases {
+            let layout = case.layout();
+            case.check(&layout, case.expected.as_ref(), "");
+            case.check_apps(&layout);
+        }
+        assert!(cases.iter().any(|case| case.places.is_some()));
+        assert!(cases.iter().any(|case| case.app_size.is_some()));
+    }
+
+    #[test]
+    fn both_apps_make_room_in_the_same_way() {
+        let cases = fixture().move_cases;
+        for case in &cases {
+            let (before, index) = (case.layout(), case.moved.unwrap());
+            let [x, y] = case.to.unwrap();
+            let held = before.moving(index, Point::new(x, y), &centers(&before.homes));
+            case.check(&held, case.while_held.as_ref(), ", while somebody holds it");
+            let settled = held.settled(index);
+            case.check(&settled, case.afterwards.as_ref(), ", afterwards");
+            case.check_apps(&settled);
+        }
+        assert!(cases.len() >= 5);
+    }
+
+    /// Nobody should find anything somewhere else after opening the page again.
+    #[test]
+    fn chosen_places_never_change_by_themselves() {
+        let case = fixture().move_cases.remove(0);
+        let mut layout = case.layout();
+        let mut random: i64 = 7;
+        let mut next = |limit: f64| {
+            random = (random * 1_103_515_245 + 12_345) % 2_147_483_648;
+            random as f64 / 2_147_483_648.0 * limit
+        };
+        for drag in 0..60 {
+            let moved = next(layout.homes.len() as f64) as usize;
+            let goal = Point::new(next(case.size[0]), next(case.size[1]));
+            let held = layout.moving(moved, goal, &centers(&layout.homes));
+            layout = held.settled(moved);
+            case.check_apps(&layout);
+            let places = layout
+                .homes
+                .iter()
+                .map(|home| Some([home.center.x, home.center.y]));
+            let later = Case {
+                places: Some(places.collect()),
+                app_size: Some(layout.scale().app_size()),
+                ..case.clone()
+            };
+            let again = later.layout();
+            assert!(
+                again.homes == layout.homes && again.apps == layout.apps,
+                "after drag {drag}, bubbles are at {:?} instead of {:?}",
+                again.homes,
+                layout.homes
+            );
+        }
+    }
+
+    #[test]
+    fn bubbles_stay_where_they_are() {
+        let mut case = fixture().layout_cases.remove(0);
+        let before = case.layout();
+        // The second collection gets an app of the first one.
+        case.bubbles[1].apps.push(1);
+        let places = before
+            .homes
+            .iter()
+            .map(|home| Some([home.center.x, home.center.y]));
+        case.places = Some(places.collect());
+        let after = case.layout();
+        for (old, new) in before.homes.iter().zip(&after.homes) {
+            let way = old.center.distance(new.center);
+            assert!(way < 70.0, "a bubble moved by {way} because of one app");
+        }
+        case.check_apps(&after);
     }
 }

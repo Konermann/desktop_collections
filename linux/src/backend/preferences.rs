@@ -3,7 +3,7 @@ use super::model::{
     AppRule, Appearance, Collection, DESKTOP_FILE_ID, FIT_RANGE, Preferences, USAGE_RANGE,
 };
 use crate::activity::{History, Key, Place, day_of};
-use crate::platform::QuickMode;
+use crate::platform::{BubblePlaces, QuickMode};
 use jiff::civil::Date;
 use jiff::{Span, Zoned};
 use serde_json::{Map, Value, json};
@@ -367,6 +367,7 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
     for index in without_color {
         result.collections[index].color = result.unused_color();
     }
+    result.set_bubble_places(bubble_places(object.get("bubblePlaces")));
 
     if let Some(apps) = object.get("apps").and_then(Value::as_object) {
         for (key, value) in apps {
@@ -421,6 +422,22 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
         }
     }
     result
+}
+
+fn bubble_places(saved: Option<&Value>) -> BubblePlaces {
+    let read = || {
+        let app_size = saved?.get("appSize")?.as_f64()?;
+        let places = saved?.get("places")?.as_object()?.iter();
+        let place = |(key, place): (&String, &Value)| {
+            let part = |name| Some(place.get(name)?.as_f64()?.clamp(0.0, 1.0));
+            Some((key.clone(), [part("x")?, part("y")?]))
+        };
+        (app_size > 0.0).then(|| BubblePlaces {
+            places: places.filter_map(place).collect(),
+            app_size,
+        })
+    };
+    read().unwrap_or_default()
 }
 
 pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
@@ -493,6 +510,15 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
     });
     if let Some(on) = settings.auto_manage_desktops {
         value["autoManageDesktops"] = Value::Bool(on);
+    }
+    let BubblePlaces { places, app_size } = &settings.bubble_places;
+    if !places.is_empty() {
+        let places = places.iter();
+        let places = places.map(|(key, [x, y])| (key.clone(), json!({ "x": x, "y": y })));
+        value["bubblePlaces"] = json!({
+            "places": places.collect::<Map<_, _>>(),
+            "appSize": app_size,
+        });
     }
     value.as_object().cloned().unwrap_or_default()
 }

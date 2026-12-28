@@ -1,6 +1,6 @@
 //! What a page tells about its parts, inside of its own picture.
 use gpui::{
-    Bounds, Canvas, Corners, Edges, Hsla, PaintQuad, Pixels, Quad, Rgba, Styled, canvas, px,
+    Bounds, Canvas, Corners, Edges, Hsla, PaintQuad, Pixels, Quad, Rgba, Styled, canvas, fill, px,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
@@ -92,6 +92,10 @@ pub enum Mark {
     Knob(Id),
     Track(Id),
     Cover(Cover),
+    /// Everything on it goes its own way, as the part of [`Floating`](super::Floating) with this number.
+    Floating(usize),
+    /// The graphics card draws the glass of [`Floating`](super::Floating) here.
+    Glass,
 }
 
 /// A mark is a rectangle whose color nobody can see. The hue says that it is one. No other color has a
@@ -142,6 +146,8 @@ impl Mark {
                 let cover = f32::from(cover as u8);
                 (6.0, [cover, 0.0, 0.0, 0.0, 0.0])
             }
+            Self::Floating(part) => (7.0, [part as f32, 0.0, 0.0, 0.0, 0.0]),
+            Self::Glass => (8.0, [0.0; 5]),
         };
         let first = Hsla {
             h: HUE + kind,
@@ -203,6 +209,8 @@ impl Mark {
             3 => Self::Arriving { id, from: a },
             4 => Self::Knob(id),
             5 => Self::Track(id),
+            7 => Self::Floating(a as usize),
+            8 => Self::Glass,
             _ => Self::Cover(match a as u8 {
                 0 => Cover::Glass,
                 1 => Cover::Solid,
@@ -210,6 +218,12 @@ impl Mark {
             }),
         })
     }
+}
+
+/// How visible the page is that has left a mark.
+pub fn opacity(mark: &Quad) -> f32 {
+    let color = mark.background.as_solid();
+    color.map_or(0.0, |color| color.a / ALPHA)
 }
 
 /// A color without its opacity as one number.
@@ -227,6 +241,17 @@ pub fn mark(mark: Mark) -> Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| window.paint_quad(mark.quad(bounds)),
+    )
+    .absolute()
+    .inset(px(0.0))
+}
+
+/// Everything after it lies above everything before it, wherever both go.
+pub fn lid() -> Canvas<()> {
+    let color = Rgba::default().alpha(ALPHA);
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| window.paint_quad(fill(bounds, color)),
     )
     .absolute()
     .inset(px(0.0))
@@ -284,10 +309,13 @@ pub(super) mod tests {
             Mark::Cover(Cover::Glass),
             Mark::Cover(Cover::Solid),
             Mark::Cover(Cover::Alone),
+            Mark::Floating(700),
+            Mark::Glass,
         ];
         for mark in marks {
             let quad = painted(mark, Bounds::default(), 2.0, 1);
             assert_eq!(Mark::read(&quad), Some(mark));
+            assert!((opacity(&quad) - 1.0).abs() < 0.001);
             assert!(!quad.background.is_transparent(), "GPUI would leave it out");
         }
         let highlight = Mark::Highlight {

@@ -16,7 +16,7 @@ use super::preferences::{
     read_json, write_json_atomic,
 };
 use crate::activity::{History, hour_now};
-use crate::platform::{Mark, QuickMode, Setup, Welcome, link_address};
+use crate::platform::{BubblePlaces, Mark, QuickMode, Setup, Welcome, link_address};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;
@@ -1747,6 +1747,62 @@ fn collections_keep_their_color() {
     settings.collections.remove(0);
     assert_eq!(settings.unused_color(), 1);
     assert_eq!(colors(&settings), [0, 2]);
+}
+
+#[test]
+fn bubbles_stay_where_somebody_has_put_them() {
+    // Usually nobody has.
+    let mut settings = read_settings(r#"{"collections": [{"id": "a", "name": "Work"}]}"#);
+    assert_eq!(settings.bubble_places, BubblePlaces::default());
+    assert!(preferences_json(&settings).get("bubblePlaces").is_none());
+
+    let chosen = |places: &[(&str, [f64; 2])]| BubblePlaces {
+        places: places
+            .iter()
+            .map(|(key, place)| (key.to_string(), *place))
+            .collect(),
+        app_size: 0.1,
+    };
+    // Only bubbles that there are have a place.
+    let places = chosen(&[
+        ("a", [0.25, 0.5]),
+        (BubblePlaces::QUICK, [1.0, 0.0]),
+        (BubblePlaces::HIDDEN, [0.125, 0.75]),
+    ]);
+    let mut more = places.clone();
+    more.places.insert("gone".to_string(), [0.5, 0.5]);
+    settings.set_bubble_places(more);
+    assert_eq!(settings.bubble_places, places);
+    let saved = preferences_json(&settings);
+    assert_eq!(
+        saved["bubblePlaces"]["places"]["a"],
+        json!({"x": 0.25, "y": 0.5})
+    );
+    assert_eq!(parse_preferences(&saved).bubble_places, places);
+
+    // A collection takes its place along. Without any place, nothing is left.
+    settings.set_bubble_places(chosen(&[("a", [0.25, 0.5])]));
+    settings.collections.clear();
+    settings.set_bubble_places(settings.bubble_places.clone());
+    assert_eq!(settings.bubble_places, BubblePlaces::default());
+
+    // Whatever is wrong in the file does no harm.
+    let read = |places: &str| {
+        let file = format!(r#"{{"bubblePlaces": {places}}}"#);
+        read_settings(&file).bubble_places
+    };
+    let damaged = r#"{"places": {
+        "quickAccess": {"x": 3, "y": -1}, "searchOnly": {"x": "left", "y": 0}, "hidden": [0, 0]
+    }, "appSize": 0.1}"#;
+    assert_eq!(read(damaged), chosen(&[(BubblePlaces::QUICK, [1.0, 0.0])]));
+    for nothing in [
+        "7",
+        r#"{"places": {"quickAccess": {"x": 0, "y": 0}}}"#,
+        r#"{"places": {"quickAccess": {"x": 0, "y": 0}}, "appSize": 0}"#,
+        r#"{"places": [], "appSize": 0.1}"#,
+    ] {
+        assert_eq!(read(nothing), BubblePlaces::default(), "{nothing}");
+    }
 }
 
 #[test]

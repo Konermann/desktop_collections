@@ -376,21 +376,20 @@ async fn handle(shell: &Rc<RefCell<Shell>>, event: Event, cx: &mut AsyncApp) {
             });
         }
         other => {
-            let mut new_look = None;
+            let mut has_new_look = false;
             if let Event::Settings(ref state) = other {
                 let mut shell = shell.borrow_mut();
                 shell.keep_running_in_background = state.options.keep_running_in_background;
-                if std::mem::replace(&mut shell.first_start, state.first_start) != state.first_start
-                {
-                    new_look = Some(settings_look(state.first_start));
-                }
+                let before = std::mem::replace(&mut shell.first_start, state.first_start);
+                has_new_look = before != state.first_start;
             }
             let settings = shell.borrow().settings;
             if let Some((_, handle)) = settings {
                 let _ = cx.update(move |app| {
                     handle.update(app, |settings, window, cx| match other {
                         Event::Settings(state) => {
-                            if let Some(look) = new_look {
+                            if has_new_look {
+                                let look = settings_look(state.first_start, cx);
                                 window.set_window_title(look.title);
                                 if !window.is_maximized() && !window.is_fullscreen() {
                                     window.resize(look.size);
@@ -562,17 +561,36 @@ struct Look {
 }
 
 /// The settings start as a small window with a few questions.
-fn settings_look(first_start: bool) -> Look {
+fn settings_look(first_start: bool, cx: &App) -> Look {
     let (title, width, height, least_width) = if first_start {
         ("Welcome to Desktop Collections", 680.0, 640.0, 560.0)
     } else {
-        ("Desktop Collections", 980.0, 740.0, 840.0)
+        ("Desktop Collections", 1060.0, 800.0, 840.0)
     };
+    let smallest = size(px(least_width), px(560.0));
+    let displays = cx.displays();
+    let displays = displays.iter().map(|display| display.bounds().size);
     Look {
         title,
-        size: size(px(width), px(height)),
-        smallest: size(px(least_width), px(560.0)),
+        size: fitting(size(px(width), px(height)), smallest, displays),
+        smallest,
     }
+}
+
+/// The size of a window that may open on any of the displays, next to a panel and with a title bar.
+fn fitting(
+    wanted: Size<Pixels>,
+    smallest: Size<Pixels>,
+    displays: impl Iterator<Item = Size<Pixels>>,
+) -> Size<Pixels> {
+    displays
+        .fold(wanted, |size, display| {
+            size.min(&gpui::size(
+                display.width - px(60.0),
+                display.height - px(120.0),
+            ))
+        })
+        .max(&smallest)
 }
 
 async fn show_settings(
@@ -584,7 +602,7 @@ async fn show_settings(
     sorts: bool,
 ) {
     let existing = shell.borrow().settings;
-    let (bridge, palette, theme, setup, page, look) = {
+    let (bridge, palette, theme, setup, page, first_start) = {
         let shell = shell.borrow();
         (
             shell.bridge.clone(),
@@ -592,7 +610,7 @@ async fn show_settings(
             shell.theme.clone(),
             shell.setup,
             shell.page.clone(),
-            settings_look(shell.first_start),
+            shell.first_start,
         )
     };
     if let Some((_, handle)) = existing {
@@ -634,6 +652,7 @@ async fn show_settings(
     }
     let settings_bridge = bridge.clone();
     let task = cx.update(move |cx| {
+        let look = settings_look(first_start, cx);
         cx.open_window(
             WindowOptions {
                 app_id: Some(APP_ID.into()),
@@ -677,4 +696,24 @@ async fn show_settings(
         }
     }
     bridge.send(UiCommand::SettingsReady { request });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_fit_every_display() {
+        let found = |displays: &[(f32, f32)]| {
+            let size = |(width, height): (f32, f32)| size(px(width), px(height));
+            let displays = displays.iter().copied().map(size);
+            let found = fitting(size((1060.0, 800.0)), size((840.0, 560.0)), displays);
+            (f32::from(found.width), f32::from(found.height))
+        };
+        assert_eq!(found(&[]), (1060.0, 800.0));
+        assert_eq!(found(&[(1920.0, 1080.0)]), (1060.0, 800.0));
+        assert_eq!(found(&[(1366.0, 768.0)]), (1060.0, 648.0));
+        assert_eq!(found(&[(1920.0, 1080.0), (1366.0, 768.0)]), (1060.0, 648.0));
+        assert_eq!(found(&[(800.0, 600.0)]), (840.0, 560.0));
+    }
 }

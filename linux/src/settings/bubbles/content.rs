@@ -1,4 +1,5 @@
 //! What the bubbles contain.
+use crate::platform::BubblePlaces;
 use std::collections::BTreeSet;
 
 /// Where an app can be. Every place is a bubble on the page "Collections".
@@ -8,7 +9,7 @@ pub enum Place {
     Quick,
     Search,
     Hidden,
-    /// For running apps that are nowhere else. The switcher has a box for them beside every collection.
+    /// For running apps that are nowhere else. The switcher has a row for them above the first collection.
     Unsorted,
 }
 
@@ -17,6 +18,17 @@ impl Place {
         match self {
             Self::Collection(id) => Some(id),
             _ => None,
+        }
+    }
+
+    /// The name of its bubble in the settings. Without one, nobody has to know where it was.
+    pub fn settings_key(&self) -> Option<&str> {
+        match self {
+            Self::Collection(id) => Some(id),
+            Self::Quick => Some(BubblePlaces::QUICK),
+            Self::Search => Some(BubblePlaces::SEARCH),
+            Self::Hidden => Some(BubblePlaces::HIDDEN),
+            Self::Unsorted => None,
         }
     }
 }
@@ -68,7 +80,7 @@ impl Content {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Color(pub u32);
 
 impl Color {
@@ -91,6 +103,18 @@ impl Color {
     pub fn parts(self) -> [f32; 3] {
         let [_, red, green, blue] = self.0.to_be_bytes();
         [red, green, blue].map(|part| f32::from(part) / 255.0)
+    }
+
+    /// The same color with another hue. The angle is a part of the color circle, in radians.
+    pub fn turned(self, angle: f32) -> [f32; 3] {
+        let [red, green, blue] = self.parts();
+        let gray = (red + green + blue) / 3.0;
+        // At right angles to both the gray axis and the color.
+        let side = [blue - green, red - blue, green - red].map(|part| part / 3.0_f32.sqrt());
+        std::array::from_fn(|index| {
+            let part = self.parts()[index] * angle.cos() + side[index] * angle.sin();
+            (part + gray * (1.0 - angle.cos())).clamp(0.0, 1.0)
+        })
     }
 }
 
@@ -122,5 +146,15 @@ mod tests {
         assert_eq!(Color::of_collection(0), Color::of_collection(8));
         assert_ne!(Color::of_collection(0), Color::of_collection(1));
         assert_eq!(Color(0xff0033).parts(), [1.0, 0.0, 0.2]);
+        // A third of the circle turns red into green, and gray has no hue.
+        let third = std::f32::consts::TAU / 3.0;
+        let near = |color: Color, other: [f32; 3]| {
+            let parts = color.turned(third).into_iter().zip(other);
+            parts
+                .into_iter()
+                .all(|(part, other)| (part - other).abs() < 0.001)
+        };
+        assert!(near(Color(0xff0000), [0.0, 1.0, 0.0]));
+        assert!(near(Color(0x666666), [0.4; 3]));
     }
 }

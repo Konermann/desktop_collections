@@ -1,0 +1,331 @@
+use super::super::content::Color;
+use super::super::geometry::Size;
+use super::*;
+
+pub fn work() -> Place {
+    Place::Collection("work".to_owned())
+}
+
+pub fn study() -> Place {
+    Place::Collection("study".to_owned())
+}
+
+/// Two collections that share an app, Quick Access, and the apps that only a search finds.
+pub fn content() -> Content {
+    let bubble = |place: Place, name: &str| Bubble {
+        place,
+        name: name.to_owned(),
+        note: "",
+        color: Color::QUICK,
+        is_visible: false,
+    };
+    let app = |name: &str, places: &[Place]| App {
+        id: name.to_lowercase(),
+        name: name.to_owned(),
+        places: places.iter().cloned().collect(),
+        ..App::default()
+    };
+    Content {
+        bubbles: vec![
+            bubble(work(), "Work"),
+            bubble(study(), "Study"),
+            bubble(Place::Quick, "Quick Access"),
+            bubble(Place::Search, "Only in search"),
+        ],
+        apps: vec![
+            app("Editor", &[work()]),
+            app("Mail", &[work(), study()]),
+            app("Notes", &[Place::Quick]),
+            app("Player", &[Place::Search]),
+            app("Reader", &[study()]),
+        ],
+    }
+}
+
+const AREA: Rect = Rect {
+    x: 10.0,
+    y: 0.0,
+    width: 812.0,
+    height: 440.0,
+};
+
+pub fn show_at(scene: &mut Scene, content: Content, places: &ChosenPlaces, time: Option<f64>) {
+    let title = Title {
+        name: Size::new(70.0, 25.0),
+        note: Size::default(),
+    };
+    let titles = vec![title; content.bubbles.len()];
+    let space = Space {
+        area: AREA,
+        obstacles: &[],
+        places,
+    };
+    scene.show(content, &titles, &space, time, |_| None);
+}
+
+pub fn show(scene: &mut Scene, content: Content, time: Option<f64>) {
+    show_at(scene, content, &ChosenPlaces::default(), time);
+}
+
+/// The bubbles as a display with 120 pictures per second shows them.
+struct Film {
+    scene: Scene,
+    time: f64,
+}
+
+impl Film {
+    fn new(places: &ChosenPlaces) -> Self {
+        let mut scene = Scene::default();
+        show_at(&mut scene, content(), places, None);
+        Self { scene, time: 10.0 }
+    }
+
+    /// Where a bubble will be in the end.
+    fn rest(&self, place: &Place) -> Point {
+        self.scene
+            .motion
+            .end(&Part::Home(place.clone()))
+            .unwrap()
+            .center
+    }
+
+    /// Where a part is now.
+    fn pose(&self, part: &Part) -> Pose {
+        self.scene.pose(part, self.time).unwrap()
+    }
+
+    fn home(&self, place: &Place) -> Point {
+        self.pose(&Part::Home(place.clone())).center
+    }
+
+    fn poses(&self) -> Poses {
+        let is_branch = |part: &Part| matches!(part, Part::Branch(..));
+        let mut poses = self.scene.visible_poses(self.time);
+        poses.retain(|part, _| !is_branch(part));
+        poses
+    }
+
+    /// Nothing may ever jump. `change` gets the share of the time that has passed.
+    fn play_with(&mut self, seconds: f64, mut change: impl FnMut(&mut Self, f64)) {
+        let count = (seconds * 120.0).round() as u32;
+        for picture in 1..=count {
+            let before = self.poses();
+            self.time += 1.0 / 120.0;
+            change(self, f64::from(picture) / f64::from(count));
+            self.scene.advance(self.time, 1.0 / 120.0, None);
+            for (part, pose) in self.poses() {
+                let old = before.get(&part).unwrap_or(&pose);
+                let way = old.center.distance(pose.center);
+                assert!(way < 45.0, "{part:?} jumped by {way}");
+            }
+        }
+    }
+
+    fn play(&mut self, seconds: f64) {
+        self.play_with(seconds, |_, _| {});
+    }
+
+    /// Without a pause afterwards, the bubble still has its speed when somebody lets go of it.
+    fn carry(&mut self, place: &Place, way: Point, seconds: f64) {
+        let element = Element::Title(place.clone());
+        self.play_with(seconds, |film, share| {
+            film.scene.carry(&element, way * share, Some(film.time));
+        });
+    }
+}
+
+fn places() -> [Place; 4] {
+    [work(), study(), Place::Quick, Place::Search]
+}
+
+#[test]
+fn the_pointer_finds_everything() {
+    let mut scene = Scene::default();
+    show(&mut scene, content(), None);
+    let middle = |element: &Element| scene.frame(element, 0.0).unwrap().center();
+    let has_none = [Element::Menu(Place::Quick), Element::Menu(Place::Search)];
+    for element in scene
+        .elements()
+        .filter(|element| !has_none.contains(element))
+    {
+        let found = scene.element(middle(&element), 0.0);
+        assert_eq!(found.as_ref(), Some(&element));
+    }
+    assert_eq!(scene.frame(&has_none[0], 0.0), None);
+    assert_eq!(scene.element(Point::new(11.0, 1.0), 0.0), None);
+    // Two collections overlap at the app that they share.
+    let mail = middle(&Element::App("mail".to_owned()));
+    assert_eq!(scene.bubbles_at(mail, 0.0), Places::from([work(), study()]));
+    let notes = middle(&Element::App("notes".to_owned()));
+    assert_eq!(scene.bubbles_at(notes, 0.0), Places::from([Place::Quick]));
+    // Next to everything small, there is the bubble itself.
+    let home = scene.frame(&Element::Bubble(work()), 0.0).unwrap();
+    let above = Point::new(home.center().x, home.y + 5.0);
+    assert_eq!(scene.element(above, 0.0), Some(Element::Bubble(work())));
+}
+
+#[test]
+fn a_new_app_comes_out_of_the_button() {
+    let mut scene = Scene::default();
+    show(&mut scene, content(), None);
+    let button = scene.frame(&Element::Add(Place::Quick), 0.0).unwrap();
+    let mut next = content();
+    next.apps.push(App {
+        id: "todo".to_owned(),
+        name: "Todo".to_owned(),
+        places: Places::from([Place::Quick]),
+        ..App::default()
+    });
+    next.apps.retain(|app| app.id != "reader");
+    show(&mut scene, next, Some(1.0));
+    let part = Part::App("todo".to_owned());
+    let start = scene.pose(&part, 1.0).unwrap();
+    assert!((start.center.x - button.center().x).abs() < 0.01 && start.opacity == 0.0);
+    assert_eq!(scene.pose(&part, 2.0).unwrap().opacity, 1.0);
+    // The other one is still there while it fades away.
+    assert!(scene.apps.contains_key("reader"));
+    let next = scene.content().clone();
+    show(&mut scene, next, Some(9.0));
+    assert!(!scene.apps.contains_key("reader") && scene.apps.contains_key("todo"));
+}
+
+#[test]
+fn collections_swap_their_places() {
+    let mut film = Film::new(&ChosenPlaces::default());
+    let (first, second) = (film.rest(&work()), film.rest(&study()));
+    let mut next = content();
+    next.bubbles.swap(0, 1);
+    show(&mut film.scene, next.clone(), Some(1.0));
+    assert!(film.rest(&study()).distance(first) < 40.0);
+    assert!(film.rest(&work()).distance(second) < 40.0);
+
+    // Somebody has arranged them, so another order means nothing for their places.
+    let places = film.scene.arrangement.places();
+    let mut film = Film::new(&places);
+    let first = film.rest(&work());
+    show_at(&mut film.scene, next, &places, Some(1.0));
+    assert!(film.rest(&work()).distance(first) < 1.0);
+}
+
+#[test]
+fn carried_bubbles_stay_where_they_are_dropped() {
+    let mut film = Film::new(&ChosenPlaces::default());
+    let (start, other) = (film.rest(&work()), film.rest(&study()));
+    film.carry(&work(), other - start, 0.5);
+    film.play(0.6);
+    let away = film.home(&work()).distance(other);
+    assert!(
+        away < 2.0,
+        "it should be at the pointer, but it is {away} away"
+    );
+    let away = film.rest(&study()).distance(other);
+    assert!(away > 100.0, "the other one should have made room: {away}");
+
+    let chosen = film.scene.drop(Some(film.time)).unwrap();
+    film.play(4.0);
+    assert!(!film.scene.is_moving(film.time), "it should come to rest");
+    for place in places() {
+        let rest = film.rest(&place);
+        assert!(film.home(&place).distance(rest) < 0.1);
+        let middle = chosen.middles[&place];
+        let x = AREA.x + middle.x * AREA.width;
+        let same = Point::new(x, AREA.y + middle.y * AREA.height);
+        assert!(same.distance(rest) < 0.01, "{same:?} is not {rest:?}");
+    }
+    let away = film.rest(&work()).distance(other);
+    assert!(
+        away < 3.0,
+        "it should stay where it has been dropped: {away}"
+    );
+
+    // The next time, everything looks the same.
+    let later = Film::new(&chosen);
+    for place in places() {
+        let way = later.rest(&place).distance(film.rest(&place));
+        assert!(way < 0.01, "{place:?} is {way} away");
+    }
+    let size = |film: &Film| film.scene.layout().scale().app_size();
+    assert_eq!(size(&later), size(&film));
+}
+
+#[test]
+fn thrown_bubbles_go_on_a_bit() {
+    let mut film = Film::new(&ChosenPlaces::default());
+    let start = film.rest(&Place::Search).x;
+    let direction = if start > AREA.center().x { -1.0 } else { 1.0 };
+    film.carry(&Place::Search, Point::new(150.0 * direction, 0.0), 0.12);
+    film.scene.drop(Some(film.time));
+    film.play(3.0);
+    let way = (film.rest(&Place::Search).x - start) * direction;
+    assert!(way > 250.0 && way < 420.0, "it came to rest after {way}");
+}
+
+#[test]
+fn a_cancelled_drag_puts_everything_back() {
+    let mut film = Film::new(&ChosenPlaces::default());
+    let before = places().map(|place| film.rest(&place));
+    film.carry(&study(), Point::new(-200.0, 60.0), 0.3);
+    film.scene.put_back(Some(film.time));
+    film.play(3.0);
+    for (place, before) in places().iter().zip(before) {
+        assert!(film.rest(place).distance(before) < 6.0);
+        assert_eq!(film.home(place), film.rest(place));
+    }
+
+    // Without motion, only the bubble itself follows the pointer.
+    let (start, other) = (film.rest(&work()), film.rest(&Place::Quick));
+    let way = Point::new(90.0, 30.0);
+    film.scene.carry(&Element::Bubble(work()), way, None);
+    assert!(film.home(&work()).distance(start + way) < 0.001);
+    assert_eq!(film.home(&Place::Quick), other);
+    film.scene.drop(None);
+    assert!(!film.scene.is_moving(film.time));
+}
+
+#[test]
+fn a_bubble_feels_the_app_that_it_gets() {
+    let mut film = Film::new(&ChosenPlaces::default());
+    film.play(0.1);
+    let editor = Part::App("editor".to_owned());
+    let element = Element::App("editor".to_owned());
+    let way = Point::new(60.0, 40.0);
+    film.scene.carry(&element, way, Some(film.time));
+    let carried = film.pose(&editor).center;
+    let mut next = content();
+    next.apps[0].places = Places::from([Place::Quick]);
+    show(&mut film.scene, next, Some(film.time));
+    let dropped = film.pose(&editor).center;
+    assert!(dropped.distance(carried) < 0.01, "it should start there");
+
+    // Without a push, a bubble only goes straight from its old place to the new one.
+    let start = film.home(&Place::Quick);
+    let way = film.rest(&Place::Quick) - start;
+    let push = start - dropped;
+    let mut farthest = 0.0_f64;
+    film.play_with(0.3, |film, _| {
+        let gone = film.home(&Place::Quick) - start;
+        let share = gone.dot(way) / way.dot(way).max(0.01);
+        let beside = gone - way * share.clamp(0.0, 1.0);
+        farthest = farthest.max(beside.dot(push) / push.length());
+    });
+    assert!(farthest > 2.0, "it should swing, but only went {farthest}");
+    film.play(4.0);
+    assert!(!film.scene.is_moving(film.time));
+}
+
+#[test]
+fn nothing_stays_behind_after_a_quick_drag() {
+    let mut film = Film::new(&ChosenPlaces::default());
+    let mut next = content();
+    next.apps.remove(0);
+    show(&mut film.scene, next, Some(film.time));
+    film.carry(&study(), Point::new(40.0, 0.0), 0.1);
+    let editor = Part::App("editor".to_owned());
+    assert!(
+        film.pose(&editor).opacity > 0.0,
+        "it is still on its way out"
+    );
+    film.scene.drop(Some(film.time));
+    film.play(2.0);
+    assert_eq!(film.pose(&editor).opacity, 0.0);
+}

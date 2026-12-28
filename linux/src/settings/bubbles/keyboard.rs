@@ -3,17 +3,20 @@ use super::content::{Content, Place};
 use super::scene::{Element, Scene};
 
 /// The nearest element in a direction. Something beside the way counts as farther away.
-pub fn next(scene: &Scene, focus: &Element, (x, y): (f64, f64), time: f64) -> Option<Element> {
-    let start = scene.frame(focus, time)?.center();
+pub fn next(scene: &Scene, focus: &Element, (x, y): (f64, f64)) -> Option<Element> {
+    let place = |element: &Element| {
+        let frame = scene.frame_with(element, &|part| scene.rest(&part));
+        frame.map(|frame| frame.center())
+    };
+    let start = place(focus)?;
     let elements = scene.elements().filter(|element| {
         // The menu of a collection opens with a key of its own.
         element != focus && !matches!(element, Element::Menu(_) | Element::Add(Place::Unsorted))
     });
     let ways = elements.filter_map(|element| {
-        let end = scene.frame(&element, time)?.center();
-        let way = (end.x - start.x, end.y - start.y);
-        let ahead = way.0 * x + way.1 * y;
-        let aside = (way.0 * y).abs() + (way.1 * x).abs();
+        let way = place(&element)? - start;
+        let ahead = way.x * x + way.y * y;
+        let aside = (way.x * y).abs() + (way.y * x).abs();
         (ahead > 4.0).then_some((element, ahead + 2.2 * aside))
     });
     let nearest = ways.min_by(|(_, first), (_, second)| first.total_cmp(second));
@@ -49,15 +52,15 @@ mod tests {
         let mut index = 0;
         while index < reached.len() {
             for direction in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
-                let next = next(&scene, &reached[index], direction, 0.0);
+                let next = next(&scene, &reached[index], direction);
                 reached.extend(next.filter(|next| !reached.contains(next)));
             }
             index += 1;
         }
-        // Three names, three buttons and four apps.
-        assert_eq!(reached.len(), 10, "{reached:?}");
+        // Four names, four buttons and five apps.
+        assert_eq!(reached.len(), 13, "{reached:?}");
         // Below a name are the things of the same bubble.
-        let below = next(&scene, &Element::Title(work()), (0.0, 1.0), 0.0);
+        let below = next(&scene, &Element::Title(work()), (0.0, 1.0));
         let own = [Element::App("editor".to_owned()), Element::Add(work())];
         assert!(own.contains(&below.unwrap()));
     }

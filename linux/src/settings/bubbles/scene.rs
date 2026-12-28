@@ -1,17 +1,21 @@
-//! Where everything is on the page, also on the way from one arrangement to the next.
+//! Where everything is on the page right now. It moves smoothly if the apps change, and swings if
+//! somebody touches it.
+use super::arrangement::{Arrangement, ChosenPlaces, Space, Title};
 use super::cloud::{Cloud, Waves};
 use super::content::{App, Bubble, Content, Place, Places};
-use super::geometry::{Point, Rect, Size};
-use super::layout::{self, Disc, Layout};
+use super::geometry::{Point, Rect};
+use super::layout::{Disc, Layout};
 use super::motion::{Motion, Part, Pose, Poses};
-use super::solver::Area;
-use std::collections::{BTreeMap, BTreeSet};
+use super::physics::{Body, DiscId, Physics, Room, Touch};
+use std::collections::BTreeMap;
 
-/// Shared apps get a bit more room than they need, so that the overlap is easy to see.
-const SHARED_MARGIN: f64 = 6.0;
 /// The name of an app takes this much of its cell. Without it, the icon is in the middle.
 const NAME_SHIFT: f64 = 9.5;
-const ADD_BUTTON: f64 = 26.0;
+/// How long a bubble goes on after somebody has let go of it, in seconds, and how far.
+const THROW_TIME: f64 = 0.18;
+const LONGEST_THROW: f64 = 260.0;
+/// How much speed a bubble gets from an app that arrives.
+const ARRIVAL: f64 = 130.0;
 
 /// Something that reacts to the pointer and to the keyboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,195 +28,150 @@ pub enum Element {
     Bubble(Place),
 }
 
-/// How much space the name of a bubble takes, and the note below it.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Title {
-    pub name: Size,
-    pub note: Size,
-}
-
-impl Title {
-    /// `notes` is how visible the note is.
-    pub fn size(self, notes: f64) -> Size {
-        Size::new(
-            self.name.width + (self.note.width - self.name.width).max(0.0) * notes,
-            self.name.height + self.note.height * notes,
-        )
-    }
-}
-
 /// A bubble that can be seen, maybe on its way out.
 pub struct Shown {
     pub bubble: Bubble,
     pub title: Title,
 }
 
+#[derive(Clone, PartialEq)]
+enum Load {
+    App(String),
+    Bubble(Place),
+}
+
+/// Something that follows the pointer.
+struct Carried {
+    load: Load,
+    /// Where its middle was when the pointer took it, and where it is now.
+    start: Point,
+    middle: Point,
+    /// Where all homes were before. They come back as soon as there is room again.
+    homes: Vec<Point>,
+    /// When the others have made room, and where the middle was then.
+    last_arrangement: (f64, Point),
+}
+
 #[derive(Default)]
 pub struct Scene {
-    pub content: Content,
-    pub layout: Layout,
-    pub area: Rect,
-    pub motion: Motion,
+    arrangement: Arrangement,
+    motion: Motion,
+    physics: Physics,
     /// Bubbles in the order in which they appeared, and all apps, also those that are on their way out.
     pub bubbles: Vec<Shown>,
     pub apps: BTreeMap<String, App>,
     /// A bubble that comes back looks like before.
     seeds: BTreeMap<Place, f64>,
-    groups: Vec<(u32, BTreeSet<String>)>,
-    last_group: u32,
+    carried: Option<Carried>,
+    /// Where the pointer was at the last picture.
+    last_pointer: Option<Point>,
 }
 
 impl Scene {
+    pub fn content(&self) -> &Content {
+        &self.arrangement.content
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.arrangement.layout
+    }
+
+    pub fn area(&self) -> Rect {
+        self.arrangement.area
+    }
+
+    // Changes
+
     /// Takes over new contents, with one title for each bubble.
     ///
-    /// - `obstacles`: parts of the area that are not free
     /// - `time`: when the change starts, without a time everything is there at once
     /// - `origin`: where a part comes from, and where it goes when it disappears
     pub fn show(
         &mut self,
         content: Content,
         titles: &[Title],
-        area: Rect,
-        obstacles: &[Rect],
+        space: &Space,
         time: Option<f64>,
         origin: impl Fn(&Part) -> Option<Point>,
     ) {
-        let stretch = if self.area.width > 0.0 && self.area.height > 0.0 {
-            Size::new(area.width / self.area.width, area.height / self.area.height)
+        let before = self.area();
+        let visible = time.map(|time| self.visible_poses(time));
+        let arrivals = visible.as_ref().map(|poses| self.arrivals(&content, poses));
+        self.arrangement.show(content, titles, space);
+        self.carried = None;
+        if time.is_none() {
+            self.physics.calm(None);
         } else {
-            Size::new(1.0, 1.0)
-        };
-        let places = self.places(&content, stretch);
-        let space = Area {
-            size: Size::new(area.width, area.height),
-            obstacles: obstacles
-                .iter()
-                .map(|obstacle| obstacle.moved(-area.x, -area.y))
-                .collect(),
-        };
-        let bubbles = bubbles(&content, titles);
-        self.layout = Layout::new(&bubbles, &space, &places);
-        self.content = content;
-        self.area = area;
+            let discs = &self.arrangement.discs;
+            let is_there = |disc: &DiscId| discs.iter().any(|other| other.id == *disc);
+            self.physics.keep(is_there);
+        }
 
-        let new = self.poses();
+        let starts = visible.map(|mut poses| {
+            if before.width > 0.0 && before.height > 0.0 {
+                let stretch = |pose: &mut Pose| *pose = pose.stretched(before, space.area);
+                poses.values_mut().for_each(stretch);
+            }
+            self.resting(poses)
+        });
         let mut motion = std::mem::take(&mut self.motion);
         motion.go(
-            new.clone(),
-            time,
-            stretch,
+            self.arrangement.poses.clone(),
+            time.unwrap_or_default(),
+            starts,
             |part, end, starts| self.entrance(part, end, starts, &origin),
-            |part, start| exit(part, start, &new, &origin),
+            |part, start| self.exit(part, start, &origin),
         );
         self.motion = motion;
         self.remember(titles);
+        for (place, way) in arrivals.unwrap_or_default() {
+            self.physics.push(&DiscId::Home(place), way * ARRIVAL);
+        }
     }
 
     fn remember(&mut self, titles: &[Title]) {
         let motion = &self.motion;
-        self.bubbles.retain(|shown| {
-            motion
-                .end(&Part::Home(shown.bubble.place.clone()))
-                .is_some()
-        });
-        self.apps
-            .retain(|id, _| motion.end(&Part::App(id.clone())).is_some());
-        for (bubble, title) in self.content.bubbles.iter().zip(titles) {
-            let place = |shown: &&mut Shown| shown.bubble.place == bubble.place;
+        let is_there = |part: Part| motion.end(&part).is_some();
+        self.bubbles
+            .retain(|shown| is_there(Part::Home(shown.bubble.place.clone())));
+        self.apps.retain(|id, _| is_there(Part::App(id.clone())));
+        let content = &self.arrangement.content;
+        for (bubble, title) in content.bubbles.iter().zip(titles) {
             let new = Shown {
                 bubble: bubble.clone(),
                 title: *title,
             };
-            match self.bubbles.iter_mut().find(place) {
+            let mut known = self.bubbles.iter_mut();
+            match known.find(|shown| shown.bubble.place == bubble.place) {
                 Some(shown) => *shown = new,
                 None => self.bubbles.push(new),
             }
             let next = self.seeds.len() as f64;
             self.seeds.entry(bubble.place.clone()).or_insert(next);
         }
-        for app in &self.content.apps {
+        for app in &content.apps {
             self.apps.insert(app.id.clone(), app.clone());
         }
     }
 
-    /// Where the bubbles are now, seen from the corner of the area. If their order changes, they swap
-    /// places.
-    fn places(&self, new: &Content, stretch: Size) -> Vec<Option<Point>> {
-        let old = self.content.bubbles.iter().map(|bubble| &bubble.place);
-        let mut old = old.filter(|place| new.bubble(place).is_some());
-        let place = |bubble: &Bubble| {
-            self.content.bubble(&bubble.place)?;
-            let home = self.motion.end(&Part::Home(old.next()?.clone()))?;
-            Some(Point::new(
-                (home.center.x - self.area.x) * stretch.width,
-                (home.center.y - self.area.y) * stretch.height,
-            ))
-        };
-        new.bubbles.iter().map(place).collect()
-    }
-
-    fn poses(&mut self) -> Poses {
-        let groups = self.next_group_numbers();
-        let scale = self.layout.scale();
-        let names = f64::from(u8::from(scale.shows_names));
-        let in_area = |point: Point| point.moved(self.area.x, self.area.y);
-        let mut poses = Poses::new();
-        for (index, bubble) in self.content.bubbles.iter().enumerate() {
-            let place = &bubble.place;
-            let home = self.layout.homes[index];
-            let pose = Pose::new(in_area(home.center), home.radius);
-            poses.insert(Part::Home(place.clone()), pose);
-            let title = Pose {
-                names: f64::from(u8::from(scale.shows_notes())),
-                ..Pose::new(in_area(self.layout.titles[index]), 0.0)
-            };
-            poses.insert(Part::Title(place.clone()), title);
-            if let Some(button) = self.layout.add_buttons[index] {
-                let button = Pose {
-                    names,
-                    ..Pose::new(in_area(button), ADD_BUTTON)
-                };
-                poses.insert(Part::Add(place.clone()), button);
+    /// The bubbles that get an app now, and the direction from which it comes.
+    fn arrivals(&self, new: &Content, visible: &Poses) -> Vec<(Place, Point)> {
+        let mut arrivals = Vec::new();
+        for app in &new.apps {
+            let known = self.content().app(&app.id);
+            let from = visible.get(&Part::App(app.id.clone()));
+            for place in &app.places {
+                let was_there = known.is_some_and(|known| known.places.contains(place));
+                if was_there || new.bubble(place).is_none() {
+                    continue;
+                }
+                if let Some(home) = visible.get(&Part::Home(place.clone())) {
+                    let way = home.center - from.unwrap_or(home).center;
+                    arrivals.push((place.clone(), way * (1.0 / way.length().max(1.0))));
+                }
             }
         }
-        for (&index, &center) in &self.layout.apps {
-            let app = Pose {
-                names,
-                ..Pose::new(in_area(center), scale.icon)
-            };
-            poses.insert(Part::App(self.content.apps[index].id.clone()), app);
-        }
-        for (group, number) in self.layout.groups.iter().zip(groups) {
-            let radius = group.disc.radius + SHARED_MARGIN;
-            for &index in &group.bubbles {
-                let place = self.content.bubbles[index].place.clone();
-                let pose = Pose::new(in_area(group.disc.center), radius);
-                poses.insert(Part::Branch(place, number), pose);
-            }
-        }
-        poses
-    }
-
-    /// A group is still the same one if it has kept an app, so that its part of a cloud does not jump.
-    fn next_group_numbers(&mut self) -> Vec<u32> {
-        let mut free = std::mem::take(&mut self.groups);
-        for group in &self.layout.groups {
-            let apps = group
-                .apps
-                .iter()
-                .map(|&app| self.content.apps[app].id.clone());
-            let apps: BTreeSet<String> = apps.collect();
-            let known = free.iter().position(|(_, old)| !old.is_disjoint(&apps));
-            let number = known.map_or_else(
-                || {
-                    self.last_group += 1;
-                    self.last_group
-                },
-                |index| free.remove(index).0,
-            );
-            self.groups.push((number, apps));
-        }
-        self.groups.iter().map(|(number, _)| *number).collect()
+        arrivals
     }
 
     /// Bubbles grow, and apps come out of the button that has added them.
@@ -226,76 +185,302 @@ impl Scene {
         let source = match part {
             Part::Home(_) | Part::Title(_) | Part::Add(_) => None,
             Part::Branch(place, _) => {
-                let home = starts
-                    .get(&Part::Home(place.clone()))
-                    .copied()
-                    .unwrap_or(end);
+                let home = starts.get(&Part::Home(place.clone())).unwrap_or(&end);
                 return Pose::new(home.center, home.size * 0.6);
             }
             Part::App(id) => {
-                let bubbles = self.content.bubbles.iter().map(|bubble| &bubble.place);
-                let app = self.content.app(id);
-                let bubble = bubbles
-                    .into_iter()
-                    .find(|place| app.is_some_and(|app| app.places.contains(place)));
-                bubble.and_then(|place| {
+                let place = self.content().app(id).and_then(|app| app.places.first());
+                place.and_then(|place| {
                     let button = starts.get(&Part::Add(place.clone()));
                     button.or_else(|| starts.get(&Part::Home(place.clone())))
                 })
             }
         };
+        let center = origin(part).unwrap_or_else(|| source.unwrap_or(&end).center);
         Pose {
-            center: origin(part).unwrap_or_else(|| source.map_or(end.center, |pose| pose.center)),
+            center,
             size: 0.0,
-            opacity: 0.0,
-            names: end.names,
+            ..end.gone()
         }
     }
 
-    /// An app leaves its place alone. A bubble takes its own apps along, and stretches to those that it
-    /// shares.
-    pub fn drag(&mut self, element: &Element, way: Point) {
-        let parts = match element {
-            Element::App(id) => BTreeSet::from([Part::App(id.clone())]),
+    fn exit(&self, part: &Part, start: Pose, origin: &impl Fn(&Part) -> Option<Point>) -> Pose {
+        let mut center = origin(part).unwrap_or(start.center);
+        let size = match part {
+            Part::Home(_) | Part::Title(_) | Part::Add(_) => 0.0,
+            Part::Branch(place, _) => {
+                let home = self.arrangement.poses.get(&Part::Home(place.clone()));
+                center = home.map_or(center, |home| home.center);
+                home.map_or(0.0, |home| home.size * 0.6)
+            }
+            Part::App(_) => start.size * 0.3,
+        };
+        Pose {
+            center,
+            size,
+            ..start.gone()
+        }
+    }
+
+    // Carrying
+
+    /// Takes an app or a bubble along with the pointer. Without a time, only the bubble itself moves.
+    ///
+    /// - `way`: how far the pointer has come since it took it
+    pub fn carry(&mut self, element: &Element, way: Point, time: Option<f64>) {
+        let (load, part) = match element {
+            Element::App(id) => (Load::App(id.clone()), Part::App(id.clone())),
             Element::Add(place)
             | Element::Title(place)
             | Element::Menu(place)
-            | Element::Bubble(place) => {
-                let own = |app: &&App| app.places.len() == 1 && app.places.contains(place);
-                let apps = self.content.apps.iter().filter(own);
-                let apps = apps.map(|app| Part::App(app.id.clone()));
-                [Part::Home, Part::Title, Part::Add]
-                    .map(|part| part(place.clone()))
-                    .into_iter()
-                    .chain(apps)
-                    .collect()
-            }
+            | Element::Bubble(place) => (Load::Bubble(place.clone()), Part::Home(place.clone())),
         };
-        self.motion.drag(parts, way);
+        let mut carried = self.carried.take().filter(|carried| carried.load == load);
+        if carried.is_none() {
+            let pose = match time {
+                Some(time) => self.pose(&part, time),
+                None => self.motion.end(&part),
+            };
+            let homes = self.layout().homes.iter().map(|home| home.center);
+            carried = pose.map(|pose| Carried {
+                load: load.clone(),
+                start: pose.center,
+                middle: pose.center,
+                homes: homes.collect(),
+                last_arrangement: (f64::NEG_INFINITY, pose.center),
+            });
+        }
+        if let Some(carried) = &mut carried {
+            carried.middle = carried.start + way;
+            if let (None, Load::Bubble(place)) = (time, load)
+                && let Some(rest) = self.motion.end(&part)
+            {
+                let way = carried.middle - rest.center;
+                self.physics.calm(Some((DiscId::Home(place), way)));
+            }
+        }
+        self.carried = carried;
+    }
+
+    /// The bubble that somebody carries, and its position in the list.
+    fn carried_bubble(&self) -> Option<(&Carried, &Place, usize)> {
+        let carried = self.carried.as_ref()?;
+        let Load::Bubble(place) = &carried.load else {
+            return None;
+        };
+        let mut bubbles = self.content().bubbles.iter();
+        let index = bubbles.position(|bubble| bubble.place == *place)?;
+        Some((carried, place, index))
+    }
+
+    /// The others make room while somebody carries a bubble around.
+    fn make_room(&mut self, time: f64) {
+        let Some((carried, _, index)) = self.carried_bubble() else {
+            return;
+        };
+        let middle = carried.middle;
+        let (last_time, last_middle) = carried.last_arrangement;
+        if self.motion.is_moving(time)
+            || time - last_time <= 0.05
+            || middle.distance(last_middle) <= 4.0
+        {
+            return;
+        }
+        let place = middle - self.corner();
+        let layout = self.layout().moving(index, place, &carried.homes);
+        if let Some(carried) = &mut self.carried {
+            carried.last_arrangement = (time, middle);
+        }
+        self.rearrange(layout, Some(time));
+    }
+
+    fn corner(&self) -> Point {
+        let area = self.area();
+        Point::new(area.x, area.y)
+    }
+
+    /// Somebody lets go of a bubble. It goes on a bit in its direction, and stays there. Returns where all
+    /// bubbles are from now on.
+    pub fn drop(&mut self, time: Option<f64>) -> Option<ChosenPlaces> {
+        let (carried, place, index) = self.carried_bubble()?;
+        let speed = self.physics.state(&DiscId::Home(place.clone())).speed;
+        let way = (speed * THROW_TIME).limited(LONGEST_THROW);
+        let place = carried.middle + way - self.corner();
+        let layout = self.layout().moving(index, place, &carried.homes);
+        self.rearrange(layout.settled(index), time);
+        self.carried = None;
+        Some(self.arrangement.places())
+    }
+
+    /// Whatever somebody carries goes back to where it was.
+    pub fn put_back(&mut self, time: Option<f64>) {
+        if self.carried.is_none() {
+            return;
+        }
+        let back = self.carried_bubble().map(|(carried, _, index)| {
+            let homes = &carried.homes;
+            self.layout().moving(index, homes[index], homes)
+        });
+        let layout = back.unwrap_or_else(|| self.layout().clone());
+        self.rearrange(layout, time);
+        self.carried = None;
+    }
+
+    /// Takes over other places for the same apps. The discs go there by themselves.
+    fn rearrange(&mut self, layout: Layout, time: Option<f64>) {
+        let visible = time.map(|time| self.visible_poses(time));
+        self.arrangement.take(layout);
+        if let Some(time) = time {
+            for disc in &self.arrangement.discs {
+                let new = self.arrangement.poses.get(&disc.part);
+                if let (Some(old), Some(new)) = (self.motion.pose(&disc.part, time), new) {
+                    self.physics.rests_at(&disc.id, new.center, old.center);
+                }
+            }
+        } else {
+            self.physics.calm(None);
+        }
+        let starts = visible.map(|poses| self.resting(poses));
+        // Whatever was on its way out goes on with that.
+        self.motion.go(
+            self.arrangement.poses.clone(),
+            time.unwrap_or_default(),
+            starts,
+            |_, pose, _| pose,
+            |_, pose| pose.gone(),
+        );
+    }
+
+    // Moments
+
+    /// Whether apps or bubbles change their size, or appear and disappear.
+    pub fn is_changing(&self, time: f64) -> bool {
+        self.motion.is_moving(time)
+    }
+
+    pub fn is_moving(&self, time: f64) -> bool {
+        self.is_changing(time) || self.physics.is_moving()
+    }
+
+    /// Everything goes on until the next picture. There is no pointer while it is somewhere else.
+    pub fn advance(&mut self, time: f64, seconds: f64, pointer: Option<Point>) {
+        self.make_room(time);
+        let last = std::mem::replace(&mut self.last_pointer, pointer);
+        let touch = match &self.carried {
+            // It should not push away the bubble that somebody wants to drop it on.
+            Some(carried) if matches!(carried.load, Load::App(_)) => None,
+            Some(carried) => self.carried_bubble().map(|(_, place, _)| Touch {
+                place: carried.middle,
+                way: Point::default(),
+                held: Some((DiscId::Home(place.clone()), carried.middle)),
+            }),
+            None => pointer.map(|place| Touch {
+                place,
+                way: place - last.unwrap_or(place),
+                held: None,
+            }),
+        };
+        let scale = self.layout().scale();
+        let room = Room {
+            area: self.area(),
+            gap: scale.gap,
+            margin: scale.margin(),
+        };
+        let bodies = self.arrangement.discs.iter().filter_map(|disc| {
+            let pose = self.motion.pose(&disc.part, time)?;
+            Some(Body {
+                id: disc.id.clone(),
+                rest: pose.center,
+                radius: pose.size,
+                homes: disc.homes.clone(),
+            })
+        });
+        let bodies: Vec<Body> = bodies.collect();
+        self.physics.step(&bodies, &room, touch.as_ref(), seconds);
+    }
+
+    /// How far a part is away from the place where it rests, because its disc swings.
+    fn swing(&self, part: &Part) -> Point {
+        let state = self.arrangement.disc_of(part);
+        let state = state.map(|disc| self.physics.state(&disc));
+        let state = state.unwrap_or_default();
+        match part {
+            Part::Home(_) | Part::Branch(..) => state.way,
+            Part::Title(_) | Part::Add(_) | Part::App(_) => state.way_inside(),
+        }
+    }
+
+    fn resting(&self, mut visible: Poses) -> Poses {
+        for (part, pose) in &mut visible {
+            pose.center -= self.swing(part);
+        }
+        visible
+    }
+
+    fn visible_poses(&self, time: f64) -> Poses {
+        let parts = self.motion.parts();
+        let poses = parts.filter_map(|part| Some((part.clone(), self.pose(part, time)?)));
+        poses.collect()
+    }
+
+    /// A bubble that can be seen, maybe on its way out.
+    pub fn shown(&self, place: &Place) -> Option<&Shown> {
+        let mut bubbles = self.bubbles.iter();
+        bubbles.find(|shown| shown.bubble.place == *place)
+    }
+
+    /// Where a part comes to rest.
+    pub fn rest(&self, part: &Part) -> Option<Pose> {
+        self.motion.end(part)
+    }
+
+    /// Where a part would be now if nobody touched it.
+    pub fn calm_pose(&self, part: &Part, time: f64) -> Option<Pose> {
+        self.motion.pose(part, time)
+    }
+
+    /// How far a part is away from there, because it swings or somebody carries it.
+    fn way(&self, part: &Part, time: f64) -> Point {
+        if let (Part::App(id), Some(carried)) = (part, &self.carried)
+            && carried.load == Load::App(id.clone())
+            && let Some(pose) = self.calm_pose(part, time)
+        {
+            return carried.middle - pose.center;
+        }
+        self.swing(part)
+    }
+
+    pub fn pose(&self, part: &Part, time: f64) -> Option<Pose> {
+        let pose = self.calm_pose(part, time)?;
+        Some(pose.moved(self.way(part, time)))
     }
 
     /// The area that belongs to an element.
     pub fn frame(&self, element: &Element, time: f64) -> Option<Rect> {
-        let pose = |part: Part| self.motion.pose(&part, time);
+        self.frame_with(element, &|part| self.pose(&part, time))
+    }
+
+    /// The same if all parts are where `pose` says.
+    pub fn frame_with(
+        &self,
+        element: &Element,
+        pose: &impl Fn(Part) -> Option<Pose>,
+    ) -> Option<Rect> {
         match element {
             Element::App(id) => {
-                let cell = self.layout.scale().cell();
+                let cell = self.layout().scale().cell();
                 let pose = pose(Part::App(id.clone()))?;
                 Some(Rect::around(pose.center, cell.width, cell.height))
             }
             Element::Add(place) => Some(icon_frame(pose(Part::Add(place.clone()))?).expanded(6.0)),
             Element::Title(place) => {
                 let pose = pose(Part::Title(place.clone()))?;
-                let shown = self
-                    .bubbles
-                    .iter()
-                    .find(|shown| shown.bubble.place == *place)?;
-                let size = shown.title.size(pose.names);
+                let size = self.shown(place)?.title.size(pose.names);
                 Some(Rect::around(pose.center, size.width + 8.0, size.height))
             }
             Element::Menu(place) => {
                 place.collection()?;
-                let title = self.frame(&Element::Title(place.clone()), time)?;
+                let title = self.frame_with(&Element::Title(place.clone()), pose)?;
                 Some(Rect::new(title.right(), title.y, 22.0, 18.0))
             }
             Element::Bubble(place) => {
@@ -307,13 +492,10 @@ impl Scene {
 
     /// Everything that is small, in the order in which the pointer finds it.
     pub fn elements(&self) -> impl Iterator<Item = Element> {
-        let apps = self
-            .content
-            .apps
-            .iter()
-            .map(|app| Element::App(app.id.clone()));
+        let content = self.content();
+        let apps = content.apps.iter().map(|app| Element::App(app.id.clone()));
         let of_bubbles = |element: fn(Place) -> Element| {
-            let bubbles = self.content.bubbles.iter();
+            let bubbles = content.bubbles.iter();
             bubbles.map(move |bubble| element(bubble.place.clone()))
         };
         apps.chain(of_bubbles(Element::Add))
@@ -342,35 +524,39 @@ impl Scene {
 
     /// The bubbles around a point, and how deep it is inside.
     fn depths(&self, point: Point, time: f64) -> impl Iterator<Item = (&Place, f64)> {
-        let bubbles = self.content.bubbles.iter().map(|bubble| &bubble.place);
+        let bubbles = self.content().bubbles.iter().map(|bubble| &bubble.place);
         bubbles.filter_map(move |place| {
             let depth = self.cloud(place, time, 0.0, 0.0)?.depth(point);
             (depth > 0.0).then_some((place, depth))
         })
     }
 
-    /// The shape of a bubble, without its colors. `wobble` is the time for the motion of its outline,
-    /// `swelling` is how much larger it is than usual.
+    /// The shape of a bubble, without its colors.
+    ///
+    /// - `wobble`: the time for the motion of its outline
+    /// - `swelling`: how much larger it is than usual
     pub fn cloud(&self, place: &Place, time: f64, wobble: f64, swelling: f64) -> Option<Cloud> {
-        let home = self.motion.pose(&Part::Home(place.clone()), time)?;
+        let home = self.pose(&Part::Home(place.clone()), time)?;
         let seed = *self.seeds.get(place)?;
         if home.size <= 0.0 {
             return None;
         }
-        let mut cloud = Cloud::default();
+        let waves = |seed: f64, disc: DiscId| Waves::new(seed, wobble, &self.physics.state(&disc));
+        let mut cloud = Cloud::new(seed);
         let disc = Disc {
             center: home.center,
             radius: home.size + swelling,
         };
-        cloud.add(disc, Waves::new(seed, wobble));
-        for (group, branch) in self.motion.branches(place, time) {
-            if branch.size > 0.0 {
+        cloud.add(disc, waves(seed, DiscId::Home(place.clone())));
+        for (part, group) in self.motion.branches(place) {
+            let branch = self.pose(part, time).filter(|branch| branch.size > 0.0);
+            if let Some(branch) = branch {
                 let shared = Disc {
                     center: branch.center,
                     radius: branch.size + swelling / 2.0,
                 };
                 let seed = seed * 7.0 + f64::from(group);
-                cloud.add(shared, Waves::new(seed, wobble));
+                cloud.add(shared, waves(seed, DiscId::Shared(group)));
                 cloud.connect(disc, shared);
             }
         }
@@ -383,178 +569,6 @@ pub fn icon_frame(pose: Pose) -> Rect {
     Rect::around(pose.center, pose.size, pose.size).moved(0.0, -NAME_SHIFT * pose.names)
 }
 
-fn bubbles(content: &Content, titles: &[Title]) -> Vec<layout::Bubble> {
-    let bubbles = content.bubbles.iter().zip(titles);
-    let bubble = |(bubble, title): (&Bubble, &Title)| {
-        let apps = content.apps.iter().enumerate();
-        layout::Bubble {
-            title: title.name,
-            note: title.note,
-            apps: apps
-                .filter(|(_, app)| app.places.contains(&bubble.place))
-                .map(|(index, _)| index)
-                .collect(),
-            has_add_button: bubble.place != Place::Unsorted,
-        }
-    };
-    bubbles.map(bubble).collect()
-}
-
-fn exit(part: &Part, start: Pose, new: &Poses, origin: &impl Fn(&Part) -> Option<Point>) -> Pose {
-    let center = origin(part).unwrap_or(start.center);
-    let (center, size) = match part {
-        Part::Home(_) | Part::Title(_) | Part::Add(_) => (center, 0.0),
-        Part::Branch(place, _) => {
-            let home = new.get(&Part::Home(place.clone()));
-            home.map_or((center, 0.0), |home| (home.center, home.size * 0.6))
-        }
-        Part::App(_) => (center, start.size * 0.3),
-    };
-    Pose {
-        center,
-        size,
-        opacity: 0.0,
-        names: start.names,
-    }
-}
-
 #[cfg(test)]
-pub mod tests {
-    use super::super::content::Color;
-    use super::*;
-
-    pub fn work() -> Place {
-        Place::Collection("work".to_owned())
-    }
-
-    pub fn study() -> Place {
-        Place::Collection("study".to_owned())
-    }
-
-    /// Two collections that share an app, and Quick Access.
-    pub fn content() -> Content {
-        let bubble = |place: Place, name: &str| Bubble {
-            place,
-            name: name.to_owned(),
-            note: "",
-            color: Color::QUICK,
-            is_visible: false,
-        };
-        let app = |name: &str, places: &[Place]| App {
-            id: name.to_lowercase(),
-            name: name.to_owned(),
-            places: places.iter().cloned().collect(),
-            ..App::default()
-        };
-        Content {
-            bubbles: vec![
-                bubble(work(), "Work"),
-                bubble(study(), "Study"),
-                bubble(Place::Quick, "Quick Access"),
-            ],
-            apps: vec![
-                app("Editor", &[work()]),
-                app("Mail", &[work(), study()]),
-                app("Notes", &[Place::Quick]),
-                app("Reader", &[study()]),
-            ],
-        }
-    }
-
-    pub fn show(scene: &mut Scene, content: Content, time: Option<f64>) {
-        let title = Title {
-            name: Size::new(70.0, 25.0),
-            note: Size::default(),
-        };
-        let titles = vec![title; content.bubbles.len()];
-        let area = Rect::new(10.0, 0.0, 810.0, 440.0);
-        scene.show(content, &titles, area, &[], time, |_| None);
-    }
-
-    #[test]
-    fn the_pointer_finds_everything() {
-        let mut scene = Scene::default();
-        show(&mut scene, content(), None);
-        let middle = |element: &Element| scene.frame(element, 0.0).unwrap().center();
-        for element in scene
-            .elements()
-            .filter(|element| *element != Element::Menu(Place::Quick))
-        {
-            assert_eq!(
-                scene.element(middle(&element), 0.0).as_ref(),
-                Some(&element)
-            );
-        }
-        assert_eq!(scene.frame(&Element::Menu(Place::Quick), 0.0), None);
-        assert_eq!(scene.element(Point::new(11.0, 1.0), 0.0), None);
-        // Two collections overlap at the app that they share.
-        let mail = middle(&Element::App("mail".to_owned()));
-        assert_eq!(scene.bubbles_at(mail, 0.0), Places::from([work(), study()]));
-        let notes = middle(&Element::App("notes".to_owned()));
-        assert_eq!(scene.bubbles_at(notes, 0.0), Places::from([Place::Quick]));
-        // Next to everything small, there is the bubble itself.
-        let home = scene.frame(&Element::Bubble(work()), 0.0).unwrap();
-        let above = Point::new(home.center().x, home.y + 5.0);
-        assert_eq!(scene.element(above, 0.0), Some(Element::Bubble(work())));
-    }
-
-    #[test]
-    fn a_new_app_comes_out_of_the_button() {
-        let mut scene = Scene::default();
-        show(&mut scene, content(), None);
-        let button = scene
-            .frame(&Element::Add(Place::Quick), 0.0)
-            .unwrap()
-            .center();
-        let mut next = content();
-        next.apps.push(App {
-            id: "todo".to_owned(),
-            name: "Todo".to_owned(),
-            places: Places::from([Place::Quick]),
-            ..App::default()
-        });
-        next.apps.retain(|app| app.id != "reader");
-        show(&mut scene, next, Some(1.0));
-        let part = Part::App("todo".to_owned());
-        let start = scene.motion.pose(&part, 1.0).unwrap();
-        assert!((start.center.x - button.x).abs() < 0.01 && start.opacity == 0.0);
-        assert_eq!(scene.motion.pose(&part, 2.0).unwrap().opacity, 1.0);
-        // The other one is still there while it fades away.
-        assert!(scene.apps.contains_key("reader"));
-        let next = scene.content.clone();
-        show(&mut scene, next, Some(9.0));
-        assert!(!scene.apps.contains_key("reader") && scene.apps.contains_key("todo"));
-    }
-
-    #[test]
-    fn collections_swap_their_places() {
-        let mut scene = Scene::default();
-        show(&mut scene, content(), None);
-        let home = |scene: &Scene, place: Place| {
-            let home = scene.frame(&Element::Bubble(place), f64::INFINITY);
-            home.unwrap().center()
-        };
-        let (first, second) = (home(&scene, work()), home(&scene, study()));
-        let mut next = content();
-        next.bubbles.swap(0, 1);
-        show(&mut scene, next, Some(1.0));
-        assert!(home(&scene, study()).distance(first) < 40.0);
-        assert!(home(&scene, work()).distance(second) < 40.0);
-    }
-
-    #[test]
-    fn a_bubble_takes_its_own_apps_along() {
-        let mut scene = Scene::default();
-        show(&mut scene, content(), None);
-        let place = |scene: &Scene, app: &str| {
-            let app = Element::App(app.to_owned());
-            scene.frame(&app, 0.0).unwrap().center()
-        };
-        let (editor, mail) = (place(&scene, "editor"), place(&scene, "mail"));
-        scene.drag(&Element::Title(work()), Point::new(30.0, 20.0));
-        assert_eq!(place(&scene, "editor"), editor.moved(30.0, 20.0));
-        assert_eq!(place(&scene, "mail"), mail);
-        scene.motion.end_drag(None);
-        assert_eq!(place(&scene, "editor"), editor);
-    }
-}
+#[path = "scene_tests.rs"]
+pub mod tests;

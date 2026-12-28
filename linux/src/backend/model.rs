@@ -1,4 +1,4 @@
-use crate::platform::{Mark, QuickMode, UNSORTED};
+use crate::platform::{BubblePlaces, Mark, QuickMode, UNSORTED};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -303,6 +303,8 @@ pub struct Preferences {
     pub usage_range: [f64; 2],
     /// How small and large icons get to fill the display.
     pub fit_range: [f64; 2],
+    /// Where somebody has put the bubbles of the settings.
+    pub bubble_places: BubblePlaces,
 }
 
 pub const USAGE_RANGE: [f64; 2] = [0.7, 1.3];
@@ -334,11 +336,30 @@ impl Default for Preferences {
             keep_running_in_background: true,
             usage_range: USAGE_RANGE,
             fit_range: FIT_RANGE,
+            bubble_places: BubblePlaces::default(),
         }
     }
 }
 
 impl Preferences {
+    /// Only for bubbles that there are.
+    pub fn set_bubble_places(&mut self, mut chosen: BubblePlaces) {
+        let is_known = |key: &String| {
+            [
+                BubblePlaces::QUICK,
+                BubblePlaces::SEARCH,
+                BubblePlaces::HIDDEN,
+            ]
+            .contains(&key.as_str())
+                || self.collections.iter().any(|entry| entry.id == *key)
+        };
+        chosen.places.retain(|key, _| is_known(key));
+        if chosen.places.is_empty() {
+            chosen = BubblePlaces::default();
+        }
+        self.bubble_places = chosen;
+    }
+
     /// The first color that no collection has.
     pub fn unused_color(&self) -> usize {
         let used: HashSet<usize> = self.collections.iter().map(|other| other.color).collect();

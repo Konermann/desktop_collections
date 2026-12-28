@@ -2,15 +2,23 @@
 //! Changes a finished picture right before it is shown. That way, something can follow the pointer
 //! without the window being drawn again.
 
+use crate::Drawing;
 use gpui::{Bounds, PathCurve, PathPaint, PathTile, Point, ScaledPixels, Scene, point};
 
 pub trait SceneEffects {
     /// Whether the next picture differs from this one, even if nobody draws the window again.
     fn is_moving(&self) -> bool;
 
-    /// Changes a copy of the picture. Paths cannot be changed there. The renderer moves them as the
-    /// result says.
-    fn apply(&mut self, scene: &mut Scene, scale_factor: f32) -> Vec<Shift>;
+    /// Changes a copy of the picture. The renderer does the rest.
+    fn apply(&mut self, scene: &mut Scene, scale_factor: f32) -> Changes;
+}
+
+/// What nobody can change in the picture itself.
+#[derive(Default)]
+pub struct Changes {
+    /// How the paths move.
+    pub shifts: Vec<Shift>,
+    pub drawing: Option<Drawing>,
 }
 
 /// Moves whatever can only be seen inside of a part of the window.

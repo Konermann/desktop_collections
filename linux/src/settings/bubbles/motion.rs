@@ -1,7 +1,7 @@
-//! Takes everything smoothly from where it is to where it should be.
+//! Takes every part smoothly from where it is to where it should be, if the apps or the page change.
 use super::content::Place;
-use super::geometry::{Point, Size, smootherstep};
-use std::collections::{BTreeMap, BTreeSet};
+use super::geometry::{Point, Rect, smootherstep};
+use std::collections::BTreeMap;
 
 /// A part of the bubbles that moves on its own. Those that depend on others come later.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,6 +35,29 @@ impl Pose {
         }
     }
 
+    pub fn moved(self, way: Point) -> Self {
+        Self {
+            center: self.center + way,
+            ..self
+        }
+    }
+
+    pub fn gone(self) -> Self {
+        Self {
+            opacity: 0.0,
+            ..self
+        }
+    }
+
+    /// The same place in an area of another size.
+    pub fn stretched(self, from: Rect, to: Rect) -> Self {
+        let Point { x, y } = self.center;
+        Self {
+            center: Point::new(x * to.width / from.width, y * to.height / from.height),
+            ..self
+        }
+    }
+
     fn moved_toward(self, end: Self, progress: f64) -> Self {
         let between = |start: f64, end: f64| start + (end - start) * progress;
         Self {
@@ -47,6 +70,14 @@ impl Pose {
             names: between(self.names, end.names),
         }
     }
+
+    /// Whether nobody would see a difference.
+    fn is_nearly(self, other: Self) -> bool {
+        self.center.distance(other.center) < 0.01
+            && (self.size - other.size).abs() < 0.01
+            && self.opacity == other.opacity
+            && self.names == other.names
+    }
 }
 
 pub type Poses = BTreeMap<Part, Pose>;
@@ -55,8 +86,6 @@ pub struct Motion {
     starts: Poses,
     ends: Poses,
     start_time: f64,
-    /// Parts that follow the pointer, and how far.
-    dragged: Option<(BTreeSet<Part>, Point)>,
 }
 
 impl Default for Motion {
@@ -73,12 +102,26 @@ impl Motion {
             starts: Poses::new(),
             ends,
             start_time: f64::NEG_INFINITY,
-            dragged: None,
         }
     }
 
     pub fn is_moving(&self, time: f64) -> bool {
         time - self.start_time < Self::DURATION
+    }
+
+    /// All parts, also those that are on their way out.
+    pub fn parts(&self) -> impl Iterator<Item = &Part> {
+        self.ends.keys()
+    }
+
+    /// All parts of a bubble around apps that it shares.
+    pub fn branches(&self, place: &Place) -> impl Iterator<Item = (&Part, u32)> {
+        let branch = |group| Part::Branch(place.clone(), group);
+        let branches = self.ends.range(branch(0)..=branch(u32::MAX));
+        branches.filter_map(|(part, _)| match part {
+            Part::Branch(_, group) => Some((part, *group)),
+            _ => None,
+        })
     }
 
     /// Where a part is in the end.
@@ -87,94 +130,51 @@ impl Motion {
     }
 
     pub fn pose(&self, part: &Part, time: f64) -> Option<Pose> {
-        self.end(part).map(|end| self.on_the_way(part, end, time))
-    }
-
-    /// All parts of a bubble around apps that it shares.
-    pub fn branches(&self, place: &Place, time: f64) -> impl Iterator<Item = (u32, Pose)> {
-        let branch = |group| Part::Branch(place.clone(), group);
-        let branches = self.ends.range(branch(0)..=branch(u32::MAX));
-        branches.filter_map(move |(part, end)| match part {
-            Part::Branch(_, group) => Some((*group, self.on_the_way(part, *end, time))),
-            _ => None,
-        })
-    }
-
-    fn on_the_way(&self, part: &Part, end: Pose, time: f64) -> Pose {
+        let end = self.end(part)?;
         let start = self.starts.get(part).filter(|_| self.is_moving(time));
-        let mut pose = start.map_or(end, |start| {
+        Some(start.map_or(end, |start| {
             let progress = (time - self.start_time) / Self::DURATION;
             start.moved_toward(end, smootherstep(progress))
-        });
-        if let Some((parts, way)) = &self.dragged
-            && parts.contains(part)
-        {
-            pose.center = pose.center.moved(way.x, way.y);
-        }
-        pose
+        }))
     }
 
-    /// Without a time, everything is there at once.
-    ///
-    /// - `stretch`: how much the area has grown, which everything follows at once
+    /// - `starts`: where everything is now, without them everything is at its new place at once
     /// - `entrance`: where a new part starts, if it knows where the parts before it start
     /// - `exit`: where a part goes that is no longer there
     pub fn go(
         &mut self,
         new: Poses,
-        time: Option<f64>,
-        stretch: Size,
+        time: f64,
+        starts: Option<Poses>,
         entrance: impl Fn(&Part, Pose, &Poses) -> Pose,
         exit: impl Fn(&Part, Pose) -> Pose,
     ) {
-        let Some(time) = time else {
+        let Some(mut starts) = starts else {
             *self = Self::resting(new);
             return;
         };
-        let mut starts = self.current(time);
-        for pose in starts.values_mut() {
-            pose.center.x *= stretch.width;
-            pose.center.y *= stretch.height;
+        let mut ends = new.clone();
+        for (part, pose) in &starts {
+            if !new.contains_key(part) && pose.opacity > 0.0 {
+                ends.insert(part.clone(), exit(part, *pose));
+            }
         }
-        let mut ends = new;
-        for (part, pose) in &ends {
+        for (part, pose) in &new {
             if !starts.contains_key(part) {
                 let start = entrance(part, *pose, &starts);
                 starts.insert(part.clone(), start);
             }
         }
-        for (part, pose) in &starts {
-            if !ends.contains_key(part) && pose.opacity > 0.0 {
-                ends.insert(part.clone(), exit(part, *pose));
-            }
-        }
+        let is_there = ends.iter().all(|(part, end)| {
+            let start = starts.get(part);
+            start.is_none_or(|start| end.is_nearly(*start))
+        });
+        let start_time = if is_there { f64::NEG_INFINITY } else { time };
         *self = Self {
             starts,
             ends,
-            start_time: time,
-            dragged: None,
+            start_time,
         };
-    }
-
-    /// Lets parts follow the pointer.
-    pub fn drag(&mut self, parts: BTreeSet<Part>, way: Point) {
-        self.dragged = Some((parts, way));
-    }
-
-    /// The dragged parts go back from where they are.
-    pub fn end_drag(&mut self, time: Option<f64>) {
-        if self.dragged.is_none() {
-            return;
-        }
-        self.starts = time.map(|time| self.current(time)).unwrap_or_default();
-        self.start_time = time.unwrap_or(f64::NEG_INFINITY);
-        self.dragged = None;
-    }
-
-    fn current(&self, time: f64) -> Poses {
-        let ends = self.ends.iter();
-        ends.map(|(part, end)| (part.clone(), self.on_the_way(part, *end, time)))
-            .collect()
     }
 }
 
@@ -182,71 +182,62 @@ impl Motion {
 mod tests {
     use super::*;
 
+    fn at(x: f64) -> Pose {
+        Pose::new(Point::new(x, 0.0), 10.0)
+    }
+
     #[test]
     fn everything_moves_smoothly() {
         let part = Part::App("notes".to_owned());
-        let go = |motion: &mut Motion, x: f64, time: Option<f64>| {
-            let pose = Pose::new(Point::new(x, 0.0), 10.0);
-            let new = Poses::from([(part.clone(), pose)]);
-            let stretch = Size::new(1.0, 1.0);
-            motion.go(new, time, stretch, |_, pose, _| pose, |_, pose| pose);
+        let go = |motion: &mut Motion, x: f64, time: f64, start: Option<f64>| {
+            let poses = |x: f64| Poses::from([(part.clone(), at(x))]);
+            let starts = start.map(poses);
+            motion.go(poses(x), time, starts, |_, pose, _| pose, |_, pose| pose);
         };
-        let center = |motion: &Motion, time: f64| motion.pose(&part, time).unwrap().center;
+        let place = |motion: &Motion, time: f64| motion.pose(&part, time).unwrap().center.x;
         let mut motion = Motion::default();
-        go(&mut motion, 100.0, None);
-        assert!(center(&motion, 0.0).x == 100.0 && !motion.is_moving(0.0));
+        go(&mut motion, 100.0, 0.0, None);
+        assert!(place(&motion, 0.0) == 100.0 && !motion.is_moving(0.0));
 
         // An app goes straight to its new place.
-        go(&mut motion, 200.0, Some(10.0));
+        go(&mut motion, 200.0, 10.0, Some(100.0));
         let mut last = 100.0;
         for step in 0..=20 {
-            let x = center(&motion, 10.0 + Motion::DURATION * f64::from(step) / 20.0).x;
+            let x = place(&motion, 10.0 + Motion::DURATION * f64::from(step) / 20.0);
             assert!(x >= last && x <= 200.0, "from {last} to {x}");
             last = x;
         }
         assert_eq!(last, 200.0);
 
         // Something else happens when it is halfway there.
-        go(&mut motion, 300.0, Some(20.0));
+        go(&mut motion, 300.0, 20.0, Some(200.0));
         let halfway = 20.0 + Motion::DURATION / 2.0;
-        go(&mut motion, 0.0, Some(halfway));
-        assert!((center(&motion, halfway).x - 250.0).abs() < 0.01);
-
-        // It follows the pointer, and goes back from there.
-        motion.drag(BTreeSet::from([part.clone()]), Point::new(0.0, 40.0));
-        assert_eq!(center(&motion, halfway + 5.0), Point::new(0.0, 40.0));
-        motion.end_drag(Some(halfway + 5.0));
-        assert_eq!(center(&motion, halfway + 5.0).y, 40.0);
-        assert_eq!(center(&motion, halfway + 6.0).y, 0.0);
+        let there = place(&motion, halfway);
+        go(&mut motion, 0.0, halfway, Some(there));
+        assert!((place(&motion, halfway) - 250.0).abs() < 0.01);
+        // Nobody has to wait for something that is there already.
+        go(&mut motion, 0.0, 30.0, Some(0.001));
+        assert!(!motion.is_moving(30.0));
     }
 
     #[test]
     fn parts_leave_and_new_ones_know_where_their_bubble_starts() {
         let home = Part::Home(Place::Quick);
         let app = Part::App("notes".to_owned());
-        let at = |x: f64| Pose::new(Point::new(x, 0.0), 10.0);
         let mut motion = Motion::default();
         motion.go(
-            Poses::from([(home.clone(), at(50.0))]),
-            None,
-            Size::new(1.0, 1.0),
-            |_, pose, _| pose,
-            |_, pose| pose,
-        );
-        motion.go(
             Poses::from([(app.clone(), at(90.0))]),
-            Some(0.0),
-            Size::new(2.0, 1.0),
+            0.0,
+            Some(Poses::from([(home.clone(), at(50.0))])),
             |_, _, starts| starts[&home],
-            |_, pose| Pose {
-                opacity: 0.0,
-                ..pose
-            },
+            |_, pose| pose.gone(),
         );
-        // The area is twice as wide now.
-        assert_eq!(motion.pose(&app, 0.0).unwrap().center.x, 100.0);
+        assert_eq!(motion.pose(&app, 0.0).unwrap().center.x, 50.0);
         let opacity = |part: &Part, time: f64| motion.pose(part, time).unwrap().opacity;
         assert!(opacity(&home, 0.1) > 0.5);
         assert_eq!([&home, &app].map(|part| opacity(part, 1.0)), [0.0, 1.0]);
+        // An area that is twice as wide.
+        let areas = [100.0, 200.0].map(|width| Rect::new(0.0, 0.0, width, 50.0));
+        assert_eq!(at(50.0).stretched(areas[0], areas[1]), at(100.0));
     }
 }

@@ -1,5 +1,6 @@
-//! Changes finished pictures: where the light falls, and what leans, slides or glides.
-use super::mark::{Cover, Id, Lean, Mark};
+//! Changes finished pictures: where the light falls, and what leans, slides, glides or floats.
+use super::floating::Floating;
+use super::mark::{Cover, Id, Lean, Mark, opacity};
 use super::moving::{Area, Group, Level, move_groups};
 use super::spring::{Spring, Strength, approach};
 use gpui::{
@@ -7,7 +8,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Quad, Rgba, ScaledPixels, Scene, Window, canvas,
     linear_color_stop, linear_gradient, point,
 };
-use gpui_platform_linux::{SceneEffects, Shift};
+use gpui_platform_linux::{Changes, Drawing, SceneEffects, Shift};
 use std::array;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -94,6 +95,7 @@ pub struct Effects {
     /// Nothing before the first page. That one is there at once.
     arrivals: Option<BTreeMap<Id, Arrival>>,
     knobs: BTreeMap<Id, Knob>,
+    floating: Option<Rc<RefCell<dyn Floating>>>,
     is_moving: bool,
     last_step: Option<Instant>,
 }
@@ -136,6 +138,10 @@ impl Effects {
         self.is_still = is_still;
     }
 
+    pub fn set_floating(&mut self, floating: Rc<RefCell<dyn Floating>>) {
+        self.floating = Some(floating);
+    }
+
     fn point_at(&mut self, place: Option<Point<Pixels>>, window: &Window) {
         let place = place.map(|place| place.map(f32::from));
         if self.pointer != place {
@@ -159,20 +165,24 @@ impl Effects {
         }
     }
 
-    fn step(&mut self, scene: &mut Scene, scale: f32, seconds: f32) -> Vec<Shift> {
+    fn step(&mut self, scene: &mut Scene, scale: f32, seconds: f32) -> Changes {
         let marks = self.find_marks(scene, scale);
         self.is_moving = false;
         self.move_light(&marks, seconds);
         self.light_boxes(scene, &marks, scale);
         self.highlight(scene, &marks, scale, seconds);
         self.slide_knobs(scene, &marks, scale, seconds);
-        let mut groups = self.arrive(&marks, scale, seconds);
+        let mut groups = self.float(&marks, scale);
+        groups.extend(self.arrive(&marks, scale, seconds));
         groups.extend(self.lean(&marks, scale, seconds));
         groups.retain(|group| {
             let shift = &group.shift;
             shift.offset != Point::default() || shift.scale != 1.0 || shift.opacity != 1.0
         });
-        move_groups(scene, groups)
+        Changes {
+            shifts: move_groups(scene, groups),
+            drawing: self.glass(scene, &marks, scale),
+        }
     }
 
     /// From the lowest to the highest.
@@ -349,6 +359,59 @@ impl Effects {
         }
     }
 
+    /// Everything belongs to the highest part that it lies on, so nothing moves twice.
+    fn float(&self, marks: &[Found], scale: f32) -> Vec<Group> {
+        let Some(floating) = self.floating.as_ref().map(|floating| floating.borrow()) else {
+            return Vec::new();
+        };
+        let moves = floating.is_moving();
+        let mut groups = Vec::new();
+        let mut above: Vec<(Level, Area)> = Vec::new();
+        for found in marks.iter().rev() {
+            let Mark::Floating(part) = found.mark else {
+                continue;
+            };
+            let way = floating.way(part);
+            let offset = way.offset.map(|value| {
+                let pixels = value * scale;
+                // At rest, text is on whole pixels again.
+                if moves { pixels } else { pixels.round() }
+            });
+            let mut covers = found.covers.clone();
+            let touching = |(_, area): &&(Level, Area)| area.intersects(&found.area);
+            covers.extend(above.iter().filter(touching));
+            above.push((found.level, found.area));
+            groups.push(Group {
+                shift: Shift {
+                    area: found.area,
+                    first_path: 0,
+                    covers: Vec::new(),
+                    offset,
+                    scale: way.scale,
+                    opacity: way.opacity,
+                },
+                ground: Some(found.level),
+                covers,
+            });
+        }
+        groups
+    }
+
+    /// The glass moves and fades together with its page.
+    fn glass(&self, scene: &Scene, marks: &[Found], scale: f32) -> Option<Drawing> {
+        let mut floating = self.floating.as_ref()?.borrow_mut();
+        let place = marks.iter().find(|found| found.mark == Mark::Glass);
+        floating.set_visible(place.is_some());
+        let quad = place?.level.index;
+        let (shader, numbers) = floating.glass(scale);
+        Some(Drawing {
+            quad,
+            opacity: opacity(&scene.quads[quad]),
+            shader,
+            numbers,
+        })
+    }
+
     /// Whatever is new glides to its place.
     fn arrive(&mut self, marks: &[Found], scale: f32, seconds: f32) -> Vec<Group> {
         let is_first = self.arrivals.is_none();
@@ -493,10 +556,11 @@ impl Effects {
 
 impl SceneEffects for Effects {
     fn is_moving(&self) -> bool {
-        self.is_moving
+        let floating = self.floating.as_ref();
+        self.is_moving || floating.is_some_and(|floating| floating.borrow().is_moving())
     }
 
-    fn apply(&mut self, scene: &mut Scene, scale_factor: f32) -> Vec<Shift> {
+    fn apply(&mut self, scene: &mut Scene, scale_factor: f32) -> Changes {
         let now = Instant::now();
         let last = self.last_step.replace(now);
         // A long rest counts as one short step.
@@ -517,6 +581,7 @@ fn area([left, top, right, bottom]: [f32; 4]) -> Area {
 
 #[cfg(test)]
 mod tests {
+    use super::super::floating::Way;
     use super::super::mark::tests::painted;
     use super::*;
     use gpui::{Edges, Hsla, px, rgb, size};
@@ -738,6 +803,109 @@ mod tests {
         let (scene, _) = rest(&mut effects, arriving("second"));
         let content = &scene.quads[CONTENT + 1];
         assert!(content.bounds.top().0 == 220.0 && alpha(content) == 1.0);
+    }
+
+    /// An icon with a name, and a label above both.
+    struct Parts {
+        is_moving: bool,
+        is_visible: bool,
+    }
+
+    impl Floating for Parts {
+        fn is_moving(&self) -> bool {
+            self.is_moving
+        }
+
+        fn set_visible(&mut self, is_visible: bool) {
+            self.is_visible = is_visible;
+        }
+
+        fn way(&self, part: usize) -> Way {
+            let (x, y, scale, opacity) = [
+                (10.3, 0.0, 1.5, 1.0),
+                (10.3, 0.0, 1.0, 0.5),
+                (0.0, 20.0, 1.0, 1.0),
+            ][part];
+            Way {
+                offset: point(x, y),
+                scale,
+                opacity,
+            }
+        }
+
+        fn glass(&self, scale: f32) -> (&'static str, Vec<[f32; 4]>) {
+            ("", vec![[scale; 4]])
+        }
+    }
+
+    #[test]
+    fn parts_float_above_the_glass() {
+        let bubbles = || {
+            let mut scene = Scene::default();
+            let mut paint = |mark, x, y, width, height| {
+                scene
+                    .quads
+                    .push(painted(mark, place(x, y, width, height), 2.0, 1));
+            };
+            let arriving = Mark::Arriving {
+                id: Id::new("bubbles"),
+                from: 14.0,
+            };
+            // Something that nobody has marked.
+            let content = Mark::Track(Id::new("content"));
+            paint(arriving, 0.0, 0.0, 600.0, 400.0);
+            paint(Mark::Glass, 0.0, 0.0, 600.0, 400.0);
+            paint(Mark::Floating(0), 116.0, 100.0, 48.0, 48.0);
+            paint(content, 120.0, 104.0, 40.0, 40.0);
+            paint(Mark::Floating(1), 98.0, 146.0, 84.0, 22.0);
+            paint(content, 102.0, 150.0, 76.0, 14.0);
+            paint(Mark::Floating(2), 90.0, 150.0, 100.0, 20.0);
+            paint(content, 110.0, 152.0, 40.0, 16.0);
+            scene
+        };
+        let parts = Rc::new(RefCell::new(Parts {
+            is_moving: true,
+            is_visible: false,
+        }));
+        let mut effects = Effects::default();
+        effects.set_floating(parts.clone());
+        assert!(SceneEffects::is_moving(&effects));
+        // An empty window has no glass.
+        assert!(
+            effects
+                .step(&mut Scene::default(), 2.0, FRAME)
+                .drawing
+                .is_none()
+        );
+
+        let mut scene = bubbles();
+        let drawing = effects.step(&mut scene, 2.0, FRAME).drawing.unwrap();
+        assert!(parts.borrow().is_visible && drawing.quad == 1);
+        assert_eq!(drawing.numbers, [[2.0; 4]]);
+        let bounds = |scene: &Scene, index: usize| scene.quads[index].bounds;
+        // The icon also gets larger, around its middle. The name below only moves, and the label goes its
+        // own way.
+        let is_at = |index: usize, x: f32, y: f32, width: f32, height: f32| {
+            let expected = edges(place(x, y, width, height).scale(2.0));
+            let edges = edges(bounds(&scene, index)).into_iter().zip(expected);
+            let is_same = edges
+                .into_iter()
+                .all(|(edge, other)| (edge - other).abs() < 0.001);
+            assert!(is_same, "{:?}", bounds(&scene, index));
+        };
+        is_at(3, 120.3, 94.0, 60.0, 60.0);
+        is_at(5, 112.3, 150.0, 76.0, 14.0);
+        is_at(7, 110.0, 172.0, 40.0, 16.0);
+        assert!((opacity(&scene.quads[5]) - 0.5).abs() < 0.001);
+
+        // At rest, everything is on whole pixels.
+        parts.borrow_mut().is_moving = false;
+        let mut scene = bubbles();
+        effects.step(&mut scene, 2.0, FRAME);
+        assert_eq!(
+            bounds(&scene, 5),
+            place(112.5, 150.0, 76.0, 14.0).scale(2.0)
+        );
     }
 
     #[test]

@@ -1,35 +1,75 @@
-//! A soft shape: discs that flow into each other, with an outline that is always in motion.
-use super::geometry::{Point, Rect, smootherstep};
+//! The shape of a bubble: discs that flow into each other, with an outline that is always in motion.
+//!
+//! The graphics card draws it, see `bubbles.wgsl`. Here, it only answers what is under the pointer.
+use super::content::Color;
+use super::geometry::{Point, Size, smootherstep};
 use super::layout::Disc;
+use super::physics::State;
 
-/// The outline fades over this distance to both sides.
-pub const EDGE: f32 = 9.0;
+pub const SHADER: &str = include_str!("bubbles.wgsl");
+
 /// How far two parts reach to flow into each other.
-const JOINT: f32 = 30.0;
-/// How far the pointer attracts the outline.
-const PULL_WIDTH: f32 = 52.0;
+const JOINT: f64 = 30.0;
+/// The glow goes this far beyond the outline.
+const GLOW: f64 = 30.0;
+
+/// What falls on all bubbles.
+#[derive(Clone, Copy, Default)]
+pub struct Light {
+    pub is_dark: bool,
+    pub pointer: Point,
+    /// How much light comes from the pointer instead of the top left.
+    pub share: f64,
+    /// How far the outlines come closer to the pointer.
+    pub pull: f64,
+    /// The time for the streams of color inside the bubbles.
+    pub time: f64,
+}
 
 #[derive(Default)]
 pub struct Cloud {
     lobes: Vec<Lobe>,
     bridges: Vec<Bridge>,
-    pub color: [f32; 3],
-    /// How visible the inside and the outline are.
-    pub strength: f32,
-    pub rim: f32,
-    pub pointer: Point,
-    /// How much the outline comes closer to the pointer.
-    pub pull: f32,
+    pub color: Color,
+    pub opacity: f64,
+    /// How much it stands out from the others.
+    pub emphasis: f64,
+    /// Makes every bubble look different.
+    seed: f64,
+}
+
+/// Four numbers for the shader.
+type Four = [f32; 4];
+
+fn four(numbers: [f64; 4]) -> Four {
+    numbers.map(|number| number as f32)
+}
+
+/// Everything that the shader needs for a page of this size. `scale` is the number of pixels per point.
+pub fn numbers(clouds: &[Cloud], light: &Light, size: Size, scale: f64) -> Vec<Four> {
+    let Point { x, y } = light.pointer;
+    let is_dark = f64::from(u8::from(light.is_dark));
+    let mut numbers = vec![
+        four([size.width, size.height, x, y]),
+        four([scale, is_dark, light.pull, light.share]),
+        four([light.time, clouds.len() as f64, 0.0, 0.0]),
+    ];
+    for cloud in clouds {
+        cloud.write(&mut numbers, light);
+    }
+    numbers
 }
 
 impl Cloud {
+    pub fn new(seed: f64) -> Self {
+        Self {
+            seed,
+            ..Self::default()
+        }
+    }
+
     pub fn add(&mut self, disc: Disc, waves: Waves) {
-        self.lobes.push(Lobe {
-            x: disc.center.x as f32,
-            y: disc.center.y as f32,
-            radius: disc.radius as f32,
-            waves,
-        });
+        self.lobes.push(Lobe { disc, waves });
     }
 
     /// Goes around two discs in straight lines. The farther they are apart, the thinner it gets.
@@ -50,215 +90,254 @@ impl Cloud {
 
     /// How far a point is inside. Less than 0 for a point outside.
     pub fn depth(&self, point: Point) -> f64 {
-        let mut depth = [0.0];
-        self.measure(&mut depth, point.x as f32, 0.0, point.y as f32);
-        f64::from(depth[0])
+        let lobes = self.lobes.iter().map(|lobe| lobe.depth(point));
+        let bridges = self.bridges.iter().map(|bridge| bridge.depth(point));
+        // The larger one of two depths, but without an edge where they meet.
+        lobes.chain(bridges).fold(-1000.0, |first: f64, second| {
+            let near = (JOINT - (first - second).abs()).max(0.0) / JOINT;
+            first.max(second) + near * near * JOINT * 0.25
+        })
     }
 
-    /// The same for a row of points at once.
-    pub fn measure(&self, depths: &mut [f32], x: f32, step: f32, y: f32) {
-        depths.fill(-1000.0);
-        for lobe in &self.lobes {
-            lobe.join(depths, x, step, y);
+    /// The numbers that the shader reads, in the same order.
+    fn write(&self, numbers: &mut Vec<Four>, light: &Light) {
+        let direction = self.lobes.first().map(|lobe| lobe.light(light));
+        let direction = direction.unwrap_or_default();
+        let [red, green, blue] = self.color.parts();
+        numbers.push([red, green, blue, self.opacity as f32]);
+        // The second color goes into both directions, so that neighbors do not become more similar.
+        let is_even = self.seed as i64 % 2 == 0;
+        let [red, green, blue] = self.color.turned(if is_even { 0.45 } else { -0.45 });
+        numbers.push([red, green, blue, self.emphasis as f32]);
+        numbers.push(four([direction.x, direction.y, self.seed, 0.0]));
+        numbers.push(four(self.frame(GLOW + light.pull)));
+        let counts = [self.lobes.len(), self.bridges.len()].map(|count| count as f64);
+        numbers.push(four([counts[0], counts[1], 0.0, 0.0]));
+        for Lobe { disc, waves } in &self.lobes {
+            let Waves { two, three, five } = waves;
+            numbers.push(four([disc.center.x, disc.center.y, disc.radius, 0.0]));
+            numbers.push(four([two.x, two.y, three.x, three.y]));
+            numbers.push(four([five.x, five.y, 0.0, 0.0]));
         }
         for bridge in &self.bridges {
-            bridge.join(depths, x, step, y);
-        }
-        if self.pull <= 0.0 {
-            return;
-        }
-        let left = x - self.pointer.x as f32;
-        let dy = (y - self.pointer.y as f32) / PULL_WIDTH;
-        for (index, depth) in depths.iter_mut().enumerate() {
-            let dx = (left + index as f32 * step) / PULL_WIDTH;
-            let near = 1.0 / (1.0 + dx * dx + dy * dy);
-            *depth += self.pull * near * near;
+            let (start, way, slope) = (bridge.start, bridge.way, bridge.slope);
+            let radii = (bridge.start_radius, bridge.end_radius);
+            numbers.push(four([start.x, start.y, way.x, way.y]));
+            numbers.push(four([slope.x, slope.y, radii.0, radii.1]));
         }
     }
 
-    /// Everything that is visible of it.
-    pub fn frame(&self) -> Rect {
-        let reach = f64::from(EDGE + JOINT / 4.0 + self.pull);
-        let mut ends = [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ];
-        for lobe in &self.lobes {
-            let radius = f64::from(lobe.radius) * 1.08 + reach;
-            let (x, y) = (f64::from(lobe.x), f64::from(lobe.y));
-            ends[0] = ends[0].min(x - radius);
-            ends[1] = ends[1].min(y - radius);
-            ends[2] = ends[2].max(x + radius);
-            ends[3] = ends[3].max(y + radius);
-        }
-        if self.lobes.is_empty() {
-            return Rect::default();
-        }
-        Rect::new(ends[0], ends[1], ends[2] - ends[0], ends[3] - ends[1])
+    /// The left, top, right and bottom end of everything that is visible, with some space around it.
+    fn frame(&self, space: f64) -> [f64; 4] {
+        let nothing = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        self.lobes.iter().fold(nothing, |frame, lobe| {
+            // With its waves, and the soft corner between two parts.
+            let (Point { x, y }, reach) = (lobe.disc.center, lobe.disc.radius * 1.25 + space);
+            [
+                frame[0].min(x - reach),
+                frame[1].min(y - reach),
+                frame[2].max(x + reach),
+                frame[3].max(y + reach),
+            ]
+        })
     }
 }
 
 /// Two, three and five waves around an outline, each with its own strength and angle.
 pub struct Waves {
-    two: (f32, f32),
-    three: (f32, f32),
-    five: (f32, f32),
+    two: Point,
+    three: Point,
+    five: Point,
 }
 
 impl Waves {
-    /// The seed makes every outline look different.
-    pub fn new(seed: f64, time: f64) -> Self {
-        let wave = |strength: f64, angle: f64| {
-            let (sine, cosine) = angle.sin_cos();
-            ((strength * cosine) as f32, (strength * sine) as f32)
-        };
+    /// A disc gets longer in the direction in which it moves, and vibrates if something touches it. The
+    /// `seed` makes every outline look different.
+    pub fn new(seed: f64, time: f64, state: &State) -> Self {
+        let wave = |height: f64, angle: f64| Point::new(height * angle.cos(), height * angle.sin());
+        let State {
+            stretch, unrest, ..
+        } = state;
         Self {
-            two: wave(0.030, seed * 1.7 + time * 0.50),
-            three: wave(0.026, seed * 2.9 - time * 0.62),
-            five: wave(0.016, seed * 4.1 + time * 0.80),
+            two: wave(0.020, seed * 1.7 + time * 0.50) + stretch.value,
+            three: wave(0.016, seed * 2.9 - time * 0.62)
+                + wave(0.024 * unrest * (time * 16.0).cos(), seed * 5.3),
+            five: wave(0.008, seed * 4.1 + time * 0.80)
+                + wave(0.011 * unrest * (time * 25.0).sin(), seed * 3.1),
         }
     }
 }
 
 /// A disc with waves around it.
 struct Lobe {
-    x: f32,
-    y: f32,
-    radius: f32,
+    disc: Disc,
     waves: Waves,
 }
 
 impl Lobe {
-    fn join(&self, depths: &mut [f32], x: f32, step: f32, y: f32) {
-        let Waves { two, three, five } = self.waves;
-        let (radius, left, dy) = (self.radius, x - self.x, y - self.y);
-        for (index, depth) in depths.iter_mut().enumerate() {
-            let dx = left + index as f32 * step;
-            let length = (dx * dx + dy * dy).sqrt();
-            let inverse = 1.0 / larger(length, 0.001);
-            // The angle of each wave follows from the one before, without any trigonometry.
-            let (c, s) = (dx * inverse, dy * inverse);
-            let (c2, s2) = (c * c - s * s, 2.0 * c * s);
-            let (c3, s3) = (c2 * c - s2 * s, s2 * c + c2 * s);
-            let (c5, s5) = (c3 * c2 - s3 * s2, s3 * c2 + c3 * s2);
-            let wave =
-                two.0 * c2 + two.1 * s2 + three.0 * c3 + three.1 * s3 + five.0 * c5 + five.1 * s5;
-            *depth = joined(*depth, radius * (1.0 + wave) - length);
-        }
+    /// The direction of the light, with a length of 1.
+    fn light(&self, light: &Light) -> Point {
+        let way = light.pointer - self.disc.center;
+        // Close to the middle, the way to the pointer would turn too fast.
+        let to_pointer = way * (1.0 / (way.length() + self.disc.radius * 0.4));
+        let from_top = Point::new(-0.55, -0.83) * (1.0 - 0.8 * light.share);
+        let direction = from_top + to_pointer * light.share;
+        direction * (1.0 / direction.length().max(0.001))
+    }
+
+    fn depth(&self, point: Point) -> f64 {
+        let way = point - self.disc.center;
+        let length = way.length().max(0.001);
+        // The angle of each wave follows from the one before, without any trigonometry.
+        let turned = |first: Point, second: Point| {
+            Point::new(
+                first.x * second.x - first.y * second.y,
+                first.y * second.x + first.x * second.y,
+            )
+        };
+        let one = way * (1.0 / length);
+        let two = turned(one, one);
+        let three = turned(two, one);
+        let five = turned(three, two);
+        let waves = &self.waves;
+        let wave = waves.two.dot(two) + waves.three.dot(three) + waves.five.dot(five);
+        self.disc.radius * (1.0 + wave) - length
     }
 }
 
 /// The straight outline around two discs of different sizes.
 struct Bridge {
-    start: (f32, f32),
-    way: (f32, f32),
-    square: f32,
-    start_radius: f32,
-    end_radius: f32,
-    slope: (f32, f32),
+    start: Point,
+    way: Point,
+    start_radius: f64,
+    end_radius: f64,
+    slope: Point,
 }
 
 impl Bridge {
     /// Nothing if one disc is inside the other one.
     fn new(first: Disc, second: Disc) -> Option<Self> {
-        let start = (first.center.x as f32, first.center.y as f32);
-        let end = (second.center.x as f32, second.center.y as f32);
-        let way = (end.0 - start.0, end.1 - start.1);
-        let square = way.0 * way.0 + way.1 * way.1;
-        let (start_radius, end_radius) = (first.radius as f32, second.radius as f32);
-        let difference = start_radius - end_radius;
-        (square > difference * difference + 1.0).then(|| Self {
-            start,
+        let way = second.center - first.center;
+        let difference = first.radius - second.radius;
+        let square = way.dot(way) - difference * difference;
+        (square > 1.0).then(|| Self {
+            start: first.center,
             way,
-            square,
-            start_radius,
-            end_radius,
-            slope: ((square - difference * difference).sqrt(), difference),
+            start_radius: first.radius,
+            end_radius: second.radius,
+            slope: Point::new(square.sqrt(), difference),
         })
     }
 
-    fn join(&self, depths: &mut [f32], x: f32, step: f32, y: f32) {
-        let Self {
-            start,
-            way,
-            square,
-            start_radius,
-            end_radius,
-            slope,
-        } = *self;
-        let (inverse, left, dy) = (1.0 / square, x - start.0, y - start.1);
-        for (index, depth) in depths.iter_mut().enumerate() {
-            let dx = left + index as f32 * step;
-            let along = (dx * way.0 + dy * way.1) * inverse;
-            let side = (dx * way.1 - dy * way.0).abs() * inverse;
-            let position = slope.0 * along - slope.1 * side;
-            let far = side * side + along * along;
-            let from_start = (square * far).sqrt() - start_radius;
-            let from_end = (square * larger(far + 1.0 - 2.0 * along, 0.0)).sqrt() - end_radius;
-            let from_side = slope.0 * side + slope.1 * along - start_radius;
-            let distance = if position < 0.0 {
-                from_start
-            } else if position > slope.0 {
-                from_end
-            } else {
-                from_side
-            };
-            *depth = joined(*depth, -distance);
+    fn depth(&self, point: Point) -> f64 {
+        let (way, slope) = (self.way, self.slope);
+        let from = point - self.start;
+        let square = way.dot(way);
+        let along = from.dot(way) / square;
+        let side = (from.x * way.y - from.y * way.x).abs() / square;
+        let position = slope.x * along - slope.y * side;
+        if position < 0.0 {
+            self.start_radius - from.length()
+        } else if position > slope.x {
+            self.end_radius - (from - way).length()
+        } else {
+            self.start_radius - slope.x * side - slope.y * along
         }
     }
-}
-
-/// The larger one of two depths, but without an edge where they meet.
-fn joined(first: f32, second: f32) -> f32 {
-    let near = larger(JOINT - (first - second).abs(), 0.0) / JOINT;
-    larger(first, second) + near * near * JOINT * 0.25
-}
-
-/// `f32::max` also takes care of numbers that are none, which would make this twice as slow.
-#[inline]
-fn larger(first: f32, second: f32) -> f32 {
-    if first > second { first } else { second }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn clouds_go_around_their_discs() {
-        let disc = |x: f64, radius: f64| Disc {
-            center: Point::new(x, 100.0),
+    fn disc(x: f64, radius: f64) -> Disc {
+        Disc {
+            center: Point::new(x, 0.0),
             radius,
-        };
-        let (home, shared) = (disc(100.0, 50.0), disc(260.0, 30.0));
+        }
+    }
+
+    fn calm(seed: f64) -> Waves {
+        Waves::new(seed, 0.0, &State::default())
+    }
+
+    #[test]
+    fn parts_flow_into_each_other() {
         let mut cloud = Cloud::default();
-        assert_eq!(cloud.frame(), Rect::default());
-        cloud.add(home, Waves::new(1.0, 2.0));
-        cloud.add(shared, Waves::new(2.0, 2.0));
+        let (home, shared) = (disc(0.0, 60.0), disc(110.0, 30.0));
+        cloud.add(home, calm(1.0));
+        let above = |x: f64, y: f64| Point::new(x, -y);
+        assert!((cloud.depth(Point::default()) - 60.0).abs() < 3.0);
+        assert!(cloud.depth(above(0.0, 56.0)) > 0.0 && cloud.depth(above(0.0, 64.0)) < 0.0);
+        // Between both, there is only the bridge.
+        cloud.add(shared, calm(2.0));
+        assert!(cloud.depth(above(72.0, 20.0)) < 0.0);
         cloud.connect(home, shared);
-        for (x, y) in [(100.0, 100.0), (260.0, 100.0), (190.0, 100.0)] {
-            assert!(
-                cloud.depth(Point::new(x, y)) > 0.0,
-                "{x}, {y} should be inside"
-            );
+        assert!(cloud.depth(above(72.0, 20.0)) > 0.0);
+        assert!(cloud.depth(above(72.0, 60.0)) < 0.0);
+
+        // It gets thinner if both go apart.
+        let mut apart = Cloud::default();
+        let shared = disc(150.0, 30.0);
+        apart.add(home, calm(1.0));
+        apart.add(shared, calm(2.0));
+        apart.connect(home, shared);
+        assert!(apart.depth(above(90.0, 8.0)) > 0.0 && apart.depth(above(90.0, 25.0)) < 0.0);
+        // There is none around a disc inside of another one.
+        assert!(Bridge::new(disc(0.0, 60.0), disc(10.0, 20.0)).is_none());
+    }
+
+    #[test]
+    fn a_touched_outline_moves() {
+        let depth = |state: State, x: f64, y: f64| {
+            let mut cloud = Cloud::default();
+            cloud.add(disc(0.0, 60.0), Waves::new(0.0, 0.0, &state));
+            cloud.depth(Point::new(x, y))
+        };
+        let calm = State::default();
+        let mut unrest = calm;
+        unrest.unrest = 1.0;
+        assert!((depth(unrest, 60.0, 0.0) - depth(calm, 60.0, 0.0)).abs() > 0.3);
+        // Wider, and therefore not as high.
+        let mut stretched = calm;
+        stretched.stretch.value = Point::new(0.1, 0.0);
+        assert!(depth(stretched, 60.0, 0.0) > depth(calm, 60.0, 0.0) + 5.0);
+        assert!(depth(stretched, 0.0, -60.0) < depth(calm, 0.0, -60.0) - 5.0);
+    }
+
+    #[test]
+    fn the_graphics_card_understands_the_shader() {
+        if let Err(problem) = gpui_platform_linux::check_shader(SHADER) {
+            panic!("{problem}");
         }
-        for (x, y) in [(100.0, 180.0), (190.0, 160.0), (320.0, 100.0)] {
-            assert!(
-                cloud.depth(Point::new(x, y)) < 0.0,
-                "{x}, {y} should be outside"
-            );
-        }
-        let frame = cloud.frame();
-        assert!(
-            frame.contains(Point::new(40.0, 100.0)) && frame.contains(Point::new(300.0, 100.0))
-        );
-        // The outline comes closer to the pointer.
-        let point = Point::new(100.0, 156.0);
-        let depth = cloud.depth(point);
-        cloud.pointer = point;
-        cloud.pull = 9.0;
-        assert!((cloud.depth(point) - depth - 9.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_shader_finds_all_numbers() {
+        let mut cloud = Cloud {
+            opacity: 0.5,
+            seed: 1.0,
+            ..Cloud::default()
+        };
+        let (home, shared) = (disc(100.0, 60.0), disc(210.0, 30.0));
+        cloud.add(home, calm(1.0));
+        cloud.add(shared, calm(8.0));
+        cloud.connect(home, shared);
+        let light = Light {
+            pointer: Point::new(100.0, 500.0),
+            share: 1.0,
+            pull: 9.0,
+            ..Light::default()
+        };
+        let clouds = [cloud, Cloud::default()];
+        let numbers = numbers(&clouds, &light, Size::new(800.0, 500.0), 2.0);
+        // Three for the page, five for each bubble, three for each disc, and two for the bridge.
+        assert_eq!(numbers.len(), 3 + 5 + 2 * 3 + 2 + 5);
+        assert_eq!(numbers[0], [800.0, 500.0, 100.0, 500.0]);
+        assert_eq!((numbers[2][1], numbers[3][3]), (2.0, 0.5));
+        assert_eq!(numbers[6], [-14.0, -114.0, 286.5, 114.0]);
+        assert_eq!(numbers[7], [2.0, 1.0, 0.0, 0.0]);
+        // The light comes from the pointer far below.
+        assert!(numbers[5][1] > 0.95, "{:?}", numbers[5]);
     }
 }

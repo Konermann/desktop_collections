@@ -2,9 +2,10 @@
 // Share immutable pipelines across surfaces, prefer Vulkan before probing GL,
 // support pooled Wayland layer-shell renderer reuse, defer Wayland's first
 // swapchain allocation until its initial size and scale are available, and let
-// effects move paths.
+// effects move paths and draw with a shader of the app.
 
-use crate::{CompositorGpuHint, DeviceErrorState, Shift, WgpuAtlas, WgpuContext};
+use crate::drawing::{DrawingPipelines, Target};
+use crate::{Changes, CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
 use gpui::{
@@ -141,6 +142,8 @@ struct WgpuPipelines {
     #[allow(dead_code)]
     surfaces: wgpu::RenderPipeline,
     premultiplied_alpha: bool,
+    /// Added for Desktop Collections.
+    format: wgpu::TextureFormat,
 }
 
 /// One frame allocation of instance data, ready to bind.
@@ -177,6 +180,13 @@ struct InstanceBindings {
     polychrome_sprites: InstanceBinding,
 }
 
+/// Added for Desktop Collections: what effects draw in the place of a quad.
+struct DrawingBinding {
+    quad: usize,
+    numbers: InstanceBinding,
+    pipeline: wgpu::RenderPipeline,
+}
+
 struct WgpuBindGroupLayouts {
     globals: wgpu::BindGroupLayout,
     instances: wgpu::BindGroupLayout,
@@ -191,6 +201,7 @@ struct WgpuBindGroupLayouts {
 pub(crate) struct PipelineCache {
     layouts: Option<Arc<WgpuBindGroupLayouts>>,
     pipelines: FxHashMap<(wgpu::TextureFormat, wgpu::CompositeAlphaMode), Arc<WgpuPipelines>>,
+    drawings: DrawingPipelines,
 }
 
 impl PipelineCache {
@@ -270,8 +281,8 @@ struct WgpuRendererCore {
     transient_attachments: bool,
     adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
-    /// Added for Desktop Collections: how the paths of the next frame move.
-    shifts: Vec<Shift>,
+    /// Added for Desktop Collections: what effects have changed in the next frame.
+    changes: Changes,
     /// Read by the headless renderer to create its render target.
     #[cfg(all(
         not(target_family = "wasm"),
@@ -1094,6 +1105,7 @@ impl WgpuRendererCore {
             poly_sprites,
             surfaces,
             premultiplied_alpha,
+            format: surface_format,
         }
     }
 }
@@ -1205,9 +1217,9 @@ impl WgpuRenderer {
     }
 
     /// Added for Desktop Collections: draws a picture that effects have changed.
-    pub fn draw_with_shifts(&mut self, scene: &Scene, shifts: Vec<Shift>) -> bool {
+    pub fn draw_changed(&mut self, scene: &Scene, changes: Changes) -> bool {
         if let RendererState::Ready { core, .. } = &mut self.state {
-            core.shifts = shifts;
+            core.changes = changes;
         }
         self.draw(scene)
     }
@@ -1440,7 +1452,7 @@ impl WgpuRendererCore {
             transient_attachments: context.supports_transient_attachments(),
             adapter_info: context.adapter.get_info(),
             depth_texture: None,
-            shifts: Vec::new(),
+            changes: Changes::default(),
             #[cfg(all(
                 not(target_family = "wasm"),
                 any(test, feature = "bench-support", feature = "test-support")
@@ -1537,6 +1549,7 @@ impl WgpuRendererCore {
                     scene.polychrome_sprites.len(),
                 )
             })?;
+        let drawing = self.write_drawing(scene, &mut instance_offset)?;
         let depth_scale = quad_depth_scale(scene.quads.len());
         let globals = GlobalParams {
             viewport_size: [size.width.0 as f32, size.height.0 as f32],
@@ -1631,11 +1644,34 @@ impl WgpuRendererCore {
                 );
 
                 match batch {
-                    PrimitiveBatch::Quads(range) => {
+                    PrimitiveBatch::Quads(mut range) => {
                         quad_cursor += range.len() as u32;
+                        let quads = &self.resources().pipelines.quads;
+                        // Added for Desktop Collections: a drawing has the place and the depth of its quad.
+                        if let Some(drawing) = drawing
+                            .as_ref()
+                            .filter(|drawing| range.contains(&drawing.quad))
+                        {
+                            self.draw_instances(
+                                &instance_bindings.quads,
+                                quads,
+                                instance_range(range.start..drawing.quad),
+                                &mut pass,
+                            );
+                            let depth = quad_depth(drawing.quad as u32, depth_scale);
+                            pass.set_viewport(0.0, 0.0, viewport_width, viewport_height, depth, depth);
+                            self.draw_instances(
+                                &drawing.numbers,
+                                &drawing.pipeline,
+                                0..1,
+                                &mut pass,
+                            );
+                            pass.set_viewport(0.0, 0.0, viewport_width, viewport_height, 0.0, 1.0);
+                            range.start = drawing.quad + 1;
+                        }
                         self.draw_instances(
                             &instance_bindings.quads,
-                            &self.resources().pipelines.quads,
+                            quads,
                             instance_range(range),
                             &mut pass,
                         )
@@ -1789,6 +1825,41 @@ impl WgpuRendererCore {
                 &scene.polychrome_sprites,
             )?,
         })
+    }
+
+    /// Added for Desktop Collections.
+    fn write_drawing(
+        &mut self,
+        scene: &Scene,
+        instance_offset: &mut u64,
+    ) -> Result<Option<DrawingBinding>> {
+        let Some(drawing) = self.changes.drawing.take() else {
+            return Ok(None);
+        };
+        let Some(records) = drawing.records(scene) else {
+            return Ok(None);
+        };
+        let numbers =
+            self.write_instance_binding("drawing_bind_group", instance_offset, &records)?;
+        let resources = self.resources();
+        let layouts = &resources.bind_group_layouts;
+        let target = Target {
+            format: resources.pipelines.format,
+            premultiplied_alpha: resources.pipelines.premultiplied_alpha,
+            depth: DEPTH_FORMAT,
+            uses_texture: self.uses_texture_instance_data,
+        };
+        let pipeline = self.pipeline_cache.lock().drawings.get(
+            &resources.device,
+            [&layouts.globals, &layouts.instances],
+            target,
+            drawing.shader,
+        );
+        Ok(Some(DrawingBinding {
+            quad: drawing.quad,
+            numbers,
+            pipeline,
+        }))
     }
 
     fn create_texture_bind_group(
@@ -2040,7 +2111,7 @@ impl WgpuRendererCore {
         let mut curve_data = Vec::new();
         let mut tile_data = Vec::new();
         // Changed for Desktop Collections: effects can move a path without its window being drawn again.
-        let shifts = std::mem::take(&mut self.shifts);
+        let shifts = std::mem::take(&mut self.changes.shifts);
         for (index, path) in scene.paths.iter().enumerate() {
             let (first_curve, first_tile) = (curve_data.len(), tile_data.len());
             path.append_to(&mut paint_data, &mut curve_data, &mut tile_data);

@@ -70,11 +70,14 @@ GPUI draws a page again if anything on it changes, which takes far too long for 
 [The rules](../../shared/specs/settings.md) are the same in both apps. In `settings/bubbles/`, only `mod.rs` and `drawing.rs` need a window. All others only calculate, so tests can check them:
 
 1. `content.rs` turns the settings into bubbles and apps.
-2. `layout.rs` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `solver.rs` pushes the discs apart until none is where it should not be.
-3. `motion.rs` knows where everything is at any moment of a change.
-4. `cloud.rs` calculates the soft edge around all discs of a bubble, and `painter.rs` draws it into a small picture that the graphics card enlarges.
+2. `layout.rs` finds a place for everything. Each bubble has a disc for its own apps, and apps that several bubbles share have another one that touches all of them. `solver.rs` pushes the discs apart until none is where it should not be. `arrangement.rs` knows which icons and names go along with which disc.
+3. `motion.rs` knows where everything is at any moment while apps change their places.
+4. `physics.rs` lets the discs swing. It only knows how far each one is away from its place and how fast it is, so at rest everything is exactly where the layout has put it. A new place for a disc becomes such a distance, and a spring closes it.
+5. `scene.rs` puts all of this together for one moment, and `cloud.rs` describes the outline around all discs of a bubble in a few numbers.
+6. `drawing.rs` draws each icon, name and button once, where it rests, and leaves a mark for it. `stage.rs` tells the effects how far away from there each of them is right now, so nobody has to draw the page again while something moves.
+7. The effects also pass on the numbers of the outlines. The graphics card calculates every pixel of the glass with them (`bubbles.wgsl`).
 
-While the clouds only float, there are 20 pictures per second, and none while the window is not in use or if animations are off in the settings of KDE.
+There are up to 120 pictures per second while something moves, 20 while the outlines only float, and none while the window is not in use or if animations are off in the settings of KDE. Without a graphics card, the outlines stand still.
 
 The pictures of the options (`settings/pictures/`) are functions of time as well. So one picture can stand still, play or be tested.
 

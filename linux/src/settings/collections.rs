@@ -3,18 +3,18 @@
 use super::add_list::Goal;
 use super::apps::{change_place, is_in, places};
 use super::bubbles::{
-    self, BUTTON_GAP, BUTTON_HEIGHT, BUTTON_PADDING, BUTTON_SYMBOL, Bar, Bubble, Color, Content,
-    Element, Event, Place, Places, State, Target,
+    self, BUTTON_GAP, BUTTON_HEIGHT, BUTTON_PADDING, BUTTON_SYMBOL, Bar, Bubble, ChosenPlaces,
+    Color, Content, Element, Event, Place, Places, State, Target,
 };
 use super::dialog::Question;
-use super::geometry::Rect;
+use super::geometry::{Point, Rect};
 use super::icons::{Symbol, symbol};
 use super::lively::Id;
 use super::menu::MenuItem;
 use super::text_field::{TextField, TextFieldOptions};
 use super::widgets::{column, control, lively, note};
 use super::{FieldTarget, INSET, LEFT, Open, Page, Popup, Settings, embed};
-use crate::platform::{OptionValue, Preferences, QuickMode, UNSORTED, UiCommand};
+use crate::platform::{BubblePlaces, OptionValue, Preferences, QuickMode, UNSORTED, UiCommand};
 use gpui::{
     AnyElement, Bounds, Context, Div, Entity, Pixels, Role, Stateful, Toggled, Window, div,
     prelude::*, px, rgb,
@@ -88,6 +88,25 @@ fn content(data: &Preferences, shows_hidden: bool, open: Option<&str>) -> Conten
     Content { bubbles, apps }
 }
 
+/// Where somebody has put these bubbles.
+fn chosen_places(saved: &BubblePlaces, bubbles: &[Bubble]) -> ChosenPlaces {
+    let middles = bubbles.iter().filter_map(|bubble| {
+        let [x, y] = *saved.places.get(bubble.place.settings_key()?)?;
+        Some((bubble.place.clone(), Point::new(x, y)))
+    });
+    ChosenPlaces {
+        middles: middles.collect(),
+        app_size: saved.app_size,
+    }
+}
+
+/// How the bubbles were arranged before each change, and what somebody has taken back.
+#[derive(Default)]
+pub struct Arrangements {
+    before: Vec<BubblePlaces>,
+    after: Vec<BubblePlaces>,
+}
+
 /// What has to change if somebody drops an app there. Nothing if it stays where it is.
 fn drop_command(app: &bubbles::App, target: &Places, keeps: bool) -> Option<UiCommand> {
     let current = bubbles::places(&app.places, &Places::new(), true);
@@ -138,8 +157,10 @@ impl Settings {
             _ => None,
         };
         let renamed = self.renaming_collection.as_ref();
+        let content = content(&self.data, self.shows_hidden, open.as_deref());
         State {
-            content: content(&self.data, self.shows_hidden, open.as_deref()),
+            places: chosen_places(&self.data.bubble_places, &content.bubbles),
+            content,
             hidden: self.hidden_apps().map(str::to_owned).collect(),
             chosen: self.place.clone(),
             open,
@@ -179,7 +200,7 @@ impl Settings {
             "Adds a collection. You can also drop an app here.",
             Symbol::Plus,
             bar.new,
-            target == Some(&Target::NewCollection),
+            target == Some(Target::NewCollection),
             cx,
             |me, window, cx| me.add_collection(None, window, cx),
         );
@@ -196,7 +217,7 @@ impl Settings {
                 "Shows the hidden apps. Drop an app here to hide it.",
                 eye,
                 bar.hidden,
-                self.shows_hidden || target == Some(&hides),
+                self.shows_hidden || target == Some(hides),
                 cx,
                 |me, _, cx| {
                     me.shows_hidden = !me.shows_hidden;
@@ -291,23 +312,14 @@ impl Settings {
                     self.open_add_list(Goal::Place(place.clone()), target, window, cx);
                 }
             }
-            Event::Menu(Element::App(id), target) => self.open_app_menu(id, *target, window, cx),
-            Event::Menu(
-                Element::Add(place)
-                | Element::Title(place)
-                | Element::Menu(place)
-                | Element::Bubble(place),
-                target,
-            ) => {
-                if let Some(id) = place.collection() {
-                    self.open_collection_menu(id, *target, window, cx);
-                }
+            Event::Menu(element, target) => {
+                self.open_bubble_menu(element.as_ref(), *target, window, cx);
             }
             Event::Rename(id) => self.start_collection_rename(id.clone(), window, cx),
             Event::Drop { app, target, keeps } => {
                 self.drop_app(app, target, *keeps, window, cx);
             }
-            Event::Move { collection, onto } => self.move_collection_onto(collection, onto),
+            Event::Arrange(places) => self.keep_places(places),
         }
         cx.notify();
     }
@@ -409,6 +421,83 @@ impl Settings {
         }
     }
 
+    // Arranging
+
+    /// Somebody has moved a bubble. From now on, all of them stay where they are.
+    fn keep_places(&mut self, chosen: &ChosenPlaces) {
+        let mut next = self.data.bubble_places.clone();
+        next.app_size = chosen.app_size;
+        for (place, middle) in &chosen.middles {
+            if let Some(key) = place.settings_key() {
+                next.places.insert(key.to_owned(), [middle.x, middle.y]);
+            }
+        }
+        self.change_places(next);
+    }
+
+    fn change_places(&mut self, next: BubblePlaces) {
+        if next != self.data.bubble_places {
+            let last = self.replace_places(next);
+            self.arrangements.before.push(last);
+            self.arrangements.after.clear();
+        }
+    }
+
+    fn replace_places(&mut self, next: BubblePlaces) -> BubblePlaces {
+        self.send(UiCommand::ArrangeBubbles(next.clone()));
+        std::mem::replace(&mut self.data.bubble_places, next)
+    }
+
+    /// Takes back how somebody has moved the bubbles, or does it `again`.
+    pub fn undo_places(&mut self, again: bool, cx: &mut Context<Self>) {
+        let Arrangements { before, after } = &mut self.arrangements;
+        let Some(next) = if again { after } else { before }.pop() else {
+            return;
+        };
+        let last = self.replace_places(next);
+        let Arrangements { before, after } = &mut self.arrangements;
+        if again { before } else { after }.push(last);
+        cx.notify();
+    }
+
+    /// Only for somebody who has moved the bubbles.
+    fn arranging(&self) -> Option<MenuItem> {
+        let is_arranged = !self.data.bubble_places.places.is_empty();
+        is_arranged.then(|| {
+            MenuItem::new("Arrange Automatically", |me, _, cx| {
+                me.change_places(BubblePlaces::default());
+                cx.notify();
+            })
+        })
+    }
+
+    // Menus
+
+    fn open_bubble_menu(
+        &mut self,
+        element: Option<&Element>,
+        target: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let collection = match element {
+            Some(Element::App(id)) => return self.open_app_menu(id, target, window, cx),
+            Some(
+                Element::Add(place)
+                | Element::Title(place)
+                | Element::Menu(place)
+                | Element::Bubble(place),
+            ) => place.collection(),
+            None => None,
+        };
+        if let Some(id) = collection {
+            self.open_collection_menu(id, target, window, cx);
+        } else if let Some(arranging) = self.arranging() {
+            let items = vec![arranging];
+            self.open_menu("bubbles-menu", "Bubbles", target, items, window, cx);
+        }
+    }
+
     fn open_app_menu(
         &mut self,
         id: &str,
@@ -459,7 +548,7 @@ impl Settings {
             MenuItem::new(name, move |me, _, _| me.move_collection(&id, offset)).enabled(enabled)
         };
         let [renamed, applied, shown, removed] = [(); 4].map(|()| id.to_owned());
-        let items = vec![
+        let mut items = vec![
             MenuItem::new("Rename", move |me, window, cx| {
                 me.start_collection_rename(renamed.clone(), window, cx);
             }),
@@ -475,26 +564,14 @@ impl Settings {
             }),
             step("Move Up", -1, index > 0).separated(),
             step("Move Down", 1, index + 1 < count),
-            MenuItem::new("Remove...", move |me, window, cx| {
-                me.ask_to_remove(&removed, window, cx);
-            })
-            .enabled(count > 1)
-            .separated()
-            .warning(),
         ];
+        items.extend(self.arranging());
+        let remove = MenuItem::new("Remove...", move |me, window, cx| {
+            me.ask_to_remove(&removed, window, cx);
+        });
+        items.push(remove.enabled(count > 1).separated().warning());
         let menu = format!("collection-menu-{id}");
         self.open_menu(menu, title, target, items, window, cx);
-    }
-
-    /// Puts a collection at the place of another one.
-    fn move_collection_onto(&mut self, id: &str, target: &str) {
-        let index = |id: &str| {
-            let mut collections = self.data.collections.iter();
-            collections.position(|entry| entry.id == id)
-        };
-        if let (Some(from), Some(to)) = (index(id), index(target)) {
-            self.move_collection(id, to as i32 - from as i32);
-        }
     }
 
     /// `offset` counts the rows of the switcher, up below zero.
@@ -681,6 +758,31 @@ mod tests {
         assert_eq!(names(&shown)[3], "Hidden");
         let hidden = Places::from([Place::Hidden]);
         assert_eq!(places(&shown, "mail"), Some(hidden));
+    }
+
+    #[test]
+    fn only_visible_bubbles_have_a_place() {
+        let mut data = data();
+        let ids = [
+            "work",
+            BubblePlaces::QUICK,
+            BubblePlaces::HIDDEN,
+            "gone",
+            UNSORTED,
+        ];
+        data.bubble_places = BubblePlaces {
+            places: ids.map(|id| (id.to_owned(), [0.25, 0.5])).into(),
+            app_size: 0.2,
+        };
+        let shown = |shows_hidden: bool| {
+            let bubbles = content(&data, shows_hidden, None).bubbles;
+            let chosen = chosen_places(&data.bubble_places, &bubbles);
+            assert_eq!(chosen.app_size, 0.2);
+            chosen.middles.into_keys().collect::<Places>()
+        };
+        assert_eq!(shown(false), Places::from([work(), Place::Quick]));
+        let all = Places::from([work(), Place::Quick, Place::Hidden]);
+        assert_eq!(shown(true), all);
     }
 
     #[test]

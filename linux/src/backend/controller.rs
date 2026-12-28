@@ -962,6 +962,10 @@ impl Controller {
             } => self.place_app(&app, collections, quick, search_only),
             UiCommand::SetOption { key, value } => self.set_option(&key, value),
             UiCommand::ResetOptions => self.reset_options().await,
+            UiCommand::ArrangeBubbles(places) => {
+                self.prefs.set_bubble_places(places);
+                self.changed_preferences();
+            }
             UiCommand::FactoryReset => self.factory_reset().await,
             UiCommand::ChangeShortcut { id, key, force } => {
                 self.change_shortcut(&id, &key, force).await;
@@ -2960,6 +2964,7 @@ impl Controller {
             shortcuts,
             links,
             options: self.ui_options(),
+            bubble_places: self.prefs.bubble_places.clone(),
             active: self.prefs.active.clone(),
             visible: self.visible_collection(),
             preview: self.preview(),
@@ -3319,6 +3324,8 @@ impl Controller {
         for rule in self.prefs.apps.values_mut() {
             rule.collections.remove(id);
         }
+        let places = std::mem::take(&mut self.prefs.bubble_places);
+        self.prefs.set_bubble_places(places);
         self.changed_preferences();
         if !gone.is_empty() {
             self.change_desktops(Vec::new(), gone, AfterDesktops::Keep);

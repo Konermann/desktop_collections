@@ -72,6 +72,10 @@ class Check:
         line = "\t".join(fingerprint(name)[:12] for name in names)
         wait_for(lambda: JOURNAL.read_text().endswith(f"\t{line}\n"), f"{app} in the journal")
 
+    def bubble_places(self):
+        """Where somebody has put the bubbles of the settings."""
+        return json.loads(SETTINGS.read_text()).get("bubblePlaces", {}).get("places", {})
+
     def open_settings(self, page=0):
         """Open a page of the settings. The list of pages has the focus, and Tab goes on with the page."""
         self.desktop.tell_app("--settings")
@@ -220,6 +224,16 @@ def main():
     wait_for(
         lambda: check.places("org.kde.okular") == ["Personal", "Study"], "Okular in two collections"
     )
+
+    step("Carry a bubble to another place, and take that back")
+    only_in_search, below = (852, 390), (852, 540)
+    check.drag(only_in_search, below)
+    # From now on, all bubbles have a place, but their order is the same as before.
+    wait_for(lambda: len(check.bubble_places()) == 5, "the places of all bubbles")
+    check.expect_collections(*COLLECTIONS)
+    check.press("Ctrl+z")
+    wait_for(lambda: not check.bubble_places(), "the places of the app")
+    assert check.places("org.kde.okular") == ["Personal", "Study"], "This took back too much"
     check.close_window()
 
     step("Sort an app that has no place")

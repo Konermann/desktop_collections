@@ -4,14 +4,16 @@
 //! before a picture is shown, [`Effects`] looks for the marks in a copy of it, lights the boxes around the
 //! pointer and moves whatever leans. While the pointer moves, no page is drawn again.
 mod effects;
+mod floating;
 mod mark;
 mod moving;
 mod spring;
 
 use crate::style::Palette;
 pub use effects::{Effects, follow_pointer};
+pub use floating::{Floating, Way};
 use gpui::{Canvas, Edges, Rgba, Styled, px};
-pub use mark::{Cover, Id, Lean, Mark, mark};
+pub use mark::{Cover, Id, Lean, Mark, lid, mark};
 
 /// The light of the pointer falls on the element around it.
 pub fn light(radius: f32, color: Rgba, p: Palette) -> Canvas<()> {

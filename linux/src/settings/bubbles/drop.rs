@@ -136,6 +136,10 @@ impl Drop<'_> {
     }
 }
 
+/// What the page says while somebody moves a bubble.
+pub const WHILE_CARRIED: &str =
+    "Let go wherever you like it. The order in the switcher stays the same.";
+
 /// What the page says about the thing under the pointer.
 pub fn hint(element: &Element, content: &Content) -> Option<String> {
     let name = |place: &Place| content.bubble(place).map(|bubble| &bubble.name);
@@ -157,7 +161,7 @@ pub fn hint(element: &Element, content: &Content) -> Option<String> {
         }
         Element::Title(place) | Element::Bubble(place) => match place {
             Place::Collection(_) => format!(
-                "Click to see {} in the switcher. Drag it onto another collection to change the order.",
+                "Click to see {} in the switcher. Drag or throw it wherever you like it.",
                 name(place)?
             ),
             Place::Quick => {

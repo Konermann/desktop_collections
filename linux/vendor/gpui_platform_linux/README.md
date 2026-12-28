@@ -14,4 +14,4 @@ GPUI can only blur the background of a whole window. `wayland_set_blur_area` blu
 
 `wayland_key_text` and `wayland_held_keys` tell what a key writes in the current layout and which keys are down, for the drawn keyboard in the settings.
 
-`wayland_set_scene_effects` lets the app change a copy of each finished picture right before it is shown, and asks for more pictures as long as something moves. GPUI itself would draw the views again for each of them.
+`wayland_set_scene_effects` lets the app change a copy of each finished picture right before it is shown, and asks for more pictures as long as something moves, up to 120 in a second. GPUI itself would draw the views again for each of them.

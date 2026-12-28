@@ -4,11 +4,47 @@ use super::layout::Scale;
 use std::f64::consts::PI;
 
 const STEPS: usize = 600;
+/// How many places are tried for a disc.
+const COLUMNS: usize = 32;
+const ROWS: usize = 18;
 
+#[derive(Clone, Default)]
 pub struct Area {
     pub size: Size,
     /// Parts of it that are not free.
     pub obstacles: Vec<Rect>,
+}
+
+impl Area {
+    /// The place for a disc that is closest to a point.
+    pub fn nearest(&self, point: Point, radius: f64) -> Point {
+        let mut center = point;
+        for obstacle in &self.obstacles {
+            let nearest = obstacle.nearest(center);
+            let distance = center.distance(nearest);
+            if distance < radius && distance > 0.0 {
+                let way = radius - distance;
+                center = center.moved(
+                    (center.x - nearest.x) / distance * way,
+                    (center.y - nearest.y) / distance * way,
+                );
+            }
+        }
+        let inside =
+            |place: f64, length: f64| place.max(radius).min((length - radius).max(length / 2.0));
+        Point::new(
+            inside(center.x, self.size.width),
+            inside(center.y, self.size.height),
+        )
+    }
+}
+
+/// Which homes stay exactly where they are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Held {
+    Nothing,
+    One(usize),
+    All,
 }
 
 struct Node {
@@ -22,6 +58,11 @@ struct Node {
 pub struct DiscSolver<'a> {
     area: &'a Area,
     scale: &'a Scale,
+    /// Whether somebody has chosen the places. Then, homes only move to make room, and shared apps come to
+    /// them. Otherwise, bubbles that share apps attract each other, and there is the same space on all
+    /// sides.
+    is_free: bool,
+    held: Held,
     nodes: Vec<Node>,
     /// For every pair of discs, whether one is the home of a bubble that the other one is a part of.
     belong_together: Vec<bool>,
@@ -34,10 +75,12 @@ pub struct DiscSolver<'a> {
 }
 
 impl<'a> DiscSolver<'a> {
-    pub fn new(area: &'a Area, scale: &'a Scale) -> Self {
+    pub fn new(area: &'a Area, scale: &'a Scale, is_free: bool, held: Held) -> Self {
         Self {
             area,
             scale,
+            is_free,
+            held,
             nodes: Vec::new(),
             belong_together: Vec::new(),
             growth: 1.0,
@@ -71,20 +114,52 @@ impl<'a> DiscSolver<'a> {
     }
 
     pub fn add_group(&mut self, radius: f64, bubbles: &[usize], order: usize) {
-        let count = bubbles.len() as f64;
-        let homes = bubbles.iter().map(|&bubble| self.nodes[bubble].center);
-        let (x, y) = homes.fold((0.0, 0.0), |(x, y), home| (x + home.x, y + home.y));
-        // Not exactly in the middle, so that it can leave another disc to one side.
-        let center = Point::new(
-            x / count + if order.is_multiple_of(3) { 2.0 } else { -2.0 },
-            y / count + if order.is_multiple_of(2) { 3.0 } else { -3.0 },
-        );
+        let center = if self.is_free {
+            self.gap(radius, bubbles)
+        } else {
+            let count = bubbles.len() as f64;
+            let homes = bubbles.iter().map(|&bubble| self.nodes[bubble].center);
+            let (x, y) = homes.fold((0.0, 0.0), |(x, y), home| (x + home.x, y + home.y));
+            // Not exactly in the middle, so that it can leave another disc to one side.
+            Point::new(
+                x / count + if order.is_multiple_of(3) { 2.0 } else { -2.0 },
+                y / count + if order.is_multiple_of(2) { 3.0 } else { -3.0 },
+            )
+        };
         self.nodes.push(Node {
             center,
             radius,
             bubbles: bubbles.to_vec(),
             start: None,
         });
+    }
+
+    /// Where a disc fits best between homes that should stay where they are.
+    fn gap(&self, radius: f64, bubbles: &[usize]) -> Point {
+        let (sink, gap) = (self.scale.sink(), self.scale.gap);
+        let Size { width, height } = self.area.size;
+        let mut best = (Point::default(), f64::INFINITY);
+        for index in 0..COLUMNS * ROWS {
+            let point = Point::new(
+                width * ((index % COLUMNS) as f64 + 0.5) / COLUMNS as f64,
+                height * ((index / COLUMNS) as f64 + 0.5) / ROWS as f64,
+            );
+            let place = self.area.nearest(point, radius + self.scale.margin());
+            let costs = self.nodes.iter().enumerate().map(|(number, node)| {
+                let free = node.center.distance(place) - node.radius - radius;
+                // It has to touch its own homes, and may not cover the others.
+                if bubbles.contains(&number) {
+                    (free + sink).max(-2.0 * (free + sink))
+                } else {
+                    4.0 * (gap - free).max(0.0)
+                }
+            });
+            let cost: f64 = costs.sum();
+            if cost < best.1 {
+                best = (place, cost);
+            }
+        }
+        best.0
     }
 
     /// If they are `growing`, the discs start small, so that they can still pass each other.
@@ -122,7 +197,7 @@ impl<'a> DiscSolver<'a> {
                     self.correct(first, second, pull);
                 }
             }
-            if progress < 0.9 {
+            if !self.is_free && progress < 0.9 {
                 self.center(0.08);
             }
             self.keep_inside();
@@ -130,9 +205,19 @@ impl<'a> DiscSolver<'a> {
         self.measure();
     }
 
+    fn is_held(&self, index: usize) -> bool {
+        match self.held {
+            Held::Nothing => false,
+            Held::One(home) => index == home,
+            Held::All => self.nodes[index].start.is_some(),
+        }
+    }
+
     fn pull_to_start(&mut self, strength: f64) {
-        for node in &mut self.nodes {
-            if let Some(start) = node.start {
+        for index in 0..self.nodes.len() {
+            let is_held = self.is_held(index);
+            let node = &mut self.nodes[index];
+            if let Some(start) = node.start.filter(|_| !is_held) {
                 node.center.x += (start.x - node.center.x) * strength;
                 node.center.y += (start.y - node.center.y) * strength;
             }
@@ -161,36 +246,35 @@ impl<'a> DiscSolver<'a> {
         let length = (x * x + y * y).sqrt().max(1e-6);
         let way = shortage * if shortage > 0.0 { 0.5 } else { pull };
         let (x, y) = (x / length * way, y / length * way);
-        // The smaller one moves more.
-        let share = two.radius / (one.radius + two.radius);
+        // The smaller one moves more. Homes come before shared apps, so the first one is the home that
+        // attracts the other.
+        let share = if self.is_held(first) || self.is_free && shortage < 0.0 {
+            0.0
+        } else if self.is_held(second) {
+            1.0
+        } else {
+            two.radius / (one.radius + two.radius)
+        };
+        let rest = if self.is_held(second) {
+            0.0
+        } else {
+            1.0 - share
+        };
         let mut shift = |index: usize, share: f64| {
             let center = &mut self.nodes[index].center;
             *center = center.moved(x * share, y * share);
         };
         shift(first, -share);
-        shift(second, 1.0 - share);
+        shift(second, rest);
     }
 
     fn keep_inside(&mut self) {
-        let Size { width, height } = self.area.size;
-        for node in &mut self.nodes {
-            let radius = node.radius * self.growth + self.scale.margin();
-            let mut center = node.center;
-            for obstacle in &self.area.obstacles {
-                let nearest = obstacle.nearest(center);
-                let distance = center.distance(nearest);
-                if distance < radius && distance > 0.0 {
-                    let way = radius - distance;
-                    center = center.moved(
-                        (center.x - nearest.x) / distance * way,
-                        (center.y - nearest.y) / distance * way,
-                    );
-                }
+        for index in 0..self.nodes.len() {
+            if !self.is_held(index) {
+                let Node { center, radius, .. } = self.nodes[index];
+                let radius = radius * self.growth + self.scale.margin();
+                self.nodes[index].center = self.area.nearest(center, radius);
             }
-            let inside = |place: f64, length: f64| {
-                place.max(radius).min((length - radius).max(length / 2.0))
-            };
-            node.center = Point::new(inside(center.x, width), inside(center.y, height));
         }
     }
 

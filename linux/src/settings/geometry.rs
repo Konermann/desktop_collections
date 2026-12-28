@@ -1,6 +1,8 @@
 //! Points and areas on the page. They have the same precision as on the Mac, so that both apps arrange
 //! the bubbles in the same way.
+use std::ops::{Add, AddAssign, Mul, Sub, SubAssign};
 
+/// Also the way from one point to another one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
     pub x: f64,
@@ -17,8 +19,61 @@ impl Point {
     }
 
     pub fn distance(self, other: Self) -> f64 {
-        let (x, y) = (other.x - self.x, other.y - self.y);
-        (x * x + y * y).sqrt()
+        (other - self).length()
+    }
+
+    pub fn length(self) -> f64 {
+        self.dot(self).sqrt()
+    }
+
+    pub fn dot(self, other: Self) -> f64 {
+        self.x * other.x + self.y * other.y
+    }
+
+    /// In the same direction, but not longer than this.
+    pub fn limited(self, longest: f64) -> Self {
+        let length = self.length();
+        if length > longest {
+            self * (longest / length)
+        } else {
+            self
+        }
+    }
+}
+
+impl Add for Point {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        self.moved(other.x, other.y)
+    }
+}
+
+impl Sub for Point {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        self.moved(-other.x, -other.y)
+    }
+}
+
+impl Mul<f64> for Point {
+    type Output = Self;
+
+    fn mul(self, factor: f64) -> Self {
+        Self::new(self.x * factor, self.y * factor)
+    }
+}
+
+impl AddAssign for Point {
+    fn add_assign(&mut self, other: Self) {
+        *self = *self + other;
+    }
+}
+
+impl SubAssign for Point {
+    fn sub_assign(&mut self, other: Self) {
+        *self = *self - other;
     }
 }
 

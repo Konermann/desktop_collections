@@ -251,6 +251,8 @@ pub enum UiCommand {
         value: OptionValue,
     },
     ResetOptions,
+    /// Keep the bubbles of the settings where they are. Without any places, the app arranges them.
+    ArrangeBubbles(BubblePlaces),
     ChangeShortcut {
         id: String,
         key: String,
@@ -488,6 +490,23 @@ pub enum Appearance {
     Dark,
 }
 
+/// How somebody has arranged the bubbles in the settings. It looks the same in windows of other sizes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BubblePlaces {
+    /// The middle of each bubble, as parts of the area from its upper left corner. By collection, and by
+    /// the names below.
+    pub places: BTreeMap<String, [f64; 2]>,
+    /// How large an app is with the space around it, compared with the side of a square that is as large
+    /// as the area.
+    pub app_size: f64,
+}
+
+impl BubblePlaces {
+    pub const QUICK: &str = "quickAccess";
+    pub const SEARCH: &str = "searchOnly";
+    pub const HIDDEN: &str = "hidden";
+}
+
 /// How the switcher shows Quick Access.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum QuickMode {
@@ -528,6 +547,7 @@ pub struct Preferences {
     pub shortcuts: Vec<Shortcut>,
     pub links: Vec<Link>,
     pub options: Options,
+    pub bubble_places: BubblePlaces,
     pub active: String,
     /// The collection that is on the screen, even if the user got there without this app.
     pub visible: String,
