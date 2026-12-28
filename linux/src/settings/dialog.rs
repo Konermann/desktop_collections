@@ -4,7 +4,7 @@ use super::icons::{gone, kept};
 use super::lively::{Cover, Id, Mark, mark};
 use super::menu::Action;
 use super::text_field::{TextField, TextFieldEvent, TextFieldOptions};
-use super::widgets::{column, lively, note, ring, row};
+use super::widgets::{BUTTON, LIGHTER, column, lively, note, ring, row};
 use crate::icons::own_icon;
 use crate::overlay::text_width;
 use crate::style::{BOLD, MEDIUM, Palette, shadow};
@@ -269,9 +269,9 @@ impl Settings {
         let dangerous = question.is_dangerous();
         let white = rgb(0xffffff);
         let (color, over, strong) = match (dangerous, answer.act.is_some(), index) {
-            (true, true, _) => (p.danger, white.alpha(0.14), true),
-            (false, _, 0) => (p.accent, white.alpha(0.14), true),
-            _ => (p.button, p.accent.alpha(0.2), false),
+            (true, true, _) => (p.danger, white.alpha(LIGHTER), true),
+            (false, _, 0) => (p.accent, white.alpha(LIGHTER), true),
+            _ => (p.button, p.accent.alpha(BUTTON), false),
         };
         let (height, radius) = if dangerous { (32.0, 8.0) } else { (28.0, 14.0) };
         div()
@@ -291,7 +291,7 @@ impl Settings {
             .when(current, |button| button.shadow(focus_ring(strong, p)))
             .when(locked, |button| button.opacity(0.4))
             .when(!locked, |button| {
-                let button = lively(button, Id::new(("answer", index)), radius, over, p);
+                let button = lively(button, Id::new(("answer", index)), radius, over);
                 button.on_click(cx.listener(move |me, _, window, cx| {
                     me.answer(Some(index), window, cx);
                 }))
@@ -400,7 +400,7 @@ impl Settings {
         };
         let panel = div()
             .relative()
-            .child(arriving(question.title.clone(), 10.0))
+            .child(arriving(question.title.clone(), 8.0))
             .child(panel.child(buttons.pt(px(16.0))));
         let backdrop = div()
             .id("question-backdrop")

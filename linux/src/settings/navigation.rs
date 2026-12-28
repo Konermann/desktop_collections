@@ -90,8 +90,8 @@ impl Settings {
             .gap(px(8.0))
             .rounded(px(8.0))
             .when(selected, |entry| entry.bg(p.ink(0.1)))
-            .child(highlight(id, 8.0, p.accent.alpha(0.12)))
-            .child(leaning(id, (3.0, 1.0)))
+            .child(highlight(id, 8.0, p.accent.alpha(0.1)))
+            .child(leaning(id, (1.5, 0.0)))
             .child(
                 row()
                     .w(px(22.0))

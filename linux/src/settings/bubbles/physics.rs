@@ -1,17 +1,21 @@
-//! Makes the discs of the bubbles soft. They swing, push others aside, pull those that share apps with
-//! them, and follow the pointer.
+//! Makes the discs of the bubbles soft. They push others aside, pull those that share apps with them,
+//! and follow the pointer. All springs are critically damped, so that nothing swings back and forth.
 //!
 //! It only knows how far a disc is away from the place where it rests. When everything has calmed down,
 //! the page looks exactly as the layout wants it. Both apps calculate the same, see
 //! `shared/fixtures/bubble-cases.json`.
 use super::content::Place;
-use super::geometry::{Point, Rect, smootherstep};
+use super::geometry::{Point, Rect};
+use crate::motion::{Feel, Kind, Soft, pace, smootherstep};
 use std::collections::BTreeMap;
 
+/// Fast springs need shorter steps.
 const LONGEST_STEP: f64 = 1.0 / 240.0;
 /// How far what is inside can be late.
-const LONGEST_DELAY: f64 = 7.0;
-const LARGEST_STRETCH: f64 = 0.12;
+const LONGEST_DELAY: f64 = 5.0;
+const LARGEST_STRETCH: f64 = 0.08;
+/// A held disc follows the pointer much closer than others come back to their places.
+const GRIP: f64 = 0.17;
 
 /// A disc that moves as a whole.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,30 +82,16 @@ pub struct Touch {
     pub held: Option<(DiscId, Point)>,
 }
 
-/// Follows a goal as if it hung on a spring.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Swing {
-    pub value: Point,
-    speed: Point,
-}
-
-impl Swing {
-    fn follow(&mut self, goal: Point, stiffness: f64, friction: f64, seconds: f64) {
-        self.speed += ((goal - self.value) * stiffness - self.speed * friction) * seconds;
-        self.value += self.speed * seconds;
-    }
-}
-
 /// How a disc moves at the moment.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct State {
     /// The way from the place where it rests, in points and in points per second.
     pub way: Point,
     pub speed: Point,
-    /// What is inside is a bit late, and swings when the disc stops.
-    delay: Swing,
+    /// What is inside is a bit late.
+    delay: Soft<Point>,
     /// How much longer the disc is in one direction, as the strength of two waves around it.
-    pub stretch: Swing,
+    pub stretch: Soft<Point>,
     /// How much its outline vibrates.
     pub unrest: f64,
 }
@@ -113,8 +103,8 @@ impl State {
     }
 
     fn is_calm(&self) -> bool {
-        let is_still = |swing: Swing, value: f64, speed: f64| {
-            swing.value.length() < value && swing.speed.length() < speed
+        let is_still = |soft: Soft<Point>, value: f64, speed: f64| {
+            soft.value.length() < value && soft.speed.length() < speed
         };
         self.way.length() < 0.05
             && self.speed.length() < 1.0
@@ -123,23 +113,23 @@ impl State {
             && self.unrest < 0.01
     }
 
-    fn advance(&mut self, push: Point, squeeze: Point, seconds: f64) {
+    fn advance(&mut self, push: Point, squeeze: Point, feel: Feel, seconds: f64) {
         self.speed += push * seconds;
         self.way += self.speed * seconds;
 
-        let pace = self.speed.length();
-        let late = (self.speed * -0.012).limited(LONGEST_DELAY);
-        self.delay.follow(late, 420.0, 20.0, seconds);
-        self.delay.value = self.delay.value.limited(LONGEST_DELAY * 1.4);
+        // How fast it would be with the usual springs.
+        let usual = self.speed * (1.0 / feel.haste(Kind::Follow));
+        let (pace, strength) = (usual.length(), feel.strength);
+        let late = (usual * (-0.009 * strength)).limited(LONGEST_DELAY * strength);
+        self.delay.follow(late, feel.time * 0.55, seconds);
 
         let along = if pace > 0.0 {
-            doubled(self.speed * (1.0 / pace)) * (0.10 * pace / (pace + 900.0))
+            doubled(usual * (1.0 / pace)) * (0.08 * strength * pace / (pace + 900.0))
         } else {
             Point::default()
         };
-        let goal = (along + squeeze).limited(LARGEST_STRETCH);
-        self.stretch.follow(goal, 300.0, 9.0, seconds);
-        self.stretch.value = self.stretch.value.limited(LARGEST_STRETCH * 1.3);
+        let longer = (along + squeeze * strength).limited(LARGEST_STRETCH * strength);
+        self.stretch.follow(longer, feel.time * 0.65, seconds);
 
         let goal = (pace / 500.0 + squeeze.length() * 4.0).min(1.0);
         let quickness = if goal > self.unrest { 12.0 } else { 3.0 };
@@ -153,12 +143,24 @@ fn doubled(direction: Point) -> Point {
     Point::new(x * x - y * y, 2.0 * x * y)
 }
 
-#[derive(Default)]
 pub struct Physics {
+    /// How long a disc needs back to its place, and how much it reacts to the pointer and to its own
+    /// speed. All forces depend on that time, so discs take the same ways and only go faster or slower.
+    pub feel: Feel,
     /// Only discs that move are in here.
     states: BTreeMap<DiscId, State>,
     /// Where the held disc should have been after the last step.
     last_goal: Option<Point>,
+}
+
+impl Default for Physics {
+    fn default() -> Self {
+        Self {
+            feel: Kind::Follow.standard(),
+            states: BTreeMap::new(),
+            last_goal: None,
+        }
+    }
 }
 
 impl Physics {
@@ -177,11 +179,17 @@ impl Physics {
         }
     }
 
-    /// Something lands on a disc, and gives it a speed in points per second.
-    pub fn push(&mut self, disc: &DiscId, speed: Point) {
+    /// Something hits a disc, and gives it a speed in points per second.
+    fn push(&mut self, disc: &DiscId, speed: Point) {
         let state = self.states.entry(disc.clone()).or_default();
         state.speed += speed;
         state.unrest = 1.0;
+    }
+
+    /// An app lands on a disc. The direction has a length of 1.
+    pub fn bump(&mut self, disc: &DiscId, direction: Point) {
+        let speed = 70.0 * self.feel.strength * self.feel.haste(Kind::Follow);
+        self.push(disc, direction * speed);
     }
 
     /// Forgets all other discs, because they are no longer there.
@@ -211,23 +219,32 @@ impl Physics {
             let goal = room.softened(*middle, bodies[index].radius);
             Some((index, goal, self.last_goal.unwrap_or(goal)))
         });
-        let count = (seconds / LONGEST_STEP).ceil().max(1.0);
-        let mut forces = vec![Force::default(); bodies.len()];
+        let mut forces = Forces {
+            bodies,
+            room,
+            feel: self.feel,
+            haste: self.feel.haste(Kind::Follow),
+            held: held.map(|(index, ..)| index),
+            all: Vec::new(),
+        };
+        let count = (seconds * forces.haste.max(1.0) / LONGEST_STEP)
+            .ceil()
+            .max(1.0);
         for number in 1..=count as usize {
-            forces.fill(Force::default());
-            add_forces(&mut forces, &states, bodies, room);
+            forces.calculate(&states);
             if let Some((held, goal, start)) = held {
                 let middle = start + (goal - start) * (number as f64 / count);
                 let state = &states[held];
                 let way = middle - bodies[held].rest - state.way;
                 let speed = (goal - start) * (1.0 / seconds) - state.speed;
-                forces[held].push = way * 1400.0 + speed * 56.0;
+                let pace = pace(GRIP);
+                forces.all[held].push = way * (pace * pace) + speed * (2.0 * pace);
             } else if let Some(touch) = touch {
-                add_touch(&mut forces, touch, &states, bodies, seconds);
+                forces.add_touch(touch, &states, seconds);
             }
-            for ((state, force), body) in states.iter_mut().zip(&forces).zip(bodies) {
-                let squeeze = force.squeeze * (1.0 / body.radius);
-                state.advance(force.push, squeeze, seconds / count);
+            for ((state, force), body) in states.iter_mut().zip(&forces.all).zip(bodies) {
+                let squeeze = force.squeeze * (1.0 / body.radius.max(1.0));
+                state.advance(force.push, squeeze, self.feel, seconds / count);
             }
         }
         self.last_goal = held.map(|(_, goal, _)| goal);
@@ -249,107 +266,151 @@ struct Force {
     squeeze: Point,
 }
 
-fn add_forces(forces: &mut [Force], states: &[State], bodies: &[Body], room: &Room) {
-    for (index, body) in bodies.iter().enumerate() {
-        let state = &states[index];
-        if body.homes.is_empty() {
-            // Every disc hangs on a spring that wants to have it back.
-            forces[index].push -= state.way * 130.0 + state.speed * 11.0;
-        } else {
-            // Shared apps are always between their homes, and pull them a bit.
-            let share = 1.0 / body.homes.len() as f64;
-            let (mut way, mut speed) = (Point::default(), Point::default());
-            for &home in &body.homes {
-                way += states[home].way * share;
-                speed += states[home].speed * share;
-                forces[home].push += (state.way - states[home].way) * 60.0;
+/// What pushes and pulls all discs at one moment.
+struct Forces<'a> {
+    bodies: &'a [Body],
+    room: &'a Room,
+    feel: Feel,
+    haste: f64,
+    /// The disc that somebody holds.
+    held: Option<usize>,
+    all: Vec<Force>,
+}
+
+impl Forces<'_> {
+    /// Everything that the discs do by themselves.
+    fn calculate(&mut self, states: &[State]) {
+        let bodies = self.bodies;
+        let pace = pace(self.feel.time);
+        self.all.clear();
+        self.all.resize(bodies.len(), Force::default());
+        for (index, body) in bodies.iter().enumerate() {
+            let state = &states[index];
+            if body.homes.is_empty() {
+                // Every disc hangs on a spring that wants to have it back.
+                self.all[index].push -= state.way * (pace * pace) + state.speed * (2.0 * pace);
+            } else {
+                // Shared apps are always between their homes, and pull them a bit.
+                let share = 1.0 / body.homes.len() as f64;
+                let (mut way, mut speed) = (Point::default(), Point::default());
+                for &home in &body.homes {
+                    way += states[home].way * share;
+                    speed += states[home].speed * share;
+                    self.all[home].push += (state.way - states[home].way) * (0.4 * pace * pace);
+                }
+                let pace = pace * 1.4;
+                let (way, speed) = (way - state.way, speed - state.speed);
+                self.all[index].push += way * (pace * pace) + speed * (2.0 * pace);
             }
-            forces[index].push += (way - state.way) * 260.0 + (speed - state.speed) * 18.0;
-        }
-        add_walls(&mut forces[index], state, body, room);
-        for other in index + 1..bodies.len() {
-            if !body.belongs_to(index, &bodies[other], other) {
-                add_contact(forces, (index, other), states, bodies, room.gap);
+            self.add_walls(index, state);
+            for (other, neighbor) in bodies.iter().enumerate().skip(index + 1) {
+                if !body.belongs_to(index, neighbor, other) {
+                    self.add_contact(index, other, states);
+                }
             }
         }
     }
-}
 
-/// Discs that share nothing push each other away as soon as they come closer than they are at rest. Those
-/// that still have to pass each other would only block each other by that, so they go around each other.
-fn add_contact(
-    forces: &mut [Force],
-    (first, second): (usize, usize),
-    states: &[State],
-    bodies: &[Body],
-    gap: f64,
-) {
-    let (one, two) = (&bodies[first], &bodies[second]);
-    let rest = two.rest - one.rest;
-    let way = rest + states[second].way - states[first].way;
-    let distance = way.length().max(0.001);
-    let free = (one.radius + two.radius + gap * 0.5).min(rest.length() - 0.5);
-    if distance >= free {
-        return;
+    /// How freely two discs go through each other, from 0 to 1. If one of them is blocked, there may be
+    /// no way around. Only what somebody holds always pushes the others.
+    fn slip(&self, first: usize, second: usize, states: &[State]) -> f64 {
+        if [first, second].map(Some).contains(&self.held) {
+            return 0.0;
+        }
+        self.blocked(first, states)
+            .max(self.blocked(second, states))
     }
-    let direction = way * (1.0 / distance);
-    let overlap = (free - distance).min(30.0);
-    // They also slow each other down, so that nothing shoots away after a deep overlap.
-    let separation = (states[second].speed - states[first].speed).dot(direction);
-    // How far each of them is on the side of the other one where it belongs.
-    let along = direction.dot(rest);
-    let has_passed = smootherstep(2.0 * along / rest.length());
-    let mut force = direction * ((overlap * 1000.0 - separation * 24.0).max(0.0) * has_passed);
-    if has_passed < 1.0 {
-        let side = rest - direction * along;
-        let length = side.length();
-        let turn = if length > 0.001 {
-            side * (1.0 / length)
-        } else {
-            Point::new(-direction.y, direction.x)
-        };
-        force += turn * (overlap * 700.0 * (1.0 - has_passed));
-    }
-    // The smaller one moves more.
-    let weights = [one.radius * one.radius, two.radius * two.radius];
-    let share = weights[1] / (weights[0] + weights[1]);
-    let squeeze = doubled(direction) * (overlap * 0.5);
-    forces[first].push -= force * (share * 2.0);
-    forces[second].push += force * ((1.0 - share) * 2.0);
-    forces[first].squeeze -= squeeze;
-    forces[second].squeeze -= squeeze;
-}
 
-fn add_walls(force: &mut Force, state: &State, body: &Body, room: &Room) {
-    let (rest, area) = (body.rest, room.area);
-    let sides = [
-        (Point::new(1.0, 0.0), rest.x - area.x),
-        (Point::new(-1.0, 0.0), area.right() - rest.x),
-        (Point::new(0.0, 1.0), rest.y - area.y),
-        (Point::new(0.0, -1.0), area.bottom() - rest.y),
-    ];
-    for (inward, rest) in sides {
-        let reach = (body.radius + room.margin).min(rest);
-        let overlap = reach - rest - state.way.dot(inward);
-        if overlap > 0.0 {
-            let push = overlap * 1800.0 - state.speed.dot(inward) * 40.0;
-            force.push += inward * push.max(0.0);
-            force.squeeze -= doubled(inward) * (overlap * 0.5);
+    /// Whether a disc hardly moves although it is far from its place, from 0 to 1.
+    fn blocked(&self, index: usize, states: &[State]) -> f64 {
+        let (body, state) = (&self.bodies[index], &states[index]);
+        let share = 1.0 / body.homes.len().max(1) as f64;
+        let homes = body.homes.iter().map(|home| states[*home].way * share);
+        let goal = homes.fold(Point::default(), |goal, way| goal + way);
+        let distance = (state.way - goal).length() / body.radius.max(1.0);
+        if distance <= 0.5 {
+            return 0.0;
+        }
+        let stands = 1.0 - smootherstep(state.speed.length() / (200.0 * self.haste));
+        smootherstep((distance - 0.5) / 0.75) * stands
+    }
+
+    /// Discs that share nothing push each other away as soon as they come closer than they are at rest.
+    /// Those that still have to pass each other would only block each other by that, so they go around
+    /// each other.
+    fn add_contact(&mut self, first: usize, second: usize, states: &[State]) {
+        let (one, two) = (&self.bodies[first], &self.bodies[second]);
+        let rest = two.rest - one.rest;
+        let way = rest + states[second].way - states[first].way;
+        let distance = way.length().max(0.001);
+        let free = (one.radius + two.radius + self.room.gap * 0.5).min(rest.length() - 0.5);
+        if distance >= free {
+            return;
+        }
+        let direction = way * (1.0 / distance);
+        let overlap = (free - distance).min(30.0);
+        // They also slow each other down, so that nothing shoots away after a deep overlap.
+        let separation = (states[second].speed - states[first].speed).dot(direction);
+        // How far each of them is on the side of the other one where it belongs.
+        let along = direction.dot(rest);
+        let has_passed = smootherstep(2.0 * along / rest.length());
+        let stiffness = self.haste * self.haste;
+        let push = overlap * 1000.0 * stiffness - separation * 24.0 * self.haste;
+        let mut force = direction * (push.max(0.0) * has_passed);
+        if has_passed < 1.0 {
+            let side = rest - direction * along;
+            let length = side.length();
+            let turn = if length > 0.001 {
+                side * (1.0 / length)
+            } else {
+                Point::new(-direction.y, direction.x)
+            };
+            force += turn * (overlap * 700.0 * stiffness * (1.0 - has_passed));
+        }
+        force = force * (1.0 - self.slip(first, second, states));
+        // The smaller one moves more.
+        let weights = [one.radius * one.radius, two.radius * two.radius];
+        let share = weights[1] / (weights[0] + weights[1]);
+        let squeeze = doubled(direction) * (overlap * 0.5);
+        self.all[first].push -= force * (share * 2.0);
+        self.all[second].push += force * ((1.0 - share) * 2.0);
+        self.all[first].squeeze -= squeeze;
+        self.all[second].squeeze -= squeeze;
+    }
+
+    fn add_walls(&mut self, index: usize, state: &State) {
+        let (body, area) = (&self.bodies[index], self.room.area);
+        let (rest, reach) = (body.rest, body.radius + self.room.margin);
+        let sides = [
+            (Point::new(1.0, 0.0), rest.x - area.x),
+            (Point::new(-1.0, 0.0), area.right() - rest.x),
+            (Point::new(0.0, 1.0), rest.y - area.y),
+            (Point::new(0.0, -1.0), area.bottom() - rest.y),
+        ];
+        for (inward, rest) in sides {
+            let overlap = reach.min(rest) - rest - state.way.dot(inward);
+            if overlap > 0.0 {
+                let push = overlap * 1800.0 * self.haste - state.speed.dot(inward) * 40.0;
+                self.all[index].push += inward * (push * self.haste).max(0.0);
+                self.all[index].squeeze -= doubled(inward) * (overlap * 0.5);
+            }
         }
     }
-}
 
-/// A pointer that passes takes discs along a bit, as if it went through water. Slow ones hardly feel it.
-fn add_touch(forces: &mut [Force], touch: &Touch, states: &[State], bodies: &[Body], seconds: f64) {
-    if touch.way == Point::default() {
-        return;
-    }
-    let speed = (touch.way * (1.0 / seconds)).limited(2500.0);
-    for ((force, state), body) in forces.iter_mut().zip(states).zip(bodies) {
-        let distance = (touch.place - body.rest - state.way).length();
-        let half = body.radius * 0.5;
-        let nearness = 1.0 - smootherstep((distance - half) / (half + 16.0));
-        force.push += speed * (2.2 * nearness);
+    /// A pointer that passes takes discs along a bit, as if it went through water. Slow ones hardly feel
+    /// it.
+    fn add_touch(&mut self, touch: &Touch, states: &[State], seconds: f64) {
+        if touch.way == Point::default() {
+            return;
+        }
+        let speed = (touch.way * (1.0 / seconds)).limited(2500.0);
+        let reaction = 1.4 * self.feel.strength * self.haste;
+        for ((force, state), body) in self.all.iter_mut().zip(states).zip(self.bodies) {
+            let distance = (touch.place - body.rest - state.way).length();
+            let half = body.radius * 0.5;
+            let nearness = 1.0 - smootherstep((distance - half) / (half + 16.0));
+            force.push += speed * (reaction * nearness);
+        }
     }
 }
 
@@ -376,6 +437,9 @@ mod tests {
         start: Vec<Start>,
         pointer: Option<Pointer>,
         pictures_per_second: f64,
+        /// If the user has tuned how the bubbles follow.
+        time: Option<f64>,
+        strength: Option<f64>,
         expected: Vec<Moment>,
     }
 
@@ -431,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn both_apps_swing_in_the_same_way() {
+    fn both_apps_move_bubbles_in_the_same_way() {
         let text = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../shared/fixtures/bubble-cases.json"
@@ -454,6 +518,9 @@ mod tests {
                 margin: case.margin,
             };
             let mut physics = Physics::default();
+            let feel = &mut physics.feel;
+            feel.time = case.time.unwrap_or(feel.time);
+            feel.strength = case.strength.unwrap_or(feel.strength);
             for start in &case.start {
                 let Body { id, rest, .. } = &bodies[start.disc];
                 if let Some(way) = start.way {
@@ -496,6 +563,6 @@ mod tests {
                 }
             }
         }
-        assert!(fixture.motion_cases.len() > 5);
+        assert!(fixture.motion_cases.len() > 8);
     }
 }

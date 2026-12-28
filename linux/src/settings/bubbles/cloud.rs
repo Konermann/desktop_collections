@@ -2,9 +2,10 @@
 //!
 //! The graphics card draws it, see `bubbles.wgsl`. Here, it only answers what is under the pointer.
 use super::content::Color;
-use super::geometry::{Point, Size, smootherstep};
+use super::geometry::{Point, Size};
 use super::layout::Disc;
 use super::physics::State;
+use crate::motion::smootherstep;
 
 pub const SHADER: &str = include_str!("bubbles.wgsl");
 
@@ -22,6 +23,8 @@ pub struct Light {
     pub share: f64,
     /// How far the outlines come closer to the pointer.
     pub pull: f64,
+    /// How much light the bubbles reflect.
+    pub shine: f64,
     /// The time for the streams of color inside the bubbles.
     pub time: f64,
 }
@@ -51,7 +54,7 @@ pub fn numbers(clouds: &[Cloud], light: &Light, size: Size, scale: f64) -> Vec<F
     let is_dark = f64::from(u8::from(light.is_dark));
     let mut numbers = vec![
         four([size.width, size.height, x, y]),
-        four([scale, is_dark, light.pull, light.share]),
+        four([scale, is_dark, light.pull, light.shine]),
         four([light.time, clouds.len() as f64, 0.0, 0.0]),
     ];
     for cloud in clouds {
@@ -151,19 +154,25 @@ pub struct Waves {
 }
 
 impl Waves {
-    /// A disc gets longer in the direction in which it moves, and vibrates if something touches it. The
-    /// `seed` makes every outline look different.
-    pub fn new(seed: f64, time: f64, state: &State) -> Self {
-        let wave = |height: f64, angle: f64| Point::new(height * angle.cos(), height * angle.sin());
+    /// A disc gets longer in the direction in which it moves, and its waves get higher if something
+    /// touches it.
+    ///
+    /// - `seed`: makes every outline look different
+    /// - `strength`: how high the waves are
+    pub fn new(seed: f64, time: f64, strength: f64, state: &State) -> Self {
+        let wave = |height: f64, angle: f64| {
+            let height = height * strength;
+            Point::new(height * angle.cos(), height * angle.sin())
+        };
         let State {
             stretch, unrest, ..
         } = state;
         Self {
-            two: wave(0.020, seed * 1.7 + time * 0.50) + stretch.value,
-            three: wave(0.016, seed * 2.9 - time * 0.62)
-                + wave(0.024 * unrest * (time * 16.0).cos(), seed * 5.3),
-            five: wave(0.008, seed * 4.1 + time * 0.80)
-                + wave(0.011 * unrest * (time * 25.0).sin(), seed * 3.1),
+            two: wave(0.014, seed * 1.7 + time * 0.50) + stretch.value,
+            three: wave(0.011, seed * 2.9 - time * 0.62)
+                + wave(0.009 * unrest * (time * 5.0).cos(), seed * 5.3),
+            five: wave(0.005, seed * 4.1 + time * 0.80)
+                + wave(0.003 * unrest * (time * 8.0).sin(), seed * 3.1),
         }
     }
 }
@@ -258,7 +267,7 @@ mod tests {
     }
 
     fn calm(seed: f64) -> Waves {
-        Waves::new(seed, 0.0, &State::default())
+        Waves::new(seed, 0.0, 1.0, &State::default())
     }
 
     #[test]
@@ -291,7 +300,7 @@ mod tests {
     fn a_touched_outline_moves() {
         let depth = |state: State, x: f64, y: f64| {
             let mut cloud = Cloud::default();
-            cloud.add(disc(0.0, 60.0), Waves::new(0.0, 0.0, &state));
+            cloud.add(disc(0.0, 60.0), Waves::new(0.0, 0.0, 1.0, &state));
             cloud.depth(Point::new(x, y))
         };
         let calm = State::default();

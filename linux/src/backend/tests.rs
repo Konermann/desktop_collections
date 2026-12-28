@@ -16,6 +16,7 @@ use super::preferences::{
     read_json, without_options, write_json_atomic,
 };
 use crate::activity::{History, hour_now};
+use crate::motion::{Feel, Feels, Kind};
 use crate::platform::{BubblePlaces, Mark, QuickMode, Setup, Welcome, link_address};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -1355,6 +1356,10 @@ fn resetting_the_settings_keeps_collections_apps_and_statistics() {
         ("browserFamily", json!("firefox")),
         ("autoManageDesktops", json!(true)),
         ("bubblePlaces", places),
+        (
+            "motion",
+            json!({ "lean": { "time": 0.9, "strength": 0.5 } }),
+        ),
         ("apps", rules),
         ("routes", json!({ "notes": NOTES_ID })),
     ] {
@@ -1822,6 +1827,43 @@ fn collections_keep_their_color() {
     settings.collections.remove(0);
     assert_eq!(settings.unused_color(), 1);
     assert_eq!(colors(&settings), [0, 2]);
+}
+
+#[test]
+fn animations_keep_their_numbers() {
+    let read = |file: Value| read_settings(&file.to_string()).motion;
+    let feel = |time, strength| Feel { time, strength };
+    // Usually nobody has changed any.
+    let mut settings = read_settings("{}");
+    assert_eq!(settings.motion, Feels::new());
+    assert!(preferences_json(&settings).get("motion").is_none());
+
+    settings.motion = Feels::from([(Kind::Lean, feel(0.9, 0.5)), (Kind::Wave, feel(12.5, 0.0))]);
+    let saved = preferences_json(&settings);
+    assert_eq!(
+        saved["motion"],
+        json!({ "lean": { "time": 0.9, "strength": 0.5 }, "wave": { "time": 12.5, "strength": 0.0 } })
+    );
+    assert_eq!(parse_preferences(&saved).motion, settings.motion);
+
+    // Whatever is wrong in the file does no harm.
+    let damaged = json!({
+        "lean": { "time": 99, "strength": -1 },
+        "highlight": { "strength": 0.8 },
+        "click": { "time": "fast" },
+        "page": 7,
+        "wave": { "time": 0 },
+        "unknown": { "time": 1 },
+    });
+    let expected = Feels::from([
+        (Kind::Lean, feel(1.5, 0.0)),
+        (Kind::Highlight, feel(0.35, 0.8)),
+        (Kind::Wave, feel(2.0, 1.0)),
+    ]);
+    assert_eq!(read(json!({ "motion": damaged })), expected);
+    for nothing in [json!(7), json!([]), json!("fast"), Value::Null] {
+        assert_eq!(read(json!({ "motion": nothing })), Feels::new());
+    }
 }
 
 #[test]

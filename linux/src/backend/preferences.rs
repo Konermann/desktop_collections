@@ -3,6 +3,7 @@ use super::model::{
     AppRule, Appearance, Collection, DESKTOP_FILE_ID, FIT_RANGE, Preferences, USAGE_RANGE,
 };
 use crate::activity::{History, Key, Place, day_of};
+use crate::motion::{Feel, Feels, Kind};
 use crate::platform::{BubblePlaces, QuickMode};
 use jiff::civil::Date;
 use jiff::{Span, Zoned};
@@ -370,6 +371,7 @@ pub fn parse_preferences(object: &Map<String, Value>) -> Preferences {
         result.collections[index].color = result.unused_color();
     }
     result.set_bubble_places(bubble_places(object.get("bubblePlaces")));
+    result.motion = feels(object.get("motion"));
 
     if let Some(apps) = object.get("apps").and_then(Value::as_object) {
         for (key, value) in apps {
@@ -442,6 +444,23 @@ fn bubble_places(saved: Option<&Value>) -> BubblePlaces {
     read().unwrap_or_default()
 }
 
+/// Unknown kinds of movement are left out. A number that is missing or that makes no sense is the
+/// standard, and one that is too small or too large the closest possible one.
+fn feels(saved: Option<&Value>) -> Feels {
+    let feel = |kind: Kind| {
+        let saved = saved?.get(kind.as_str())?.as_object()?;
+        let number = |name, usual| saved.get(name).and_then(Value::as_f64).unwrap_or(usual);
+        let standard = kind.standard();
+        let feel = Feel {
+            time: number("time", standard.time),
+            strength: number("strength", standard.strength),
+        };
+        let feel = feel.limited(kind);
+        (feel != standard).then_some((kind, feel))
+    };
+    Kind::ALL.into_iter().filter_map(feel).collect()
+}
+
 /// After "Reset Settings". Collections and apps stay as they are, and so does the answer whether
 /// anything is counted.
 pub fn without_options(settings: &Preferences) -> Preferences {
@@ -464,6 +483,7 @@ pub fn without_options(settings: &Preferences) -> Preferences {
         "usageMax",
         "fitMin",
         "fitMax",
+        "motion",
     ] {
         saved.remove(option);
     }
@@ -549,6 +569,14 @@ pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
             "places": places.collect::<Map<_, _>>(),
             "appSize": app_size,
         });
+    }
+    if !settings.motion.is_empty() {
+        let feels = settings.motion.iter();
+        let feels = feels.map(|(kind, feel)| {
+            let numbers = json!({ "time": feel.time, "strength": feel.strength });
+            (kind.as_str().to_owned(), numbers)
+        });
+        value["motion"] = Value::Object(feels.collect());
     }
     value.as_object().cloned().unwrap_or_default()
 }

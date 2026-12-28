@@ -12,8 +12,8 @@ use super::icons::{Symbol, symbol};
 use super::lively::Id;
 use super::soft_values::SoftValues;
 use super::widgets::{
-    Help, Kind, button, column, control, danger, danger_zone, flow, group, lively, note, option,
-    place_chip, section, segments,
+    Help, Kind, PICTURE, button, column, control, danger, danger_zone, flow, group, lively, note,
+    option, place_chip, section, segments,
 };
 use super::{INSET, LEFT, Part, Settings, embed, page_width};
 use crate::activity::{Key, Past, Place, hour_now};
@@ -442,7 +442,7 @@ impl Settings {
             .rounded(px(13.5))
             .bg(p.accent)
             .text_color(white);
-        let chip = lively(chip, Id::new(("filter", id)), 13.5, white.alpha(0.14), p)
+        let chip = lively(chip, Id::new(("filter", id)), 13.5, white.alpha(PICTURE))
             .child(div().max_w(px(240.0)).truncate().child(name))
             .child(symbol(Symbol::Close, 10.0));
         Some(chip.into_any_element())

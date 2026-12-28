@@ -2,10 +2,13 @@
 use super::summary::{App, Counts, Days, weekday};
 use super::{Chart, Settings, words};
 use crate::activity::Key;
-use crate::icons::growing_icon;
-use crate::settings::lively::{Id, giving_way, highlight, leaning, light};
+use crate::icons::icon;
+use crate::motion::Kind;
+use crate::settings::lively::{Id, giving_way, highlight, leaning};
 use crate::settings::page_width;
-use crate::settings::widgets::{CORNER, Help, LEAN, column, control, note, plate, row, title};
+use crate::settings::widgets::{
+    CORNER, Help, LEAN, ROW as LIT, column, control, note, plate, row, title,
+};
 use crate::style::{Palette, SEMIBOLD};
 use gpui::{
     AnyElement, Bounds, Context, Div, MouseMoveEvent, Pixels, Point, Rgba, Window, canvas, div,
@@ -128,10 +131,14 @@ impl Settings {
         }
         if let Some(days) = self.activity.pointed_days {
             let light = goals.entry(Bar::Light(days.first)).or_insert(0.0);
-            *light = light.max(0.09);
+            *light = light.max(f64::from(LIT) * Kind::Highlight.strength());
         }
         self.activity.bars.goals = goals;
-        self.activity.bars.animate(window, cx);
+        let kind = |bar: &Bar| match bar {
+            Bar::Part(..) => Kind::Page,
+            Bar::Light(_) => Kind::Highlight,
+        };
+        self.activity.bars.animate(kind, window, cx);
 
         let fact = self.fact_about_days(&columns);
         let kind = match columns.first().map_or(1, |column| column.days.count()) {
@@ -272,7 +279,11 @@ impl Settings {
             goals.insert(Field::Pull, 1.0);
         }
         me.fields.goals = goals;
-        me.fields.animate(window, cx);
+        let kind = |field: &Field| match field {
+            Field::Hour(..) => Kind::Page,
+            Field::Pull => Kind::Lean,
+        };
+        me.fields.animate(kind, window, cx);
 
         let names = (0..7).map(|weekday| self.weekday(weekday, cx));
         let pointed = self.activity.pointed_hour.map(|(_, hour)| hour);
@@ -473,7 +484,11 @@ impl Settings {
         if let Some(app) = self.activity.pointed_app {
             self.activity.rows.goals.insert(Row::Light(app), 1.0);
         }
-        self.activity.rows.animate(window, cx);
+        let kind = |row: &Row| match row {
+            Row::Light(_) => Kind::Highlight,
+            _ => Kind::Page,
+        };
+        self.activity.rows.animate(kind, window, cx);
 
         let chosen = self.activity.pointed_app.or(self.activity.filter.app);
         let fact = match apps.iter().find(|app| Some(app.key) == chosen) {
@@ -513,7 +528,7 @@ impl Settings {
             .px(px(8.0))
             .rounded(px(7.0))
             .text_color(p.link)
-            .child(highlight(Id::new("more"), 7.0, p.accent.alpha(0.1)))
+            .child(highlight(Id::new("more"), 7.0, p.accent.alpha(LIT)))
             .child(leaning(Id::new("more"), LEAN))
             .child(name)
         });
@@ -523,7 +538,6 @@ impl Settings {
             .p(px(6.0))
             .rounded(px(CORNER))
             .bg(p.card)
-            .child(light(CORNER, p.accent, p))
             .child(rows)
             .children(more);
         chart("Apps", fact, list, p)
@@ -538,7 +552,11 @@ impl Settings {
         let light = me.rows.get(&Row::Light(key)) as f32;
         let is_chosen = me.filter.app == Some(key);
         let is_dimmed = me.filter.app.is_some() && !is_chosen;
-        let strength = if is_chosen { 0.22 } else { 0.1 * light };
+        let strength = if is_chosen {
+            0.22
+        } else {
+            light * LIT * Kind::Highlight.strength() as f32
+        };
         let mut parts: Vec<Div> = self
             .colored(counts)
             .into_iter()
@@ -550,8 +568,7 @@ impl Settings {
         if let Some(last) = parts.pop() {
             parts.push(last.rounded_r(px(4.0)));
         }
-        let length = 20.0 + 3.0 * light;
-        let icon = growing_icon(&self.theme, &app.icon, &app.name, length, 23.0, 1.0, p);
+        let icon = icon(&self.theme, &app.icon, &app.name, 20.0, 1.0, p);
         let icon = row()
             .size(px(22.0))
             .flex_shrink_0()
@@ -572,7 +589,7 @@ impl Settings {
             .px(px(8.0))
             .gap(px(8.0))
             .rounded(px(7.0))
-            .bg(p.accent.alpha(strength))
+            .bg(p.accent.alpha(strength.min(1.0)))
             .opacity(if is_dimmed { 0.45 + 0.55 * light } else { 1.0 })
             .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
                 me.point_at_app(key, *is_there, cx);

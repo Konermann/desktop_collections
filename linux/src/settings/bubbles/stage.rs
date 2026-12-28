@@ -2,7 +2,7 @@
 //!
 //! The page draws each piece once: in its full size, and at the place where it rests. The [`Stage`] knows
 //! what each of them looks like right now, and the effects of the window bring it there. That way, nobody
-//! has to draw the page again while bubbles swing, fly or follow the pointer.
+//! has to draw the page again while bubbles move or follow the pointer.
 use super::arrangement::ADD_BUTTON;
 use super::cloud::{SHADER, numbers};
 use super::content::Place;
@@ -12,6 +12,7 @@ use super::looks::Looks;
 use super::motion::{Part, Pose};
 use super::pointer::{Bar, Ground, Pointer};
 use super::scene::{Element, Scene, icon_frame};
+use crate::motion::Kind;
 use crate::settings::lively::{Floating, Way};
 use std::time::Instant;
 
@@ -138,7 +139,7 @@ impl Stage {
         let past = (time - self.time).clamp(0.0, LONGEST_STEP);
         self.time = time;
         if has_waves {
-            self.looks.wobble += past;
+            self.looks.wobble += past * Kind::Wave.haste();
         }
         let (chosen, open) = (self.chosen.as_ref(), self.open.as_deref());
         self.looks.follow(&self.pointer, chosen, open);
@@ -267,7 +268,7 @@ impl Stage {
         })
     }
 
-    /// Where an element is as long as nothing swings. That is where its options open.
+    /// Where an element is as long as nobody touches it. That is where its options open.
     pub fn place_of(&self, element: &Element) -> Option<Rect> {
         let pose = |part: Part| self.scene.calm_pose(&part, self.time);
         match element {
@@ -442,7 +443,7 @@ mod tests {
         let way = page.way(&icon);
         let far = way.offset.x.hypot(way.offset.y);
         assert!((far - 50.0).abs() < 3.0, "{way:?}");
-        assert!(way.scale > 1.1);
+        assert!(way.scale > 1.08);
         let name = Piece::Name("editor".to_owned());
         assert_eq!(page.way(&name).opacity, 0.0);
         assert_eq!(page.drawings, 1);

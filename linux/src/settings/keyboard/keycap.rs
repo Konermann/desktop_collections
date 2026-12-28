@@ -1,11 +1,9 @@
 //! Paints one key of the keyboard.
-use super::super::lively::lit;
 use crate::overlay::text_run;
-use crate::style::{MEDIUM, Palette};
+use crate::style::MEDIUM;
 use gpui::{
-    App, Background, BorderStyle, Bounds, BoxShadow, Corners, Edges, PathBuilder, Pixels, Point,
-    Rgba, SharedString, TextAlign, Window, fill, linear_color_stop, linear_gradient, point, px,
-    quad,
+    App, Background, BorderStyle, Bounds, BoxShadow, Corners, PathBuilder, Pixels, Point, Rgba,
+    SharedString, TextAlign, Window, fill, linear_color_stop, linear_gradient, point, px, quad,
 };
 
 /// How far a key goes down.
@@ -37,7 +35,7 @@ pub struct Keycap {
 }
 
 impl Keycap {
-    pub fn paint(&self, origin: Point<Pixels>, p: Palette, window: &mut Window, cx: &mut App) {
+    pub fn paint(&self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let area = self.area + origin;
         let below = area + point(px(0.0), px(DEPTH));
         let face = area + point(px(0.0), px(DEPTH * self.down));
@@ -47,9 +45,9 @@ impl Keycap {
             linear_color_stop(self.light.1.alpha(self.lit), 1.0),
         );
         if self.notch > px(0.0) {
-            self.paint_two_rows(below, face, light, p, window);
+            self.paint_two_rows(below, face, light, window);
         } else {
-            self.paint_one_row(below, face, light, p, window);
+            self.paint_one_row(below, face, light, window);
         }
         self.write(face, window, cx);
     }
@@ -59,7 +57,6 @@ impl Keycap {
         below: Bounds<Pixels>,
         face: Bounds<Pixels>,
         light: Background,
-        p: Palette,
         window: &mut Window,
     ) {
         let bordered = |color| {
@@ -76,7 +73,6 @@ impl Keycap {
         } else {
             window.paint_quad(bordered(self.face.into()));
         }
-        lit(Edges::all(true), self.radius.into(), p.accent, p).paint(face, window);
     }
 
     /// The Return key of many keyboards.
@@ -85,7 +81,6 @@ impl Keycap {
         below: Bounds<Pixels>,
         face: Bounds<Pixels>,
         light: Background,
-        p: Palette,
         window: &mut Window,
     ) {
         let mut draw = |mut path: PathBuilder, area, color: Background| {
@@ -102,21 +97,6 @@ impl Keycap {
         // The line is inside, like the border of the other keys.
         let line = PathBuilder::stroke(px(1.0));
         draw(line, face.inset(px(0.5)), self.border.into());
-
-        // The light of the pointer only knows rectangles, so the key consists of two parts for it.
-        let step = face.top() + step(face.size.height);
-        let left = face.left() + self.notch;
-        let upper = Bounds::from_corners(face.origin, point(face.right(), step));
-        let lower = Bounds::from_corners(point(left, step), face.bottom_right());
-        for (area, is_upper) in [(upper, true), (lower, false)] {
-            let sides = Edges {
-                top: is_upper,
-                bottom: !is_upper,
-                left: true,
-                right: true,
-            };
-            lit(sides, self.radius.into(), p.accent, p).paint(area, window);
-        }
     }
 
     fn write(&self, face: Bounds<Pixels>, window: &mut Window, cx: &mut App) {

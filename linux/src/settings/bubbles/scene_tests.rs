@@ -378,7 +378,10 @@ fn a_bubble_feels_the_app_that_it_gets() {
         let beside = gone - way * share.clamp(0.0, 1.0);
         farthest = farthest.max(beside.dot(push) / push.length());
     });
-    assert!(farthest > 2.0, "it should swing, but only went {farthest}");
+    assert!(
+        farthest > 1.0,
+        "it should give way, but only went {farthest}"
+    );
     film.play(4.0);
     assert!(!film.scene.is_moving(film.time));
 }

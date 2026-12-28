@@ -1,4 +1,4 @@
-//! Where everything is on the page right now. It moves smoothly if the apps change, and swings if
+//! Where everything is on the page right now. It moves smoothly if the apps change, and gives way if
 //! somebody touches it.
 use super::arrangement::{Arrangement, ChosenPlaces, Space, Title};
 use super::cloud::{Cloud, Waves};
@@ -7,6 +7,7 @@ use super::geometry::{Point, Rect};
 use super::layout::{Disc, Layout};
 use super::motion::{Motion, Part, Pose, Poses};
 use super::physics::{Body, DiscId, Physics, Room, Touch};
+use crate::motion::Kind;
 use std::collections::BTreeMap;
 
 /// The name of an app takes this much of its cell. Without it, the icon is in the middle.
@@ -16,8 +17,6 @@ const THROW_TIME: f64 = 0.18;
 const LONGEST_THROW: f64 = 260.0;
 /// How far a key moves a bubble.
 const NUDGE: f64 = 30.0;
-/// How much speed a bubble gets from an app that arrives.
-const ARRIVAL: f64 = 130.0;
 
 /// Something that reacts to the pointer and to the keyboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,8 +125,9 @@ impl Scene {
         );
         self.motion = motion;
         self.remember(titles);
-        for (place, way) in arrivals.unwrap_or_default() {
-            self.physics.push(&DiscId::Home(place), way * ARRIVAL);
+        self.physics.feel = Kind::Follow.feel();
+        for (place, direction) in arrivals.unwrap_or_default() {
+            self.physics.bump(&DiscId::Home(place), direction);
         }
     }
 
@@ -425,11 +425,12 @@ impl Scene {
             })
         });
         let bodies: Vec<Body> = bodies.collect();
+        self.physics.feel = Kind::Follow.feel();
         self.physics.step(&bodies, &room, touch.as_ref(), seconds);
     }
 
-    /// How far a part is away from the place where it rests, because its disc swings.
-    fn swing(&self, part: &Part) -> Point {
+    /// How far a part is away from the place where it rests, because its disc is on its way.
+    fn disc_way(&self, part: &Part) -> Point {
         let state = self.arrangement.disc_of(part);
         let state = state.map(|disc| self.physics.state(&disc));
         let state = state.unwrap_or_default();
@@ -441,7 +442,7 @@ impl Scene {
 
     fn resting(&self, mut visible: Poses) -> Poses {
         for (part, pose) in &mut visible {
-            pose.center -= self.swing(part);
+            pose.center -= self.disc_way(part);
         }
         visible
     }
@@ -468,7 +469,7 @@ impl Scene {
         self.motion.pose(part, time)
     }
 
-    /// How far a part is away from there, because it swings or somebody carries it.
+    /// How far a part is away from there, because its disc moves or somebody carries it.
     fn way(&self, part: &Part, time: f64) -> Point {
         if let (Part::App(id), Some(carried)) = (part, &self.carried)
             && carried.load == Load::App(id.clone())
@@ -476,7 +477,7 @@ impl Scene {
         {
             return carried.middle - pose.center;
         }
-        self.swing(part)
+        self.disc_way(part)
     }
 
     pub fn pose(&self, part: &Part, time: f64) -> Option<Pose> {
@@ -562,7 +563,7 @@ impl Scene {
 
     /// The shape of a bubble, without its colors.
     ///
-    /// - `wobble`: the time for the motion of its outline
+    /// - `wobble`: the time for the motion of its outline, whose waves are as high as the user wants them
     /// - `swelling`: how much larger it is than usual
     pub fn cloud(&self, place: &Place, time: f64, wobble: f64, swelling: f64) -> Option<Cloud> {
         let home = self.pose(&Part::Home(place.clone()), time)?;
@@ -570,7 +571,11 @@ impl Scene {
         if home.size <= 0.0 {
             return None;
         }
-        let waves = |seed: f64, disc: DiscId| Waves::new(seed, wobble, &self.physics.state(&disc));
+        let height = Kind::Wave.strength();
+        let waves = |seed: f64, disc: DiscId| {
+            let state = self.physics.state(&disc);
+            Waves::new(seed, wobble, height, &state)
+        };
         let mut cloud = Cloud::new(seed);
         let disc = Disc {
             center: home.center,

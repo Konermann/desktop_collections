@@ -82,7 +82,7 @@ fn draw(place: vec2<f32>, first: u32) -> vec4<f32> {
     let scale = look.x;
     let dark = look.y;
     let pull = look.z;
-    let light = look.w;
+    let reflection = look.w;
     let time = now.x;
 
     let point = place / scale;
@@ -135,24 +135,26 @@ fn draw(place: vec2<f32>, first: u32) -> vec4<f32> {
         flow += 0.6 * sin(flow.yx * 1.6 + time * 0.16 + seed + 1.9);
         let stream = 0.5 + 0.5 * sin(flow.x + flow.y);
         let edge = 1.0 - saturate(d / 34.0);
-        var body = mix(color.rgb, second.rgb, stream * (0.28 + 0.42 * edge));
-        var weight = mix(0.12, 0.17, dark) + 0.12 * emphasis + 0.07 * stream + 0.10 * light * near;
+        var body = mix(color.rgb, second.rgb, stream * (0.20 + 0.25 * edge));
+        var weight = mix(0.13, 0.18, dark) + 0.12 * emphasis + 0.04 * stream;
 
         if (edge > 0.0) {
             let pixel = 0.7 / scale;
             let inside = smoothstep(-pixel, pixel, d);
             let facing = -dot(depth.way, turn.xy) / max(length(depth.way), 0.001);
-            let rim = edge * edge * edge * (mix(0.24, 0.40, dark) + 0.22 * emphasis);
+            let rim = edge * edge * edge
+                * (mix(0.12, 0.14, dark) + 0.05 * reflection + 0.16 * emphasis);
             // The far side of a glass ball collects the light.
-            let back = saturate(-facing) * edge * edge * (0.14 + 0.20 * dark);
-            let line = band(d, 0.9, 2.2) * (0.42 + 0.30 * emphasis);
+            let back = saturate(-facing) * edge * edge * (0.08 + 0.11 * dark) * reflection;
+            let line = band(d, 0.9, 2.0) * (0.34 + 0.26 * emphasis);
             var glow = 1.0 + min(d, 0.0) / 30.0;
-            glow *= glow * glow * (1.0 - inside) * (mix(0.09, 0.18, dark) + 0.25 * emphasis);
+            glow *= glow * glow * (1.0 - inside)
+                * (mix(0.05, 0.07, dark) * reflection + 0.14 * emphasis);
             weight = inside * (weight + rim + back + line) + glow * border;
-            body = mix(body, vec3<f32>(1.0), saturate(back + line * 0.7) * 0.35 * dark);
-            let mirror = band(d, 2.4, 2.9) * smoothstep(0.55, 1.0, facing) * 0.75
-                + band(d, 9.0, 9.0) * smoothstep(0.78, 1.0, facing) * 0.30;
-            shine = max(shine, inside * mirror * mix(0.9, 0.62, dark) * opacity);
+            body = mix(body, vec3<f32>(1.0), saturate(back + line * 0.5) * 0.25 * dark);
+            let mirror = band(d, 2.4, 2.9) * smoothstep(0.35, 1.0, facing) * 0.32
+                + band(d, 9.0, 9.0) * smoothstep(0.6, 1.0, facing) * 0.08;
+            shine = max(shine, inside * mirror * mix(0.9, 0.62, dark) * reflection * opacity);
         }
         weight = saturate(weight) * opacity;
         colors += body * weight;

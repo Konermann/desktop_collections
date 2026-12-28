@@ -141,6 +141,10 @@ Click anything in a chart to see only what belongs to it, for example one app, o
 
 Only apps that you open with Desktop Collections count. It remembers the hour, the collection and the app before, for a year at most and only on this computer, and also uses the counts to size the icons. You can turn this off or clear everything.
 
+## Animations
+
+What the pointer is on reacts a little, and everything in the settings starts and ends softly. If that is too fast, too slow or too much for you, choose **Diagnostics > Fine-Tune...**: sliders change how fast and how strong each kind of animation is, and you see the effect at once. If you turned off animations in KDE, nearly everything rests.
+
 ## Updates
 
 Off by default. With **General > Install updates automatically**, the app looks for a new version on GitHub once a day and installs it. **Check Now** looks once. The same works in a terminal:

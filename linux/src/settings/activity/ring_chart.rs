@@ -5,7 +5,7 @@ use super::ring::{Line, Ring};
 use super::{Settings, words};
 use crate::activity::{Key, Place};
 use crate::icons::growing_icon;
-use crate::settings::lively::light;
+use crate::motion::Kind;
 use crate::settings::widgets::{CORNER, Help, control, row};
 use gpui::{
     AnyElement, Bounds, Context, LineCap, PathBuilder, PathStyle, Pixels, Point, Rgba,
@@ -19,8 +19,8 @@ const LARGEST: f32 = 380.0;
 /// Space around the picture.
 const EDGE: f32 = 10.0;
 const ICON: f32 = 26.0;
-/// How much larger the icon under the pointer gets.
-const GROWTH: f32 = 1.25;
+/// How much the icon under the pointer grows.
+const GROWTH: f32 = 0.15;
 
 /// How strong a line is, and how much an icon and its name stand out.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,7 +84,7 @@ impl Settings {
             }
         }
         me.lights.goals = goals;
-        me.lights.animate(window, cx);
+        me.lights.animate(|_| Kind::Highlight, window, cx);
         // Without the pointer, the shown apps belong to the filter, and nothing moves.
         let is_travelling = me.pointed_app.is_some() && !shown.is_empty() && !cx.reduce_motion();
         if is_travelling {
@@ -109,7 +109,6 @@ impl Settings {
             .p(px(EDGE))
             .rounded(px(CORNER))
             .bg(p.card)
-            .child(light(CORNER, p.accent, p))
             .child(picture);
         chart("From app to app", fact, picture, p)
     }
@@ -164,13 +163,14 @@ impl Settings {
         let is_chosen = me.filter.app == Some(key);
         let large = me.lights.get(&Light::Large(place)) as f32;
         let faded = me.lights.get(&Light::Faded(place)) as f32;
-        let length = (ICON * 0.9) * (1.0 + (GROWTH - 1.0) * large);
+        let growth = GROWTH * Kind::Lean.strength() as f32;
+        let length = (ICON * 0.9) * (1.0 + growth * large);
         let icon = growing_icon(
             &self.theme,
             &app.icon,
             &app.name,
             length,
-            ICON * GROWTH,
+            ICON * (1.0 + growth),
             1.0 - 0.65 * faded,
             p,
         );

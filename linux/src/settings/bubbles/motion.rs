@@ -1,6 +1,7 @@
 //! Takes every part smoothly from where it is to where it should be, if the apps or the page change.
 use super::content::Place;
-use super::geometry::{Point, Rect, smootherstep};
+use super::geometry::{Point, Rect};
+use crate::motion::{Kind, smootherstep};
 use std::collections::BTreeMap;
 
 /// A part of the bubbles that moves on its own. Those that depend on others come later.
@@ -86,6 +87,8 @@ pub struct Motion {
     starts: Poses,
     ends: Poses,
     start_time: f64,
+    /// How long everything is on its way, in seconds.
+    duration: f64,
 }
 
 impl Default for Motion {
@@ -95,18 +98,17 @@ impl Default for Motion {
 }
 
 impl Motion {
-    pub const DURATION: f64 = 0.55;
-
     fn resting(ends: Poses) -> Self {
         Self {
             starts: Poses::new(),
             ends,
             start_time: f64::NEG_INFINITY,
+            duration: 0.0,
         }
     }
 
     pub fn is_moving(&self, time: f64) -> bool {
-        time - self.start_time < Self::DURATION
+        time - self.start_time < self.duration
     }
 
     /// All parts, also those that are on their way out.
@@ -133,7 +135,7 @@ impl Motion {
         let end = self.end(part)?;
         let start = self.starts.get(part).filter(|_| self.is_moving(time));
         Some(start.map_or(end, |start| {
-            let progress = (time - self.start_time) / Self::DURATION;
+            let progress = (time - self.start_time) / self.duration;
             start.moved_toward(end, smootherstep(progress))
         }))
     }
@@ -174,6 +176,7 @@ impl Motion {
             starts,
             ends,
             start_time,
+            duration: Kind::Place.time(),
         };
     }
 }
@@ -203,15 +206,15 @@ mod tests {
         go(&mut motion, 200.0, 10.0, Some(100.0));
         let mut last = 100.0;
         for step in 0..=20 {
-            let x = place(&motion, 10.0 + Motion::DURATION * f64::from(step) / 20.0);
+            let x = place(&motion, 10.0 + Kind::Place.time() * f64::from(step) / 20.0);
             assert!(x >= last && x <= 200.0, "from {last} to {x}");
             last = x;
         }
-        assert_eq!(last, 200.0);
+        assert!((last - 200.0).abs() < 0.001);
 
         // Something else happens when it is halfway there.
         go(&mut motion, 300.0, 20.0, Some(200.0));
-        let halfway = 20.0 + Motion::DURATION / 2.0;
+        let halfway = 20.0 + Kind::Place.time() / 2.0;
         let there = place(&motion, halfway);
         go(&mut motion, 0.0, halfway, Some(there));
         assert!((place(&motion, halfway) - 250.0).abs() < 0.01);

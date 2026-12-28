@@ -1,5 +1,6 @@
 //! Typed in-process CLI arguments, UI commands, and controller events.
 use crate::activity::Past;
+use crate::motion::Feels;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -253,6 +254,8 @@ pub enum UiCommand {
     ResetOptions,
     /// Keep the bubbles of the settings where they are. Without any places, the app arranges them.
     ArrangeBubbles(BubblePlaces),
+    /// How the settings move from now on, as far as it differs from the standard.
+    TuneMotion(Feels),
     /// Take back the last change of an app or of the bubbles, or do it again.
     Undo {
         again: bool,
@@ -569,6 +572,8 @@ pub struct Preferences {
     pub links: Vec<Link>,
     pub options: Options,
     pub bubble_places: BubblePlaces,
+    /// How the animations of the settings differ from the standard.
+    pub motion: Feels,
     pub active: String,
     /// The collection that is on the screen, even if the user got there without this app.
     pub visible: String,

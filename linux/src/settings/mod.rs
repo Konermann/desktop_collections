@@ -5,6 +5,7 @@
 //! does not have to draw everything again.
 mod activity;
 mod add_list;
+mod animations;
 mod apps;
 mod bubbles;
 mod collections;
@@ -39,6 +40,7 @@ use crate::platform::{
 use crate::style::{FONT, Palette, SEMIBOLD, tooltip_box};
 use activity::Activity;
 use add_list::{AddList, Goal};
+use animations::Animations;
 use bubbles::{Bubbles, Place};
 use dialog::Dialog;
 use gpui::{
@@ -48,7 +50,7 @@ use gpui::{
 };
 use icons::Symbol;
 use keyboard::Keyboard;
-use lively::{Cover, Effects, Id, Mark, follow_pointer, light, mark};
+use lively::{Cover, Effects, Id, Mark, follow_pointer, mark};
 use menu::Menu;
 use navigation::SIDE;
 use pictures::Picture;
@@ -68,7 +70,7 @@ const INSET: f32 = 24.0;
 /// The same at the left side. The list of pages has some space around it already.
 const LEFT: f32 = INSET - 8.0;
 /// How far a new page or message glides to its place.
-const GLIDE: f32 = 14.0;
+const GLIDE: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -203,6 +205,7 @@ pub struct Settings {
     preview: Entity<Preview>,
     keyboard: Entity<Keyboard>,
     activity: Activity,
+    animations: Animations,
     /// The list of pages, and the page below its title.
     sidebar: Entity<Part>,
     body: Entity<Part>,
@@ -261,6 +264,22 @@ fn put<V: Render>(
     let mut space = div();
     *space.style() = place(StyleRefinement::default());
     space.child(view).into_any_element()
+}
+
+/// Scrolls until a control is in sight. Returns whether it had to.
+fn show(control: Bounds<Pixels>, scroll: &ScrollHandle) -> bool {
+    let area = scroll.bounds();
+    let space = px(18.0);
+    let above = area.top() + space - control.top();
+    let below = control.bottom() + space - area.bottom();
+    let mut offset = scroll.offset();
+    offset.y += above.max(px(0.0)) - below.max(px(0.0));
+    offset.y = offset.y.clamp(-scroll.max_offset().y, px(0.0));
+    let moves = offset != scroll.offset();
+    if moves {
+        scroll.set_offset(offset);
+    }
+    moves
 }
 
 /// The width of the content of a page.
@@ -373,6 +392,7 @@ impl Settings {
             handles: [(); 2].map(|()| [(); 2].map(|()| cx.focus_handle().tab_stop(true))),
             welcome: Welcome::default(),
             activity: Activity::new(&me, cx),
+            animations: Animations::new(&me, cx),
             sidebar,
             body,
         };
@@ -387,6 +407,7 @@ impl Settings {
             self.list.focus(window, cx);
         }
         self.keep_drag();
+        self.take_animations();
         cx.set_reduce_motion(!self.data.is_animated);
         self.effects.borrow_mut().set_still(!self.data.is_animated);
         let data = &mut self.data;
@@ -582,7 +603,6 @@ impl Settings {
             .p(px(widgets::INSET))
             .rounded(px(CORNER))
             .bg(p.card)
-            .child(light(CORNER, p.accent, p))
             .child(place.absolute().inset_0())
             .into_any_element()
     }
@@ -684,19 +704,17 @@ impl Settings {
     }
 
     fn scroll_to(&self, control: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let page = self.scroll.bounds();
         // The list of pages does not scroll.
-        if control.left() < page.left() {
-            return;
+        if control.left() >= self.scroll.bounds().left() && show(control, &self.scroll) {
+            cx.notify();
         }
-        let space = px(18.0);
-        let above = page.top() + space - control.top();
-        let below = control.bottom() + space - page.bottom();
-        let mut offset = self.scroll.offset();
-        offset.y += above.max(px(0.0)) - below.max(px(0.0));
-        offset.y = offset.y.clamp(-self.scroll.max_offset().y, px(0.0));
-        if offset != self.scroll.offset() {
-            self.scroll.set_offset(offset);
+    }
+
+    /// Scrolls to the control that has just got the keyboard focus.
+    fn scroll_to_focus(&self, control: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) {
+        if !self.animations.has_focus(window, cx) {
+            self.scroll_to(control, cx);
+        } else if show(control, self.animations.scroll()) {
             cx.notify();
         }
     }
@@ -941,6 +959,10 @@ impl Render for Settings {
                 .offset(point(px(0.0), px(6.0)))
                 .child(widgets::help_above(tooltip_box(tip.text.clone(), p)))
         });
+        let animations = self.animations.view().map(|view| {
+            let whole = |style: StyleRefinement| style.absolute().inset_0();
+            put(view, whole)
+        });
         let app_options = self.app_options(window, cx);
         let menu = self.menu(window, cx);
         let dialog = self.dialog(window, cx);
@@ -970,6 +992,7 @@ impl Render for Settings {
             }))
             .child(follow_pointer(&self.effects))
             .child(content)
+            .children(animations)
             .children(tip)
             .children(app_options)
             .children(self.add_list.clone())

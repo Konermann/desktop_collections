@@ -1,3 +1,4 @@
+use crate::motion::Feels;
 use crate::platform::{BubblePlaces, Mark, QuickMode, UNSORTED};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -305,6 +306,8 @@ pub struct Preferences {
     pub fit_range: [f64; 2],
     /// Where somebody has put the bubbles of the settings.
     pub bubble_places: BubblePlaces,
+    /// How the animations of the settings differ from the standard.
+    pub motion: Feels,
 }
 
 pub const USAGE_RANGE: [f64; 2] = [0.7, 1.3];
@@ -337,6 +340,7 @@ impl Default for Preferences {
             usage_range: USAGE_RANGE,
             fit_range: FIT_RANGE,
             bubble_places: BubblePlaces::default(),
+            motion: Feels::new(),
         }
     }
 }

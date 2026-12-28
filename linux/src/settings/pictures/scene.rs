@@ -1,7 +1,8 @@
 //! Short scenes that show what an answer means. Squares are apps, and each collection has its color.
 //! The Mac app draws the same ones.
-use super::super::geometry::{Point, Rect, smootherstep};
+use super::super::geometry::{Point, Rect};
 use super::super::questions::Question;
+use crate::motion::smootherstep;
 use crate::platform::QuickMode;
 
 /// Width and height of every picture.

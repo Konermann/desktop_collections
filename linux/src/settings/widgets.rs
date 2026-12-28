@@ -1,7 +1,7 @@
 //! The controls that all pages use. They look like those of macOS.
 use super::bubbles::Color;
 use super::icons::{Symbol, symbol};
-use super::lively::{Cover, Id, Mark, giving_way, highlight, leaning, light, mark};
+use super::lively::{Cover, Id, Mark, giving_way, highlight, ink, leaning, mark};
 use super::menu::MenuItem;
 use super::preview::Variant;
 use super::{Settings, Tip};
@@ -9,8 +9,8 @@ use crate::platform::{Application, Choice, OptionValue, UiCommand};
 use crate::style::{BOLD, MEDIUM, Palette, tooltip_view};
 use gpui::{
     AccessibleAction, AnyElement, AnyView, Bounds, BoxShadow, Context, Div, ElementId, EmptyView,
-    KeyUpEvent, Pixels, Render, Rgba, Role, SharedString, Stateful, StyleRefinement, Toggled,
-    Window, canvas, div, prelude::*, px, rgb,
+    KeyUpEvent, Pixels, Render, Rgba, Role, SharedString, Stateful, Toggled, Window, canvas, div,
+    prelude::*, px, rgb,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -24,7 +24,13 @@ const PART_GAP: f32 = 10.0;
 /// Space around the color of a row in its box.
 pub const ROW_INSET: f32 = 3.0;
 /// How far the content of a row leans toward the pointer.
-pub const LEAN: (f32, f32) = (2.0, 1.0);
+pub const LEAN: (f32, f32) = (1.0, 0.0);
+/// How much of the accent color something gets below the pointer.
+pub const ROW: f32 = 0.09;
+pub const PICTURE: f32 = 0.12;
+pub const BUTTON: f32 = 0.2;
+/// How much white a colored button gets, or how much color one without a background.
+pub const LIGHTER: f32 = 0.14;
 
 pub fn row() -> Div {
     div().flex().items_center()
@@ -96,7 +102,6 @@ pub fn plate(p: Palette) -> Div {
         .p(px(INSET))
         .rounded(px(CORNER))
         .bg(p.card)
-        .child(light(CORNER, p.accent, p))
 }
 
 pub fn divider(p: Palette) -> Div {
@@ -106,9 +111,7 @@ pub fn divider(p: Palette) -> Div {
 /// A box around rows that belong together, with thin lines between them.
 #[track_caller]
 pub fn group(rows: impl IntoIterator<Item = AnyElement>, p: Palette) -> Div {
-    lines(rows, Id::of_caller(), p.accent.alpha(0.1), p)
-        .bg(p.card)
-        .child(light(CORNER, p.accent, p))
+    lines(rows, Id::of_caller(), p.accent.alpha(ROW), p).bg(p.card)
 }
 
 /// The one under the pointer turns into this color.
@@ -150,10 +153,9 @@ pub fn setting(name: impl Into<SharedString>, control: impl IntoElement) -> Div 
 /// Keeps everything that cannot be undone away from the other options of a page.
 #[track_caller]
 pub fn danger_zone(rows: impl IntoIterator<Item = AnyElement>, p: Palette) -> Div {
-    let rows = lines(rows, Id::of_caller(), p.red_text.alpha(0.07), p)
+    let rows = lines(rows, Id::of_caller(), p.red_text.alpha(0.7 * ROW), p)
         .border_1()
-        .border_color(p.red_text.alpha(0.45))
-        .child(light(CORNER, p.red_text, p).inset(px(-1.0)));
+        .border_color(p.red_text.alpha(0.45));
     section("Danger zone", "", p).child(rows)
 }
 
@@ -242,11 +244,11 @@ pub fn follow_focus(
                 .absolute()
                 .inset_0(),
         )
-        .on_key_up(cx.listener(move |me, event: &KeyUpEvent, _, cx| {
+        .on_key_up(cx.listener(move |me, event: &KeyUpEvent, window, cx| {
             if event.keystroke.key != "tab" {
                 return;
             }
-            me.scroll_to(focused.get(), cx);
+            me.scroll_to_focus(focused.get(), window, cx);
             match &help {
                 Help::None => {}
                 Help::Tip(text) => {
@@ -402,30 +404,29 @@ pub fn placed_button(
         .whitespace_nowrap();
     let button = match kind {
         Kind::Usual => button.bg(p.button).when(enabled, |button| {
-            lively(button, mark, 6.0, p.accent.alpha(0.2), p)
+            lively(button, mark, 6.0, p.accent.alpha(BUTTON))
         }),
         Kind::Main => filled(button, p).when(enabled, |button| {
-            lively(button, mark, 6.0, rgb(0xffffff).alpha(0.14), p)
+            lively(button, mark, 6.0, rgb(0xffffff).alpha(LIGHTER))
         }),
-        Kind::Danger => button
-            .px(px(10.0))
-            .font_weight(MEDIUM)
-            .bg(p.ink(0.05))
-            .border_1()
-            .border_color(p.red_text.alpha(0.35))
-            .text_color(p.red_text)
-            .when(enabled, |button| {
-                let red = |strength: f32| {
-                    move |style: StyleRefinement| {
-                        style
-                            .bg(rgb(0).blend(p.danger.alpha(strength)))
-                            .border_color(p.danger.alpha(0.0))
-                            .text_color(rgb(0xffffff))
-                    }
-                };
-                let button = button.hover(red(1.0)).active(red(0.82));
-                button.child(giving_way(mark).inset(px(-1.0)))
-            }),
+        Kind::Danger => {
+            // The red area covers it.
+            let border = div()
+                .absolute()
+                .inset_0()
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(p.red_text.alpha(0.35));
+            button
+                .px(px(11.0))
+                .font_weight(MEDIUM)
+                .bg(p.ink(0.05))
+                .text_color(p.red_text)
+                .child(border)
+                .when(enabled, |button| {
+                    lively(button, mark, 6.0, p.danger).child(ink(mark, rgb(0xffffff)))
+                })
+        }
     };
     button.child(name)
 }
@@ -438,18 +439,10 @@ fn filled(control: Stateful<Div>, p: Palette) -> Stateful<Div> {
         .focus_visible(|style| style.shadow(ring(rgb(0xffffff).alpha(0.75), 2.0)))
 }
 
-/// Lets a control with a background react to the pointer. It turns into this color, which also is the
-/// color of the light on it.
-pub fn lively(
-    control: Stateful<Div>,
-    id: Id,
-    radius: f32,
-    color: Rgba,
-    p: Palette,
-) -> Stateful<Div> {
+/// Lets a control react to the pointer. It turns into this color.
+pub fn lively(control: Stateful<Div>, id: Id, radius: f32, color: Rgba) -> Stateful<Div> {
     control
         .child(highlight(id, radius, color))
-        .child(light(radius, color, p))
         .child(giving_way(id))
 }
 
@@ -489,7 +482,7 @@ pub fn symbol_button(
         Symbol::Pencil | Symbol::Close => 11.0,
         _ => 14.0,
     };
-    control(id, name.clone(), true, Help::Tip(name), p, cx, act)
+    let button = control(id, name.clone(), true, Help::Tip(name), p, cx, act)
         .size(px(21.0))
         .flex_shrink_0()
         .justify_center()
@@ -498,9 +491,9 @@ pub fn symbol_button(
             p.label
         } else {
             p.secondary
-        })
-        .hover(move |style| style.bg(p.accent.alpha(0.14)).text_color(p.accent))
-        .child(giving_way(mark))
+        });
+    lively(button, mark, 6.0, p.accent.alpha(LIGHTER))
+        .child(ink(mark, p.accent))
         .child(symbol(drawing, size))
 }
 
@@ -537,9 +530,9 @@ pub fn chip(
     .px(px(11.0))
     .rounded(px(13.0));
     let chip = if on {
-        lively(filled(chip, p), mark, 13.0, rgb(0xffffff).alpha(0.14), p)
+        lively(filled(chip, p), mark, 13.0, rgb(0xffffff).alpha(PICTURE))
     } else {
-        lively(chip.bg(p.ink(0.07)), mark, 13.0, p.accent.alpha(0.14), p)
+        lively(chip.bg(p.ink(0.07)), mark, 13.0, p.accent.alpha(PICTURE))
     };
     chip.child(div().max_w(px(260.0)).truncate().child(name))
 }
@@ -570,7 +563,7 @@ pub fn segments<Value: Copy + PartialEq + 'static>(
                 let segment = segment.bg(p.accent).text_color(rgb(0xffffff));
                 segment.child(mark(Mark::Knob(id)))
             } else {
-                segment.child(highlight(id.row(index), 6.0, p.accent.alpha(0.14)))
+                segment.child(highlight(id.row(index), 6.0, p.accent.alpha(LIGHTER)))
             }
         })
         .child(title)
@@ -585,7 +578,6 @@ pub fn segments<Value: Copy + PartialEq + 'static>(
         .rounded(px(6.0))
         .bg(p.button)
         .child(mark(Mark::Track(id)))
-        .child(light(6.0, p.accent, p))
         .children(choices.into_iter().enumerate().map(segment))
 }
 
@@ -631,7 +623,7 @@ pub fn place_chip(
         .gap(px(6.0))
         .rounded(px(13.5))
         .bg(background);
-    lively(chip, mark, 13.5, rgb(color.0).alpha(0.1), p)
+    lively(chip, mark, 13.5, rgb(color.0).alpha(PICTURE))
         .child(dot(color, on))
         .child(div().max_w(px(240.0)).truncate().child(name))
 }
@@ -802,7 +794,7 @@ pub fn chooser(
     .bg(p.button);
     button
         .when(enabled, |button| {
-            lively(button, mark, 6.0, p.accent.alpha(0.2), p)
+            lively(button, mark, 6.0, p.accent.alpha(BUTTON))
         })
         .child(
             row()

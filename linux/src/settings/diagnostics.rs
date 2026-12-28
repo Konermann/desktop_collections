@@ -1,6 +1,5 @@
 //! The page Diagnostics: what the app gets to know from KWin, as text to copy into a bug report.
 use super::Settings;
-use super::lively::light;
 use super::widgets::{
     CORNER, Help, Kind, button, choice, chooser, column, command, group, row, section,
     section_with, setting,
@@ -74,13 +73,7 @@ impl Settings {
             .text_size(px(11.0))
             .line_height(px(14.0))
             .child(text);
-        // The light stays in place while the text scrolls.
-        let output = div()
-            .relative()
-            .rounded(px(CORNER))
-            .bg(p.card)
-            .child(light(CORNER, p.accent, p))
-            .child(output);
+        let output = div().rounded(px(CORNER)).bg(p.card).child(output);
         let about = "Shows what KWin reports about windows and desktops. You need this only to track \
                      down a problem.";
         let private = "Read the text before you share it. It contains the titles of your windows.";
@@ -89,6 +82,7 @@ impl Settings {
                 section("Files", "", p)
                     .child(group([setting("Settings", folder).into_any_element()], p)),
             )
+            .child(self.animations_section(cx))
             .child(section("KWin", about, p).child(self.diagnostics_filters(cx)))
             .child(section_with("Output", private, copy, p).child(output))
     }

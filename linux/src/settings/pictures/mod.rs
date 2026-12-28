@@ -5,10 +5,10 @@ mod scene;
 use super::Settings;
 use super::bubbles::Color;
 use super::geometry::{Point, Rect};
-use super::lively::{Id, giving_way, leaning, light};
+use super::lively::{Id, giving_way, highlight};
 use super::preview::Variant;
 use super::questions::Question;
-use super::widgets::{CORNER, Help, LEAN, clear, column, control, ring, row};
+use super::widgets::{CORNER, Help, PICTURE, clear, column, control, ring, row};
 use crate::overlay::text_run;
 use crate::platform::{QuickMode, UiCommand};
 use crate::style::{MEDIUM, Palette};
@@ -94,10 +94,9 @@ pub fn picture_choice(
             // The border of the chosen picture would hide a ring of the same width.
             style.shadow(ring(p.accent, if chosen { 4.0 } else { 2.0 }))
         })
-        // Up to the outside of the border. The content leans further than the card, as if it was closer.
-        .child(light(CORNER, p.accent, p).inset(px(-2.0)))
+        // Up to the outside of the border.
+        .child(highlight(mark, CORNER, p.accent.alpha(PICTURE)).inset(px(-2.0)))
         .child(giving_way(mark).inset(px(-2.0)))
-        .child(leaning(mark.row(1), LEAN))
         .child(card.picture)
         .child(
             div()

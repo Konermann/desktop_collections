@@ -4,12 +4,12 @@ mod actions;
 mod keycap;
 mod plan;
 
-use super::lively::light;
 use super::preview::{ABOVE, BELOW, LINE};
 use super::soft_values::SoftValues;
 use super::widgets::{column, note};
 use super::{HEADER, INSET, LEFT};
 use crate::backend::preferences::xdg_home;
+use crate::motion::Kind;
 use crate::style::Palette;
 pub use actions::ActionId;
 use actions::{Action, Board, Labels, Look};
@@ -315,7 +315,7 @@ impl Render for Keyboard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
         for values in [&mut self.used, &mut self.lit, &mut self.down] {
-            values.animate(window, cx);
+            values.animate(|_| Kind::Highlight, window, cx);
         }
         let width = super::page_width(window).min(LARGEST_WIDTH);
         self.unit = ((width - 2.0 * EDGE) / self.plan.width)
@@ -328,13 +328,12 @@ impl Render for Keyboard {
             move |area, _, _| origin.set(area.origin),
             move |area, (), window, cx| {
                 for key in &keys {
-                    key.paint(area.origin, p, window, cx);
+                    key.paint(area.origin, window, cx);
                 }
             },
         );
         let board = div()
             .id("keyboard")
-            .relative()
             .w(length(self.plan.width))
             .h(length(plan::HEIGHT))
             .flex_shrink_0()
@@ -348,7 +347,6 @@ impl Render for Keyboard {
                     me.point_at_key(None, cx);
                 }
             }))
-            .child(light(14.0, p.accent, p))
             .child(picture.size_full());
         let about = SharedString::from(self.board.explanation());
         column()

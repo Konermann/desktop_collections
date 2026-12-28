@@ -12,7 +12,7 @@ use super::icons::{Symbol, symbol};
 use super::lively::Id;
 use super::menu::MenuItem;
 use super::text_field::{TextField, TextFieldOptions};
-use super::widgets::{column, control, lively, note};
+use super::widgets::{BUTTON, LIGHTER, column, control, lively, note};
 use super::{FieldTarget, INSET, LEFT, Open, Page, Popup, Settings, embed};
 use crate::platform::{BubblePlaces, OptionValue, Preferences, QuickMode, UNSORTED, UiCommand};
 use gpui::{
@@ -276,12 +276,12 @@ impl Settings {
                 let (button, color) = if is_lit {
                     let white = rgb(0xffffff);
                     let button = button.bg(p.accent).text_color(white);
-                    (button, white.alpha(0.14))
+                    (button, white.alpha(LIGHTER))
                 } else {
-                    (button.bg(p.button), p.accent.alpha(0.2))
+                    (button.bg(p.button), p.accent.alpha(BUTTON))
                 };
                 if enabled {
-                    lively(button, Id::new(id), 6.0, color, p)
+                    lively(button, Id::new(id), 6.0, color)
                 } else {
                     button
                 }

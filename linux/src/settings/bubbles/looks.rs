@@ -5,6 +5,7 @@ use super::geometry::Point;
 use super::motion::Part;
 use super::pointer::Pointer;
 use super::scene::{Element, Scene};
+use crate::motion::{Kind, Soft};
 use crate::settings::soft_values::SoftValues;
 use std::collections::BTreeMap;
 
@@ -25,13 +26,16 @@ pub struct Looks {
     /// How much larger each icon is than usual.
     growth: SoftValues<String>,
     attraction: SoftValues<Attraction>,
-    pointer: Point,
+    /// Where the light and the outlines think that the pointer is. They come after it.
+    pointer: Soft<Point>,
+    pointer_goal: Point,
 }
 
-/// How much larger an icon gets at most.
-pub const LARGEST_GROWTH: f64 = 0.15;
+/// How much larger an icon is while somebody carries it, and below the pointer.
+pub const LARGEST_GROWTH: f64 = 0.10;
+const GROWTH: f64 = 0.05;
 /// How far the outlines come closer to the pointer.
-const PULL: f64 = 9.0;
+const PULL: f64 = 4.0;
 
 impl Default for Looks {
     fn default() -> Self {
@@ -41,7 +45,8 @@ impl Default for Looks {
             swelling: SoftValues::default(),
             growth: SoftValues::default(),
             attraction: SoftValues::default(),
-            pointer: Point::default(),
+            pointer: Soft::default(),
+            pointer_goal: Point::default(),
         }
     }
 }
@@ -77,7 +82,11 @@ impl Looks {
 
         let dragged = pointer.dragged_app().map(|app| app.id.as_str());
         let grown = dragged.or(open).or(pointed_app);
-        let growth = if pointer.is_dragging() { 0.14 } else { 0.08 };
+        let growth = if pointer.is_dragging() {
+            LARGEST_GROWTH
+        } else {
+            GROWTH
+        };
         self.growth.goals = grown
             .map(|id| (id.to_owned(), growth))
             .into_iter()
@@ -89,15 +98,28 @@ impl Looks {
             (Some(_), false) => &[Attraction::Light, Attraction::Outlines],
         };
         self.attraction.goals = attracted.iter().map(|what| (*what, 1.0)).collect();
-        self.pointer = pointer.position().unwrap_or(self.pointer);
+        if let Some(place) = pointer.position() {
+            // One that was gone starts at its new place.
+            if self.attraction.get(&Attraction::Light) == 0.0 {
+                self.pointer = Soft::new(place);
+            }
+            self.pointer_goal = place;
+        }
     }
 
     /// Without `seconds`, everything looks at once like it should.
     pub fn step(&mut self, seconds: Option<f64>) {
-        self.emphasis.step(seconds);
-        self.swelling.step(seconds);
-        self.growth.step(seconds);
-        self.attraction.step(seconds);
+        let time = Kind::Highlight.time();
+        self.emphasis.step(seconds, |_| time);
+        self.swelling.step(seconds, |_| time);
+        self.growth.step(seconds, |_| time);
+        let time = Kind::Shine.time();
+        self.attraction.step(seconds, |_| time);
+        if let Some(seconds) = seconds {
+            self.pointer.approach(self.pointer_goal, time, seconds, 0.3);
+        } else {
+            self.pointer = Soft::new(self.pointer_goal);
+        }
     }
 
     pub fn is_moving(&self) -> bool {
@@ -105,6 +127,7 @@ impl Looks {
             || self.swelling.is_moving()
             || self.growth.is_moving()
             || self.attraction.is_moving()
+            || self.pointer != Soft::new(self.pointer_goal)
     }
 
     pub fn growth(&self, app: &String) -> f64 {
@@ -114,9 +137,10 @@ impl Looks {
     pub fn light(&self, is_dark: bool) -> Light {
         Light {
             is_dark,
-            pointer: self.pointer,
+            pointer: self.pointer.value,
             share: self.attraction.get(&Attraction::Light),
-            pull: self.attraction.get(&Attraction::Outlines) * PULL,
+            pull: self.attraction.get(&Attraction::Outlines) * PULL * Kind::Follow.strength(),
+            shine: Kind::Shine.strength(),
             time: self.wobble,
         }
     }
@@ -177,8 +201,7 @@ mod tests {
         pointer.drag_to(middle(Element::Title(study())), false, &ground);
         assert_eq!(follow(&mut looks, &pointer), [0.65, 1.0]);
         assert_eq!(looks.swelling.get(&study()), 7.0);
-        assert!(looks.growth(&"notes".to_owned()) > 0.1);
-        assert!(looks.growth(&"notes".to_owned()) < LARGEST_GROWTH);
+        assert_eq!(looks.growth(&"notes".to_owned()), LARGEST_GROWTH);
         // The outlines stay where they are, so that it is clear where the app goes.
         let light = looks.light(true);
         assert_eq!((light.share, light.pull), (1.0, 0.0));
@@ -193,5 +216,30 @@ mod tests {
         pointer.drag_to(middle(Element::Title(work())), false, &ground);
         assert_eq!(follow(&mut looks, &pointer), [0.65, 1.0]);
         assert_eq!(looks.swelling.get(&work()), 0.0);
+    }
+
+    #[test]
+    fn the_light_comes_after_the_pointer() {
+        let mut scene = Scene::default();
+        show(&mut scene, content(), None);
+        let ground = Ground {
+            scene: &scene,
+            bar: Bar::default(),
+            size: Size::new(840.0, 440.0),
+            time: 0.0,
+        };
+        let mut pointer = Pointer::default();
+        let mut looks = Looks::default();
+        let mut go = |x: f64, seconds: f64| {
+            pointer.move_to(Point::new(x, 200.0), &ground);
+            looks.follow(&pointer, None, None);
+            looks.step(Some(seconds));
+            (looks.light(true).pointer.x, looks.is_moving())
+        };
+        // It appears where the pointer is, and never flies there from somewhere else.
+        assert_eq!(go(100.0, 0.1), (100.0, true));
+        let (soon, _) = go(300.0, 0.1);
+        assert!(soon > 100.0 && soon < 200.0, "{soon}");
+        assert_eq!(go(300.0, 2.0), (300.0, false));
     }
 }

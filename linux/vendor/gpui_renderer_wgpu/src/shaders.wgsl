@@ -407,30 +407,12 @@ struct PreparedBackground {
     tag: u32,
 }
 
-// Added for Desktop Collections: a linear gradient with an angle from here on is a light around a point.
-// The rest of the angle is its radius, and the places of the two color stops are its middle.
-const FIRST_LIGHT: f32 = 1000.0;
-
-fn is_light(background: Background) -> bool {
-    return background.tag == 1u && background.gradient_angle_or_pattern_height >= FIRST_LIGHT;
-}
-
-// How much of a light arrives at a place, from 1 in its middle to 0 at its radius.
-fn light_at(background: Background, position: vec2<f32>) -> f32 {
-    let middle = vec2<f32>(background.colors[0].percentage, background.colors[1].percentage);
-    let radius = background.gradient_angle_or_pattern_height - FIRST_LIGHT;
-    let t = min(distance(position, middle) / max(radius, 1.0), 1.0);
-    return exp(-3.6 * t * t) * (1.0 - t * t);
-}
-
 fn prepare_background(background: Background) -> PreparedBackground {
     var result: PreparedBackground;
     result.tag = background.tag;
     result.color1 = vec4<f32>(0.0);
 
-    if (is_light(background)) {
-        result.color0 = hsla_to_rgba(background.colors[0].color);
-    } else if (background.tag == 1u) {
+    if (background.tag == 1u) {
         // `hsla_to_rgba` returns linear sRGB. Converting the endpoints to the
         // interpolation space once avoids converting at every stop evaluation.
         result.color0 = hsla_to_rgba(background.colors[0].color);
@@ -464,12 +446,6 @@ fn background_color(prepared: PreparedBackground, background: Background, bounds
     position: vec2<f32>) -> vec4<f32> {
     var color = prepared.color0;
     if (prepared.tag == 0u) {
-        return color;
-    }
-    // Added for Desktop Collections.
-    if (is_light(background)) {
-        color.a *= light_at(background, position);
-        color.a += dither_offset(position) * 1.5 / 255.0 * saturate(color.a * 40.0);
         return color;
     }
 
@@ -739,10 +715,6 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     var color = background;
     if (border_sdf < antialias_threshold) {
         var border_color = input.border_color;
-        // Added for Desktop Collections: the light falls on the border too.
-        if (is_light(quad.background)) {
-            border_color.a *= light_at(quad.background, input.position.xy);
-        }
 
         // Dashed border logic when border_style == 1
         if (quad.border_style == 1) {

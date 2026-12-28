@@ -3,6 +3,7 @@ mod backend;
 mod icons;
 mod layout;
 mod math;
+mod motion;
 mod overlay;
 mod platform;
 mod settings;

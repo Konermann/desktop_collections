@@ -8,7 +8,7 @@ use std::panic::Location;
 
 /// The box or the control that a mark belongs to, and the row in it. It stays the same if the page
 /// scrolls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Id {
     place: u32,
     row: u32,
@@ -62,12 +62,10 @@ pub enum Cover {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
-    /// The light of the pointer falls on this box, as much as the color is opaque.
-    Lit {
-        radius: f32,
+    /// Text and symbols above it turn into this color together with the highlight of the same row.
+    Ink {
+        id: Id,
         color: Rgba,
-        /// Where its edge shines. The corners between two of these sides are round.
-        sides: Edges<bool>,
     },
     /// Turns into this color while the pointer is there. It slides from row to row.
     Highlight {
@@ -75,7 +73,6 @@ pub enum Mark {
         radius: f32,
         /// Whole points around the visible part.
         inset: f32,
-        /// Never opaque.
         color: Rgba,
     },
     /// Leans toward the pointer, by this many points at most.
@@ -113,14 +110,9 @@ impl Mark {
     fn quad(self, bounds: Bounds<Pixels>) -> PaintQuad {
         let both = |id: Id| (id.place as f32, id.row as f32);
         let (kind, [a, b, c, d, e]) = match self {
-            Self::Lit {
-                radius,
-                color,
-                sides,
-            } => {
-                let sides = [sides.top, sides.right, sides.bottom, sides.left];
-                let sides = sides.iter().fold(0, |sum, side| 2 * sum + u8::from(*side));
-                (0.0, [radius, pack(color), color.a, sides.into(), 0.0])
+            Self::Ink { id, color } => {
+                let (place, row) = both(id);
+                (0.0, [0.0, pack(color), color.a, place, row])
             }
             Self::Highlight {
                 id,
@@ -129,7 +121,9 @@ impl Mark {
                 color,
             } => {
                 let (place, row) = both(id);
-                (1.0, [radius, pack(color), inset + color.a, place, row])
+                // Both share one number.
+                let inset = inset + color.a.min(0.999);
+                (1.0, [radius, pack(color), inset, place, row])
             }
             Self::Leaning { id, reach, lean } => {
                 let (place, row) = both(id);
@@ -188,19 +182,10 @@ impl Mark {
             row: e as u32,
         };
         Some(match (first.h - HUE) as u32 {
-            0 => {
-                let is_lit = |side: u32| d as u32 & side != 0;
-                Self::Lit {
-                    radius: a,
-                    color: unpack(b, c),
-                    sides: Edges {
-                        top: is_lit(8),
-                        right: is_lit(4),
-                        bottom: is_lit(2),
-                        left: is_lit(1),
-                    },
-                }
-            }
+            0 => Self::Ink {
+                id,
+                color: unpack(b, c),
+            },
             1 => Self::Highlight {
                 id,
                 radius: a,
@@ -289,16 +274,7 @@ pub(super) mod tests {
         let id = Id::new("switch").row(7);
         let blue = gpui::rgb(0x007aff);
         let marks = [
-            Mark::Lit {
-                radius: 10.0,
-                color: blue.alpha(0.17),
-                sides: Edges {
-                    top: true,
-                    right: false,
-                    bottom: false,
-                    left: true,
-                },
-            },
+            Mark::Ink { id, color: blue },
             Mark::Leaning {
                 id,
                 reach: (2.0, 1.5),

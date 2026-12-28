@@ -1,5 +1,5 @@
 //! Moves parts of a finished picture, together with everything that lies above them.
-use gpui::{Bounds, Point, PrimitiveBatch, Quad, ScaledPixels, Scene};
+use gpui::{Bounds, Hsla, Point, PrimitiveBatch, Quad, Rgba, ScaledPixels, Scene};
 use gpui_platform_linux::Shift;
 
 pub type Area = Bounds<ScaledPixels>;
@@ -38,6 +38,8 @@ pub struct Group {
     pub ground: Option<Level>,
     /// What touches one of these areas and lies above it stays.
     pub covers: Vec<(Level, Area)>,
+    /// Text and symbols turn into this color, as much as the number says.
+    pub ink: Option<(Rgba, f32)>,
 }
 
 impl Group {
@@ -54,12 +56,32 @@ impl Group {
             },
             ground,
             covers: Vec::new(),
+            ink: None,
         }
     }
 
     pub fn changes_something(&self) -> bool {
         let shift = &self.shift;
-        shift.offset != Point::default() || shift.scale != 1.0 || shift.opacity != 1.0
+        shift.offset != Point::default()
+            || shift.scale != 1.0
+            || shift.opacity != 1.0
+            || self.ink.is_some_and(|(_, share)| share > 0.0)
+    }
+
+    /// The new color of a text.
+    fn color(&self, old: Hsla) -> Hsla {
+        let Some((ink, share)) = self.ink else {
+            return old.alpha(old.a * self.shift.opacity);
+        };
+        let old = Rgba::from(old);
+        let mix = |from: f32, to: f32| from + (to - from) * share;
+        let new = Rgba {
+            r: mix(old.r, ink.r),
+            g: mix(old.g, ink.g),
+            b: mix(old.b, ink.b),
+            a: mix(old.a, ink.a) * self.shift.opacity,
+        };
+        new.into()
     }
 
     fn takes(&self, part: Part, visible: &Area) -> bool {
@@ -71,8 +93,8 @@ impl Group {
     }
 }
 
-/// Moves everything that belongs to one of the groups, or to several of them. The renderer does it for
-/// paths.
+/// Moves and colors everything that belongs to one of the groups, or to several of them. The renderer does
+/// it for paths.
 pub fn move_groups(scene: &mut Scene, mut groups: Vec<Group>) -> Vec<Shift> {
     let areas = groups.iter().map(|group| group.shift.area);
     let Some(everything) = areas.reduce(|all, area| all.union(&area)) else {
@@ -92,8 +114,8 @@ pub fn move_groups(scene: &mut Scene, mut groups: Vec<Group>) -> Vec<Shift> {
                         let shift = &group.shift;
                         found.content_mask.bounds = shift.mask(found.content_mask.bounds);
                         found.$area = shift.bounds(found.$area);
-                        let also: fn(&mut _, &Shift) = $also;
-                        also(found, shift);
+                        let also: fn(&mut _, &Group) = $also;
+                        also(found, group);
                     }
                 }
             }
@@ -102,7 +124,8 @@ pub fn move_groups(scene: &mut Scene, mut groups: Vec<Group>) -> Vec<Shift> {
     let quad = |index, _| Part::Quad(index);
     let shadow = |_, order| Part::Shadow(order);
     let other = |_, order| Part::Other(order);
-    move_all!(quads, quad, bounds, |quad: &mut Quad, shift| {
+    move_all!(quads, quad, bounds, |quad: &mut Quad, group| {
+        let shift = &group.shift;
         quad.background = quad.background.opacity(shift.opacity);
         quad.border_color.a *= shift.opacity;
         quad.corner_radii = quad.corner_radii.map(|radius| *radius * shift.scale);
@@ -111,7 +134,8 @@ pub fn move_groups(scene: &mut Scene, mut groups: Vec<Group>) -> Vec<Shift> {
         shadows,
         shadow,
         shape_bounds,
-        |shadow: &mut gpui::Shadow, shift| {
+        |shadow: &mut gpui::Shadow, group| {
+            let shift = &group.shift;
             shadow.bounds = shift.bounds(shadow.bounds);
             shadow.color.a *= shift.opacity;
         }
@@ -120,25 +144,26 @@ pub fn move_groups(scene: &mut Scene, mut groups: Vec<Group>) -> Vec<Shift> {
         underlines,
         other,
         bounds,
-        |line: &mut gpui::Underline, shift| line.color.a *= shift.opacity
+        |line: &mut gpui::Underline, group| line.color = group.color(line.color)
     );
     move_all!(
         monochrome_sprites,
         other,
         bounds,
-        |text: &mut gpui::MonochromeSprite, shift| text.color.a *= shift.opacity
+        |text: &mut gpui::MonochromeSprite, group| text.color = group.color(text.color)
     );
     move_all!(
         subpixel_sprites,
         other,
         bounds,
-        |text: &mut gpui::SubpixelSprite, shift| text.color.a *= shift.opacity
+        |text: &mut gpui::SubpixelSprite, group| text.color = group.color(text.color)
     );
     move_all!(
         polychrome_sprites,
         other,
         bounds,
-        |picture: &mut gpui::PolychromeSprite, shift| {
+        |picture: &mut gpui::PolychromeSprite, group| {
+            let shift = &group.shift;
             picture.opacity *= shift.opacity;
             picture.corner_radii = picture.corner_radii.map(|radius| *radius * shift.scale);
         }

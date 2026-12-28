@@ -979,6 +979,10 @@ impl Controller {
                 self.prefs.set_bubble_places(places);
                 self.changed_preferences();
             }
+            UiCommand::TuneMotion(feels) => {
+                self.prefs.motion = feels;
+                self.changed_preferences();
+            }
             UiCommand::Undo { again } => {
                 if self.steps.take(again, &mut self.prefs) {
                     self.changed_preferences();
@@ -2994,6 +2998,7 @@ impl Controller {
             links,
             options: self.ui_options(),
             bubble_places: self.prefs.bubble_places.clone(),
+            motion: self.prefs.motion.clone(),
             active: self.prefs.active.clone(),
             visible: self.visible_collection(),
             preview: self.preview(),

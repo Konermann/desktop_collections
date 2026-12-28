@@ -1,5 +1,6 @@
 //! Points and areas on the page. They have the same precision as on the Mac, so that both apps arrange
 //! the bubbles in the same way.
+use crate::motion::Number;
 use std::ops::{Add, AddAssign, Mul, Sub, SubAssign};
 
 /// Also the way from one point to another one.
@@ -38,6 +39,12 @@ impl Point {
         } else {
             self
         }
+    }
+}
+
+impl Number for Point {
+    fn length(self) -> f64 {
+        Point::length(self)
     }
 }
 
@@ -153,10 +160,4 @@ impl Rect {
             point.y.max(self.y).min(self.bottom()),
         )
     }
-}
-
-/// Starts and ends without a jerk.
-pub fn smootherstep(progress: f64) -> f64 {
-    let t = progress.clamp(0.0, 1.0);
-    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }

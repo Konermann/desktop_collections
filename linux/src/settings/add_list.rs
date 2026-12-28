@@ -3,10 +3,10 @@
 use super::apps::{self, change_place, is_in};
 use super::bubbles::{Element, Place};
 use super::icons::{Symbol, done, symbol};
-use super::lively::{Id, Mark, leaning, mark};
+use super::lively::{Id, Mark, mark};
 use super::popup::{self, panel};
 use super::text_field::{TextField, TextFieldEvent, TextFieldOptions};
-use super::widgets::{LEAN, app_icon, column, note, row};
+use super::widgets::{app_icon, column, note, row};
 use super::{Popup, Settings};
 use crate::platform::{Application, Preferences, UiCommand};
 use crate::style::SEMIBOLD;
@@ -345,7 +345,6 @@ impl AddList {
                 let line = line.aria_active_descendant().bg(p.accent.alpha(0.1));
                 line.child(mark(Mark::Knob(Id::new(LIST))))
             })
-            .child(leaning(Id::new(LIST).row(index), LEAN))
             .flex()
             .items_center()
             .gap(px(8.0))

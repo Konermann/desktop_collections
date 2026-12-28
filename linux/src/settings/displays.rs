@@ -1,9 +1,11 @@
 //! The displays as they stand on the desk, and the desktop that a collection shows on each.
 use super::bubbles::{Color, listed};
 use super::icons::problem;
-use super::lively::{Id, giving_way, leaning, light};
+use super::lively::{Id, giving_way, highlight};
 use super::text_field::TextFieldOptions;
-use super::widgets::{Help, LEAN, chip, choice, chooser, column, control, flow, note, row, title};
+use super::widgets::{
+    Help, PICTURE, chip, choice, chooser, column, control, flow, note, row, title,
+};
 use super::{FieldTarget, Open, Settings};
 use crate::overlay::text_width;
 use crate::platform::{Collection, Output, UiCommand};
@@ -192,9 +194,7 @@ impl Settings {
                 p.secondary.opacity(0.6)
             })
             .bg(color.alpha(if selected { 0.3 } else { 0.18 }))
-            .child(light(6.0, color, p).inset(px(-border)))
-            // Closer than the rest of the display.
-            .child(leaning(mark.row(1), LEAN))
+            .child(highlight(mark, 6.0, color.alpha(PICTURE)).inset(px(-border)))
             .child(match &number {
                 Some(number) => div()
                     .text_size(px(26.0))

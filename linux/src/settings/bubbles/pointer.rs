@@ -138,7 +138,7 @@ impl Pointer {
         self.pointed_at = ground.scene.element(point, ground.time);
     }
 
-    /// A bubble that swings can leave the pointer, or come to it. Returns whether something else is under
+    /// A bubble that moves can leave the pointer, or come to it. Returns whether something else is under
     /// the pointer now.
     pub fn look_again(&mut self, ground: &Ground) -> bool {
         let Some(point) = self.position.filter(|_| !self.is_pressed()) else {
