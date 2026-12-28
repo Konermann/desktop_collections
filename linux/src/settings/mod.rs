@@ -44,9 +44,9 @@ use animations::Animations;
 use bubbles::{Bubbles, Place};
 use dialog::Dialog;
 use gpui::{
-    Anchor, AnyElement, Bounds, Context, Div, Entity, FocusHandle, Focusable, KeyDownEvent, Pixels,
-    Render, Role, ScrollHandle, SharedString, StyleRefinement, Task, WeakEntity, Window, anchored,
-    canvas, div, point, prelude::*, px,
+    Anchor, AnyElement, App, Bounds, Canvas, Context, Div, Entity, FocusHandle, Focusable,
+    KeyDownEvent, Pixels, Render, Role, ScrollHandle, SharedString, StyleRefinement, Task,
+    WeakEntity, Window, anchored, canvas, div, point, prelude::*, px,
 };
 use icons::Symbol;
 use keyboard::Keyboard;
@@ -264,6 +264,33 @@ fn put<V: Render>(
     let mut space = div();
     *space.style() = place(StyleRefinement::default());
     space.child(view).into_any_element()
+}
+
+/// The same for a part of a page that scrolls. It is only drawn while it is in sight or close to it, so
+/// that the Tab key still finds its controls.
+fn embed_in_sight<V: Render>(
+    view: Entity<V>,
+    width: f32,
+    height: f32,
+) -> Canvas<Option<AnyElement>> {
+    const CLOSE: f32 = 300.0;
+    let draw = move |area: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+        let sight = window.content_mask().bounds.dilate(px(CLOSE));
+        if !sight.intersects(&area) && !window.is_a11y_active() {
+            return None;
+        }
+        let mut part = embed(view, window, |style| style.w(px(width)).h(px(height)));
+        part.prepaint_as_root(area.origin, area.size.into(), window, cx);
+        Some(part)
+    };
+    canvas(draw, |_, part, window, cx| {
+        if let Some(mut part) = part {
+            part.paint(window, cx);
+        }
+    })
+    .w(px(width))
+    .h(px(height))
+    .flex_shrink_0()
 }
 
 /// Scrolls until a control is in sight. Returns whether it had to.
@@ -741,6 +768,9 @@ impl Settings {
                 };
                 self.scroll
                     .set_offset(point(offset.x, y.max(-limit).min(px(0.0))));
+                if self.page.get() == Page::Activity {
+                    self.activity_scrolls(window, cx);
+                }
                 cx.notify();
             }
             // A text field takes these keys for itself.

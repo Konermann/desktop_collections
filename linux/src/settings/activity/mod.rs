@@ -15,29 +15,38 @@ use super::widgets::{
     Help, Kind, PICTURE, button, column, control, danger, danger_zone, flow, group, lively, note,
     option, place_chip, section, segments,
 };
-use super::{INSET, LEFT, Part, Settings, embed, page_width};
+use super::{INSET, LEFT, Part, Settings, embed_in_sight, page_width};
 use crate::activity::{Key, Past, Place, hour_now};
 use crate::platform::{Application, UiCommand};
 use crate::style::SEMIBOLD;
 use gpui::{
-    AnyElement, Context, Div, Entity, HighlightStyle, Pixels, Point, SharedString, StyledText,
-    Window, div, prelude::*, px, rgb,
+    AnyElement, Bounds, Context, Div, Entity, HighlightStyle, Pixels, Point, SharedString,
+    StyledText, Task, Window, div, prelude::*, px, rgb,
 };
 use ring::Ring;
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use summary::{Counts, Days, Filter, Span, Summary};
 
 /// Between two charts next to each other.
 const GAP: f32 = 20.0;
+/// How long a page rests between two parts of the same scrolling.
+const PAUSE: Duration = Duration::from_millis(120);
 
 /// A collection with something to show.
 struct Group {
     key: Key,
     name: String,
     color: Color,
+}
+
+/// The app under the pointer, in the list or in the ring. In the ring, it also has a collection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Pointed {
+    app: Key,
+    node: Option<Place>,
 }
 
 #[derive(Clone, Copy)]
@@ -63,15 +72,19 @@ pub struct Activity {
     ring: Ring,
     shows_all_apps: bool,
 
-    // What the pointer is on. An app is lit in the list and in the ring at the same time.
+    // What the pointer is on. An app stands out in the list and in the ring at the same time.
     pointed_days: Option<Days>,
     pointed_hour: Option<(usize, usize)>,
     pointer: Point<Pixels>,
-    pointed_app: Option<Key>,
-    pointed_node: Option<Place>,
+    pointed_app: Option<Pointed>,
+    /// While the page scrolls, no app is the one under the pointer.
+    scrolling: Option<Task<()>>,
 
     charts: [Entity<Part>; 4],
-    grid: Rc<Cell<gpui::Bounds<Pixels>>>,
+    grid: Rc<Cell<Bounds<Pixels>>>,
+    /// Where the rows of the list and the circle are, if the page was at its beginning.
+    list: Rc<Cell<Bounds<Pixels>>>,
+    circle: Rc<Cell<Bounds<Pixels>>>,
     bars: SoftValues<charts::Bar>,
     fields: SoftValues<charts::Field>,
     rows: SoftValues<charts::Row>,
@@ -95,7 +108,7 @@ impl Activity {
             pointed_hour: None,
             pointer: Point::default(),
             pointed_app: None,
-            pointed_node: None,
+            scrolling: None,
             charts: [
                 Part::new(settings, Settings::days_chart, cx),
                 Part::new(settings, Settings::hours_chart, cx),
@@ -103,6 +116,8 @@ impl Activity {
                 Part::new(settings, Settings::ring_chart, cx),
             ],
             grid: Rc::default(),
+            list: Rc::default(),
+            circle: Rc::default(),
             bars: SoftValues::default(),
             fields: SoftValues::default(),
             rows: SoftValues::default(),
@@ -165,18 +180,11 @@ impl Activity {
         self.ring = Ring::new(&ways, &groups);
         // Something that goes away does not say that the pointer has left it.
         let mut nodes = self.ring.nodes.iter();
-        if let Some(pointed) = self.pointed_node
-            && !nodes.any(|node| node.place == pointed)
-        {
-            self.pointed_node = None;
-            self.pointed_app = None;
-        }
         let mut apps = self.summary.apps.iter();
-        if let Some(pointed) = self.pointed_app
-            && !apps.any(|app| app.key == pointed)
-        {
-            self.pointed_app = None;
-        }
+        self.pointed_app = self.pointed_app.filter(|pointed| match pointed.node {
+            Some(place) => nodes.any(|node| node.place == place),
+            None => apps.any(|app| app.key == pointed.app),
+        });
     }
 
     fn choose(&mut self, change: impl FnOnce(&mut Filter)) {
@@ -269,11 +277,8 @@ impl Settings {
         let width = page_width(window);
         let half = (width - GAP) / 2.0;
         let chart = |chart: Chart, width: f32, height: f32| {
-            embed(
-                self.activity.charts[chart as usize].clone(),
-                window,
-                |style| style.w(px(width)).h(px(height)).flex_shrink_0(),
-            )
+            let chart = self.activity.charts[chart as usize].clone();
+            embed_in_sight(chart, width, height)
         };
         let apps = div()
             .flex()
@@ -282,6 +287,7 @@ impl Settings {
             .child(chart(Chart::Apps, half, self.apps_height()))
             .child(chart(Chart::Ring, half, ring_chart::height(half)));
         column()
+            .on_scroll(cx.listener(|me, _, window, cx| me.activity_scrolls(window, cx)))
             .child(chart(Chart::Days, width, charts::DAYS))
             .child(chart(Chart::Hours, width, charts::HOURS))
             .child(apps)
@@ -446,6 +452,53 @@ impl Settings {
             .child(div().max_w(px(240.0)).truncate().child(name))
             .child(symbol(Symbol::Close, 10.0));
         Some(chip.into_any_element())
+    }
+
+    // The app under the pointer
+
+    /// The list and the ring show the same app.
+    fn point_at_app(&mut self, pointer: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        let is_still = self.activity.scrolling.is_none();
+        let pointed = pointer
+            .filter(|_| is_still)
+            .and_then(|pointer| self.app_at(pointer));
+        if self.activity.pointed_app != pointed {
+            self.activity.pointed_app = pointed;
+            self.redraw(Chart::Apps, cx);
+            self.redraw(Chart::Ring, cx);
+        }
+    }
+
+    fn app_at(&self, pointer: Point<Pixels>) -> Option<Pointed> {
+        if !self.scroll.bounds().contains(&pointer) {
+            return None;
+        }
+        let me = &self.activity;
+        let place = pointer - self.scroll.offset();
+        let (list, circle) = (me.list.get(), me.circle.get());
+        if list.contains(&place) {
+            let row = f32::from(place.y - list.top()) / charts::ROW;
+            let app = me.summary.apps.get(row as usize)?.key;
+            return Some(Pointed { app, node: None });
+        }
+        let place = circle.contains(&place).then(|| place - circle.origin)?;
+        let node = me.ring.nodes[ring_chart::node_at(&me.ring, circle, place)?].place;
+        Some(Pointed {
+            app: node.app,
+            node: Some(node),
+        })
+    }
+
+    /// Another app is below the pointer all the time then. Only the last one counts.
+    pub(super) fn activity_scrolls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.point_at_app(None, cx);
+        self.activity.scrolling = Some(cx.spawn_in(window, async move |me, cx| {
+            cx.background_executor().timer(PAUSE).await;
+            let _ = me.update_in(cx, |me, window, cx| {
+                me.activity.scrolling = None;
+                me.point_at_app(Some(window.mouse_position()), cx);
+            });
+        }));
     }
 
     /// Draws only this chart again.

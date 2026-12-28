@@ -11,8 +11,8 @@ use crate::settings::widgets::{
 };
 use crate::style::{Palette, SEMIBOLD};
 use gpui::{
-    AnyElement, Bounds, Context, Div, MouseMoveEvent, Pixels, Point, Rgba, Window, canvas, div,
-    fill, outline, point, prelude::*, px, rgb, size,
+    AnyElement, App as Program, Bounds, Context, Div, MouseMoveEvent, Pixels, Point, Rgba, Window,
+    canvas, div, fill, outline, point, prelude::*, px, rgb, size,
 };
 use std::collections::BTreeMap;
 
@@ -34,8 +34,10 @@ const WEEKDAYS: f32 = 38.0;
 pub const HOURS: f32 = HEADING + 7.0 * HOUR + 4.0 + 14.0 + 2.0 * EDGE;
 
 /// An app in the list.
-const ROW: f32 = 30.0;
+pub const ROW: f32 = 30.0;
 const FEW_APPS: usize = 8;
+/// How many rows are ready above and below those in sight, for the Tab key and for fast scrolling.
+const READY: f32 = 5.0;
 
 /// The height of a part of a column, and how much its background is lit.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -481,7 +483,8 @@ impl Settings {
                 self.activity.rows.goals.insert(part, f64::from(length));
             }
         }
-        if let Some(app) = self.activity.pointed_app {
+        let pointed = self.activity.pointed_app.map(|pointed| pointed.app);
+        if let Some(app) = pointed {
             self.activity.rows.goals.insert(Row::Light(app), 1.0);
         }
         let kind = |row: &Row| match row {
@@ -490,23 +493,30 @@ impl Settings {
         };
         self.activity.rows.animate(kind, window, cx);
 
-        let chosen = self.activity.pointed_app.or(self.activity.filter.app);
+        let chosen = pointed.or(self.activity.filter.app);
         let fact = match apps.iter().find(|app| Some(app.key) == chosen) {
             Some(app) => self.activity.describe(&app.counts),
             None if apps.len() == 1 => "One app".to_owned(),
             None => format!("{} different ones", apps.len()),
         };
-        let rows = apps
-            .iter()
-            .take(shown)
-            .map(|app| self.app_row(app, [width, numbers], cx));
+        let nothing = "No apps in this time.";
         let rows = div()
-            .relative()
+            .id("activity-apps")
             .h(px(shown.max(1) as f32 * ROW))
-            .children(rows)
-            .when(apps.is_empty(), |rows| {
-                let nothing = "No apps in this time.";
-                rows.p(px(7.0)).text_color(p.secondary).child(nothing)
+            .on_mouse_move(cx.listener(|me, event: &MouseMoveEvent, _, cx| {
+                me.point_at_app(Some(event.position), cx);
+            }))
+            .on_hover(cx.listener(|me, is_there: &bool, _, cx| {
+                if !is_there {
+                    me.point_at_app(None, cx);
+                }
+            }))
+            .map(|rows| {
+                if apps.is_empty() {
+                    rows.p(px(7.0)).text_color(p.secondary).child(nothing)
+                } else {
+                    rows.child(self.app_rows(shown, [width, numbers], cx).size_full())
+                }
             });
         let is_open = self.activity.shows_all_apps;
         let more = (apps.len() > FEW_APPS).then(|| {
@@ -543,7 +553,47 @@ impl Settings {
         chart("Apps", fact, list, p)
     }
 
-    /// The widths are the space for the bar and for the number.
+    /// Draws only the rows in sight, because there can be hundreds. The widths are the space for the bar
+    /// and for the number.
+    fn app_rows(
+        &self,
+        shown: usize,
+        widths: [f32; 2],
+        cx: &Context<Self>,
+    ) -> gpui::Canvas<Vec<AnyElement>> {
+        let me = cx.entity();
+        let scroll = self.scroll.clone();
+        let place = self.activity.list.clone();
+        let draw = move |area: Bounds<Pixels>, window: &mut Window, cx: &mut Program| {
+            place.set(Bounds::new(area.origin - scroll.offset(), area.size));
+            let sight = window.content_mask().bounds;
+            let above = (sight.top() - area.top()) / px(ROW) - READY;
+            let below = (sight.bottom() - area.top()) / px(ROW) + READY;
+            let mut rows = me.update(cx, |me, cx| {
+                let apps = me.activity.summary.apps.iter().take(shown);
+                // A row can be on its way to a new place.
+                let places = apps.map(|app| {
+                    let place = me.activity.rows.get(&Row::Place(app.key)) as f32;
+                    (app, place)
+                });
+                let in_sight = places.filter(|(_, place)| (above - 1.0..below).contains(place));
+                let rows = in_sight.map(|(app, place)| (me.app_row(app, widths, cx), place));
+                rows.collect::<Vec<_>>()
+            });
+            let space = size(area.size.width, px(ROW)).into();
+            for (row, place) in &mut rows {
+                let corner = area.origin + point(px(0.0), px(*place * ROW));
+                row.prepaint_as_root(corner, space, window, cx);
+            }
+            rows.into_iter().map(|(row, _)| row).collect()
+        };
+        canvas(draw, |_, rows: Vec<AnyElement>, window, cx| {
+            for mut row in rows {
+                row.paint(window, cx);
+            }
+        })
+    }
+
     fn app_row(&self, used: &App, widths: [f32; 2], cx: &Context<Self>) -> AnyElement {
         let p = self.palette;
         let me = &self.activity;
@@ -581,20 +631,13 @@ impl Settings {
         let id = ("activity-app", key.0 as usize);
         control(id, app.name.clone(), true, Help::None, p, cx, choose)
             .aria_value(me.describe(counts))
-            .absolute()
-            .left_0()
-            .right_0()
-            .top(px(me.rows.get(&Row::Place(key)) as f32 * ROW))
+            .w_full()
             .h(px(ROW))
             .px(px(8.0))
             .gap(px(8.0))
             .rounded(px(7.0))
             .bg(p.accent.alpha(strength.min(1.0)))
             .opacity(if is_dimmed { 0.45 + 0.55 * light } else { 1.0 })
-            .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
-                me.point_at_app(key, *is_there, cx);
-            }))
-            .child(leaning(Id::new(id), LEAN))
             .child(icon)
             .child(div().flex_1().min_w_0().truncate().child(app.name))
             .child(
@@ -613,18 +656,6 @@ impl Settings {
                     .child(words::number(used.total())),
             )
             .into_any_element()
-    }
-
-    /// The list and the ring show the same app.
-    pub(super) fn point_at_app(&mut self, key: Key, is_there: bool, cx: &mut Context<Self>) {
-        let pointed = &mut self.activity.pointed_app;
-        if is_there {
-            *pointed = Some(key);
-        } else if *pointed == Some(key) {
-            *pointed = None;
-        }
-        self.redraw(Chart::Apps, cx);
-        self.redraw(Chart::Ring, cx);
     }
 }
 

@@ -8,9 +8,9 @@ use crate::icons::growing_icon;
 use crate::motion::Kind;
 use crate::settings::widgets::{CORNER, Help, control, row};
 use gpui::{
-    AnyElement, Bounds, Context, LineCap, PathBuilder, PathStyle, Pixels, Point, Rgba,
-    SharedString, StrokeOptions, Window, canvas, div, linear_color_stop, linear_gradient, point,
-    prelude::*, px, rgb, size,
+    AnyElement, Bounds, Context, LineCap, MouseMoveEvent, PathBuilder, PathStyle, Pixels, Point,
+    Rgba, SharedString, StrokeOptions, Window, canvas, div, linear_color_stop, linear_gradient,
+    point, prelude::*, px, rgb, size,
 };
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -19,6 +19,8 @@ const LARGEST: f32 = 380.0;
 /// Space around the picture.
 const EDGE: f32 = 10.0;
 const ICON: f32 = 26.0;
+/// The space around an icon that belongs to it.
+const PLACE: f32 = 36.0;
 /// How much the icon under the pointer grows.
 const GROWTH: f32 = 0.15;
 
@@ -37,6 +39,22 @@ fn side(width: f32) -> f32 {
 
 pub fn height(width: f32) -> f32 {
     HEADING + side(width) + 2.0 * EDGE
+}
+
+/// The app at this place in the picture.
+pub fn node_at(ring: &Ring, picture: Bounds<Pixels>, place: Point<Pixels>) -> Option<usize> {
+    let circle = Circle::new(picture.size.width.into());
+    let distance = |angle: f64| {
+        let way = circle.point(angle, circle.radius) - place;
+        f32::from(way.x.abs().max(way.y.abs()))
+    };
+    let nodes = ring.nodes.iter().map(|node| distance(node.angle));
+    let nearest = nodes
+        .enumerate()
+        .min_by(|one, other| one.1.total_cmp(&other.1));
+    nearest
+        .filter(|(_, distance)| *distance < PLACE / 2.0)
+        .map(|(index, _)| index)
 }
 
 impl Settings {
@@ -95,8 +113,17 @@ impl Settings {
         let icons = 0..self.activity.ring.nodes.len();
         let icons: Vec<AnyElement> = icons.map(|node| self.node(node, circle, cx)).collect();
         let picture = div()
+            .id("activity-ring")
             .relative()
             .size(px(side))
+            .on_mouse_move(cx.listener(|me, event: &MouseMoveEvent, _, cx| {
+                me.point_at_app(Some(event.position), cx);
+            }))
+            .on_hover(cx.listener(|me, is_there: &bool, _, cx| {
+                if !is_there {
+                    me.point_at_app(None, cx);
+                }
+            }))
             .child(
                 self.lines(circle, &shown, is_travelling)
                     .absolute()
@@ -104,7 +131,6 @@ impl Settings {
             )
             .children(icons);
         let picture = row()
-            .relative()
             .justify_center()
             .p(px(EDGE))
             .rounded(px(CORNER))
@@ -116,12 +142,12 @@ impl Settings {
     /// Under the pointer, here or in the list of apps. Without any, the chosen app.
     fn shown_nodes(&self) -> Vec<usize> {
         let me = &self.activity;
-        let pointed = me.pointed_node;
+        let pointed = me.pointed_app.and_then(|pointed| pointed.node);
         let mut nodes = me.ring.nodes.iter();
         if let Some(node) = nodes.position(|node| Some(node.place) == pointed) {
             return vec![node];
         }
-        let app = me.pointed_app.or(me.filter.app);
+        let app = me.pointed_app.map(|pointed| pointed.app).or(me.filter.app);
         let nodes = me.ring.nodes.iter().enumerate();
         nodes
             .filter(|(_, node)| Some(node.place.app) == app)
@@ -153,7 +179,6 @@ impl Settings {
     }
 
     fn node(&self, index: usize, circle: Circle, cx: &Context<Self>) -> AnyElement {
-        const PLACE: f32 = 36.0;
         let p = self.palette;
         let me = &self.activity;
         let node = me.ring.nodes[index];
@@ -195,15 +220,6 @@ impl Settings {
             .size(px(PLACE))
             .justify_center()
             .rounded(px(9.0))
-            .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
-                let pointed = &mut me.activity.pointed_node;
-                if *is_there {
-                    *pointed = Some(place);
-                } else if *pointed == Some(place) {
-                    *pointed = None;
-                }
-                me.point_at_app(key, *is_there, cx);
-            }))
             .child(icon)
             .into_any_element()
     }
@@ -249,8 +265,9 @@ impl Settings {
                 }
             })
             .collect();
+        let (scroll, place) = (self.scroll.clone(), me.circle.clone());
         canvas(
-            |_, _, _| (),
+            move |area, _, _| place.set(Bounds::new(area.origin - scroll.offset(), area.size)),
             move |area, (), window, _| {
                 for (start, end, color) in &arcs {
                     circle.paint_arc(area, *start, *end, *color, window);
