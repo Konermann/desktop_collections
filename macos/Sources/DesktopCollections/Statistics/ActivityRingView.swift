@@ -5,7 +5,7 @@ import SwiftUI
 struct RingChart: View {
     @ObservedObject var controller: UsageStatisticsController
     @ObservedObject var pointer: ActivityPointer
-    @State private var pointedNode: Int?
+    @State private var pointedPlace: ActivityEvent.Place?
 
     var body: some View {
         SettingsSection("From app to app", note: note) {
@@ -17,9 +17,12 @@ struct RingChart: View {
                         ring: controller.ring,
                         controller: controller,
                         shownNodes: shownNodes,
-                        point: { node in
-                            pointedNode = node
-                            pointer.app = node.map { controller.ring.nodes[$0].place.app }
+                        point: { place, isInside in
+                            if isInside {
+                                pointAt(place)
+                            } else if pointedPlace == place {
+                                pointAt(nil)
+                            }
                         }
                     )
                     .aspectRatio(1, contentMode: .fit)
@@ -29,16 +32,24 @@ struct RingChart: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .onChange(of: controller.ring) { _ in
-            pointedNode = nil
+        .onChange(of: controller.ring) { ring in
+            // An icon that goes away does not say that the pointer has left it.
+            if let pointedPlace, !ring.nodes.contains(where: { $0.place == pointedPlace }) {
+                pointAt(nil)
+            }
         }
+    }
+
+    private func pointAt(_ place: ActivityEvent.Place?) {
+        pointedPlace = place
+        pointer.app = place?.app
     }
 
     /// Under the pointer, here or in the list of apps. Without any, the chosen app.
     private var shownNodes: Set<Int> {
         let nodes = controller.ring.nodes
-        if let pointedNode, nodes.indices.contains(pointedNode) {
-            return [pointedNode]
+        if let pointedPlace, let node = nodes.firstIndex(where: { $0.place == pointedPlace }) {
+            return [node]
         }
         let app = pointer.app ?? controller.filter.app
         return Set(nodes.indices.filter { nodes[$0].place.app == app })
@@ -65,7 +76,7 @@ private struct RingPicture: View {
     let ring: ActivityRing
     let controller: UsageStatisticsController
     let shownNodes: Set<Int>
-    let point: (Int?) -> Void
+    let point: (ActivityEvent.Place, Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
@@ -78,8 +89,8 @@ private struct RingPicture: View {
                     }
                 }
                 .accessibilityHidden(true)
-                ForEach(ring.nodes.indices, id: \.self) { index in
-                    icon(index).position(circle.point(at: ring.nodes[index].angle))
+                ForEach(Array(ring.nodes.enumerated()), id: \.element.place) { index, node in
+                    icon(index).position(circle.point(at: node.angle))
                 }
             }
         }
@@ -102,7 +113,7 @@ private struct RingPicture: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { point($0 ? index : nil) }
+        .onHover { point(place, $0) }
         .animation(.spring(response: 0.25, dampingFraction: 0.6), value: isShown)
         .animation(.easeOut(duration: 0.15), value: isNeighbor)
         .accessibilityLabel(name)

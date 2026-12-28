@@ -80,7 +80,8 @@ final class UsageStatisticsController: ObservableObject {
                 filter.span = .all
             }
         }
-        if let collection = filter.collection, !known.contains(collection) {
+        // The chosen collection can be gone by now.
+        if collection(filter.collection) == nil {
             filter.collection = nil
         }
         summarize()

@@ -268,8 +268,10 @@ func testActivityPageStartsWithWhatItKnows() throws {
     try expect(controller.describe([key: 1]) == "once in Study", controller.describe([key: 1]))
     try expect(controller.describe([nil: 8]) == "8 times", controller.describe([nil: 8]))
 
+    // The journal still knows a collection that is gone.
     controller.filter.collection = key
-    controller.show(ActivityHistory(), names: [:], now: now)
+    testApp.settings.configurations = [work]
+    controller.show(history, names: [editor: "Editor"], now: now)
     try expect(controller.filter.collection == nil, "a filter that nobody can see must not stay")
 }
 
