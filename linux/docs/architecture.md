@@ -33,6 +33,7 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/settings/pictures/` | The moving pictures of the options |
 | `src/settings/keyboard/` | The drawn keyboard on the page Shortcuts. `plan.rs` knows where the keys are, and `actions.rs` which of them are lit. |
 | `src/settings/activity/` | The page Activity. `summary.rs` calculates what its charts show. |
+| `src/settings/lively/` | Lets everything react to the pointer |
 | `src/activity.rs` | What is known about opened apps, for both threads |
 | `src/style.rs`, `src/icons.rs` | Colors, font and pictures of apps |
 | `src/backend/controller.rs` | The state and everything that happens to it |
@@ -59,6 +60,10 @@ The Linux app shares no code with the Mac app, but it follows the same rules: [w
 KWin blurs what is behind the switcher. GPUI can only blur a whole window, so `vendor/gpui_platform_linux` has a function for the rounded panel. If the compositor cannot blur, the panel is less transparent.
 
 The small switcher above the pages *Collections* and *Switcher* is a view of its own (`settings/preview.rs`). Most of the work on these pages is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them.
+
+## How the settings follow the pointer
+
+GPUI draws a page again if anything on it changes, which takes far too long for each move of the pointer. So the pages only leave marks in their picture: rectangles that nobody can see, whose color says for example "this row leans". Right before a picture is shown, `vendor/gpui_platform_linux` passes a copy of it to `settings/lively/effects.rs`. The effect finds the marks, puts the light on the boxes around the pointer and moves whatever leans. The page itself stays as it is.
 
 ## How the bubbles work
 

@@ -3,6 +3,7 @@
 mod actions;
 mod plan;
 
+use super::lively::{light, light_on};
 use super::preview::{ABOVE, BELOW, LINE};
 use super::soft_values::SoftValues;
 use super::widgets::{column, note};
@@ -12,9 +13,9 @@ use crate::style::{MEDIUM, Palette};
 pub use actions::ActionId;
 use actions::{Action, Board, Labels, Look};
 use gpui::{
-    AnyElement, BoxShadow, Context, Div, EventEmitter, PathBuilder, Pixels, Point, Render, Rgba,
-    SharedString, Stateful, Subscription, Window, canvas, div, linear_color_stop, linear_gradient,
-    point, prelude::*, px, rgb,
+    AnyElement, BoxShadow, Canvas, Context, Div, Edges, EventEmitter, PathBuilder, Pixels, Point,
+    Render, Rgba, SharedString, Stateful, Subscription, Window, canvas, div, linear_color_stop,
+    linear_gradient, point, prelude::*, px, rgb,
 };
 use plan::{Key, Model, Plan, Shape, code};
 use std::collections::{BTreeMap, BTreeSet};
@@ -267,6 +268,7 @@ impl Keyboard {
                     .top(px(DEPTH * down))
                     .size_full()
                     .child(look.face())
+                    .children(look.lights(height, p))
                     .child(div().absolute().inset_0().child(legend)),
             )
     }
@@ -307,6 +309,27 @@ impl KeyLook {
                 .bg(self.below)
                 .into_any_element()
         }
+    }
+
+    /// Where the light of the pointer falls on the key. One with a notch consists of two parts.
+    fn lights(&self, height: f32, p: Palette) -> Vec<Canvas<()>> {
+        if self.notch == 0.0 {
+            return vec![light(self.radius, p.accent, p)];
+        }
+        let step = step(px(height));
+        let part = |top: bool| {
+            let sides = Edges {
+                top,
+                bottom: !top,
+                left: true,
+                right: true,
+            };
+            light_on(sides, self.radius, p.accent, p)
+        };
+        vec![
+            part(true).bottom(px(height) - step),
+            part(false).top(step).left(px(self.notch)),
+        ]
     }
 
     fn face(&self) -> AnyElement {
@@ -364,9 +387,14 @@ impl KeyLook {
     }
 }
 
-/// The outline of a Return key over two rows, whose lower part is less wide.
+/// How high the upper part of a Return key over two rows is.
+fn step(height: Pixels) -> Pixels {
+    (height - px(4.0)) / 2.0
+}
+
+/// The outline of such a key, whose lower part is less wide.
 fn return_key(path: &mut PathBuilder, area: gpui::Bounds<Pixels>, notch: Pixels, radius: Pixels) {
-    let step = area.top() + (area.size.height - px(4.0)) / 2.0;
+    let step = area.top() + step(area.size.height);
     let corners = [
         point(area.left(), area.top()),
         point(area.right(), area.top()),
@@ -478,6 +506,7 @@ impl Render for Keyboard {
             .flex_shrink_0()
             .rounded(px(14.0))
             .bg(p.card)
+            .child(light(14.0, p.accent, p))
             .children(keys);
         let about = SharedString::from(self.board.explanation());
         column()

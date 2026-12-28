@@ -1,7 +1,10 @@
 //! A box that floats above the page, with an arrow to what it belongs to.
+use super::lively::{Cover, Id, Mark, mark};
 use super::widgets::column;
 use crate::style::{Palette, shadow};
-use gpui::{Bounds, Div, IntoElement, PathBuilder, Pixels, Window, canvas, point, prelude::*, px};
+use gpui::{
+    Bounds, Div, IntoElement, PathBuilder, Pixels, Window, canvas, div, point, prelude::*, px,
+};
 
 const CORNER: f32 = 14.0;
 /// The arrow.
@@ -10,6 +13,8 @@ const TIP: (f32, f32) = (26.0, 12.0);
 const EDGE: f32 = 8.0;
 /// Something always stays visible, even if there is no space.
 const LEAST_HEIGHT: f32 = 160.0;
+/// How far a box glides when it appears.
+const GLIDE: f32 = 8.0;
 
 /// Where a box is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,13 +68,28 @@ fn place_in(target: Bounds<Pixels>, (width, height): (f32, f32), window: (f32, f
     }
 }
 
-/// The empty box.
-pub fn panel(place: Place, p: Palette) -> Div {
-    column()
+/// Puts a box in its place, where it glides in from its target.
+pub fn float(name: &'static str, place: Place, panel: impl IntoElement) -> Div {
+    let arriving = Mark::Arriving {
+        id: Id::new(name),
+        from: if place.is_above { GLIDE } else { -GLIDE },
+    };
+    div()
         .absolute()
         .left(px(place.left))
         .top(px(place.top))
         .w(px(place.width))
+        // The arrow belongs to it.
+        .child(mark(Mark::Cover(Cover::Solid)).inset(px(-TIP.1)))
+        .child(mark(arriving).inset(px(-TIP.1)))
+        .child(panel)
+}
+
+/// The empty box.
+pub fn panel(place: Place, p: Palette) -> Div {
+    column()
+        .relative()
+        .w_full()
         .rounded(px(CORNER))
         .bg(p.menu)
         .shadow(vec![shadow(8.0, 24.0), shadow(0.0, 1.5)])

@@ -3,8 +3,8 @@ use super::icons::Symbol;
 use super::keyboard::{ActionId, Entry};
 use super::text_field::{TextField, TextFieldOptions};
 use super::widgets::{
-    Help, INSET, Kind, button, column, command, control, group, row, section, section_with,
-    setting, switch, symbol_button,
+    CORNER, Help, INSET, Kind, ROW_INSET, button, column, command, control, group, row, section,
+    section_with, setting, switch, symbol_button,
 };
 use super::{FieldTarget, Settings};
 use crate::platform::{Shortcut, ShortcutResult, UiCommand};
@@ -152,9 +152,9 @@ impl Settings {
         let light = self.keyboard.read(cx).shows(&ids).then(|| {
             div()
                 .absolute()
-                .inset(px(3.0))
-                .rounded(px(7.0))
-                .bg(p.accent.alpha(0.16))
+                .inset(px(ROW_INSET))
+                .rounded(px(CORNER - ROW_INSET))
+                .bg(p.accent.alpha(0.12))
         });
         div()
             .id(SharedString::from(name))

@@ -1,9 +1,10 @@
 //! Questions that need an answer before anything happens. They look like those of macOS.
 use super::Settings;
 use super::icons::{gone, kept};
+use super::lively::{Cover, Id, Mark, mark};
 use super::menu::Action;
 use super::text_field::{TextField, TextFieldEvent, TextFieldOptions};
-use super::widgets::{column, note, ring, row};
+use super::widgets::{column, lively, note, ring, row};
 use crate::icons::own_icon;
 use crate::overlay::text_width;
 use crate::style::{BOLD, MEDIUM, Palette, shadow};
@@ -270,10 +271,11 @@ impl Settings {
         let locked = question.is_locked(index, &dialog.typed);
         let current = dialog.current == Some(index);
         let dangerous = question.is_dangerous();
+        let white = rgb(0xffffff);
         let (color, over, strong) = match (dangerous, answer.act.is_some(), index) {
-            (true, true, _) => (p.danger, p.danger.alpha(0.86), true),
-            (false, _, 0) => (p.accent, p.accent.alpha(0.88), true),
-            _ => (p.button, p.ink(0.13), false),
+            (true, true, _) => (p.danger, white.alpha(0.14), true),
+            (false, _, 0) => (p.accent, white.alpha(0.14), true),
+            _ => (p.button, p.accent.alpha(0.2), false),
         };
         let (height, radius) = if dangerous { (32.0, 8.0) } else { (28.0, 14.0) };
         div()
@@ -281,6 +283,7 @@ impl Settings {
             .role(Role::Button)
             .aria_label(answer.name.clone())
             .when(current, |button| button.aria_active_descendant())
+            .relative()
             .flex()
             .items_center()
             .justify_center()
@@ -288,15 +291,14 @@ impl Settings {
             .rounded(px(radius))
             .bg(color)
             .when(dangerous, |button| button.font_weight(MEDIUM))
-            .when(strong, |button| button.text_color(rgb(0xffffff)))
+            .when(strong, |button| button.text_color(white))
             .when(current, |button| button.shadow(focus_ring(strong, p)))
             .when(locked, |button| button.opacity(0.4))
             .when(!locked, |button| {
-                button
-                    .hover(move |style| style.bg(over))
-                    .on_click(cx.listener(move |me, _, window, cx| {
-                        me.answer(Some(index), window, cx);
-                    }))
+                let button = lively(button, Id::new(("answer", index)), radius, over, p);
+                button.on_click(cx.listener(move |me, _, window, cx| {
+                    me.answer(Some(index), window, cx);
+                }))
             })
             .child(answer.name.clone())
     }
@@ -389,17 +391,30 @@ impl Settings {
                 .child(words(&question.title).pt(px(16.0)).font_weight(BOLD))
                 .child(words(&question.text).pt(px(10.0)))
         };
+        let arriving = |name: SharedString, from: f32| {
+            let id = Id::new(name);
+            mark(Mark::Arriving { id, from })
+        };
+        let panel = div()
+            .relative()
+            .child(arriving(question.title.clone(), 10.0))
+            .child(panel.child(buttons.pt(px(16.0))));
+        let backdrop = div()
+            .id("question-backdrop")
+            .size_full()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgb(0).alpha(if p.dark { 0.35 } else { 0.16 }))
+            .child(panel);
         Some(
             div()
-                .id("question-backdrop")
                 .absolute()
                 .inset_0()
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgb(0).alpha(if p.dark { 0.35 } else { 0.16 }))
-                .child(panel.child(buttons.pt(px(16.0))))
+                .child(mark(Mark::Cover(Cover::Alone)))
+                .child(arriving("question".into(), 0.0))
+                .child(backdrop)
                 .into_any_element(),
         )
     }

@@ -5,6 +5,7 @@ use super::ring::{Line, Ring};
 use super::{Settings, words};
 use crate::activity::Key;
 use crate::icons::growing_icon;
+use crate::settings::lively::light;
 use crate::settings::widgets::{CORNER, Help, control, row};
 use gpui::{
     AnyElement, Bounds, Context, LineCap, PathBuilder, PathStyle, Pixels, Point, Rgba,
@@ -100,10 +101,12 @@ impl Settings {
             )
             .children(icons);
         let picture = row()
+            .relative()
             .justify_center()
             .p(px(EDGE))
             .rounded(px(CORNER))
             .bg(p.card)
+            .child(light(CORNER, p.accent, p))
             .child(picture);
         chart("From app to app", fact, picture, p)
     }

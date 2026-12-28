@@ -1,5 +1,6 @@
 //! The list of pages at the left side.
 use super::icons::{Symbol, symbol};
+use super::lively::{Id, highlight, leaning};
 use super::widgets::{column, control, row};
 use super::{Page, Settings};
 use crate::style::BOLD;
@@ -23,6 +24,12 @@ const PAGES: [Page; 6] = [
 const ADVANCED: [Page; 2] = [Page::Activity, Page::Diagnostics];
 
 impl Page {
+    /// In the list, from the top.
+    pub fn position(self) -> usize {
+        let mut all = PAGES.iter().chain(&ADVANCED);
+        all.position(|page| *page == self).unwrap_or(0)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Collections => "Collections",
@@ -55,6 +62,7 @@ impl Settings {
         let p = self.palette;
         let entry = |page: Page| {
             let selected = self.page.get() == page;
+            let id = Id::new(("entry", page.name()));
             control(
                 SharedString::from(format!("page-{}", page.name())),
                 page.name(),
@@ -73,6 +81,8 @@ impl Settings {
             .gap(px(8.0))
             .rounded(px(8.0))
             .when(selected, |entry| entry.bg(p.ink(0.1)))
+            .child(highlight(id, 8.0, p.accent.alpha(0.12)))
+            .child(leaning(id, (3.0, 1.0)))
             .child(
                 row()
                     .w(px(22.0))

@@ -9,9 +9,10 @@ use super::bubbles::{
 use super::dialog::Question;
 use super::geometry::Rect;
 use super::icons::{Symbol, symbol};
+use super::lively::Id;
 use super::menu::MenuItem;
 use super::text_field::{TextField, TextFieldOptions};
-use super::widgets::{column, control, note};
+use super::widgets::{column, control, lively, note};
 use super::{FieldTarget, INSET, LEFT, Open, Page, Popup, Settings, embed};
 use crate::platform::{OptionValue, Preferences, QuickMode, UNSORTED, UiCommand};
 use gpui::{
@@ -234,10 +235,11 @@ impl Settings {
         act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
         let p = self.palette;
+        let enabled = self.data.ready;
         let button = control(
             id,
             name.clone(),
-            self.data.ready,
+            enabled,
             help,
             p,
             cx,
@@ -256,13 +258,17 @@ impl Settings {
             .rounded(px(6.0))
             .whitespace_nowrap()
             .map(|button| {
-                if is_lit {
-                    button.bg(p.accent).text_color(rgb(0xffffff))
+                let (button, color) = if is_lit {
+                    let white = rgb(0xffffff);
+                    let button = button.bg(p.accent).text_color(white);
+                    (button, white.alpha(0.14))
+                } else {
+                    (button.bg(p.button), p.accent.alpha(0.2))
+                };
+                if enabled {
+                    lively(button, Id::new(id), 6.0, color, p)
                 } else {
                     button
-                        .bg(p.button)
-                        .hover(move |style| style.bg(p.ink(0.13)))
-                        .active(move |style| style.bg(p.ink(0.19)))
                 }
             })
             .child(symbol(drawing, BUTTON_SYMBOL))

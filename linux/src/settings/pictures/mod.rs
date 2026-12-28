@@ -5,9 +5,10 @@ mod scene;
 use super::Settings;
 use super::bubbles::Color;
 use super::geometry::{Point, Rect};
+use super::lively::{Id, giving_way, leaning, light};
 use super::preview::Variant;
 use super::questions::Question;
-use super::widgets::{CORNER, Help, clear, column, control, ring, row};
+use super::widgets::{CORNER, Help, LEAN, clear, column, control, ring, row};
 use crate::overlay::text_run;
 use crate::platform::{QuickMode, UiCommand};
 use crate::style::{MEDIUM, Palette};
@@ -44,6 +45,7 @@ pub fn picture_choice(
     let cards = cards.into_iter().map(|card| {
         let chosen = card.chosen;
         let id = card.id.clone();
+        let mark = Id::new(&id);
         let played = card.scene.clone();
         // The picture is smaller than its card, but the pointer counts everywhere on it.
         let around = card.scene.map(|scene| {
@@ -91,6 +93,10 @@ pub fn picture_choice(
             // The border of the chosen picture would hide a ring of the same width.
             style.shadow(ring(p.accent, if chosen { 4.0 } else { 2.0 }))
         })
+        // Up to the outside of the border. The content leans further than the card, as if it was closer.
+        .child(light(CORNER, p.accent, p).inset(px(-2.0)))
+        .child(giving_way(mark).inset(px(-2.0)))
+        .child(leaning(mark.row(1), LEAN))
         .child(card.picture)
         .child(
             div()

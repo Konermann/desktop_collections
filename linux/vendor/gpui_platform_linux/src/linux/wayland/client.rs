@@ -1855,6 +1855,27 @@ pub fn wayland_key_text(key: u32) -> String {
         .to_owned()
 }
 
+/// Lets effects change the pictures of this window right before they are shown. As long as they move,
+/// there is a picture for every frame of the display.
+pub fn wayland_set_scene_effects(
+    window: &impl raw_window_handle::HasWindowHandle,
+    effects: Rc<RefCell<dyn gpui_renderer_wgpu::SceneEffects>>,
+) {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let handle = window.window_handle().map(|handle| handle.as_raw());
+    if let Some(client) = pointer.and_then(|pointer| pointer.try_get_client())
+        && let Ok(raw_window_handle::RawWindowHandle::Wayland(handle)) = handle
+    {
+        let state = client.borrow();
+        let mut windows = state.windows.values();
+        let surface = handle.surface.as_ptr();
+        let is_it = |window: &&WaylandWindowStatePtr| window.surface().id().as_ptr().cast() == surface;
+        if let Some(window) = windows.find(is_it) {
+            window.set_effects(effects);
+        }
+    }
+}
+
 static BLUR_SUPPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Blurs the desktop behind a part of the open layer surface. Returns whether the compositor can do

@@ -140,7 +140,7 @@ impl Settings {
                     .overflow_y_scroll()
                     .child(content),
             );
-        Some(box_.into_any_element())
+        Some(popup::float("app-options", place, box_).into_any_element())
     }
 
     /// The Tab key stays inside.

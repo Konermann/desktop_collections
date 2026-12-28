@@ -1,6 +1,7 @@
 //! The menu that floats above the page: the choices of a button, or actions that are rarely needed.
 use super::Settings;
 use super::icons::{Symbol, symbol};
+use super::lively::{Cover, Mark, mark};
 use super::widgets::app_icon;
 use crate::platform::Application;
 use crate::style::shadow;
@@ -300,6 +301,7 @@ impl Settings {
                     me.close_menu(window, cx);
                     cx.stop_propagation();
                 }))
+                .child(mark(Mark::Cover(Cover::Alone)))
                 .child(
                     anchored()
                         .anchor(anchor)

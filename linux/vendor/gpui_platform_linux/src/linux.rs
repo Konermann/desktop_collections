@@ -31,8 +31,8 @@ pub(crate) use wayland::*;
 #[cfg(feature = "wayland")]
 pub use wayland::{
     wayland_activate_toplevel_with_token, wayland_held_keys, wayland_key_text,
-    wayland_request_activation_token, wayland_set_blur_area, wayland_shortcuts_inhibited,
-    wayland_take_keyboard,
+    wayland_request_activation_token, wayland_set_blur_area, wayland_set_scene_effects,
+    wayland_shortcuts_inhibited, wayland_take_keyboard,
 };
 #[cfg(feature = "x11")]
 pub(crate) use x11::*;

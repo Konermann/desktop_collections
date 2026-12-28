@@ -1,9 +1,10 @@
 // Desktop Collections modification under Apache-2.0.
 // Share immutable pipelines across surfaces, prefer Vulkan before probing GL,
-// support pooled Wayland layer-shell renderer reuse, and defer Wayland's first
-// swapchain allocation until its initial size and scale are available.
+// support pooled Wayland layer-shell renderer reuse, defer Wayland's first
+// swapchain allocation until its initial size and scale are available, and let
+// effects move paths.
 
-use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
+use crate::{CompositorGpuHint, DeviceErrorState, Shift, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
 use gpui::{
@@ -269,6 +270,8 @@ struct WgpuRendererCore {
     transient_attachments: bool,
     adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
+    /// Added for Desktop Collections: how the paths of the next frame move.
+    shifts: Vec<Shift>,
     /// Read by the headless renderer to create its render target.
     #[cfg(all(
         not(target_family = "wasm"),
@@ -1201,6 +1204,14 @@ impl WgpuRenderer {
         self.max_texture_size
     }
 
+    /// Added for Desktop Collections: draws a picture that effects have changed.
+    pub fn draw_with_shifts(&mut self, scene: &Scene, shifts: Vec<Shift>) -> bool {
+        if let RendererState::Ready { core, .. } = &mut self.state {
+            core.shifts = shifts;
+        }
+        self.draw(scene)
+    }
+
     pub fn draw(&mut self, scene: &Scene) -> bool {
         #[cfg(target_family = "wasm")]
         if self.device_lost() {
@@ -1429,6 +1440,7 @@ impl WgpuRendererCore {
             transient_attachments: context.supports_transient_attachments(),
             adapter_info: context.adapter.get_info(),
             depth_texture: None,
+            shifts: Vec::new(),
             #[cfg(all(
                 not(target_family = "wasm"),
                 any(test, feature = "bench-support", feature = "test-support")
@@ -2027,8 +2039,20 @@ impl WgpuRendererCore {
         let mut paint_data = Vec::with_capacity(scene.paths.len());
         let mut curve_data = Vec::new();
         let mut tile_data = Vec::new();
-        for path in &scene.paths {
+        // Changed for Desktop Collections: effects can move a path without its window being drawn again.
+        let shifts = std::mem::take(&mut self.shifts);
+        for (index, path) in scene.paths.iter().enumerate() {
+            let (first_curve, first_tile) = (curve_data.len(), tile_data.len());
             path.append_to(&mut paint_data, &mut curve_data, &mut tile_data);
+            let Some(paint) = paint_data.last_mut() else {
+                continue;
+            };
+            let visible = paint.bounds.intersect(&paint.content_mask.bounds);
+            for shift in shifts.iter().filter(|shift| shift.takes_path(index, visible)) {
+                let (curves, tiles) =
+                    (&mut curve_data[first_curve..], &mut tile_data[first_tile..]);
+                shift.move_path(paint, curves, tiles);
+            }
         }
 
         // All three arrays are bound together, so they must not be split by a

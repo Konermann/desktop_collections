@@ -4,6 +4,7 @@
 //! The picture is a view of its own, because it is most of the work on these pages. It is only drawn
 //! again if it really changes.
 use super::bubbles::Place;
+use super::lively::light;
 use super::questions::Question;
 use super::widgets::{column, note};
 use super::{HEADER, INSET, LEFT, embed};
@@ -322,6 +323,8 @@ impl Render for Preview {
                     .border_1()
                     .border_color(p.line)
                     .bg(p.wall)
+                    .relative()
+                    .child(light(12.0, p.accent, p).inset(px(-1.0)))
                     .child(embed(self.picture.clone(), window, move |style| {
                         style.w(px(inside)).h(px(room.1))
                     })),

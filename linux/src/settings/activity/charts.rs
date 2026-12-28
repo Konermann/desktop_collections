@@ -3,8 +3,9 @@ use super::summary::{App, Counts, Days, weekday};
 use super::{Chart, Settings, words};
 use crate::activity::Key;
 use crate::icons::growing_icon;
+use crate::settings::lively::{Id, giving_way, highlight, leaning, light};
 use crate::settings::page_width;
-use crate::settings::widgets::{CORNER, Help, column, control, note, plate, row, title};
+use crate::settings::widgets::{CORNER, Help, LEAN, column, control, note, plate, row, title};
 use crate::style::{Palette, SEMIBOLD};
 use gpui::{
     AnyElement, Bounds, Context, Div, MouseMoveEvent, Pixels, Point, Rgba, Window, canvas, div,
@@ -210,6 +211,7 @@ impl Settings {
                 .choose(|filter| filter.days = (!is_chosen).then_some(days));
         };
         let id = ("activity-days", days.first as usize);
+        let mark = Id::new(id);
         control(id, words::name_of(days), true, Help::None, p, cx, choose)
             .aria_value(me.describe(counts))
             .flex_1()
@@ -230,6 +232,7 @@ impl Settings {
                 }
                 me.redraw(Chart::Days, cx);
             }))
+            .child(giving_way(mark))
             .child(number)
             .child(
                 row()
@@ -510,13 +513,17 @@ impl Settings {
             .px(px(8.0))
             .rounded(px(7.0))
             .text_color(p.link)
+            .child(highlight(Id::new("more"), 7.0, p.accent.alpha(0.1)))
+            .child(leaning(Id::new("more"), LEAN))
             .child(name)
         });
         self.activity.summary.apps = apps;
         let list = column()
+            .relative()
             .p(px(6.0))
             .rounded(px(CORNER))
             .bg(p.card)
+            .child(light(CORNER, p.accent, p))
             .child(rows)
             .children(more);
         chart("Apps", fact, list, p)
@@ -570,6 +577,7 @@ impl Settings {
             .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
                 me.point_at_app(key, *is_there, cx);
             }))
+            .child(leaning(Id::new(id), LEAN))
             .child(icon)
             .child(div().flex_1().min_w_0().truncate().child(app.name))
             .child(

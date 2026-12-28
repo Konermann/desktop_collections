@@ -1,8 +1,8 @@
 // Desktop Collections modification under Apache-2.0.
 // Pool reusable Wayland layer-shell surfaces and their WGPU renderers between
 // short-lived overlay opens, inhibit compositor global shortcuts while an
-// exclusive layer-shell overlay is active, flush initial commits immediately, and
-// blur the desktop behind a part of a window.
+// exclusive layer-shell overlay is active, flush initial commits immediately, blur
+// the desktop behind a part of a window, and let effects change finished pictures.
 
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
@@ -53,7 +53,9 @@ use gpui::{
     popup::PopupOptions,
     px, size,
 };
-use gpui_renderer_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
+use gpui_renderer_wgpu::{
+    CompositorGpuHint, SceneEffects, WgpuRenderer, WgpuSurfaceConfig, copy_scene, wgpu,
+};
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -256,6 +258,8 @@ pub struct WaylandWindowState {
     /// Taken when the window is dropped. Its GPU objects use the Wayland connection, so they
     /// mustn't outlive the window, which a display mode switch relies on.
     renderer: Option<WgpuRenderer>,
+    /// What changes finished pictures, and the changed copy.
+    effects: Option<(Rc<RefCell<dyn SceneEffects>>, Scene)>,
     bounds: Bounds<Pixels>,
     scale: f32,
     input_handler: Option<PlatformInputHandler>,
@@ -806,6 +810,7 @@ impl WaylandWindowState {
             outputs,
             display,
             renderer: Some(renderer),
+            effects: None,
             bounds,
             scale: initial_scale,
             input_handler: None,
@@ -1212,6 +1217,11 @@ impl WaylandWindowStatePtr {
         }
     }
 
+    /// They change every picture from the next one on.
+    pub(crate) fn set_effects(&self, effects: Rc<RefCell<dyn SceneEffects>>) {
+        self.state.borrow_mut().effects = Some((effects, Scene::default()));
+    }
+
     /// Asks for the keyboard after the compositor gave it to another window. KWin gives it to an exclusive
     /// surface only at the moment in which this becomes exclusive.
     pub(crate) fn take_keyboard(&self) {
@@ -1269,7 +1279,8 @@ impl WaylandWindowStatePtr {
         // GPUI may throttle this tick without calling draw, so leave the request
         // latched until a draw actually reaches the renderer.
         let force_render = state.redraw_requested;
-        let require_presentation = state.presentation.requires_presentation();
+        let require_presentation = state.presentation.requires_presentation()
+            || (state.effects.as_ref()).is_some_and(|(effects, _)| effects.borrow().is_moving());
         drop(state);
 
         let mut callbacks = self.callbacks.borrow_mut();
@@ -2424,7 +2435,14 @@ impl PlatformWindow for WaylandWindow {
             let callback = state.surface.frame(&state.globals.qh, state.surface.id());
             state.pending_frame_callback = Some(callback);
         }
-        if renderer.draw(scene) {
+        let is_drawn = if let Some((effects, changed)) = &mut state.effects {
+            copy_scene(scene, changed);
+            let shifts = effects.borrow_mut().apply(changed, state.scale);
+            renderer.draw_with_shifts(changed, shifts)
+        } else {
+            renderer.draw(scene)
+        };
+        if is_drawn {
             state.presentation = PresentationState::Presented;
             self.0.frame_loop.set(FrameLoop::AwaitingCallback);
         } else {

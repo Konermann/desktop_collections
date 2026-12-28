@@ -9,9 +9,10 @@ mod words;
 use super::bubbles::Color;
 use super::dialog::Question;
 use super::icons::{Symbol, symbol};
+use super::lively::Id;
 use super::soft_values::SoftValues;
 use super::widgets::{
-    Help, Kind, button, column, control, danger, danger_zone, flow, group, note, option,
+    Help, Kind, button, column, control, danger, danger_zone, flow, group, lively, note, option,
     place_chip, section, segments,
 };
 use super::{INSET, LEFT, Part, Settings, embed, page_width};
@@ -410,6 +411,7 @@ impl Settings {
         let p = self.palette;
         let name = SharedString::from(words::capital(&name?));
         let help = "Remove this filter";
+        let white = rgb(0xffffff);
         let chip = control(id, name.clone(), true, help, p, cx, move |me, _, _, _| {
             me.activity.choose(remove);
         });
@@ -420,8 +422,8 @@ impl Settings {
             .gap(px(5.0))
             .rounded(px(13.5))
             .bg(p.accent)
-            .hover(move |style| style.bg(p.accent.alpha(0.88)))
-            .text_color(rgb(0xffffff))
+            .text_color(white);
+        let chip = lively(chip, Id::new(("filter", id)), 13.5, white.alpha(0.14), p)
             .child(div().max_w(px(240.0)).truncate().child(name))
             .child(symbol(Symbol::Close, 10.0));
         Some(chip.into_any_element())

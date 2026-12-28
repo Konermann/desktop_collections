@@ -3,9 +3,10 @@
 use super::apps::{self, change_place, is_in};
 use super::bubbles::{Element, Place};
 use super::icons::{Symbol, done, symbol};
+use super::lively::{Id, Mark, leaning, mark};
 use super::popup::{self, panel};
 use super::text_field::{TextField, TextFieldEvent, TextFieldOptions};
-use super::widgets::{app_icon, column, note, row};
+use super::widgets::{LEAN, app_icon, column, note, row};
 use super::{Popup, Settings};
 use crate::platform::{Application, Preferences, UiCommand};
 use crate::style::SEMIBOLD;
@@ -22,6 +23,8 @@ const LINE: f32 = 36.0;
 const HEADING: f32 = 22.0;
 /// Space around the lines.
 const PADDING: f32 = 6.0;
+/// The color of the current line slides from one to the next.
+const LIST: &str = "add-list";
 
 /// What gets the apps.
 #[derive(Clone, PartialEq, Eq)]
@@ -325,7 +328,7 @@ impl AddList {
                         .child(places),
                 )
             });
-        let mark = if added {
+        let sign = if added {
             done(p.accent, 15.0).into_any_element()
         } else {
             row()
@@ -339,8 +342,10 @@ impl AddList {
             .aria_label(app.name.clone())
             .aria_selected(added)
             .when(current, |line| {
-                line.aria_active_descendant().bg(p.ink(0.07))
+                let line = line.aria_active_descendant().bg(p.accent.alpha(0.1));
+                line.child(mark(Mark::Knob(Id::new(LIST))))
             })
+            .child(leaning(Id::new(LIST).row(index), LEAN))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -354,7 +359,7 @@ impl AddList {
             .on_click(cx.listener(move |me, _, _, cx| me.choose(index, cx)))
             .child(app_icon(me, app, 24.0))
             .child(name)
-            .child(mark)
+            .child(sign)
             .into_any_element()
     }
 }
@@ -394,7 +399,13 @@ impl Render for AddList {
             .h(px(space))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .child(div().relative().h(px(end + PADDING)).children(visible));
+            .child(
+                div()
+                    .relative()
+                    .h(px(end + PADDING))
+                    .child(mark(Mark::Track(Id::new(LIST))))
+                    .children(visible),
+            );
         let content = if apps.is_empty() {
             row()
                 .h(px(space))
@@ -404,7 +415,7 @@ impl Render for AddList {
         } else {
             list.into_any_element()
         };
-        panel(place, p)
+        let list = panel(place, p)
             .id("add-apps")
             .role(Role::Dialog)
             .aria_label("Add apps")
@@ -417,8 +428,8 @@ impl Render for AddList {
             }))
             .child(div().px(px(10.0)).py(px(10.0)).child(self.field.clone()))
             .child(div().h(px(1.0)).bg(p.line))
-            .child(content)
-            .into_any_element()
+            .child(content);
+        popup::float("add-apps", place, list).into_any_element()
     }
 }
 

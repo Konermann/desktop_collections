@@ -17,6 +17,7 @@ mod geometry;
 mod icons;
 mod keyboard;
 mod links;
+mod lively;
 mod menu;
 mod navigation;
 mod pictures;
@@ -47,12 +48,13 @@ use gpui::{
 };
 use icons::Symbol;
 use keyboard::Keyboard;
+use lively::{Cover, Effects, Id, Mark, follow_pointer, light, mark};
 use menu::Menu;
 use navigation::SIDE;
 use pictures::Picture;
 use preview::Preview;
 use slider::SliderDrag;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
@@ -65,6 +67,8 @@ const HEADER: f32 = 48.0;
 const INSET: f32 = 24.0;
 /// The same at the left side. The list of pages has some space around it already.
 const LEFT: f32 = INSET - 8.0;
+/// How far a new page or message glides to its place.
+const GLIDE: f32 = 14.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -147,6 +151,10 @@ pub struct Settings {
     scroll: ScrollHandle,
     /// The next window starts with the same page.
     page: Rc<Cell<Page>>,
+    /// The page comes from this many points further down, because it is further down in the list.
+    comes_from: f32,
+    /// Lets everything react to the pointer.
+    effects: Rc<RefCell<Effects>>,
     message: Option<Message>,
     /// The number of the last message from the controller.
     last_notice: u64,
@@ -268,6 +276,8 @@ impl Settings {
             around.as_ref().unwrap_or(&me.focus).focus(window, cx);
         })
         .detach();
+        let effects = Rc::<RefCell<Effects>>::default();
+        gpui_platform_linux::wayland_set_scene_effects(window, effects.clone());
         let me = cx.entity();
         let body = Part::new(&me, Self::scrolling_page, cx);
         let preview = cx.new(|cx| Preview::new(palette, theme.clone(), cx));
@@ -307,6 +317,8 @@ impl Settings {
             list: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
             page,
+            comes_from: GLIDE,
+            effects,
             message: None,
             last_notice: 0,
             bubbles,
@@ -353,6 +365,7 @@ impl Settings {
         }
         self.keep_drag();
         cx.set_reduce_motion(!self.data.is_animated);
+        self.effects.borrow_mut().set_still(!self.data.is_animated);
         let data = &mut self.data;
         self.preview
             .update(cx, |preview, cx| preview.set_data(data, cx));
@@ -445,9 +458,12 @@ impl Settings {
     }
 
     fn show_page(&mut self, next: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page.replace(next) == next {
+        let last = self.page.replace(next);
+        if last == next {
             return;
         }
+        let is_below = next.position() > last.position();
+        self.comes_from = if is_below { GLIDE } else { -GLIDE };
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.open = Open::Nothing;
         self.recording.clear();
@@ -539,6 +555,7 @@ impl Settings {
             .p(px(widgets::INSET))
             .rounded(px(CORNER))
             .bg(p.card)
+            .child(light(CORNER, p.accent, p))
             .child(place.absolute().inset_0())
             .into_any_element()
     }
@@ -786,6 +803,16 @@ impl Settings {
         } else {
             (LEFT, INSET)
         };
+        let arriving = Mark::Arriving {
+            id: Id::new("message"),
+            from: GLIDE,
+        };
+        let line = div()
+            .relative()
+            .min_w_0()
+            .child(mark(Mark::Cover(Cover::Solid)))
+            .child(mark(arriving))
+            .child(line);
         let place = div()
             .absolute()
             .left(px(SIDE + left))
@@ -814,13 +841,16 @@ impl Settings {
             .text_size(px(15.0))
             .font_weight(SEMIBOLD)
             .child(page.name());
-        let area = column()
-            .absolute()
-            .left(px(SIDE))
-            .right_0()
-            .top_0()
-            .bottom_0()
-            .child(title)
+        let arriving = Mark::Arriving {
+            id: Id::new(page.name()),
+            from: self.comes_from,
+        };
+        let content = column()
+            .relative()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .child(mark(arriving))
             .when(page.has_preview(), |area| {
                 // The picture stays in place while the options below it scroll.
                 let height = preview::height(window);
@@ -844,6 +874,14 @@ impl Settings {
                     style.w_full().flex_1().min_h_0()
                 })
             });
+        let area = column()
+            .absolute()
+            .left(px(SIDE))
+            .right_0()
+            .top_0()
+            .bottom_0()
+            .child(title)
+            .child(content);
         div()
             .size_full()
             .child(self.navigation(cx))
@@ -868,7 +906,7 @@ impl Render for Settings {
                 .anchor(Anchor::TopLeft)
                 .attach(tip.target, Anchor::BottomLeft)
                 .offset(point(px(0.0), px(6.0)))
-                .child(tooltip_box(tip.text.clone(), p))
+                .child(widgets::help_above(tooltip_box(tip.text.clone(), p)))
         });
         let app_options = self.app_options(window, cx);
         let menu = self.menu(window, cx);
@@ -897,6 +935,7 @@ impl Render for Settings {
                 me.clicked = false;
                 me.leave_focus(cx);
             }))
+            .child(follow_pointer(&self.effects))
             .child(content)
             .children(tip)
             .children(app_options)

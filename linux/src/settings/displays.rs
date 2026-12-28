@@ -1,13 +1,14 @@
 //! The displays as they stand on the desk, and the desktop that a collection shows on each.
-use super::bubbles::listed;
+use super::bubbles::{Color, listed};
 use super::icons::problem;
+use super::lively::{Id, giving_way, leaning, light};
 use super::text_field::TextFieldOptions;
-use super::widgets::{Help, chip, choice, chooser, column, control, flow, note, row, title};
+use super::widgets::{Help, LEAN, chip, choice, chooser, column, control, flow, note, row, title};
 use super::{FieldTarget, Open, Settings};
 use crate::overlay::text_width;
 use crate::platform::{Collection, Output, UiCommand};
 use crate::style::MEDIUM;
-use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*, px, rgb};
 
 /// The space for the drawing of all displays.
 const SPACE: (f32, f32) = (580.0, 210.0);
@@ -163,6 +164,8 @@ impl Settings {
         cx: &Context<Self>,
     ) -> AnyElement {
         let p = self.palette;
+        let color = rgb(Color::of_collection(collection.color).0);
+        let mark = Id::new(("display", &output.id));
         let open = Open::Display(output.id.clone());
         let selected = self.open == open;
         let desktop = self.desktop_on(collection, output);
@@ -173,20 +176,25 @@ impl Settings {
             let is_usual = |number: &String| name.ends_with(number.as_str());
             !name.is_empty() && !number.as_ref().is_some_and(is_usual)
         });
+        let border = if selected { 2.0 } else { 1.0 };
         let screen = column()
+            .relative()
             .w(px(place.width))
             .h(px(place.height))
             .items_center()
             .justify_center()
             .gap(px(1.0))
             .rounded(px(6.0))
-            .border(px(if selected { 2.0 } else { 1.0 }))
+            .border(px(border))
             .border_color(if selected {
-                p.accent
+                color
             } else {
                 p.secondary.opacity(0.6)
             })
-            .bg(p.accent.alpha(if selected { 0.22 } else { 0.1 }))
+            .bg(color.alpha(if selected { 0.3 } else { 0.18 }))
+            .child(light(6.0, color, p).inset(px(-border)))
+            // Closer than the rest of the display.
+            .child(leaning(mark.row(1), LEAN))
             .child(match &number {
                 Some(number) => div()
                     .text_size(px(26.0))
@@ -248,6 +256,7 @@ impl Settings {
         .p(px(RING))
         .flex_col()
         .rounded(px(6.0 + RING))
+        .child(giving_way(mark))
         .child(screen)
         .child(foot.flex_shrink_0())
         .child(caption)
