@@ -300,7 +300,7 @@ def main():
         desktop.script(
             "const settings = workspace.activeWindow, frame = settings.frameGeometry;\n"
             "const content = settings.clientGeometry;\n"
-            "settings.frameGeometry = {x: 100, y: 0, width: 980 + frame.width - content.width,\n"
+            "settings.frameGeometry = {x: 100, y: 0, width: 1060 + frame.width - content.width,\n"
             f"    height: {height} + frame.height - content.height}};\n"
         )
 
@@ -311,7 +311,7 @@ def main():
         capture(f"settings-{name}", "--activewindow")
 
     # As large as in the pictures of the Mac.
-    resize_settings(850)
+    resize_settings(800)
     # The list of pages has the focus first, and Tab goes on with the page.
     press("Down", "Down", "Down")
     capture_settings("shortcuts")
