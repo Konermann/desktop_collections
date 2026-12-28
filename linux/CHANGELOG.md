@@ -28,7 +28,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - Icons are as large as on the Mac. Sizes that you changed stay.
 - If you start for the first time, the file manager is in Quick Access. The calculator, the calendar, notes and System Settings are only in search.
 - New displays and removed desktops need no button anymore. A collection whose desktop is gone takes another one.
-- **Reset Settings** also sets the shortcuts back.
+- **Reset Settings** also sets back the shortcuts, the options for links and automatic updates. It no longer turns the statistics on.
 - Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - A link belongs to the collection that you see, even if you got there without this app.

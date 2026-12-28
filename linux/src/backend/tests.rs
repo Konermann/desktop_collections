@@ -13,7 +13,7 @@ use super::model::{
 };
 use super::preferences::{
     Usage, default_shortcuts, normalize_shortcut_text, parse_preferences, preferences_json,
-    read_json, write_json_atomic,
+    read_json, without_options, write_json_atomic,
 };
 use crate::activity::{History, hour_now};
 use crate::platform::{BubblePlaces, Mark, QuickMode, Setup, Welcome, link_address};
@@ -1316,6 +1316,63 @@ fn keeps_usage_local_and_bounded() {
             .unwrap()
             .contains(EDITOR_ID)
     );
+}
+
+#[test]
+fn resetting_the_settings_keeps_collections_apps_and_statistics() {
+    let fresh = preferences_json(&parse_preferences(&Map::new()));
+    // Everything is different from the beginning.
+    let mut chosen = preferences_json(&sample_preferences());
+    for (key, value) in &mut chosen {
+        match value {
+            Value::Bool(on) => *on = !*on,
+            Value::Number(number) if key != "version" => {
+                *value = json!(number.as_f64().unwrap() - 0.1);
+            }
+            _ => {}
+        }
+    }
+    let shortcuts = chosen["shortcuts"].as_object_mut().unwrap();
+    for (_, shortcut) in shortcuts.iter_mut() {
+        *shortcut = json!("Meta+F9");
+    }
+    let places = json!({ "places": { "alpha": { "x": 0.5, "y": 0.5 } }, "appSize": 90.0 });
+    let rules = json!({ EDITOR_ID: { "quick": true, "name": "Pen" } });
+    for (key, value) in [
+        ("quickMode", json!("merged")),
+        ("appearance", json!("dark")),
+        ("browserFamily", json!("firefox")),
+        ("autoManageDesktops", json!(true)),
+        ("bubblePlaces", places),
+        ("apps", rules),
+        ("routes", json!({ "notes": NOTES_ID })),
+    ] {
+        chosen.insert(key.to_owned(), value);
+    }
+    let chosen = preferences_json(&parse_preferences(&chosen));
+
+    let reset = preferences_json(&without_options(&parse_preferences(&chosen)));
+    let kept = [
+        "version",
+        "collections",
+        "active",
+        "apps",
+        "routes",
+        "bubblePlaces",
+        "appearance",
+        "track",
+        "shortcutsEnabled",
+        "keepRunningInBackground",
+    ];
+    for (key, value) in &chosen {
+        let expected = if kept.contains(&key.as_str()) {
+            Some(value)
+        } else {
+            assert_ne!(Some(value), fresh.get(key), "{key} is no test");
+            fresh.get(key)
+        };
+        assert_eq!(reset.get(key), expected, "{key}");
+    }
 }
 
 #[test]

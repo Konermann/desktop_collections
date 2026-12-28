@@ -19,6 +19,7 @@ use super::model::{
 };
 use super::preferences::{
     self, LocalFiles, Usage as ModelUsage, parse_preferences, preferences_json, read_json,
+    without_options,
 };
 use super::shortcuts::{Keys, ShortcutEvent, ShortcutsManager, key_to_show};
 use super::starting_apps;
@@ -3553,32 +3554,16 @@ impl Controller {
     }
 
     async fn reset_options(&mut self) {
-        let mut obj = preferences_json(&self.prefs);
-        for key in [
-            "shortcuts",
-            "quickMode",
-            "groupWindows",
-            "searchAll",
-            "applyWhileBrowsing",
-            "reopen",
-            "adaptive",
-            "fit",
-            "track",
-            "connectDuplicates",
-            "autoManageDesktops",
-            "usageMin",
-            "usageMax",
-            "fitMin",
-            "fitMax",
-        ] {
-            obj.remove(key);
-        }
-        self.prefs = parse_preferences(&obj);
+        self.prefs = without_options(&self.prefs);
+        self.steps.clear();
         if self.prefs.shortcuts_enabled {
             self.shortcuts.enable_async(&self.prefs, Keys::Free).await;
         }
         self.changed_preferences();
         self.say("Shortcuts and options are as they were in the beginning.");
+        if self.setup.updates {
+            self.run_setup(&["updates", "off"]);
+        }
     }
 
     /// Start again like on the first day. Only what the system knows about the app stays: whether it
@@ -3918,7 +3903,10 @@ impl Controller {
             }
             SetupOutcome::Error(message) => self.report_problem(message),
             SetupOutcome::Done(message) => {
-                self.say(message);
+                // Without anything to say, only an old problem goes.
+                if !message.is_empty() || self.message.problem {
+                    self.say(message);
+                }
                 self.run_setup(&[]);
             }
         }

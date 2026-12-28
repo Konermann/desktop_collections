@@ -440,6 +440,34 @@ fn bubble_places(saved: Option<&Value>) -> BubblePlaces {
     read().unwrap_or_default()
 }
 
+/// After "Reset Settings". Collections and apps stay as they are, and so does the answer whether
+/// anything is counted.
+pub fn without_options(settings: &Preferences) -> Preferences {
+    let mut saved = preferences_json(settings);
+    for option in [
+        "shortcuts",
+        "quickMode",
+        "groupWindows",
+        "searchAll",
+        "applyWhileBrowsing",
+        "reopen",
+        "adaptive",
+        "fit",
+        "connectDuplicates",
+        "autoManageDesktops",
+        "browserFamily",
+        "browserFallback",
+        "sanitize",
+        "usageMin",
+        "usageMax",
+        "fitMin",
+        "fitMax",
+    ] {
+        saved.remove(option);
+    }
+    parse_preferences(&saved)
+}
+
 pub fn preferences_json(settings: &Preferences) -> Map<String, Value> {
     let collections: Vec<Value> = settings
         .collections
