@@ -602,12 +602,12 @@ impl Bubbles {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if self.is_dragging() {
+            // Nothing else than Escape has a meaning now.
             if key.key == "escape" {
                 self.cancel(cx);
                 self.pointer_changed(window, cx);
-                cx.stop_propagation();
             }
-            return;
+            return cx.stop_propagation();
         }
         // The field for a name is inside of this view, so its keys also arrive here.
         if !self.focus.is_focused(window) {

@@ -234,6 +234,21 @@ def main():
     check.press("Ctrl+z")
     wait_for(lambda: not check.bubble_places(), "the places of the app")
     assert check.places("org.kde.okular") == ["Personal", "Study"], "This took back too much"
+    check.press("Ctrl+z")
+    wait_for(lambda: check.places("org.kde.okular") == ["Study"], "Okular in Study only")
+    check.press("Ctrl+Shift+z")
+    wait_for(
+        lambda: check.places("org.kde.okular") == ["Personal", "Study"], "Okular in both again"
+    )
+    check.close_window()
+
+    step("Move a bubble with the keyboard")
+    check.open_settings()
+    # Tab leads to the name of the first bubble.
+    check.press("Tab", "Alt+Right")
+    wait_for(lambda: len(check.bubble_places()) == 5, "the places after a key")
+    check.press("Ctrl+z")
+    wait_for(lambda: not check.bubble_places(), "the places from before the key")
     check.close_window()
 
     step("Sort an app that has no place")
@@ -391,6 +406,10 @@ def main():
     check.press("Return")
     check.wayland.handle_events(0.5)
     assert SETTINGS.exists(), "Return alone deleted the settings"
+    # Escape cancels, so the other letters go nowhere, and Return asks again.
+    check.press("r", "Escape", *"reset", "Return")
+    check.wayland.handle_events(0.5)
+    assert SETTINGS.exists(), "Escape did not cancel"
     check.press(*"reset", "Return")
     wait_for(lambda: not SETTINGS.exists(), "the reset")
     wait_for(lambda: not desktop.has_shortcut(META_TAB), "the end of the shortcuts")
