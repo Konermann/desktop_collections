@@ -2,9 +2,10 @@
 use super::cloud::Cloud;
 use super::content::Place;
 use super::geometry::Point;
-use super::motion::{Part, SoftValues};
+use super::motion::Part;
 use super::pointer::Pointer;
 use super::scene::{Element, Scene};
+use crate::settings::soft_values::SoftValues;
 
 pub struct Looks {
     /// The time for the motion of the outlines.

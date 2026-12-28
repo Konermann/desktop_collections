@@ -1,39 +1,95 @@
 import SwiftUI
 
+/// The keyboard of the user on top, and below it all shortcuts. Each of them shows what belongs to it in the other.
 struct ShortcutsPage: View {
     @ObservedObject var controller: ShortcutSettingsController
 
     var body: some View {
+        GeometryReader { page in
+            VStack(spacing: 0) {
+                KeyboardBox(keyboard: controller.keyboard, height: min(262, page.size.height * 0.38))
+                ShortcutList(controller: controller, keyboard: controller.keyboard)
+            }
+        }
+    }
+}
+
+private struct KeyboardBox: View {
+    @ObservedObject var keyboard: KeyboardModel
+    let height: CGFloat
+
+    var body: some View {
+        VStack(spacing: 8) {
+            KeyboardPicture(model: keyboard)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+            Text(keyboard.explanation)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, SettingsStyle.pageInset)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+}
+
+private struct ShortcutList: View {
+    @ObservedObject var controller: ShortcutSettingsController
+    @ObservedObject var keyboard: KeyboardModel
+
+    var body: some View {
+        let shown = Set(keyboard.shownActions.map(\.id))
         SettingsPage {
             SettingsSection("Everywhere", note: "Click a shortcut to change it.") {
                 SettingsBox {
-                    row(.windowSwitcher)
-                    row(.next)
-                    row(.previous)
-                    fixedRow("Collection 1 to 10", [["⌃", "⌥", "1"], ["⌃", "⌥", "0"]], joinedBy: "to")
-                    row(.restore)
-                    row(.show, isLast: true)
+                    row(.windowSwitcher, shown)
+                    row(.next, shown)
+                    row(.previous, shown)
+                    fixedRow(.collections, [["⌃", "⌥", "1"], ["⌃", "⌥", "0"]], joinedBy: "to", shown)
+                    row(.restore, shown)
+                    row(.show, shown, isLast: true)
                 }
             }
             SettingsSection("In the switcher", note: "These keys are always the same.") {
                 SettingsBox {
-                    fixedRow("Select an app", [["Tab"], ["←"], ["→"]])
-                    fixedRow("Look into another collection", [["↑"], ["↓"]])
-                    fixedRow("Jump to Quick Access", [["⌘ Command"]])
-                    fixedRow("Search", [["Any letter"]])
-                    fixedRow("Open the app", [["Return"]])
-                    fixedRow("Close", [["Esc"]], isLast: true)
+                    fixedRow(.select, [["Tab"], ["←"], ["→"]], shown)
+                    fixedRow(.browse, [["↑"], ["↓"]], shown)
+                    fixedRow(.quickAccess, [["⌘ Command"]], shown)
+                    fixedRow(.search, [["Any letter"]], shown)
+                    fixedRow(.open, [["Return"]], shown)
+                    fixedRow(.close, [["Esc"]], shown, isLast: true)
                 }
             }
         }
     }
 
+    /// Lights up its keys on the keyboard, and is lit while they are.
+    private func line(_ id: KeyAction.ID, isShown: Bool, @ViewBuilder control: () -> some View) -> some View {
+        SettingsRow(title: id.title, control: control)
+            .frame(minHeight: 50)
+            .background(
+                Color.accentColor.opacity(isShown ? 0.16 : 0),
+                in: RoundedRectangle(cornerRadius: SettingsStyle.boxRadius - 3, style: .continuous).inset(by: 3)
+            )
+            .animation(.easeOut(duration: 0.16), value: isShown)
+            .contentShape(Rectangle())
+            .onHover { isPointedAt in
+                if isPointedAt {
+                    keyboard.pointedAction = id
+                } else if keyboard.pointedAction == id {
+                    keyboard.pointedAction = nil
+                }
+            }
+    }
+
     // MARK: Shortcuts that can change
 
     @ViewBuilder
-    private func row(_ kind: ShortcutKind, isLast: Bool = false) -> some View {
+    private func row(_ kind: ShortcutKind, _ shown: Set<KeyAction.ID>, isLast: Bool = false) -> some View {
         let shortcut = controller.shortcuts[kind]
-        SettingsRow(title: kind.title) {
+        line(.shortcut(kind), isShown: shown.contains(.shortcut(kind))) {
             if !controller.isStandard(kind) {
                 iconButton("arrow.counterclockwise", "Reset") { controller.resetShortcut(kind) }
             }
@@ -42,7 +98,6 @@ struct ShortcutsPage: View {
             }
             keys(of: kind, shortcut)
         }
-        .frame(minHeight: 50)
         if !isLast {
             SettingsDivider()
         }
@@ -88,12 +143,13 @@ struct ShortcutsPage: View {
 
     @ViewBuilder
     private func fixedRow(
-        _ title: String,
+        _ id: KeyAction.ID,
         _ shortcuts: [[String]],
         joinedBy word: String? = nil,
+        _ shown: Set<KeyAction.ID>,
         isLast: Bool = false
     ) -> some View {
-        SettingsRow(title: title) {
+        line(id, isShown: shown.contains(id)) {
             ForEach(Array(shortcuts.enumerated()), id: \.offset) { index, keys in
                 if index > 0, let word {
                     Text(word).foregroundStyle(.secondary)
@@ -101,7 +157,6 @@ struct ShortcutsPage: View {
                 KeyCaps(keys: keys)
             }
         }
-        .frame(minHeight: 50)
         .accessibilityElement(children: .combine)
         if !isLast {
             SettingsDivider()

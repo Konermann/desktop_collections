@@ -7,6 +7,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Added
 
 - One click turns on the macOS shortcuts that switch desktops, and new desktops get theirs by themselves. If something is still missing, the settings say so at the top. For the Accessibility permission, a small card shows which switch to turn on in the system settings.
+- The *Shortcuts* page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do.
 - Browsers and the Finder have a window of their own in each collection. You can turn it off for each app.
 - Web pages on your Mac (`.html`) open in the browser of the collection, not only links to websites.
 - Links to VSCodium and Cursor (`vscodium://`, `cursor://`) open in the editor of the collection, as links to VS Code already do.
@@ -30,7 +31,6 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - Links that open together stay together in one browser.
 - Links and *reopen* no longer need the permission to control other apps, not even if two copies of an app are open.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of doing nothing, and opens in the editor that it was made for.
-
 - Buttons for things that nobody can undo are red and have a place of their own. Before anything goes, the app lists what goes and what stays. The factory reset also needs a typed word.
 
 ### Fixed

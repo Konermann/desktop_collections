@@ -1,5 +1,6 @@
 //! The page Shortcuts: each one as the keys of a keyboard. A click on them records new keys.
 use super::icons::Symbol;
+use super::keyboard::{ActionId, Entry};
 use super::text_field::{TextField, TextFieldOptions};
 use super::widgets::{
     Help, INSET, Kind, button, column, command, control, group, row, section, section_with,
@@ -15,6 +16,10 @@ use gpui::{
 
 /// Height of a line with keys.
 const LINE: f32 = 50.0;
+
+/// The shortcuts that work everywhere, before and after those of the collections.
+const FIRST: [&str; 3] = ["switcher", "next", "previous"];
+const LAST: [&str; 2] = ["restore", "settings"];
 
 /// The keys while the switcher is open. They cannot be changed.
 const FIXED: [(&str, &[&[&str]], &str); 9] = [
@@ -98,7 +103,71 @@ fn alternatives<T: Into<SharedString>>(
     list
 }
 
+fn everywhere(entry: &Shortcut) -> ActionId {
+    ActionId::Everywhere(entry.id.clone())
+}
+
 impl Settings {
+    /// Tells the drawn keyboard what the keys do.
+    pub fn update_keyboard(&self, cx: &mut Context<Self>) {
+        let all = &self.data.shortcuts;
+        let named = |ids: &'static [&'static str]| {
+            let find = |id: &&str| all.iter().find(|entry| entry.id == *id);
+            ids.iter().filter_map(find)
+        };
+        let direct = all.iter().filter(|entry| is_direct(entry));
+        let own = named(&FIRST).chain(direct).chain(named(&LAST));
+        let own = own.map(|entry| Entry {
+            id: everywhere(entry),
+            name: entry.label.clone(),
+            keys: vec![caps(&entry.key)],
+        });
+        let fixed = FIXED.iter().enumerate().map(|(line, (name, keys, word))| {
+            let names = |keys: &&[&str]| keys.iter().map(|&key| key.to_owned()).collect();
+            Entry {
+                id: ActionId::InSwitcher(line),
+                name: (*name).to_owned(),
+                keys: if word.is_empty() {
+                    keys.iter().map(names).collect()
+                } else {
+                    vec![vec!["Any digit".to_owned()]]
+                },
+            }
+        });
+        let entries = own.chain(fixed).collect();
+        let is_recording = !self.recording.is_empty();
+        self.keyboard.update(cx, |keyboard, cx| {
+            keyboard.set_entries(entries, is_recording, cx);
+        });
+    }
+
+    /// A line that lights up its keys on the keyboard, and is lit while they are.
+    fn linked(&self, ids: Vec<ActionId>, line: impl IntoElement, cx: &Context<Self>) -> AnyElement {
+        let p = self.palette;
+        let name = match ids.first() {
+            Some(ActionId::Everywhere(id)) => format!("line-{id}"),
+            Some(ActionId::InSwitcher(line)) => format!("line-{line}"),
+            None => return line.into_any_element(),
+        };
+        let light = self.keyboard.read(cx).shows(&ids).then(|| {
+            div()
+                .absolute()
+                .inset(px(3.0))
+                .rounded(px(7.0))
+                .bg(p.accent.alpha(0.16))
+        });
+        div()
+            .id(SharedString::from(name))
+            .relative()
+            .on_hover(cx.listener(move |me, is_there: &bool, _, cx| {
+                me.keyboard
+                    .update(cx, |keyboard, cx| keyboard.point_at(&ids, *is_there, cx));
+            }))
+            .children(light)
+            .child(line)
+            .into_any_element()
+    }
+
     pub fn set_shortcut_result(
         &mut self,
         result: ShortcutResult,
@@ -198,7 +267,7 @@ impl Settings {
             )
             .into_any_element(),
         ];
-        for id in ["switcher", "next", "previous"] {
+        for id in FIRST {
             rows.extend(find(id).map(|entry| self.shortcut(entry, window, cx)));
         }
         let direct: Vec<_> = shortcuts.iter().filter(|entry| is_direct(entry)).collect();
@@ -212,14 +281,15 @@ impl Settings {
         });
         if usual && !self.each_direct_shortcut {
             if let (Some(first), Some(last)) = (direct.first(), direct.last()) {
-                rows.push(self.direct_shortcuts(first, last, cx));
+                let ids = direct.iter().map(|entry| everywhere(entry)).collect();
+                rows.push(self.linked(ids, self.direct_shortcuts(first, last, cx), cx));
             }
         } else {
             for entry in direct {
                 rows.push(self.shortcut(entry, window, cx));
             }
         }
-        for id in ["restore", "settings"] {
+        for id in LAST {
             rows.extend(find(id).map(|entry| self.shortcut(entry, window, cx)));
         }
         let all = command(
@@ -233,12 +303,14 @@ impl Settings {
             self,
             cx,
         );
-        let fixed = FIXED.into_iter().map(|(name, shortcuts, word)| {
-            let shortcuts = shortcuts.iter().map(|names| names.to_vec());
-            setting(name, alternatives(shortcuts, word, p))
-                .min_h(px(LINE))
-                .into_any_element()
-        });
+        let fixed = FIXED.into_iter().enumerate();
+        let fixed: Vec<_> = fixed
+            .map(|(line, (name, shortcuts, word))| {
+                let shortcuts = shortcuts.iter().map(|names| names.to_vec());
+                let setting = setting(name, alternatives(shortcuts, word, p)).min_h(px(LINE));
+                self.linked(vec![ActionId::InSwitcher(line)], setting, cx)
+            })
+            .collect();
         let about = "Click a shortcut to change it.";
         column()
             .child(section_with("Everywhere", about, all, p).child(group(rows, p)))
@@ -416,11 +488,11 @@ impl Settings {
             .child(symbols)
             .children(typed)
             .child(self.shortcut_keys(entry, &name, recording, cx));
-        column()
+        let line = column()
             .child(setting(name, line).min_h(px(LINE)))
             .children(editor)
-            .children(self.shortcut_problem(entry, cx))
-            .into_any_element()
+            .children(self.shortcut_problem(entry, cx));
+        self.linked(vec![everywhere(entry)], line, cx)
     }
 
     /// The keys. A click on them waits for new ones.

@@ -33,7 +33,8 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | `Spaces` | Reading and switching the desktops of macOS | `SpaceService`, `SpaceSwitcher` |
 | `Links` | Checking links, finding the visible collection and handing links to an app | `IncomingURLCoordinator`, `IncomingLinkPolicy` |
 | `Onboarding` | Welcome window | `OnboardingCoordinator` |
-| `Settings` | Settings file, settings window, General and Shortcuts page, and the apps that have a place from the start | `SettingsService`, `SettingsWindowCoordinator` |
+| `Settings` | Settings file, settings window, General page, and the apps that have a place from the start | `SettingsService`, `SettingsWindowCoordinator` |
+| `Settings/Shortcuts` | Shortcuts page. `KeyboardPlan` knows where the keys of the drawn keyboard are, and `KeyboardModel` which of them are lit. | `ShortcutSettingsController` |
 | `Settings/Apps` | Apps with their options, used by several pages | `AppSettingsController` |
 | `Statistics` | Counting opened apps | `UsageStatisticsController` |
 | `System` | Shortcuts, login item, resets, session changes | `HotKeyCoordinator`, `SystemController` |

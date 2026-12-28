@@ -400,6 +400,7 @@ pub(crate) struct WaylandClientState {
     output_globals: FxHashMap<u32, ObjectId>,
     keyboard_layout: LinuxKeyboardLayout,
     keymap_state: Option<xkb::State>,
+    held_keys: Vec<u32>,
     compose_state: Option<xkb::compose::State>,
     drag: DragState,
     external_drag: Option<ExternalDrag>,
@@ -1117,6 +1118,7 @@ impl WaylandConnection {
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
             keymap_state: None,
+            held_keys: Vec::new(),
             compose_state: None,
             drag: DragState {
                 data_offer: None,
@@ -1824,6 +1826,35 @@ pub fn wayland_take_keyboard() {
     }
 }
 
+/// The keys that are down while one of our windows has the keyboard. Their numbers are those of the
+/// Linux kernel.
+pub fn wayland_held_keys() -> Vec<u32> {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let client = pointer.and_then(|pointer| pointer.try_get_client());
+    client.map_or_else(Vec::new, |client| client.borrow().held_keys.clone())
+}
+
+/// What a key writes without Shift in the current layout. The text is empty if it writes nothing.
+pub fn wayland_key_text(key: u32) -> String {
+    let pointer = ACTIVE_WAYLAND_CLIENT.with(|slot| slot.borrow().clone());
+    let Some(client) = pointer.and_then(|pointer| pointer.try_get_client()) else {
+        return String::new();
+    };
+    let state = client.borrow();
+    let Some(keymap_state) = state.keymap_state.as_ref() else {
+        return String::new();
+    };
+    let layout = keymap_state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
+    let keymap = keymap_state.get_keymap();
+    let symbols = keymap.key_get_syms_by_level(Keycode::from(key + MIN_KEYCODE), layout, 0);
+    let Some(symbol) = symbols.first() else {
+        return String::new();
+    };
+    let text = keystroke_underlying_dead_key(*symbol).unwrap_or_else(|| xkb::keysym_to_utf8(*symbol));
+    text.trim_matches(|letter: char| letter.is_control() || letter.is_whitespace())
+        .to_owned()
+}
+
 static BLUR_SUPPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Blurs the desktop behind a part of the open layer surface. Returns whether the compositor can do
@@ -2312,7 +2343,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
 
                 this.handle_keyboard_layout_change();
             }
-            wl_keyboard::Event::Enter { surface, .. } => {
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                let keys = keys.chunks_exact(4).filter_map(|key| key.try_into().ok());
+                state.held_keys = keys.map(u32::from_ne_bytes).collect();
                 state.keyboard_focused_window = get_window(&mut state, &surface.id());
                 state.enter_token = Some(());
 
@@ -2324,6 +2357,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
             wl_keyboard::Event::Leave { surface, .. } => {
                 let keyboard_focused_window = get_window(&mut state, &surface.id());
                 state.keyboard_focused_window = None;
+                state.held_keys.clear();
                 state.enter_token.take();
                 // Prevent keyboard events from repeating after opening e.g. a file chooser and closing it quickly
                 state.repeat.current_id += 1;
@@ -2376,6 +2410,11 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(key_state),
                 ..
             } => {
+                state.held_keys.retain(|held| *held != key);
+                if key_state != wl_keyboard::KeyState::Released {
+                    state.held_keys.push(key);
+                }
+
                 if key_state == wl_keyboard::KeyState::Pressed {
                     let focused_surface = state
                         .keyboard_focused_window

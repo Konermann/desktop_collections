@@ -65,6 +65,8 @@ All of this also works with the keyboard. Tab goes to the bubbles, and the arrow
 
 You can change or remove each of them on the **Shortcuts** page: click the keys and press the new ones. If KDE reacts to a key before the page can record it, choose **Type Instead** and write it, for example `Meta+Tab`.
 
+The page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do. Blue keys are taken. If the drawn keyboard has another shape than yours, choose the model of your keyboard in System Settings > Keyboard.
+
 ### Separate desktops for each display
 
 KDE can also switch the desktops of each display on their own: System Settings > Window Management > Virtual Desktops > *Switch desktops independently for each screen*. A collection then has one desktop on every display. Click a display on the Desktops page to choose it. With three collections and two displays:

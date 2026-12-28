@@ -15,6 +15,7 @@ mod displays;
 mod general;
 mod geometry;
 mod icons;
+mod keyboard;
 mod links;
 mod menu;
 mod navigation;
@@ -24,6 +25,7 @@ mod preview;
 mod questions;
 mod shortcuts;
 mod slider;
+mod soft_values;
 mod switcher;
 mod text_field;
 mod welcome;
@@ -43,6 +45,7 @@ use gpui::{
     canvas, div, point, prelude::*, px,
 };
 use icons::Symbol;
+use keyboard::Keyboard;
 use menu::Menu;
 use navigation::SIDE;
 use pictures::Picture;
@@ -189,6 +192,7 @@ pub struct Settings {
     handles: [[FocusHandle; 2]; 2],
     welcome: Welcome,
     preview: Entity<Preview>,
+    keyboard: Entity<Keyboard>,
     body: Entity<Body>,
 }
 
@@ -254,6 +258,11 @@ impl Settings {
             }
         });
         let preview = cx.new(|cx| Preview::new(palette, theme.clone(), cx));
+        let keyboard = cx.new(|cx| Keyboard::new(palette, cx));
+        cx.subscribe(&keyboard, |_, _, _: &keyboard::Changed, cx| cx.notify())
+            .detach();
+        cx.observe_window_activation(window, |me, _, cx| me.follow_keys(cx))
+            .detach();
         let bubbles = cx.new(|cx| Bubbles::new(&me, preview.clone(), palette, window, cx));
         cx.subscribe_in(&bubbles, window, |me, _, event, window, cx| {
             me.bubbles_event(event, window, cx);
@@ -265,6 +274,7 @@ impl Settings {
             received: false,
             palette,
             preview,
+            keyboard,
             theme,
             setup_available,
             setup_received: false,
@@ -351,6 +361,8 @@ impl Settings {
         self.pictures.clear();
         self.preview
             .update(cx, |preview, cx| preview.set_appearance(palette, theme, cx));
+        self.keyboard
+            .update(cx, |keyboard, cx| keyboard.set_palette(palette, cx));
         cx.notify();
     }
 
@@ -432,6 +444,13 @@ impl Settings {
             }
             Page::Diagnostics => {
                 self.start_diagnostics(cx);
+                ""
+            }
+            Page::Shortcuts => {
+                self.keyboard.update(cx, |keyboard, cx| {
+                    keyboard.forget_pointer(cx);
+                    keyboard.look_at_keyboard(cx);
+                });
                 ""
             }
             _ => "This is how it looks now. Point at a picture to see the difference.",
@@ -642,6 +661,14 @@ impl Settings {
         cx.stop_propagation();
     }
 
+    /// The drawn keyboard shows the keys that are down.
+    fn follow_keys(&mut self, cx: &mut Context<Self>) {
+        if self.page.get() == Page::Shortcuts && self.dialog.is_none() {
+            self.keyboard
+                .update(cx, |keyboard, cx| keyboard.follow_keys(cx));
+        }
+    }
+
     /// Hides the help for the keyboard focus, for example because the pointer is in use again.
     fn leave_focus(&mut self, cx: &mut Context<Self>) {
         if self.tip.take().is_some() {
@@ -660,7 +687,10 @@ impl Settings {
             Page::Collections => div(),
             Page::Switcher => self.switcher_page(window, cx),
             Page::Desktops => self.desktops_page(window, cx),
-            Page::Shortcuts => self.shortcuts_page(window, cx),
+            Page::Shortcuts => {
+                self.update_keyboard(cx);
+                self.shortcuts_page(window, cx)
+            }
             Page::Links => self.links_page(cx),
             Page::General => self.general_page(cx),
             Page::Activity => self.activity_page(cx),
@@ -769,6 +799,12 @@ impl Settings {
                     style.w_full().h(px(height)).flex_shrink_0()
                 }))
             })
+            .when(page == Page::Shortcuts, |area| {
+                let height = keyboard::height(window);
+                area.child(embed(self.keyboard.clone(), window, |style| {
+                    style.w_full().h(px(height)).flex_shrink_0()
+                }))
+            })
             .child(if page == Page::Collections {
                 self.collections_page(window, cx)
             } else {
@@ -819,8 +855,11 @@ impl Render for Settings {
             .capture_key_down(cx.listener(|me, event: &KeyDownEvent, _, cx| {
                 me.closed = None;
                 me.leave_focus(cx);
+                me.follow_keys(cx);
                 me.record_key(event, cx);
             }))
+            .capture_key_up(cx.listener(|me, _, _, cx| me.follow_keys(cx)))
+            .on_modifiers_changed(cx.listener(|me, _, _, cx| me.follow_keys(cx)))
             .on_key_down(cx.listener(|me, event, window, cx| me.page_key(event, window, cx)))
             .on_mouse_move(cx.listener(|me, _, _, cx| {
                 me.clicked = false;

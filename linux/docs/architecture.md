@@ -31,6 +31,7 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/settings/` | The settings and the welcome window, with one file for each page. `widgets.rs` has the controls that all pages share. |
 | `src/settings/bubbles/` | The bubbles with the apps of each collection |
 | `src/settings/pictures/` | The moving pictures of the options |
+| `src/settings/keyboard/` | The drawn keyboard on the page Shortcuts. `plan.rs` knows where the keys are, and `actions.rs` which of them are lit. |
 | `src/style.rs`, `src/icons.rs` | Colors, font and pictures of apps |
 | `src/backend/controller.rs` | The state and everything that happens to it |
 | `src/backend/model.rs` | Rows, colors, search, and which window belongs to which app. It only calculates. |

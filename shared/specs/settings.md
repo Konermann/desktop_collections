@@ -31,6 +31,14 @@ The [test cases](../fixtures/bubble-cases.json) say where bubbles are and what a
 - Return alone never deletes anything, and Escape always cancels. Only the factory reset needs a typed word.
 - An empty collection that takes no desktop along goes without a question, because nothing is lost.
 
+## Shortcuts
+
+- A drawn keyboard stays above the list. It has the letters of the chosen layout and the shape of the keyboard: ANSI, ISO or JIS, from Apple or for a PC. The Mac app takes the shape from the last pressed key, so it follows every keyboard. Linux does not tell the shape. The app guesses it from the model in the KDE settings, the layout and connected Apple keyboards, and corrects itself when somebody presses a key that only another shape has.
+- The keys of all shortcuts that work everywhere are marked. A shortcut under the pointer lights up its keys. A key under the pointer lights up the shortcuts that it belongs to, in the list as well.
+- Held keys light up everything that they are the beginning of. They count more than the pointer.
+- A line below says what the lit keys do.
+- While somebody chooses new keys, the taken ones stay marked.
+
 ## Options with pictures
 
 - Each option is a question, and its answers have pictures. A picture plays while the pointer or the keyboard is on it, and the small switcher shows the same change.

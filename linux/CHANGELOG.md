@@ -7,6 +7,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Added
 
 - A welcome window asks once what the app may do: use shortcuts, start at login, open links, count how often you open each app, and install updates. Nothing changes before you choose *Continue*. If you used the app before, it does not appear.
+- The *Shortcuts* page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do.
 - Browsers and file managers have a window of their own in each collection. You can turn it off for each app.
 - *Forget...* in the menu of an app removes it from all collections, the links and the statistics. **Factory Reset** deletes everything and shows the welcome window again.
 - Web pages on your computer (`.html`) open in the browser of the collection, not only links to websites. If you use link routing already, turn web links off and on again once. An editor that you chose for these files keeps them.
@@ -30,7 +31,6 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - A link belongs to the collection that you see, even if you got there without this app.
 - Links that open together stay together in one browser.
 - A link to an extension of your editor, for example for a sign-in, now asks instead of only failing, and opens in the editor that it was made for.
-
 - Buttons for things that nobody can undo are red and have a place of their own. Before anything goes, the app lists what goes and what stays. The factory reset also needs a typed word.
 
 ### Fixed

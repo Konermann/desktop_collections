@@ -66,6 +66,8 @@ Copies of an app, for example made with [Parall](https://parall.app), are separa
 
 You can change or remove all of them except the numbers on the **Shortcuts** page: click the keys and press the new ones.
 
+The page draws your keyboard with its own letters. Point at a shortcut to see its keys, or hold some keys to see what they do. Blue keys are taken.
+
 ## Switcher
 
 | Key | What it does |

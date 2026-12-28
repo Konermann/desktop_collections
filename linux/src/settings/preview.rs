@@ -23,9 +23,9 @@ const REST: Duration = Duration::from_millis(80);
 /// Space between the edge of the box and the picture.
 const PADDING: f32 = 10.0;
 /// Space above and below the box, and the line that says what it shows.
-const ABOVE: f32 = 12.0;
-const BELOW: f32 = 8.0;
-const LINE: f32 = 15.0;
+pub const ABOVE: f32 = 12.0;
+pub const BELOW: f32 = 8.0;
+pub const LINE: f32 = 15.0;
 
 /// What the small switcher shows differently from the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
