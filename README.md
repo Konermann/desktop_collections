@@ -70,9 +70,17 @@ A letter or two narrows it down. Red results say which collection they take you 
 
 ### Sort your apps by dragging them
 
-Every collection is a bubble. Drag an app into another one to move it, or hold <kbd>Command</kbd> (<kbd>Ctrl</kbd> on Linux) to keep it in both. Where bubbles overlap, they share an app. The small switcher at the top shows right away what you get. Open apps that you have not sorted yet wait in a row of their own above the first collection.
+Every collection is a bubble. Drag an app into another one to move it, or hold <kbd>Command</kbd> (<kbd>Ctrl</kbd> on Linux) to keep it in both. Where bubbles overlap, they share an app. The small switcher at the top shows right away what you get.
 
-<img src="docs/images/settings-collections.jpg" alt="The settings: a small switcher, and below it bubbles for Work, Study, Personal, Quick Access and Only in search. Zoom is where Work and Study overlap.">
+The bubbles themselves move as well: drag or throw them, and the others make room. Open apps that you have not sorted yet wait in a row of their own above the first collection.
+
+<img src="docs/images/settings-collections.jpg" alt="The settings: a small switcher, and below it bubbles for Work, Study, Personal, Quick Access and Only in search. Zoom is where Work and Study overlap, Music is where Personal and Quick Access overlap.">
+
+### See where your day goes
+
+When did you open which app, and where did you go from there? Click a day, an hour, an app or a collection, and all charts show only that. The numbers never leave your computer.
+
+<p align="center"><img src="docs/images/settings-activity.jpg" width="640" alt="The statistics: columns for the last 30 days in the colors of the collections, a week with darker and lighter hours, the most used apps, and a ring of apps with lines between them."></p>
 
 ## Same keys on Mac and Linux
 
@@ -106,6 +114,8 @@ More shortcuts jump straight to a collection. You can change them in the setting
 | VS Code, VSCodium and Cursor links that open in the editor of the collection | ✅ | ✅ |
 | Copies of an app with the same name kept apart, for example made with [Parall](https://parall.app) | ✅ | if each has its own desktop entry |
 | Icon sizes that follow use or the free space | ✅ | ✅ |
+| Statistics by day, hour, app and collection, only on your computer | ✅ | ✅ |
+| Your own keyboard drawn in the settings, with the keys of each shortcut | ✅ | ✅ |
 | Automatic updates, off by default | ✅ | ✅ |
 | Move a window to its own desktop from the switcher | macOS does not allow it | ✅ |
 
@@ -150,10 +160,10 @@ If you want live window previews, choose AltTab. If you want your windows arrang
 <!-- benchmarks:start -->
 | Action | macOS | Linux |
 | --- | ---: | ---: |
-| Open the switcher | 13 ms | 3.0 ms |
-| Select the next app | 2.6 ms | 2.1 ms |
-| Show the next collection | 17 ms | 3.0 ms |
-| Type a search letter | 13 ms | 2.8 ms |
+| Open the switcher | 8.0 ms | 3.0 ms |
+| Select the next app | 0.8 ms | 2.1 ms |
+| Show the next collection | 7.6 ms | 3.0 ms |
+| Type a search letter | 7.6 ms | 2.8 ms |
 
 <sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.2.0: Apple M4 Pro, macOS 26.6; Linux 0.2.0: AMD Ryzen 9 7950X3D, NVIDIA GeForce RTX 3070 Ti, Fedora Linux 45, Plasma 6.8.4.</sub>
 <!-- benchmarks:end -->
