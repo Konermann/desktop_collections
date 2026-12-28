@@ -325,9 +325,10 @@ final class SwitcherActivationController {
                 "launching app name=\(item.name) path=\(launchTarget.launchURL.path) storedPath=\(launchURL.path)",
                 category: "Switcher"
             )
+            let choice = app.switcherCoordinator.usageController.currentChoice
             app.switcherCoordinator.applicationStarter.start(launchTarget.launchURL) { [weak self, item] application, error in
                 if let application {
-                    self?.markSwitcherItemUsed(item, applicationOverride: application)
+                    self?.markSwitcherItemUsed(item, applicationOverride: application, choice: choice)
                 } else if let error {
                     self?.app.setStatus("Could not launch \(item.name): \(error.localizedDescription)", isError: true)
                 }
@@ -396,11 +397,12 @@ final class SwitcherActivationController {
     /// Also counts the pick in the activity statistics, which `markApplicationUsed` must not do.
     func markSwitcherItemUsed(
         _ item: SwitcherItem,
-        applicationOverride: NSRunningApplication? = nil
+        applicationOverride: NSRunningApplication? = nil,
+        choice: SwitcherUsageController.Choice? = nil
     ) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self, item, applicationOverride] in
-                self?.markSwitcherItemUsed(item, applicationOverride: applicationOverride)
+                self?.markSwitcherItemUsed(item, applicationOverride: applicationOverride, choice: choice)
             }
             return
         }
@@ -419,7 +421,8 @@ final class SwitcherActivationController {
         app.switcherCoordinator.usageController.recordUsage(
             for: primaryKey,
             displayName: item.name,
-            relatedKeys: applicationKey.map { [$0] } ?? []
+            relatedKeys: applicationKey.map { [$0] } ?? [],
+            choice: choice
         )
     }
 

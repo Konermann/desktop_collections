@@ -152,6 +152,45 @@ func testActivityJournalReadsTheSharedLines() throws {
     }
 }
 
+/// Some apps need seconds to start, and nobody waits for them.
+func testASlowStartCountsWhereItWasChosen() throws {
+    let app = testApp
+    let settings = app.settings
+    let controller = SwitcherUsageController(app: app)
+    defer {
+        controller.clearStatistics()
+        app.settings = settings
+    }
+    let work = DesktopConfiguration(id: UUID(), name: "Work", assignments: [:])
+    let study = DesktopConfiguration(id: UUID(), name: "Study", assignments: [:])
+    controller.clearStatistics()
+    app.settings.switcherUsageTrackingEnabled = true
+    app.settings.configurations = [work, study]
+    app.settings.selectedConfigurationID = work.id
+    let choice = controller.currentChoice
+    app.settings.selectedConfigurationID = study.id
+    controller.recordUsage(for: "/Applications/Fast.app", displayName: "Fast")
+    controller.recordUsage(for: "/Applications/Slow.app", displayName: "Slow", choice: choice)
+    controller.flush()
+    let events = try loadedHistory(controller.loadHistory).events
+    try expect(
+        events.map(\.place.collection) == [study, work].map { ActivityKey(identifier: $0.id.uuidString) },
+        "the slow app belongs to the collection in which somebody has chosen it: \(events)"
+    )
+}
+
+private func loadedHistory(
+    _ load: (@escaping (_ history: ActivityHistory, _ names: [ActivityKey: String]) -> Void) -> Void
+) throws -> ActivityHistory {
+    var loaded: ActivityHistory?
+    load { history, _ in loaded = history }
+    let limit = Date().addingTimeInterval(5)
+    while loaded == nil, Date() < limit {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+    return try require(loaded, "expected the history")
+}
+
 func testActivityJournalKeepsAYearAndForgetsApps() throws {
     let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent("DesktopCollectionsActivityTests-\(UUID().uuidString)", isDirectory: true)

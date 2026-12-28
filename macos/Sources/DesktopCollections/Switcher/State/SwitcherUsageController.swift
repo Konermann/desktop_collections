@@ -1,6 +1,12 @@
 import AppKit
 
 final class SwitcherUsageController {
+    /// The collection in which somebody has chosen an app, and the app they came from.
+    struct Choice {
+        fileprivate let collection: UUID?
+        fileprivate let origin: UsageStatisticsLedger.Place?
+    }
+
     private unowned let app: AppCoordinator
     private let ledger: UsageStatisticsLedger
     /// Where the user was before the switcher or a link brought them somewhere else.
@@ -18,18 +24,26 @@ final class SwitcherUsageController {
         app.settings.switcherUsageTrackingEnabled ?? true
     }
 
-    func recordUsage(for key: String, displayName: String, relatedKeys: [String] = []) {
+    /// Keep it for an app that has to start first. Until it is there, somebody can already be elsewhere.
+    var currentChoice: Choice {
+        Choice(collection: app.settings.selectedConfigurationID, origin: origin)
+    }
+
+    func recordUsage(for key: String, displayName: String, relatedKeys: [String] = [], choice: Choice? = nil) {
         guard isTrackingEnabled else {
             return
         }
+        let made = choice ?? currentChoice
         ledger.recordUsage(
             for: key,
             displayName: displayName,
             relatedRawKeys: relatedKeys,
-            collection: app.settings.selectedConfigurationID,
-            origin: origin
+            collection: made.collection,
+            origin: made.origin
         )
-        origin = nil
+        if choice == nil {
+            origin = nil
+        }
     }
 
     /// Call it before anything changes on the screen.

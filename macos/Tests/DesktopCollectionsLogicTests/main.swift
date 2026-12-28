@@ -84,6 +84,7 @@ do {
     try suite.run("desktops change one after the other", testDesktopsChangeOneAfterTheOther)
     try suite.run("apps without a collection", testAppsWithoutACollection)
     try suite.run("browsers and Finder have own windows", testBrowsersAndFinderHaveOwnWindows)
+    try suite.run("a slow start counts where it was chosen", testASlowStartCountsWhereItWasChosen)
     try suite.run("own window choices leave no trace", testOwnWindowChoicesLeaveNoTrace)
     try suite.run("menu bar apps count if they are in a collection", testMenuBarAppsCountIfTheyAreInACollection)
     try suite.run("nobody watches an app that is gone", testNobodyWatchesAnAppThatIsGone)

@@ -111,11 +111,13 @@ final class ApplicationLinkDeliveryService {
         item: SwitcherItem,
         completion: @escaping (LinkDeliveryResult) -> Void
     ) {
+        let choice = app.switcherCoordinator.usageController.currentChoice
         app.applicationLinkLauncher.launch(target, opening: urls) { [weak self] result, application in
             if result.succeeded, let application {
                 self?.app.switcherCoordinator.activationController.markSwitcherItemUsed(
                     item,
-                    applicationOverride: application
+                    applicationOverride: application,
+                    choice: choice
                 )
             }
             completion(result)
