@@ -86,6 +86,10 @@ pub enum Mark {
         id: Id,
         from: f32,
     },
+    /// Everything above it fades out, up to the picture that comes after it.
+    Before(Id),
+    /// The picture that fades in instead.
+    After(Id),
     /// Slides if it changes its place in the track.
     Knob(Id),
     Track(Id),
@@ -148,6 +152,14 @@ impl Mark {
             }
             Self::Floating(part) => (7.0, [part as f32, 0.0, 0.0, 0.0, 0.0]),
             Self::Glass => (8.0, [0.0; 5]),
+            Self::Before(id) => {
+                let (place, row) = both(id);
+                (9.0, [0.0, 0.0, 0.0, place, row])
+            }
+            Self::After(id) => {
+                let (place, row) = both(id);
+                (10.0, [0.0, 0.0, 0.0, place, row])
+            }
         };
         let first = Hsla {
             h: HUE + kind,
@@ -202,6 +214,8 @@ impl Mark {
             5 => Self::Track(id),
             7 => Self::Floating(a as usize),
             8 => Self::Glass,
+            9 => Self::Before(id),
+            10 => Self::After(id),
             _ => Self::Cover(match a as u8 {
                 0 => Cover::Glass,
                 1 => Cover::Solid,
@@ -293,6 +307,8 @@ pub(super) mod tests {
             Mark::Cover(Cover::Alone),
             Mark::Floating(700),
             Mark::Glass,
+            Mark::Before(id),
+            Mark::After(id),
         ];
         for mark in marks {
             let quad = painted(mark, Bounds::default(), 2.0, 1);

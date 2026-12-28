@@ -287,11 +287,14 @@ fn follow_pointer(
                 cx.new(|_| HelpView(text)).into()
             })
         }
-        Help::Variant(variant) => control.on_hover(cx.listener(move |me, over: &bool, _, cx| {
-            let over = *over;
-            me.preview
-                .update(cx, |preview, cx| preview.point(variant, over, cx));
-        })),
+        Help::Variant(variant) => {
+            control.on_hover(cx.listener(move |me, over: &bool, window, cx| {
+                let over = *over;
+                me.preview.update(cx, |preview, cx| {
+                    preview.point(variant, over, window, cx);
+                });
+            }))
+        }
     }
 }
 

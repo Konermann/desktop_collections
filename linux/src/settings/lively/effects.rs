@@ -77,6 +77,8 @@ pub struct Effects {
     /// there at once.
     arrivals: Option<BTreeMap<Id, Soft<f64>>>,
     knobs: BTreeMap<Id, Knob>,
+    /// How much is left until a picture has turned into the one after it.
+    fades: BTreeMap<Id, Soft<f64>>,
     floating: Option<Rc<RefCell<dyn Floating>>>,
     is_moving: bool,
     /// As long as something moves.
@@ -174,6 +176,7 @@ impl Effects {
         self.slide_knobs(scene, &marks, scale, seconds);
         let mut groups = self.float(&marks, scale);
         groups.extend(self.arrive(&marks, scale, seconds));
+        groups.extend(self.fade(&marks, seconds));
         groups.extend(self.lean(&marks, scale, seconds));
         groups.extend(self.color(&marks));
         groups.retain(Group::changes_something);
@@ -394,6 +397,47 @@ impl Effects {
         }
         // An empty window still waits for its first page.
         self.arrivals = (!is_first || !arrivals.is_empty()).then_some(arrivals);
+        groups
+    }
+
+    /// A picture turns into the one above it. What looks the same in both is nearly as visible as ever on
+    /// the way.
+    fn fade(&mut self, marks: &[Found], seconds: f64) -> Vec<Group> {
+        let time = Kind::Highlight.time();
+        let mut known = std::mem::take(&mut self.fades);
+        let mut groups = Vec::new();
+        for before in marks {
+            let Mark::Before(id) = before.mark else {
+                continue;
+            };
+            let mut others = marks.iter().filter(|other| other.mark == Mark::After(id));
+            let Some(after) = others.next() else {
+                continue;
+            };
+            let left = match known.remove(&id) {
+                Some(mut left) => {
+                    self.is_moving |= left.approach(0.0, time, seconds, FAINT);
+                    left
+                }
+                None => {
+                    self.is_moving = true;
+                    Soft::new(1.0)
+                }
+            };
+            let (gone, left_over) = (1.0 - left.value as f32, left.value as f32);
+            let mut group = |found: &Found, opacity: f32| {
+                let mut group = Group::new(Some(found.level), found.area, Point::default());
+                group.shift.opacity = opacity;
+                group.covers.clone_from(&found.covers);
+                groups.push(group);
+            };
+            group(after, 1.0 - left_over * left_over);
+            group(before, 1.0 - gone * gone);
+            if let Some(group) = groups.last_mut() {
+                group.covers.push((after.level, after.area));
+            }
+            self.fades.insert(id, left);
+        }
         groups
     }
 
@@ -850,6 +894,46 @@ mod tests {
         assert!(top > 235.0 && visible < 0.05, "{top}, {visible}");
         let (scene, _) = rest(&mut effects, arriving("second"));
         assert_eq!(look(&scene), (220.0, 1.0));
+    }
+
+    #[test]
+    fn a_picture_turns_into_another_one() {
+        let id = Id::new("switcher");
+        let area = place(0.0, 0.0, 600.0, 200.0);
+        let content = |x: f32, order| Quad {
+            background: rgb(0xffffff).into(),
+            ..painted(Mark::Glass, place(x, 40.0, 50.0, 50.0), 2.0, order)
+        };
+        let both = || {
+            let mut scene = Scene::default();
+            scene.quads = vec![
+                painted(Mark::Before(id), area, 2.0, 1),
+                content(100.0, 2),
+                painted(Mark::After(id), area, 2.0, 3),
+                content(120.0, 4),
+            ];
+            scene
+        };
+        let look = |scene: &Scene| [1, 3].map(|index| alpha(&scene.quads[index]));
+        let mut effects = Effects::default();
+        // At first, nothing has changed.
+        assert_eq!(look(&once(&mut effects, both())), [1.0, 0.0]);
+        let mut last = [1.0, 0.0];
+        while effects.is_moving {
+            let now = look(&once(&mut effects, both()));
+            assert!(now[0] <= last[0] && now[1] >= last[1], "{last:?} {now:?}");
+            // What is in both pictures never gets much darker.
+            let visible = 1.0 - (1.0 - now[0]) * (1.0 - now[1]);
+            assert!(visible > 0.93, "{visible}");
+            last = now;
+        }
+        assert_eq!(last, [0.0, 1.0]);
+        // Later, the old one is not there any more.
+        let mut scene = both();
+        scene.quads.drain(..2);
+        effects.step(&mut scene, 2.0, FRAME);
+        assert_eq!(alpha(&scene.quads[1]), 1.0);
+        assert!(!effects.is_moving && effects.fades.is_empty());
     }
 
     /// An icon with a name, and a label above both.

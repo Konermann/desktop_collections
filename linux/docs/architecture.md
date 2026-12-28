@@ -61,7 +61,7 @@ The Linux app shares no code with the Mac app, but it follows the same rules: [w
 
 KWin blurs what is behind the switcher. GPUI can only blur a whole window, so `vendor/gpui_platform_linux` has a function for the rounded panel. If the compositor cannot blur, the panel is less transparent.
 
-The small switcher above the pages *Collections* and *Switcher* is a view of its own (`settings/preview.rs`). Most of the work on these pages is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them.
+The small switcher above the pages *Collections* and *Switcher* is a view of its own (`settings/preview.rs`). Most of the work on these pages is to draw it, so it is drawn again only if something really changes, and options show their effect only when the pointer rests on them. It has a layout of its own (`Layout::small`), because the text of a scaled one would be too small. When it changes, the old and the new picture are in the window for a moment, and each one fades on its own.
 
 ## How the settings follow the pointer
 

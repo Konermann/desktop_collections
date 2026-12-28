@@ -4,22 +4,28 @@
 //! The picture is a view of its own, because it is most of the work on these pages. It is only drawn
 //! again if it really changes.
 use super::bubbles::Place;
+use super::lively::{Id, Mark, mark};
 use super::questions::Question;
 use super::widgets::{column, note};
 use super::{HEADER, INSET, LEFT, embed};
+use crate::motion::Kind;
 use crate::overlay::{Geometry, Picture, text_width};
 use crate::platform::{
     CollectionPreview, Options, OverlayUpdate, Preferences, Preview as Content, QuickMode, Row,
     Search,
 };
 use crate::style::Palette;
-use gpui::{Context, Entity, Render, Role, SharedString, Task, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Context, Entity, Render, Role, SharedString, Task, Window, div, prelude::*, px,
+};
 use std::cell::RefCell;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// How long the pointer has to stay on an option or away from all of them. Options that it only passes
-/// do not draw the switcher again.
+/// How long the pointer has to rest on an option or away from all of them. Options that it only passes
+/// change nothing.
 const REST: Duration = Duration::from_millis(80);
+/// A pointer that moves less than this in that time rests, in points.
+const STILL: f64 = 10.0;
 /// Space between the edge of the box and the picture.
 const PADDING: f32 = 10.0;
 /// Space above and below the box, and the line that says what it shows.
@@ -130,6 +136,10 @@ impl Preview {
                 active: String::new(),
                 display: (0.0, 0.0),
                 look: Look::default(),
+                now: Scene::default(),
+                before: None,
+                last_change: None,
+                changes: 0,
                 palette,
                 theme,
                 room: (0.0, 0.0),
@@ -159,18 +169,11 @@ impl Preview {
         self.options = data.options.clone();
         let look = self.look();
         self.picture.update(cx, |picture, cx| {
-            let content = std::mem::take(&mut data.preview);
-            let same = picture.content == content
-                && picture.active == data.active
-                && picture.display == data.switcher_size
-                && picture.look == look;
-            picture.content = content;
+            picture.content = std::mem::take(&mut data.preview);
             picture.active.clone_from(&data.active);
             picture.display = data.switcher_size;
             picture.look = look;
-            if !same {
-                cx.notify();
-            }
+            picture.changed(cx);
         });
         cx.notify();
     }
@@ -220,13 +223,13 @@ impl Preview {
         self.picture.update(cx, |picture, cx| {
             if picture.look != look {
                 picture.look = look;
-                cx.notify();
+                picture.changed(cx);
             }
         });
     }
 
     /// Called when the pointer comes to an option or leaves it.
-    pub fn point(&mut self, variant: Variant, over: bool, cx: &mut Context<Self>) {
+    pub fn point(&mut self, variant: Variant, over: bool, window: &Window, cx: &mut Context<Self>) {
         if over {
             self.pointed = Some(variant);
         } else if self.pointed == Some(variant) {
@@ -234,15 +237,28 @@ impl Preview {
         } else {
             return;
         }
-        self.rest = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(REST).await;
-            let _ = this.update(cx, |me, cx| {
-                let shown = Shown {
-                    variant: me.pointed,
-                    by_focus: false,
-                };
-                me.show(shown, cx);
-            });
+        let mut place = window.mouse_position();
+        let mut wait = self.picture.read(cx).fades_for().max(REST);
+        self.rest = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(wait).await;
+                let rests = this.update_in(cx, |me, window, cx| {
+                    let last = std::mem::replace(&mut place, window.mouse_position());
+                    let rests = (place - last).magnitude() < STILL;
+                    if rests {
+                        let shown = Shown {
+                            variant: me.pointed,
+                            by_focus: false,
+                        };
+                        me.show(shown, cx);
+                    }
+                    rests
+                });
+                if rests.unwrap_or(true) {
+                    break;
+                }
+                wait = REST;
+            }
         }));
     }
 
@@ -267,7 +283,7 @@ impl Preview {
         self.show(Shown::default(), cx);
     }
 
-    pub fn icon_sizes(&self, window: &Window, cx: &gpui::App) -> IconSizes {
+    pub fn icon_sizes(&self, window: &Window, cx: &App) -> IconSizes {
         let mut sizes = self.sizes.borrow_mut();
         let measure = || {
             let look = Look::new(&self.options, self.place.as_ref(), None);
@@ -346,14 +362,28 @@ struct SmallSwitcher {
     /// The display that the switcher would open on.
     display: (f32, f32),
     look: Look,
+    /// What follows from that.
+    now: Scene,
+    /// What it showed before, as long as that fades out.
+    before: Option<(Scene, Task<()>)>,
+    last_change: Option<Instant>,
+    changes: usize,
     palette: Palette,
     theme: String,
     /// The space for the picture.
     room: (f32, f32),
 }
 
+/// A switcher that can be drawn.
+#[derive(Clone, Default, PartialEq)]
+struct Scene {
+    state: State,
+    options: Options,
+    display: (f32, f32),
+}
+
 /// Everything that decides what the switcher shows.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 struct State {
     rows: Vec<Row>,
     selected: String,
@@ -425,41 +455,74 @@ fn state(content: &Content, active: &str, look: &Look) -> State {
 }
 
 impl SmallSwitcher {
-    /// Calls `draw` with everything that the switcher needs to draw itself.
+    fn scene(&self, look: &Look) -> Scene {
+        Scene {
+            state: state(&self.content, &self.active, look),
+            options: look.options.clone(),
+            display: self.display,
+        }
+    }
+
+    /// Fades to what it shows now. If changes follow each other quickly, for example while somebody moves
+    /// a slider, it follows at once.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        let now = self.scene(&self.look);
+        if now == self.now {
+            return;
+        }
+        let before = std::mem::replace(&mut self.now, now);
+        let fades = self.fades_for().is_zero() && !before.state.rows.is_empty();
+        self.last_change = Some(Instant::now());
+        self.changes += 1;
+        self.before = fades.then(|| {
+            // Until then, nobody can see it any more.
+            let time = Duration::from_secs_f64(Kind::Highlight.time() * 1.5);
+            let gone = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(time).await;
+                let _ = this.update(cx, |me, cx| {
+                    me.before = None;
+                    cx.notify();
+                });
+            });
+            (before, gone)
+        });
+        cx.notify();
+    }
+
+    /// How long the last change still takes.
+    fn fades_for(&self) -> Duration {
+        let time = Duration::from_secs_f64(Kind::Highlight.time());
+        self.last_change
+            .map_or(Duration::ZERO, |last| time.saturating_sub(last.elapsed()))
+    }
+
+    /// Calls `draw` with everything that the switcher needs to draw itself. Without `room`, it is as large
+    /// as on the display.
     fn with_picture<T>(
         &self,
-        look: &Look,
+        scene: &Scene,
+        room: Option<(f32, f32)>,
         window: &Window,
         draw: impl FnOnce(Picture, Geometry) -> T,
     ) -> T {
-        let State {
-            rows,
-            selected,
-            query,
-        } = state(&self.content, &self.active, look);
         let state = OverlayUpdate {
-            selected_row: selected,
-            query,
-            width: self.display.0.max(640.0),
-            height: self.display.1.max(480.0),
+            selected_row: scene.state.selected.clone(),
+            query: scene.state.query.clone(),
+            width: scene.display.0.max(640.0),
+            height: scene.display.1.max(480.0),
             ..OverlayUpdate::default()
         };
-        let mut picture = Picture {
-            rows: &rows,
+        let picture = Picture {
+            rows: &scene.state.rows,
             state: &state,
-            options: &look.options,
+            options: &scene.options,
             palette: self.palette,
             theme: &self.theme,
             blurred: false,
-            bare: true,
-            scale: 1.0,
+            room,
         };
         let measure = |text: &str, size, weight| text_width(window, text, size, weight);
         let geometry = picture.geometry(measure);
-        let (width, height) = self.room;
-        picture.scale = (width / geometry.width)
-            .min(height / geometry.height)
-            .clamp(0.05, 1.0);
         draw(picture, geometry)
     }
 
@@ -470,7 +533,7 @@ impl SmallSwitcher {
         } else {
             [1.0, 1.0]
         };
-        self.with_picture(look, window, |picture, geometry| {
+        self.with_picture(&self.scene(look), None, window, |picture, geometry| {
             let selected = &picture.state.selected_row;
             let row = picture.rows.iter().find(|row| row.id == *selected);
             let place = row.filter(|_| options.fit).map(|row| {
@@ -488,22 +551,42 @@ impl SmallSwitcher {
             }
         })
     }
+
+    /// The switcher in the middle of its room.
+    fn draw(&self, scene: &Scene, window: &Window) -> AnyElement {
+        self.with_picture(scene, Some(self.room), window, |picture, geometry| {
+            let top = ((self.room.1 - geometry.height) / 2.0).floor().max(0.0);
+            let panel = picture.panel(
+                &geometry,
+                |tile, _, _| tile.into_any_element(),
+                |title, _| title.into_any_element(),
+            );
+            panel.absolute().left_0().top(px(top)).into_any_element()
+        })
+    }
 }
 
 impl Render for SmallSwitcher {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let area = div().size_full().flex().items_center().justify_center();
-        if self.content.collections.is_empty() {
-            return area.child(note("The switcher has nothing to show yet.", self.palette));
+        let area = div().size_full().relative();
+        if self.now.state.rows.is_empty() {
+            let empty = note("The switcher has nothing to show yet.", self.palette);
+            return area.flex().items_center().justify_center().child(empty);
         }
-        let panel = self.with_picture(&self.look, window, |picture, geometry| {
-            picture.panel(
-                &geometry,
-                |tile, _, _| tile.into_any_element(),
-                |title, _| title.into_any_element(),
-            )
-        });
-        area.child(panel)
+        let id = Id::of_caller().row(self.changes);
+        let layer = |name: &'static str, scene: &Scene| {
+            div()
+                .id(name)
+                .absolute()
+                .inset_0()
+                .child(self.draw(scene, window))
+        };
+        area.when_some(self.before.as_ref(), |area, (before, _)| {
+            area.child(mark(Mark::Before(id)))
+                .child(layer("before", before))
+        })
+        .child(mark(Mark::After(id)))
+        .child(layer("now", &self.now))
     }
 }
 
