@@ -206,6 +206,21 @@ func testBubblesMoveSmoothly() throws {
     try expect(abs(x - 250) < 0.01, "a new way should start where the app is, not at \(x)")
 }
 
+func testBranchesStayUntilTheyAreGone() throws {
+    let branch = BubblePart.branch(.quickAccess, group: 7)
+    let pose = BubblePose(center: .zero, size: 40)
+    var motion = BubbleMotion()
+    func show(_ parts: [BubblePart: BubblePose], at time: Double) {
+        motion.move(to: parts, at: time, from: motion.ends) { _, pose, _ in pose } exit: { $1.gone }
+    }
+    show([branch: pose, .home(.quickAccess): pose], at: 0)
+    try expect(motion.branches == [.quickAccess: [7]], "the bubble should reach out to its shared app")
+    show([.home(.quickAccess): pose], at: 1)
+    try expect(motion.branches == [.quickAccess: [7]], "a branch on its way out should still be drawn")
+    show([.home(.quickAccess): pose], at: 2)
+    try expect(motion.branches.isEmpty, "a branch that nobody sees should be gone")
+}
+
 func testCloudsGoAroundTheirDiscs() throws {
     var cloud = BubbleCloud()
     let home = BubbleLayout.Disc(center: CGPoint(x: 100, y: 100), radius: 50)

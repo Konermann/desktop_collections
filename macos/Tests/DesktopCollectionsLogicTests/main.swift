@@ -46,6 +46,7 @@ do {
     try suite.run("a cancelled drag puts everything back", testACancelledDragPutsEverythingBack)
     try suite.run("a bubble feels the app that it gets", testABubbleFeelsTheAppThatItGets)
     try suite.run("nothing stays behind after a quick drag", testNothingStaysBehindAfterAQuickDrag)
+    try suite.run("branches of a bubble stay until they are gone", testBranchesStayUntilTheyAreGone)
     try suite.run("clouds go around their discs", testCloudsGoAroundTheirDiscs)
     try suite.run("dragging apps between bubbles", testDraggingAppsBetweenBubbles)
     try suite.run("hidden apps stay aside", testHiddenAppsStayAside)

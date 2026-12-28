@@ -89,7 +89,8 @@ final class BubbleCanvas {
         return new
     }
 
-    func draw(_ scene: BubbleScene, at time: Double, _ looks: BubbleLooks) {
+    /// - Parameter onlyOutlines: Whether everything else is still the same.
+    func draw(_ scene: BubbleScene, at time: Double, _ looks: BubbleLooks, onlyOutlines: Bool = false) {
         guard let style else {
             return
         }
@@ -97,6 +98,9 @@ final class BubbleCanvas {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         drawClouds(scene, at: time, looks, style)
+        guard !onlyOutlines else {
+            return
+        }
         drawApps(scene, at: time, looks)
         drawTitles(scene, at: time, looks, style)
         drawFocus(scene, at: time, looks, style)

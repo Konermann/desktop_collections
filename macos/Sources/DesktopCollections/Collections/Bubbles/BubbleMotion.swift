@@ -60,7 +60,16 @@ struct BubbleMotion {
     static let duration = 0.55
 
     private var starts: [BubblePart: BubblePose] = [:]
-    private(set) var ends: [BubblePart: BubblePose] = [:]
+    private(set) var ends: [BubblePart: BubblePose] = [:] {
+        didSet {
+            branches = [:]
+            for case .branch(let id, let group) in ends.keys {
+                branches[id, default: []].append(group)
+            }
+        }
+    }
+    /// The shared apps that each bubble reaches out to.
+    private(set) var branches: [BubbleID: [Int]] = [:]
     private var startTime = -Double.infinity
 
     func isMoving(at time: Double) -> Bool {

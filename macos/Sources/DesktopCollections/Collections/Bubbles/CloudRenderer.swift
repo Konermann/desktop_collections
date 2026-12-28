@@ -130,8 +130,16 @@ final class CloudRenderer {
             return nil
         }
         defer { encoder.endEncoding() }
-        guard !clouds.isEmpty,
-              let data = device.makeBuffer(bytes: numbers, length: numbers.count * MemoryLayout<SIMD4<Float>>.stride) else {
+        guard !clouds.isEmpty else {
+            return buffer
+        }
+        let length = numbers.count * MemoryLayout<SIMD4<Float>>.stride
+        if length < 4_096 {
+            // Metal keeps a copy of so few numbers in the command itself.
+            encoder.setFragmentBytes(numbers, length: length, index: 1)
+        } else if let data = device.makeBuffer(bytes: numbers, length: length) {
+            encoder.setFragmentBuffer(data, offset: 0, index: 1)
+        } else {
             return buffer
         }
         var page = Page(
@@ -147,7 +155,6 @@ final class CloudRenderer {
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&page, length: MemoryLayout<Page>.stride, index: 0)
         encoder.setFragmentBytes(&page, length: MemoryLayout<Page>.stride, index: 0)
-        encoder.setFragmentBuffer(data, offset: 0, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         return buffer
     }

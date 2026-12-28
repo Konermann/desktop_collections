@@ -53,6 +53,7 @@ final class BubbleAppLayer: CALayer {
 /// The button that adds an app.
 final class BubbleAddLayer: CALayer {
     private let plus = CAShapeLayer()
+    private var drawnSize = 0.0
 
     override init() {
         super.init()
@@ -72,8 +73,13 @@ final class BubbleAddLayer: CALayer {
     func place(_ pose: BubblePose, isPointedAt: Bool, _ style: BubbleStyle) {
         opacity = Float(pose.opacity)
         frame = BubbleScene.iconFrame(pose)
-        cornerRadius = pose.size / 2
         backgroundColor = isPointedAt ? style.pointedButton : style.button
+        plus.strokeColor = isPointedAt ? style.text : style.note
+        guard pose.size != drawnSize else {
+            return
+        }
+        drawnSize = pose.size
+        cornerRadius = pose.size / 2
         let middle = CGPoint(x: bounds.midX, y: bounds.midY), length = pose.size * 0.17
         let path = CGMutablePath()
         path.move(to: middle.moved(x: -length))
@@ -81,7 +87,6 @@ final class BubbleAddLayer: CALayer {
         path.move(to: middle.moved(y: -length))
         path.addLine(to: middle.moved(y: length))
         plus.path = path
-        plus.strokeColor = isPointedAt ? style.text : style.note
     }
 }
 
@@ -147,6 +152,7 @@ final class BubbleTitleLayer: CALayer {
 final class BubbleDragLabel: CALayer {
     private let text = CATextLayer(BubbleStyle.labelFont)
     private var shown = ""
+    private var textWidth = 0.0
 
     override init() {
         super.init()
@@ -168,9 +174,13 @@ final class BubbleDragLabel: CALayer {
         guard let label else {
             return
         }
-        let width = min(BubbleStyle.width(of: label, BubbleStyle.labelFont) + 18, area.width)
+        if label != shown || text.contentsScale != style.pixelsPerPoint {
+            shown = label
+            textWidth = BubbleStyle.width(of: label, BubbleStyle.labelFont)
+            text.set(label, .white, style)
+        }
+        let width = min(textWidth + 18, area.width)
         backgroundColor = style.accent
-        text.set(label, .white, style)
         text.frame = CGRect(x: 8, y: 2.5, width: width - 16, height: 16)
         let x = min(max(icon.midX - width / 2, area.minX), area.maxX - width)
         frame = CGRect(x: x, y: min(icon.maxY + 5, area.maxY - 20), width: width, height: 20)

@@ -198,6 +198,14 @@ final class BubblesView: NSView, NSViewToolTipOwner {
         }
         let now = now
         looks.wobble += wobbles ? seconds : 0
+        guard clock.isFast else {
+            // Everything has settled, and whatever happens next asks for a fast frame.
+            canvas.draw(scene, at: now, looks, onlyOutlines: true)
+            if !wobbles {
+                clock.stop()
+            }
+            return
+        }
         looks.step(by: seconds)
         scene.advance(to: now, by: seconds, pointer: pointer.position)
         canvas.draw(scene, at: now, looks)
@@ -265,7 +273,6 @@ final class BubblesView: NSView, NSViewToolTipOwner {
 
     func carry(_ element: BubbleScene.Element, by way: CGSize) {
         scene.carry(element, by: way, at: isAnimated ? now : nil)
-        redraw()
     }
 
     /// A bubble stays where somebody lets go of it. An app is not in here, because it belongs into a bubble.

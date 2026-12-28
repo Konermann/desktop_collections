@@ -345,11 +345,16 @@ struct BubbleScene {
 
     /// What is under a point.
     func element(at point: CGPoint, time: Double) -> Element? {
-        let bubbles = content.bubbles.map(\.id)
-        let elements = content.apps.map { Element.app($0.id) } +
-            bubbles.map { .addButton($0) } + bubbles.map { .title($0) } + bubbles.map { .menu($0) }
-        if let hit = elements.first(where: { frame(of: $0, at: time)?.contains(point) == true }) {
-            return hit
+        func isHit(_ element: Element) -> Bool {
+            frame(of: element, at: time)?.contains(point) == true
+        }
+        if let app = content.apps.first(where: { isHit(.app($0.id)) }) {
+            return .app(app.id)
+        }
+        for element in [Element.addButton, Element.title, Element.menu] {
+            if let bubble = content.bubbles.first(where: { isHit(element($0.id)) }) {
+                return element(bubble.id)
+            }
         }
         return deepestBubble(at: point, time: time).map(Element.bubble)
     }
@@ -376,8 +381,8 @@ struct BubbleScene {
         cloud.seed = Float(seed)
         let disc = BubbleLayout.Disc(center: home.center, radius: home.size + swelling)
         cloud.add(disc, waves: CloudWaves(seed: seed, time: wobble, physics[.home(id)]))
-        for part in motion.ends.keys {
-            guard case .branch(id, let group) = part, let branch = pose(of: part, at: time), branch.size > 0 else {
+        for group in motion.branches[id] ?? [] {
+            guard let branch = pose(of: .branch(id, group: group), at: time), branch.size > 0 else {
                 continue
             }
             let shared = BubbleLayout.Disc(center: branch.center, radius: branch.size + swelling / 2)
