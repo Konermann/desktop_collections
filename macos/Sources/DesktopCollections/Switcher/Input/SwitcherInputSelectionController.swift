@@ -252,16 +252,60 @@ final class SwitcherInputSelectionController {
         selectSwitcherCollection(at: navigableIndices[nextPosition])
     }
 
+    /// The selected row and all to which one key leads: the collections above and below, and Quick Access.
+    var rowsWithinOneKey: [Int] {
+        let rows = app.switcherCoordinator.rows, selected = app.switcherCoordinator.selectedCollectionIndex
+        guard rows.indices.contains(selected) else {
+            return []
+        }
+        let collections = rows.indices.filter { !rows[$0].isEverywhereRow }
+        let base = rows[selected].isEverywhereRow ?
+            app.switcherCoordinator.renderingController.validSwitcherReturnIndexFromEverywhere() ??
+                app.switcherCoordinator.renderingController.selectedConfigurationSwitcherRowIndex() :
+            selected
+        guard let position = collections.firstIndex(of: base) else {
+            return [selected]
+        }
+        let around = [0, 1, collections.count - 1].map { collections[(position + $0) % collections.count] }
+        var known: Set<Int> = []
+        return (around + rows.indices.filter { rows[$0].isEverywhereRow }).filter { known.insert($0).inserted }
+    }
+
     func selectSwitcherCollection(at rowIndex: Int) {
         guard app.switcherCoordinator.rows.indices.contains(rowIndex) else {
             return
         }
 
+        select(rowAt: rowIndex)
+        let isVisible = app.switcherCoordinator.renderer.panel?.isVisible == true
+        if isVisible {
+            app.switcherCoordinator.preparation.showNeighbor()
+        }
+        if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing,
+           app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: rowIndex) {
+            app.switcherCoordinator.didApplyCollectionWhileBrowsing = true
+            app.switcherCoordinator.inputController.desktopsWillChange()
+        }
+        guard isVisible else {
+            return
+        }
+
+        app.switcherCoordinator.renderingController.renderSwitcherItems()
+        app.switcherCoordinator.renderingController.showSwitcherPanel()
+        app.switcherCoordinator.activationController.refocusSwitcherPanel()
+    }
+
+    /// Changes nothing but the selection. Quick Access remembers from which collection the user comes.
+    func select(rowAt rowIndex: Int) {
         rememberSelectedSwitcherIndexForCurrentCollection()
         let previousSelectedIndex = app.switcherCoordinator.searchController.isActive ? 0 : app.switcherCoordinator.selectedIndex
+        let previousRowIndex = app.switcherCoordinator.selectedCollectionIndex
         app.switcherCoordinator.selectedCollectionIndex = rowIndex
         if !app.switcherCoordinator.rows[rowIndex].isEverywhereRow {
             app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = nil
+        } else if app.switcherCoordinator.rows.indices.contains(previousRowIndex),
+                  !app.switcherCoordinator.rows[previousRowIndex].isEverywhereRow {
+            app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = previousRowIndex
         }
         app.switcherCoordinator.selectedIndex = restoredSwitcherIndex(
             forCollectionAt: app.switcherCoordinator.selectedCollectionIndex,
@@ -271,18 +315,6 @@ final class SwitcherInputSelectionController {
         if app.switcherCoordinator.searchController.isActive {
             app.switcherCoordinator.selectedIndex = 0
         }
-        if app.switcherCoordinator.optionsController.shouldApplyCollectionWhileBrowsing,
-           app.switcherCoordinator.activationController.applySwitcherCollectionIfNeeded(at: rowIndex) {
-            app.switcherCoordinator.didApplyCollectionWhileBrowsing = true
-            app.switcherCoordinator.inputController.desktopsWillChange()
-        }
-        guard app.switcherCoordinator.renderer.panel?.isVisible == true else {
-            return
-        }
-
-        app.switcherCoordinator.renderingController.renderSwitcherItems()
-        app.switcherCoordinator.renderingController.showSwitcherPanel()
-        app.switcherCoordinator.activationController.refocusSwitcherPanel()
     }
 
     @discardableResult
@@ -292,10 +324,6 @@ final class SwitcherInputSelectionController {
         }
 
         if app.switcherCoordinator.selectedCollectionIndex != everywhereIndex {
-            if app.switcherCoordinator.rows.indices.contains(app.switcherCoordinator.selectedCollectionIndex),
-               !app.switcherCoordinator.rows[app.switcherCoordinator.selectedCollectionIndex].isEverywhereRow {
-                app.switcherCoordinator.returnCollectionIndexBeforeEverywhere = app.switcherCoordinator.selectedCollectionIndex
-            }
             selectSwitcherCollection(at: everywhereIndex)
         }
         return true

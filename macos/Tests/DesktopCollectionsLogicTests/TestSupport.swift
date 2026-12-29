@@ -6,9 +6,14 @@ struct TestFailure: Error, CustomStringConvertible {
 }
 
 struct TestSuite {
+    /// Only the tests with these words in their name. Without any, all of them run.
+    private let words = CommandLine.arguments.dropFirst().joined(separator: " ")
     private var passed = 0
 
     mutating func run(_ name: String, _ test: () throws -> Void) throws {
+        guard words.isEmpty || name.contains(words) else {
+            return
+        }
         do {
             try test()
             passed += 1

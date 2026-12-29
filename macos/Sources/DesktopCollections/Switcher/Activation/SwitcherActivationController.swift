@@ -28,9 +28,15 @@ final class SwitcherActivationController {
         app.switcherCoordinator.selectedIndexByCollectionID.removeAll()
         app.switcherCoordinator.searchController.resetSwitcherSearch()
 
+        let isDrawn = app.switcherCoordinator.preparation.useOpening()
+        if isDrawn {
+            app.switcherCoordinator.renderingController.showSwitcherPanel()
+            app.switcherCoordinator.renderer.display()
+        }
+        // Now nobody waits any more. If something has changed unnoticed, the next picture shows it.
         let appliedCachedSnapshot = app.switcherCoordinator.prepareRows()
         guard app.switcherCoordinator.hasItems else {
-            app.switcherCoordinator.previousApplication = nil
+            hideWindowSwitcher(restoreFocus: isDrawn)
             app.setStatus("No unblocked or launchable apps are available for the switcher.", isError: true)
             return
         }
@@ -44,7 +50,9 @@ final class SwitcherActivationController {
             app.switcherCoordinator.renderingController.renderSwitcherItems()
             app.switcherCoordinator.shouldDeferMissingPlacementStatus = false
         }
-        app.switcherCoordinator.renderingController.showSwitcherPanel()
+        if !isDrawn {
+            app.switcherCoordinator.renderingController.showSwitcherPanel()
+        }
         app.switcherCoordinator.inputSelectionController.installSwitcherKeyMonitor()
         app.switcherCoordinator.placementController.scheduleSwitcherPlacementStatusRefresh()
     }
@@ -392,6 +400,7 @@ final class SwitcherActivationController {
             return
         }
         app.switcherCoordinator.appUsageOrder[key] = Date().timeIntervalSinceReferenceDate
+        app.switcherCoordinator.preparation.contentDidChange()
     }
 
     /// Also counts the pick in the activity statistics, which `markApplicationUsed` must not do.
@@ -418,6 +427,7 @@ final class SwitcherActivationController {
         if let applicationKey {
             app.switcherCoordinator.appUsageOrder[applicationKey] = now
         }
+        app.switcherCoordinator.preparation.contentDidChange()
         app.switcherCoordinator.usageController.recordUsage(
             for: primaryKey,
             displayName: item.name,
@@ -429,7 +439,6 @@ final class SwitcherActivationController {
     /// Displays that are changing or locked must not get desktop shortcuts, so they pass `restoreCollection: false`.
     func hideWindowSwitcher(restoreFocus: Bool = true, restoreCollection: Bool = true) {
         app.switcherCoordinator.renderer.panel?.orderOut(nil)
-        app.switcherCoordinator.renderer.clearRenderedState()
         app.switcherCoordinator.inputController.removeMonitors()
 
         if restoreFocus {
@@ -450,6 +459,7 @@ final class SwitcherActivationController {
         app.switcherCoordinator.scrollAccumulator.reset()
         app.switcherCoordinator.modifierStateMachine.reset()
         app.switcherCoordinator.searchController.resetSwitcherSearch()
+        app.switcherCoordinator.preparation.contentDidChange()
     }
 
     private func restoreBrowsedCollectionIfNeeded() {

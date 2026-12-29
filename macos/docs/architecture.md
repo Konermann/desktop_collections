@@ -17,6 +17,8 @@ flowchart LR
 
 The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background. Each name is drawn once and then shown as a picture (`SwitcherText`), because labels took macOS longer than everything else in the switcher.
 
+After a pause, the processor needs some milliseconds to get fast again, so a key press should draw nothing. `SwitcherPreparation` fills the hidden panel whenever something has changed. While the switcher is open, it also draws the rows that are one key away, each in a `SwitcherScene` of its own. The key only shows what is there. The usual way of drawing follows right after it and corrects what has changed unnoticed. Whatever changes the look of the closed switcher therefore has to call `contentDidChange()`.
+
 After a choice, `SwitcherTransitionController` first activates the app. macOS then shows the desktop with its window. All other displays get the desktops of the collection from `SpaceSwitcher`.
 
 ## Where to find what

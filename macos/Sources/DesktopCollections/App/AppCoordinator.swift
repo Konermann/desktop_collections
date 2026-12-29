@@ -260,6 +260,7 @@ final class AppCoordinator: NSObject {
 
     @discardableResult
     func saveSettings() -> Bool {
+        switcherCoordinator.preparation.contentDidChange()
         settingsService.scheduleSave { [weak self] succeeded in
             DispatchQueue.main.async {
                 guard let self else {

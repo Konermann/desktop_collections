@@ -23,4 +23,9 @@ final class DemoApplication: NSRunningApplication, @unchecked Sendable {
     // Without a real process, macOS takes all of them for the same app.
     override var hash: Int { ObjectIdentifier(self).hashValue }
     override func isEqual(_ object: Any?) -> Bool { object as AnyObject? === self }
+    // AppKit cannot watch an app that does not really run.
+    override func addObserver(
+        _ observer: NSObject, forKeyPath keyPath: String, options: NSKeyValueObservingOptions, context: UnsafeMutableRawPointer?
+    ) {}
+    override func removeObserver(_ observer: NSObject, forKeyPath keyPath: String, context: UnsafeMutableRawPointer?) {}
 }

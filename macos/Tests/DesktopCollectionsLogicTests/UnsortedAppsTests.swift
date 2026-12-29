@@ -198,7 +198,7 @@ func testTheTitleOfAppsWithoutAPlaceLeadsToTheSettings() throws {
             switcher.renderingController.visibleFrameOverride = NSRect(x: 0, y: 0, width: 1440, height: 900)
             overlay.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
             switcher.renderingController.renderSwitcherItems(into: views)
-            let titles = views.titleOverlayView?.subviews.compactMap { $0 as? SwitcherLabelField } ?? []
+            let titles = views.scene?.titleOverlayView.subviews.compactMap { $0 as? SwitcherLabelField } ?? []
             return try require(titles.first { !$0.isHidden && $0.stringValue.hasPrefix(prefix) }, "expected \(prefix)")
         }
         func takesClick(_ title: SwitcherLabelField, at x: CGFloat) -> Bool {

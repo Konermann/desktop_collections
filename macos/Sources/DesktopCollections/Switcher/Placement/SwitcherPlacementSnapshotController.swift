@@ -85,6 +85,7 @@ final class SwitcherPlacementSnapshotController {
         cachedSnapshot = nil
         installedSnapshotID = nil
         lastAppliedSignature = nil
+        app.switcherCoordinator.preparation.contentDidChange()
         if app.isConsentedRuntimeActive && !isPausedForSystemState {
             scheduleRefresh(after: 0.4)
         }
@@ -217,8 +218,8 @@ final class SwitcherPlacementSnapshotController {
                 app.switcherCoordinator.unexpectedAppsController.apply(snapshot, refreshSelection: true)
                 app.switcherCoordinator.placementController.finishVisiblePlacementRefresh()
             }
-        } else {
-            app.switcherCoordinator.drawInAdvance()
+        } else if previousSignature != snapshot.signature || !app.switcherCoordinator.preparation.isOpeningDrawn {
+            app.switcherCoordinator.preparation.drawOpening()
         }
         scheduleRequestedRefresh()
     }

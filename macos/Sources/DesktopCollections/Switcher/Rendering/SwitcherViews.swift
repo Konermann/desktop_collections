@@ -49,11 +49,6 @@ final class SwitcherOverlayView: NSView {
         if switcherContentView.frame != targetFrame {
             switcherContentView.frame = targetFrame
         }
-        for subview in switcherContentView.subviews {
-            if subview.frame != switcherContentView.bounds {
-                subview.frame = switcherContentView.bounds
-            }
-        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -351,6 +346,12 @@ final class SwitcherConnectionView: NSView {
 
 final class SwitcherIconFlowView: NSView {
     var grid = SwitcherTileGrid(itemSize: .zero, horizontalSpacing: 0, verticalSpacing: 0)
+    /// Whether the apps react to the pointer.
+    var takesPointer = true {
+        didSet {
+            iconPool.forEach { $0.takesPointer = takesPointer }
+        }
+    }
     private var iconPool: [SwitcherIconView] = []
     private var activeTileCount = 0
     private let emptyLabel = NSTextField(labelWithString: "")
@@ -376,6 +377,7 @@ final class SwitcherIconFlowView: NSView {
     func dequeueTile(at index: Int) -> SwitcherIconView {
         while iconPool.count <= index {
             let tile = SwitcherIconView()
+            tile.takesPointer = takesPointer
             tile.isHidden = true
             addSubview(tile)
             iconPool.append(tile)
