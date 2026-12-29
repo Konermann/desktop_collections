@@ -13,10 +13,13 @@ final class SwitcherPreparation {
 
     /// Changes often come together, for example when an app starts.
     private static let pause = 0.15
+    /// People often use the switcher several times in a row.
+    private static let timeUntilRest = 10.0
 
     private unowned let app: AppCoordinator
     private var opening: Opening?
     private var pendingOpening: DispatchWorkItem?
+    private var pendingRest: DispatchWorkItem?
     /// The rows that are one key away, but not drawn yet.
     private var pendingNeighbors: [Int] = []
     private var areNeighborsScheduled = false
@@ -75,6 +78,28 @@ final class SwitcherPreparation {
         }
         switcher.renderer.display()
         opening = Opening(content: switcher.content, visibleFrame: switcher.renderingController.visibleFrame)
+        restLater()
+    }
+
+    private func restLater() {
+        pendingRest?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.rest()
+        }
+        pendingRest = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.timeUntilRest, execute: work)
+    }
+
+    /// Only keeps in memory what the switcher opens with. The settings show the same pictures while they are open.
+    func rest() {
+        pendingRest?.cancel()
+        guard !isOpen, app.window == nil else {
+            return
+        }
+        switcher.renderer.releaseHiddenViews()
+        let shown = switcher.renderer.scene?.pictures ?? []
+        SwitcherIconPictures.shared.rest(except: shown)
+        SwitcherTextPictures.shared.rest(except: shown)
     }
 
     /// Selects what the hidden panel shows. Returns false if something has changed since then.

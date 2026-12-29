@@ -47,7 +47,7 @@ final class SwitcherRowContainerView: NSView {
 final class SwitcherRowsCanvasView: NSView {
     var spacing = SwitcherLayoutMetrics.Spacing()
     var activeRows: [SwitcherRowContainerView] = []
-    var activeTitles: [SwitcherLabelField] = []
+    var activeTitles: [SwitcherRowTitleView] = []
 
     override var isFlipped: Bool {
         true
@@ -78,15 +78,15 @@ final class SwitcherRowsCanvasView: NSView {
             rowView.layoutContent()
 
             if index < activeTitles.count {
-                let titleField = activeTitles[index]
+                let title = activeTitles[index]
                 let titleFrame = NSRect(
                     x: floor((bounds.width - maxTitleWidth) / 2),
                     y: y,
                     width: maxTitleWidth,
                     height: rowView.titleHeight
                 )
-                if titleField.frame != titleFrame {
-                    titleField.frame = titleFrame
+                if title.frame != titleFrame {
+                    title.frame = titleFrame
                 }
             }
 

@@ -76,7 +76,7 @@ struct BubbleScene {
         origin: (BubblePart) -> CGPoint? = { _ in nil }
     ) {
         let visible = time.map(visiblePoses), before = self.area
-        let arrivals = visible.map { arrivals(in: content, from: $0) } ?? []
+        let arrivals = visible.map { self.arrivals(in: content, from: $0) } ?? []
         arrangement.show(content, titles: titles, in: area, beside: obstacles, places: places)
         self.titles = titles
         carried = nil

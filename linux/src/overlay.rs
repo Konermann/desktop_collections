@@ -9,8 +9,8 @@ use crate::style::{FONT, MEDIUM, Palette, SEMIBOLD, tooltip_view};
 use gpui::{
     AccessibleAction, AnyElement, Bounds, Context, Div, FocusHandle, Font, FontFeatures,
     FontWeight, KeyDownEvent, LineCap, Modifiers, MouseMoveEvent, PathBuilder, PathStyle, Pixels,
-    Point, Render, Rgba, Role, Stateful, StrokeOptions, StyledText, TextRun, Window, canvas, div,
-    point, prelude::*, px, rgb, size,
+    Point, Render, Rgba, Role, Stateful, StrokeOptions, TextRun, Window, canvas, div, point,
+    prelude::*, px, rgb, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -398,6 +398,8 @@ pub struct Geometry {
 
 struct TileShape {
     parts: TileParts,
+    /// Font size.
+    name: f32,
     /// Where the second line of the note starts, if it has one.
     second_line: Option<usize>,
 }
@@ -409,10 +411,25 @@ impl Geometry {
     }
 }
 
+/// Letters are not wider than high, so short texts need no measuring.
+fn fits(text: &str, size: f32, width: f32, measure: impl Fn() -> f32) -> bool {
+    text.chars().count() as f32 * size <= width || measure() <= width
+}
+
+/// A long name gets a little smaller before it is cut. This is the smallest size, as a part of the usual one.
+const SMALLEST_NAME: f32 = 0.84;
+
+fn name_size(name: &str, usual: f32, width: f32, measure: impl Fn(f32) -> f32) -> f32 {
+    let mut size = usual;
+    while size - 0.5 >= usual * SMALLEST_NAME && !fits(name, size, width, || measure(size)) {
+        size -= 0.5;
+    }
+    size
+}
+
 /// Where a note continues on a second line because it is too long for one.
 fn second_line(text: &str, size: f32, width: f32, measure: impl Fn(&str) -> f32) -> Option<usize> {
-    // Letters are not wider than high, so most notes need no measuring.
-    if text.chars().count() as f32 * size <= width || measure(text) <= width {
+    if fits(text, size, width, || measure(text)) {
         return None;
     }
     let spaces = text.match_indices(' ').map(|(place, _)| place);
@@ -428,12 +445,70 @@ fn note_weight(tile: &Tile) -> FontWeight {
     }
 }
 
-/// The title of a row. Its parts have different colors.
-struct Title {
-    text: String,
-    /// Where the desktops and the end start, which is what the user types or an arrow.
-    desktops: usize,
-    end: usize,
+/// A piece of the title of a row.
+struct Piece {
+    words: String,
+    size: f32,
+    weight: FontWeight,
+    color: Rgba,
+    /// Space before it.
+    gap: f32,
+}
+
+/// The number of a collection in a gray box beside its name. Colors already say where a window is.
+struct Badge {
+    number: String,
+    /// Font size of the title, and of the number. Nobody can read smaller ones.
+    title: f32,
+    digits: f32,
+}
+
+impl Badge {
+    fn new(number: usize, title: f32) -> Self {
+        Self {
+            number: number.to_string(),
+            title,
+            digits: (title * 0.8).max(SMALLEST_FONT),
+        }
+    }
+
+    fn height(&self) -> f32 {
+        (self.title * 1.22).round()
+    }
+
+    fn width(&self, measure: impl Fn(&str, f32, FontWeight) -> f32) -> f32 {
+        let height = self.height();
+        let digits = measure(&self.number, self.digits, SEMIBOLD);
+        (digits + height * 0.45).ceil().max(height)
+    }
+
+    fn draw(self, p: Palette) -> Div {
+        let height = self.height();
+        div()
+            .flex_none()
+            .mt(px(((LINE * self.title - height) / 2.0).round()))
+            .h(px(height))
+            .min_w(px(height))
+            .px(px((height * 0.225).floor()))
+            .rounded(px(height * 0.28))
+            .bg(p.ink(0.1))
+            .text_center()
+            .text_size(px(self.digits))
+            .line_height(px(height))
+            .font_weight(SEMIBOLD)
+            .font_features(equal_digits())
+            .text_color(p.label)
+            .child(self.number)
+    }
+}
+
+const SMALLEST_FONT: f32 = 9.0;
+/// Where letters of size 1 stand in their line, from the top.
+const BASELINE: f32 = 0.953;
+
+/// All digits are as wide as each other.
+fn equal_digits() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)]))
 }
 
 impl Picture<'_> {
@@ -449,9 +524,7 @@ impl Picture<'_> {
         let height = self.state.height - last_line;
         let space = Space::new(self.state.width, height, self.options);
         let layout = Layout::new(&space, &apps, current, |row, style| {
-            let row = &self.rows[row];
-            let title = self.title_text(row);
-            measure(&title.text, style.title, self.title_weight(row))
+            self.title_width(&self.rows[row], style.title, &measure)
         });
         let layout = match self.room {
             Some(room) => layout.small(space.usage, room),
@@ -460,13 +533,22 @@ impl Picture<'_> {
         let shapes = |(number, row): (usize, &Row)| {
             let style = layout.style(number);
             let shape = |(tile, scale): (&Tile, f32)| {
+                let name_width = |size| measure(&tile.name, size, MEDIUM);
                 let measure = |text: &str| measure(text, style.note, note_weight(tile));
                 let second_line = (style.note_lines > 1)
                     .then(|| second_line(&tile.note, style.note, style.label, measure))
                     .flatten();
-                let lines = usize::from(!tile.note.is_empty()) + usize::from(second_line.is_some());
+                let has_note = style.note_lines > 0 && !tile.note.is_empty();
+                let lines = usize::from(has_note) + usize::from(second_line.is_some());
+                let parts = style.parts(scale, lines);
                 TileShape {
-                    parts: style.parts(scale, lines),
+                    // In the settings, all names are small already.
+                    name: if self.room.is_some() {
+                        style.name
+                    } else {
+                        name_size(&tile.name, style.name, parts.label.1, name_width)
+                    },
+                    parts,
                     second_line,
                 }
             };
@@ -602,62 +684,88 @@ impl Picture<'_> {
         row.kind == RowKind::Unsorted && self.is_current(row) && self.state.query.is_empty()
     }
 
-    fn title_text(&self, row: &Row) -> Title {
-        let mut text = row.label.clone();
-        let is_collection = row.kind == RowKind::Collection;
-        if is_collection {
-            text.push_str(&format!(" – {}", row.number));
-        }
-        let desktops = text.len();
-        if is_collection && !row.desktops.is_empty() {
-            text.push_str(&format!(" – {}", row.desktops));
-        }
-        let end = text.len();
-        if self.leads_to_settings(row) {
-            text.push_str(" ›");
-        } else if self.is_current(row) && !self.state.query.is_empty() {
-            text.push_str(&format!("  Search: {}", self.state.query));
-        }
-        Title {
-            text,
-            desktops,
-            end,
-        }
+    /// Only collections have a number.
+    fn badge(&self, row: &Row, size: f32) -> Option<Badge> {
+        (row.kind == RowKind::Collection).then(|| Badge::new(row.number, size))
     }
 
-    fn title_weight(&self, row: &Row) -> FontWeight {
-        if self.is_current(row) {
-            SEMIBOLD
-        } else {
-            MEDIUM
+    /// The name, and beside the current one its desktops and what the user types, or an arrow. `size` is
+    /// the font size of the name.
+    fn title_pieces(&self, row: &Row, size: f32, p: Palette) -> Vec<Piece> {
+        let current = self.is_current(row);
+        let weight = if current { SEMIBOLD } else { MEDIUM };
+        let is_collection = row.kind == RowKind::Collection;
+        let piece = |words: String, color, gap| Piece {
+            words,
+            size,
+            weight,
+            color,
+            gap: gap * size,
+        };
+        let name_gap = if is_collection { 0.56 } else { 0.0 };
+        let mut pieces = vec![piece(row.label.clone(), p.label, name_gap)];
+        if !current {
+            return pieces;
         }
+        if is_collection && !row.desktops.is_empty() {
+            pieces.push(Piece {
+                size: (size * 0.72).max(SMALLEST_FONT),
+                weight: MEDIUM,
+                ..piece(row.desktops.clone(), p.secondary, 0.6)
+            });
+        }
+        if self.leads_to_settings(row) {
+            pieces.push(piece("›".to_owned(), p.tertiary, 0.28));
+        } else if !self.state.query.is_empty() {
+            let query = format!("Search: {}", self.state.query);
+            pieces.push(piece(query, p.accent, 0.56));
+        }
+        pieces
+    }
+
+    fn title_width(
+        &self,
+        row: &Row,
+        size: f32,
+        measure: &impl Fn(&str, f32, FontWeight) -> f32,
+    ) -> f32 {
+        let badge = self.badge(row, size);
+        let pieces = self.title_pieces(row, size, self.palette);
+        let pieces = pieces.iter();
+        badge.map_or(0.0, |badge| badge.width(measure))
+            + pieces
+                .map(|piece| piece.gap + measure(&piece.words, piece.size, piece.weight))
+                .sum::<f32>()
     }
 
     fn title(&self, row: &Row, style: &RowStyle, p: Palette) -> Div {
-        let title = self.title_text(row);
-        let weight = self.title_weight(row);
-        let end = if self.leads_to_settings(row) {
-            p.tertiary
-        } else {
-            p.accent
-        };
-        let parts = [
-            (title.desktops, p.label),
-            (title.end - title.desktops, p.secondary),
-            (title.text.len() - title.end, end),
-        ];
-        let runs = parts.into_iter().filter(|(length, _)| *length > 0);
-        let runs = runs.map(|(length, color)| text_run(length, weight, color));
-        let text = StyledText::new(title.text).with_runs(runs.collect());
+        let size = style.title;
+        let pieces = self.title_pieces(row, size, p);
+        let pieces = pieces.into_iter().enumerate().map(|(index, piece)| {
+            let text = div()
+                .ml(px(piece.gap))
+                .mt(px(BASELINE * (size - piece.size)))
+                .text_size(px(piece.size))
+                .line_height(px(LINE * piece.size))
+                .font_weight(piece.weight)
+                .text_color(piece.color)
+                .child(piece.words);
+            // Only the name can get shorter.
+            if index == 0 {
+                text.min_w_0().truncate()
+            } else {
+                text.flex_none().whitespace_nowrap()
+            }
+        });
         div()
-            .truncate()
-            .text_center()
-            .text_size(px(style.title))
-            .line_height(px(LINE * style.title))
+            .flex()
+            .items_start()
+            .justify_center()
             .when(!self.is_current(row), |element| {
                 element.opacity(style.dimmed)
             })
-            .child(text)
+            .children(self.badge(row, size).map(|badge| badge.draw(p)))
+            .children(pieces)
     }
 
     /// The words in a row without apps.
@@ -704,7 +812,11 @@ impl Picture<'_> {
         let current = self.is_current(row);
         let selected = current && self.state.selected_index == index as i32;
         let style = geometry.layout.style(number);
-        let TileShape { parts, second_line } = &geometry.tiles[number][index];
+        let TileShape {
+            parts,
+            name,
+            second_line,
+        } = &geometry.tiles[number][index];
         let (width, height) = style.tile;
         let text = |top: f32, size: f32| {
             div()
@@ -789,12 +901,14 @@ impl Picture<'_> {
                     .child(icon),
             )
             .when(style.has_names, |element| {
+                element.child(
+                    text(parts.name_top + BASELINE * (style.name - name), *name)
+                        .font_weight(MEDIUM)
+                        .child(tile.name.clone()),
+                )
+            })
+            .when(style.has_names && style.note_lines > 0, |element| {
                 element
-                    .child(
-                        text(parts.name_top, style.name)
-                            .font_weight(MEDIUM)
-                            .child(tile.name.clone()),
-                    )
                     .child(note(0, first))
                     .children(second.map(|second| note(1, second)))
             })
@@ -810,7 +924,7 @@ impl Picture<'_> {
                         .text_size(px(size))
                         .line_height(px(LINE * size))
                         .font_weight(SEMIBOLD)
-                        .font_features(FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)])))
+                        .font_features(equal_digits())
                         .text_color(p.ink(if selected { 0.98 } else { 0.85 }))
                         .child(number),
                 )
@@ -930,7 +1044,7 @@ mod tests {
             id: id.to_owned(),
             label: id.to_owned(),
             number,
-            desktops: "D1 D4".to_owned(),
+            desktops: "Desktops 1 and 4".to_owned(),
             kind: if number == 0 {
                 RowKind::Quick
             } else {
@@ -988,40 +1102,69 @@ mod tests {
         look(&picture, &picture.geometry(measure))
     }
 
+    /// The number of a row and all pieces of its title.
+    fn title(rows: &[Row], state: &OverlayUpdate, row: usize) -> Vec<String> {
+        check(rows, state, &Options::default(), |picture, _| {
+            let row = &picture.rows[row];
+            let number = picture.badge(row, 12.0).map(|badge| badge.number);
+            let pieces = picture.title_pieces(row, 12.0, picture.palette);
+            let words = pieces.into_iter().map(|piece| piece.words);
+            number.into_iter().chain(words).collect()
+        })
+    }
+
     #[test]
     fn titles_name_the_collection_its_desktops_and_the_search() {
-        let title = |state: &OverlayUpdate, row: usize| {
-            check(&rows(), state, &Options::default(), |picture, _| {
-                let title = picture.title_text(&picture.rows[row]);
-                let (name, rest) = title.text.split_at(title.desktops);
-                let (desktops, end) = rest.split_at(title.end - title.desktops);
-                [name, desktops, end].map(str::to_owned)
-            })
-        };
         let mut state = state("Work");
-        assert_eq!(title(&state, 2), ["Work – 1", " – D1 D4", ""]);
-        assert_eq!(title(&state, 0), ["@quick", "", ""]);
+        assert_eq!(title(&rows(), &state, 2), ["1", "Work", "Desktops 1 and 4"]);
+        assert_eq!(title(&rows(), &state, 1), ["3", "Study"]);
+        assert_eq!(title(&rows(), &state, 0), ["@quick"]);
         state.query = "fi".to_owned();
-        assert_eq!(title(&state, 2), ["Work – 1", " – D1 D4", "  Search: fi"]);
-        assert_eq!(title(&state, 1), ["Study – 3", " – D1 D4", ""]);
+        assert_eq!(
+            title(&rows(), &state, 2),
+            ["1", "Work", "Desktops 1 and 4", "Search: fi"]
+        );
+        assert_eq!(title(&rows(), &state, 1), ["3", "Study"]);
+    }
+
+    #[test]
+    fn all_pieces_of_a_title_have_room_and_can_be_read() {
+        let rows = rows();
+        for size in [9.0, 12.0, 15.0, 30.0] {
+            check(&rows, &state("Work"), &Options::default(), |picture, _| {
+                let measure = |text: &str, size: f32, _| text.chars().count() as f32 * size * 0.6;
+                let badge = picture.badge(&rows[2], size).unwrap();
+                assert!(badge.digits >= 9.0 && badge.height() <= (LINE * size + 1.0).ceil());
+                let pieces = picture.title_pieces(&rows[2], size, picture.palette);
+                assert!(pieces.iter().all(|piece| piece.size >= 9.0));
+                let gaps: f32 = pieces.iter().map(|piece| piece.gap).sum();
+                let words = measure("Work", size, SEMIBOLD)
+                    + measure("Desktops 1 and 4", pieces[1].size, MEDIUM);
+                let expected = badge.width(measure) + gaps + words;
+                let width = picture.title_width(&rows[2], size, &measure);
+                assert!((width - expected).abs() < 0.01, "{width} {expected}");
+            });
+        }
     }
 
     #[test]
     fn apps_without_a_place_lead_to_the_page_that_sorts_them() {
         let mut rows = rows();
         rows[1].kind = RowKind::Unsorted;
-        let title = |state: &OverlayUpdate| {
+        let leads = |state: &OverlayUpdate| {
             check(&rows, state, &Options::default(), |picture, _| {
-                let row = &picture.rows[1];
-                (picture.title_text(row).text, picture.leads_to_settings(row))
+                picture.leads_to_settings(&picture.rows[1])
             })
         };
         // Small, a click only selects the row.
-        assert_eq!(title(&state("Work")), ("Study".to_owned(), false));
+        assert_eq!(title(&rows, &state("Work"), 1), ["Study"]);
+        assert!(!leads(&state("Work")));
         let mut state = state("Study");
-        assert_eq!(title(&state), ("Study ›".to_owned(), true));
+        assert_eq!(title(&rows, &state, 1), ["Study", "›"]);
+        assert!(leads(&state));
         state.query = "fi".to_owned();
-        assert_eq!(title(&state), ("Study  Search: fi".to_owned(), false));
+        assert_eq!(title(&rows, &state, 1), ["Study", "Search: fi"]);
+        assert!(!leads(&state));
     }
 
     #[test]
@@ -1084,13 +1227,26 @@ mod tests {
     }
 
     #[test]
+    fn long_names_get_a_little_smaller() {
+        let size = |name: &str| {
+            let letters = name.chars().count() as f32;
+            name_size(name, 9.5, 66.0, |size| letters * size * 0.6)
+        };
+        assert_eq!(size("Files"), 9.5);
+        assert_eq!(size("Image Viewer"), 9.0);
+        assert_eq!(size("Google Chrome"), 8.0);
+        // It is cut, because nobody could read it any smaller.
+        assert_eq!(size("Remote Desktop Viewer"), 8.0);
+    }
+
+    #[test]
     fn long_notes_continue_on_a_second_line() {
         // 10 letters fit.
         fn lines(text: &str) -> Option<(&str, &str)> {
             let start = second_line(text, 12.0, 100.0, |text| text.len() as f32 * 10.0);
             start.map(|start| text.split_at(start))
         }
-        assert_eq!(lines("M1 D2"), None);
+        assert_eq!(lines("Desktop 2"), None);
         assert_eq!(lines("In Travels"), None);
         assert_eq!(lines("Switch to Study"), Some(("Switch to ", "Study")));
         assert_eq!(
@@ -1125,9 +1281,9 @@ mod tests {
     fn rows_that_are_not_selected_step_back() {
         let rows = rows();
         let strength = |row: usize, index: usize, current| {
-            strength(&rows[row], &rows[row].items[index], current, 0.36)
+            strength(&rows[row], &rows[row].items[index], current, 0.5)
         };
         assert_eq!([strength(0, 0, false), strength(0, 1, false)], [1.0, 0.76]);
-        assert_eq!([strength(1, 0, false), strength(1, 0, true)], [0.36, 1.0]);
+        assert_eq!([strength(1, 0, false), strength(1, 0, true)], [0.5, 1.0]);
     }
 }

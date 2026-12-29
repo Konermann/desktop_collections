@@ -3,7 +3,7 @@ import Foundation
 import IOSurface
 
 func testSwitcherTileContentStaysInsideTile() throws {
-    let notes = ["", "Running", "M1 D2", "Switch to International Projects"]
+    let notes = ["", "Running", "Desktop 2", "Switch to International Projects"]
     for (isCurrent, scale) in [(true, 0.5), (true, 1), (true, 2), (false, 1)] {
         let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent, scale: scale)
         for iconScale in [0.7, 1, 1.3] {
@@ -32,8 +32,7 @@ func testSmallTilesHoldTheirContent() throws {
         let engine = SwitcherLayoutEngine(
             visibleFrame: NSRect(x: 0, y: 0, width: 1512, height: 944),
             displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
-            selectedRowID: rows[1].configuration.id,
-            orderedDisplayIDs: ["m1"]
+            selectedRowID: rows[1].configuration.id
         )
         let metrics = engine.smallMetrics(in: room)
         for appearance in [metrics.currentAppearance, metrics.neighborAppearance] {
@@ -56,41 +55,61 @@ func testSmallTilesHoldTheirContent() throws {
 }
 
 func testLongNotesContinueOnASecondLine() throws {
-    for isCurrent in [true, false] {
-        let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: isCurrent)
-        let lineHeight = appearance.lineHeight(.systemFont(ofSize: appearance.placementFontSize, weight: .semibold))
-        for (note, lineCount) in [
-            ("In Study", 1), ("From Personal", 1), ("M1 D2, M2 D4", 1),
-            ("Switch to Personal", isCurrent ? 1 : 2), ("In International Projects, Study", 2),
-            // A single word cannot continue anywhere.
-            ("Unternehmenskommunikation", 1)
-        ] {
-            let tile = makeTile(appearance: appearance, iconScale: 1, note: note)
-            let shown = try require(texts(in: tile).first { $0.content.text == note }, "the tile should show \(note)")
-            try expect(
-                Int((shown.frame.height / lineHeight).rounded()) == lineCount && shown.content.lineCount == lineCount,
-                "\(note) should need \(lineCount) lines, but has \(shown.frame.height) points: current=\(isCurrent)"
-            )
-            if lineCount > 1 {
-                let label = NSTextField(wrappingLabelWithString: note)
-                label.font = shown.content.font
-                let needed = try require(label.cell, "a label has a cell").cellSize(forBounds: NSRect(
-                    x: 0, y: 0, width: shown.frame.width, height: 1000
-                ))
-                try expect(needed.height <= shown.frame.height, "both lines of \(note) should be visible")
-            }
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
+    let lineHeight = appearance.lineHeight(.systemFont(ofSize: appearance.placementFontSize, weight: .semibold))
+    for (note, lineCount) in [
+        ("In Study", 1), ("From Personal", 1), ("Desktops 1 and 7", 1), ("Desktops 1, 4 and 7", 1),
+        ("Switch to Personal", 1), ("In International Projects, Study", 2),
+        // A single word cannot continue anywhere.
+        ("Unternehmenskommunikation", 1)
+    ] {
+        let tile = makeTile(appearance: appearance, iconScale: 1, note: note)
+        let shown = try require(texts(in: tile).first { $0.content.text == note }, "the tile should show \(note)")
+        try expect(
+            Int((shown.frame.height / lineHeight).rounded()) == lineCount && shown.content.lineCount == lineCount,
+            "\(note) should need \(lineCount) lines, but has \(shown.frame.height) points"
+        )
+        if lineCount > 1 {
+            let label = NSTextField(wrappingLabelWithString: note)
+            label.font = shown.content.font
+            let needed = try require(label.cell, "a label has a cell").cellSize(forBounds: NSRect(
+                x: 0, y: 0, width: shown.frame.width, height: 1000
+            ))
+            try expect(needed.height <= shown.frame.height, "both lines of \(note) should be visible")
         }
     }
+}
+
+func testSmallRowsShowOnlyNames() throws {
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: false)
+    let tile = makeTile(appearance: appearance, iconScale: 1.3, note: "In Study")
+    let shown = texts(in: tile).filter { !$0.isHidden && !$0.frame.isEmpty && $0.content.text != "1" }
+    try expect(shown.map(\.content.text) == ["Browser"], "a second line would be too small to read")
+    try expect(tile.imageLayer.frame.height == (appearance.imageSize * 1.3).rounded(), "the name should not take from the icon")
+}
+
+func testLongNamesGetALittleSmaller() throws {
+    let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: false)
+    let width = min(appearance.itemSize.width - 4, appearance.appNameLabelWidth)
+    func size(_ name: String) -> CGFloat {
+        appearance.nameFont(for: name, width: width).pointSize
+    }
+    try expect(size("Calculator") == 9.5, "a short name should be easy to read")
+    try expect(size("Google Chrome") < 9.5 && size("Google Chrome") >= 8, "a long one should get smaller, not be cut")
+    try expect(size("Presentation Assistant") == 8, "nobody could read it any smaller")
+    var small = appearance
+    small.isSmall = true
+    try expect(small.nameFont(for: "Google Chrome", width: width).pointSize == 9.5, "names in the settings are small already")
 }
 
 func testSwitcherTileShowsNoteThatArrivesLater() throws {
     let appearance = SwitcherLayoutEngine.rowAppearance(isCurrent: true)
     let tile = makeTile(appearance: appearance, iconScale: 1, note: "")
-    tile.configure(tileConfiguration(appearance: appearance, iconScale: 1, note: "M1 D2"))
+    tile.configure(tileConfiguration(appearance: appearance, iconScale: 1, note: "Desktop 2"))
     tile.applyLayoutIfNeeded()
 
     try expect(
-        (texts(in: tile).first { $0.content.text == "M1 D2" }?.frame.height ?? 0) > 0,
+        (texts(in: tile).first { $0.content.text == "Desktop 2" }?.frame.height ?? 0) > 0,
         "a placement note that resolves after the first render should become visible"
     )
 }
@@ -151,7 +170,7 @@ func testIconSizePreviewIsAsLargeAsTheSwitcher() throws {
             for (iconScale, size) in [
                 (range.minimum, preview.rarelyUsed), (1, preview.normal), (range.maximum, preview.oftenUsed)
             ] {
-                let icon = makeTile(appearance: appearance, iconScale: iconScale, note: "M1 D2").imageLayer.frame
+                let icon = makeTile(appearance: appearance, iconScale: iconScale, note: "Desktop 2").imageLayer.frame
                 try expect(
                     abs(icon.height - size) < 0.01,
                     "the settings show \(size) points, but the switcher \(icon.height): scale=\(scale) icon=\(iconScale)"

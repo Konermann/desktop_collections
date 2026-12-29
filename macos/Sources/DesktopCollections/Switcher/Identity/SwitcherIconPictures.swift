@@ -10,41 +10,31 @@ final class SwitcherIconPictures {
     /// For the small switcher in the settings, where each pixel counts.
     static let small = SwitcherIconPictures(isExact: true, memoryLimit: 4 << 20)
 
-    /// In pixels. The graphics card makes a picture up to a third smaller without a visible difference.
-    private static let sizes = [48, 64, 96, 128, 192, 256, 384, 512, 768, 1024]
+    /// In pixels. The graphics card makes a picture a little smaller without a visible difference.
+    private static let sizes = [48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 1024]
     /// An icon of this size is ready in less than a millisecond.
     private static let quickSize = 128
 
-    private final class Key: NSObject {
+    private struct Key: Hashable {
         let icon: NSImage
         let size: Int
         let isDark: Bool
 
-        init(icon: NSImage, size: Int, isDark: Bool) {
-            self.icon = icon
-            self.size = size
-            self.isDark = isDark
-        }
-
-        override var hash: Int {
-            var hasher = Hasher()
+        func hash(into hasher: inout Hasher) {
             hasher.combine(ObjectIdentifier(icon))
             hasher.combine(size)
             hasher.combine(isDark)
-            return hasher.finalize()
         }
 
-        override func isEqual(_ object: Any?) -> Bool {
-            guard let other = object as? Key else {
-                return false
-            }
-            return other.icon === icon && other.size == size && other.isDark == isDark
+        static func == (one: Key, other: Key) -> Bool {
+            one.icon === other.icon && one.size == other.size && one.isDark == other.isDark
         }
     }
 
     /// Whether each size gets a picture of its own.
     private let isExact: Bool
-    private let pictures = NSCache<Key, IOSurface>()
+    private let memoryLimit: Int
+    private let pictures: PictureCache<Key>
     private var waiting: [Key: [(IOSurface) -> Void]] = [:]
     private let queue = OperationQueue()
     /// The sizes that were shown last, the newest at the end.
@@ -52,7 +42,8 @@ final class SwitcherIconPictures {
 
     init(isExact: Bool = false, memoryLimit: Int = 32 << 20) {
         self.isExact = isExact
-        pictures.totalCostLimit = memoryLimit
+        self.memoryLimit = memoryLimit
+        pictures = PictureCache(limit: memoryLimit)
         queue.name = "io.github.konermann.desktopcollections.icon-pictures"
         queue.maxConcurrentOperationCount = 4
     }
@@ -71,7 +62,7 @@ final class SwitcherIconPictures {
             recentSizes = recentSizes.suffix(3) + [size]
         }
         let key = Key(icon: icon, size: size, isDark: isDark)
-        if let picture = pictures.object(forKey: key) {
+        if let picture = pictures[key] {
             return picture
         }
         let similar = similarPicture(key)
@@ -94,7 +85,7 @@ final class SwitcherIconPictures {
     func prepare(iconsAtPaths paths: [String], isDark: Bool) {
         let sizes = recentSizes.isEmpty ? [Self.quickSize] : recentSizes
         // More of them would push each other out again.
-        let limit = pictures.totalCostLimit / 2 / sizes.map { $0 * $0 * 4 }.reduce(0, +)
+        let limit = memoryLimit / 2 / sizes.map { $0 * $0 * 4 }.reduce(0, +)
         var known: Set<String> = []
         let paths = paths.filter { known.insert($0).inserted }.prefix(limit)
         queue.addOperation(BlockOperation(qualityOfService: .utility) { [weak self] in
@@ -103,7 +94,7 @@ final class SwitcherIconPictures {
                     continue
                 }
                 let missing = sizes.map { Key(icon: icon, size: $0, isDark: isDark) }
-                    .filter { self.pictures.object(forKey: $0) == nil }
+                    .filter { !self.pictures.contains($0) }
                 // The main thread may be using the icon from the cache.
                 if !missing.isEmpty, let ownIcon = SwitcherIconCache.loadIcon(forFilePath: path) {
                     missing.forEach { self.keep(Self.draw(ownIcon, $0), for: $0) }
@@ -112,8 +103,12 @@ final class SwitcherIconPictures {
         })
     }
 
+    func rest(except shown: Set<ObjectIdentifier>) {
+        pictures.rest(except: shown)
+    }
+
     func clear() {
-        pictures.removeAllObjects()
+        pictures.removeAll()
     }
 
     /// Rather a larger one than a smaller one.
@@ -121,7 +116,7 @@ final class SwitcherIconPictures {
         let larger = Self.sizes.filter { $0 > key.size }
         let smaller = Self.sizes.filter { $0 < key.size }.reversed()
         for size in larger + smaller {
-            if let picture = pictures.object(forKey: Key(icon: key.icon, size: size, isDark: key.isDark)) {
+            if let picture = pictures[Key(icon: key.icon, size: size, isDark: key.isDark)] {
                 return picture
             }
         }
@@ -147,7 +142,7 @@ final class SwitcherIconPictures {
     @discardableResult
     private func keep(_ picture: IOSurface?, for key: Key) -> IOSurface? {
         if let picture {
-            pictures.setObject(picture, forKey: key, cost: picture.allocationSize)
+            pictures[key] = picture
         }
         return picture
     }

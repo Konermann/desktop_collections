@@ -96,7 +96,6 @@ private struct LayoutFixture: Decodable {
                 visibleFrame: NSRect(x: 0, y: 0, width: screen[0], height: screen[1]),
                 displayedRows: rows.map { SwitcherLayoutRow(row: $0, role: "") },
                 selectedRowID: rows[current].configuration.id,
-                orderedDisplayIDs: ["m1"],
                 fitsIconSizesToAvailableSpace: fit,
                 fitToSpaceIconSizeRange: SwitcherIconSizeRange(minimum: fitRange[0], maximum: fitRange[1]),
                 usageIconSizeRange: SwitcherIconSizeRange(minimum: usageRange[0], maximum: usageRange[1])

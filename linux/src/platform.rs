@@ -441,7 +441,7 @@ pub struct Row {
     pub label: String,
     /// The place among the collections, starting with 1.
     pub number: usize,
-    /// The desktops of the collection, for example "D1 D4".
+    /// The desktops of the collection, for example "Desktops 1 and 4".
     pub desktops: String,
     pub items: Vec<Tile>,
 }

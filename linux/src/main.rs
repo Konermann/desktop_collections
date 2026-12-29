@@ -18,7 +18,7 @@ use crate::settings::{Page, Settings};
 use crate::style::{BOLD, MEDIUM, Palette, SEMIBOLD};
 use gpui::{
     App, AppContext, AsyncApp, Bounds, Context, FontWeight, Global, IntoElement, Pixels, QuitMode,
-    Render, Size, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    Render, Size, Task, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowHandle, WindowId, WindowKind, WindowOptions, layer_shell::*, point,
     px, size,
 };
@@ -31,6 +31,9 @@ use uuid::Uuid;
 
 /// How long a new process waits for the end of an app that is closing.
 const TAKEOVER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// People often use the switcher several times in a row.
+const TIME_UNTIL_REST: Duration = Duration::from_secs(10);
 
 struct Shell {
     bridge: Connection,
@@ -46,6 +49,8 @@ struct Shell {
     settings_toggled_close: bool,
     /// The page that the settings show, also the next time they open.
     page: Rc<Cell<Page>>,
+    /// Gives memory back to the system some time after the last window has closed.
+    rest: Option<Task<()>>,
 }
 
 pub fn quit_app(bridge: &Connection, cx: &mut App) {
@@ -98,10 +103,11 @@ impl Shell {
                 quit_app(&self.bridge, cx);
                 return;
             }
-            if self.overlay.is_none() {
-                trim_heap();
-            }
         }
+        self.rest = Some(cx.spawn(async |cx| {
+            cx.background_executor().timer(TIME_UNTIL_REST).await;
+            trim_heap();
+        }));
     }
 }
 
@@ -267,6 +273,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         keep_running_in_background: true,
         settings_toggled_close: false,
         page: Rc::default(),
+        rest: None,
     }));
 
     gpui_platform::application()
@@ -547,7 +554,9 @@ async fn show_overlay(shell: &Rc<RefCell<Shell>>, update: OverlayUpdate, cx: &mu
     if let Some(task) = task {
         match task.await {
             Ok(handle) => {
-                shell.borrow_mut().overlay = Some((session, handle));
+                let mut shell = shell.borrow_mut();
+                shell.overlay = Some((session, handle));
+                shell.rest = None;
                 return;
             }
             Err(error) => {

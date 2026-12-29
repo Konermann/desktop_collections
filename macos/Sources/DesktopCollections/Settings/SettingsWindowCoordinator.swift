@@ -108,6 +108,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         app.switcherPageModel.preview.renderer.releaseViews()
         app.usageStatisticsController.forgetHistory()
         SwitcherIconPictures.small.clear()
+        app.switcherCoordinator.preparation.rest()
         desktopCollectionsDebugLog("released the settings window", category: "Window")
     }
 

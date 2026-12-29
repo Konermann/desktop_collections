@@ -188,9 +188,6 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         if currentName != config.name {
             currentName = config.name
             nameLabel.content.text = config.name
-        }
-        if nameLabel.content.font !== config.appearance.appNameFont {
-            nameLabel.content.font = config.appearance.appNameFont
             layoutChanged = true
         }
 
@@ -296,7 +293,11 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         }
         let nameWidth = min(bounds.width - 4, appearance.appNameLabelWidth)
         let nameX = floor((bounds.width - nameWidth) / 2)
-        place(nameLabel, NSRect(x: nameX, y: y, width: nameWidth, height: nameLineHeight))
+        let nameFont = appearance.nameFont(for: currentName, width: nameWidth)
+        nameLabel.content.font = nameFont
+        // All names stand on the same line.
+        let lower = appearance.appNameFont.ascender - nameFont.ascender
+        place(nameLabel, NSRect(x: nameX, y: y + lower, width: nameWidth, height: nameLineHeight - lower))
         y += nameLineHeight + spacing
 
         let noteX = floor((bounds.width - noteWidth) / 2)
@@ -346,6 +347,10 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         CATransaction.setDisableActions(true)
         imageLayer.contents = picture
         CATransaction.commit()
+    }
+
+    var pictures: [IOSurface] {
+        ([imageLayer.contents as? IOSurface] + [nameLabel, noteLabel, badgeLabel].map(\.picture)).compactMap { $0 }
     }
 
     private func layOutAgain() {

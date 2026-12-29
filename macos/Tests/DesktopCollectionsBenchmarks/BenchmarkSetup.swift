@@ -67,6 +67,8 @@ final class BenchmarkSetup {
         switcher.renderingController.buildSwitcherPanelIfNeeded()
         // The switcher believes that its own panel is hidden, which keeps it from taking the focus.
         window.appearance = NSAppearance(named: .darkAqua)
+        // An animation outside of every display never ends, and would block a thread each time.
+        window.animationBehavior = .none
         window.contentView = switcher.renderer.panel?.contentView
         window.orderBack(nil)
         for (index, url) in apps.enumerated() {

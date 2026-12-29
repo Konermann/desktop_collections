@@ -232,7 +232,7 @@ func testWorkspaceNamingSettingsAndLabels() throws {
             systemName: "Studio Display",
             customName: nil,
             includeSystemNameForCustom: true
-        ) == "M1 - Studio Display",
+        ) == "Display 1 - Studio Display",
         "default monitor labels should include the macOS display name"
     )
     try expect(
@@ -241,13 +241,15 @@ func testWorkspaceNamingSettingsAndLabels() throws {
             systemName: "Studio Display",
             customName: "Desk",
             includeSystemNameForCustom: true
-        ) == "M1 - Desk (Studio Display)",
+        ) == "Display 1 - Desk (Studio Display)",
         "detailed custom monitor labels should retain the physical display name"
     )
-    try expect(
-        WorkspaceNameFormatter.desktopLabel(number: 4, customName: "Coding") == "D4 - Coding",
-        "desktop labels should include their stable number and custom name"
-    )
+    for (numbers, words) in [
+        ([], ""), ([1], "Desktop 1"), ([1, 4], "Desktops 1 and 4 (Coding)"), ([1, 3, 7], "Desktops 1, 3 and 7")
+    ] {
+        let desktops = WorkspaceNameFormatter.desktops(numbers, names: ["4": " Coding "])
+        try expect(desktops == words, "\(numbers) should be \(words), not \(desktops)")
+    }
 
     service.setMonitorName(" ", displayID: "m1")
     service.setDesktopName(nil, desktopNumber: 4)

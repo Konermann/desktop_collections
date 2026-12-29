@@ -12,8 +12,8 @@ use super::model::{
     self, ActivationKind, Appearance as ModelAppearance, Collection as ModelCollection,
     DESKTOP_FILE_ID, Inventory, Item, MAX_DESKTOPS, Places, Preferences as ModelPreferences,
     QUICK_ROW, Reason, Selection, SwitcherModel, UNSORTED_ROW, Workspace, build_model,
-    build_model_with, collection_index, desktop_targets, extra_desktops, find_collection,
-    free_desktop, inventory, local_window, matching_collection, own_desktops,
+    build_model_with, collection_index, desktop_targets, desktops_in_words, extra_desktops,
+    find_collection, free_desktop, inventory, local_window, matching_collection, own_desktops,
     replace_missing_desktops, resolve_activation, sharing_collections, spread_collections,
     target_desktop, visible_collection,
 };
@@ -2635,17 +2635,15 @@ impl Controller {
         displays: &[(String, String)],
     ) -> Row {
         let collection = find_collection(&self.prefs, &id);
-        let mut desktops: Vec<String> = Vec::new();
-        for (output, _) in displays {
-            let desktop = collection.map(|own| target_desktop(own, &self.work, output));
-            let mut all = self.work.desktops.iter();
-            if let Some(position) = all.position(|other| Some(&other.id) == desktop.as_ref()) {
-                let number = format!("D{}", position + 1);
-                if !desktops.contains(&number) {
-                    desktops.push(number);
-                }
-            }
-        }
+        // The same desktop can be on several displays.
+        let desktops: BTreeSet<usize> = displays
+            .iter()
+            .filter_map(|(output, _)| {
+                let desktop = target_desktop(collection?, &self.work, output);
+                let mut all = self.work.desktops.iter();
+                Some(all.position(|other| other.id == desktop)? + 1)
+            })
+            .collect();
         let (kind, label) = match id.as_str() {
             QUICK_ROW => (RowKind::Quick, "Quick Access"),
             UNSORTED_ROW => (RowKind::Unsorted, UNSORTED),
@@ -2655,7 +2653,7 @@ impl Controller {
             kind,
             label: label.to_string(),
             number: collection_index(&self.prefs, &id).map_or(0, |index| index + 1),
-            desktops: desktops.join(" "),
+            desktops: desktops_in_words(&Vec::from_iter(desktops)),
             items: self.build_tiles(items, &id, searched, displays),
             id,
         }

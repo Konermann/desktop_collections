@@ -669,20 +669,18 @@ fn an_app_says_where_its_window_is() {
     notes.assign(NOTES_ID, &["alpha"]);
     assert_eq!(notes.label("alpha"), label("Not running", Mark::None));
     notes.open(NOTES_ID, "DP-2", &["one"]);
-    assert_eq!(notes.label("alpha"), label("M2 D1", Mark::None));
+    assert_eq!(notes.label("alpha"), label("Desktop 1", Mark::None));
     let (_, _, detail) = notes.note("alpha", "");
     assert_eq!(detail, "On Desktop 1 · Built-in Display.");
     notes.open(NOTES_ID, "DP-1", &["one"]);
     notes.open(NOTES_ID, "DP-1", &["one"]);
-    assert_eq!(notes.label("alpha"), label("M1 D1, M2 D1", Mark::None));
-    notes.open(NOTES_ID, "", &["one"]);
-    assert_eq!(notes.label("alpha"), label("D1, M1 D1 +1", Mark::None));
+    assert_eq!(notes.label("alpha"), label("Desktop 1", Mark::None));
 
     // The window is here, so the one in another collection does not matter.
     notes.windows.clear();
     notes.open(NOTES_ID, "DP-1", &["one"]);
     notes.open(NOTES_ID, "DP-1", &["two"]);
-    assert_eq!(notes.label("alpha"), label("M1 D1", Mark::None));
+    assert_eq!(notes.label("alpha"), label("Desktop 1", Mark::None));
     assert_eq!(notes.label("beta"), label("From Studio", Mark::Green));
 
     // The system knows which windows are on all desktops. They are never in the wrong place.
@@ -720,7 +718,10 @@ fn an_app_with_its_window_elsewhere_names_the_collection() {
     notes.open(NOTES_ID, "DP-1", &["six"]);
     assert_eq!(notes.label("alpha"), label("On desktop 6", Mark::Red));
     notes.open(NOTES_ID, "DP-1", &["seven"]);
-    assert_eq!(notes.label("alpha"), label("On desktops 6, 7", Mark::Red));
+    assert_eq!(
+        notes.label("alpha"),
+        label("On desktops 6 and 7", Mark::Red)
+    );
 }
 
 #[test]
@@ -1018,7 +1019,7 @@ fn quick_access_and_search_results_have_their_own_labels() {
     let (text, mark, detail) = notes.note(QUICK_ROW, "");
     assert_eq!((text.as_str(), mark), ("Running", Mark::Blue));
     assert!(detail.ends_with(". Choosing it opens a window here."));
-    assert_eq!(notes.label("beta"), label("M1 D2", Mark::None));
+    assert_eq!(notes.label("beta"), label("Desktop 2", Mark::None));
 
     notes.assign(EDITOR_ID, &["beta"]).per_collection = Some(true);
     notes.open(EDITOR_ID, "DP-1", &["three"]);

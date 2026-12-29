@@ -16,7 +16,7 @@
 
 | Color | Meaning | Label, for example |
 | --- | --- | --- |
-| none | The window is where it belongs, or the app is not running. | *M1 D2*, the display and the desktop |
+| none | The window is where it belongs, or the app is not running. | *Desktop 2* |
 | red | The app belongs to this collection, but its window is in another one. | *In Study* |
 | red | In search results: the app is in another collection. | *Switch to Study* |
 | green | The window is here, but the app belongs to another collection. | *From Study* |
@@ -29,12 +29,16 @@
 - An app with a window on all desktops is in every collection, without a color: *All desktops*. Without a place, it is only in its own row.
 - An app without a window is *Not running*, on macOS also *No window*. One that is not installed any more is *Unavailable*.
 - A label that does not fit into one line continues on a second one.
-- The exact desktops are in the text that appears when the pointer rests on an app.
+- Several desktops are in one label: *Desktops 1, 4 and 7*. The names of desktops and displays are in the text that appears when the pointer rests on an app.
 
 ## Look
 
 Both apps draw the same switcher, and the [test cases](../fixtures/switcher-layout-cases.json) say how large it is.
 
+- The number of a collection is in a gray box before its name. Beside the name of the current one are its desktops in words, *Desktops 1 and 4*, and what the user types.
+- The other collections and Quick Access are smaller and only show icons and names, no labels. The color of a frame says enough there.
+- A name that is too long gets up to a sixth smaller before it is cut.
+- No other colors than the ones above, so that each of them stands out.
 - Icons of the current collection grow and shrink with the free space, from 100% to 200% of 64 points. If the apps do not fit into one line, they continue on the next.
 - Often used apps are up to 130% as large as others, rarely used ones 70%.
 - The user can change both ranges or turn them off.

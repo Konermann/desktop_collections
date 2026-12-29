@@ -26,12 +26,14 @@ pub(crate) struct LinuxDispatcher {
 }
 
 const MIN_THREADS: usize = 2;
+/// Desktop Collections: the original starts one thread per processor core, and each needs memory of its own.
+const MAX_THREADS: usize = 4;
 
 impl LinuxDispatcher {
     pub fn new(main_sender: PriorityQueueCalloopSender<RunnableVariant>) -> Self {
         let (background_sender, background_receiver) = PriorityQueueReceiver::new();
-        let thread_count =
-            std::thread::available_parallelism().map_or(MIN_THREADS, |i| i.get().max(MIN_THREADS));
+        let thread_count = std::thread::available_parallelism()
+            .map_or(MIN_THREADS, |i| i.get().clamp(MIN_THREADS, MAX_THREADS));
 
         let mut background_threads = (0..thread_count)
             .map(|i| {

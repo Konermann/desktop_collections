@@ -118,7 +118,7 @@ pub struct RowStyle {
     pub dimmed: f32,
     /// Whether the name and a note are below the icon, and a number beside it.
     pub has_names: bool,
-    /// A long note continues on another line.
+    /// A long note continues on another line. Zero leaves out all notes.
     pub note_lines: usize,
     /// Font size of the words in a row without apps.
     pub message: f32,
@@ -138,7 +138,7 @@ const USUAL: RowStyle = RowStyle {
     padding: 5.0,
     border: 3.0,
     corner: 12.0,
-    dimmed: 0.36,
+    dimmed: 0.5,
     has_names: true,
     note_lines: 2,
     message: 11.0,
@@ -178,14 +178,15 @@ impl RowStyle {
     pub fn other(usage: f32) -> Self {
         let more = 37.0 * (usage - ROOM).max(0.0);
         Self {
-            tile: (68.0 + more, 88.0 + more),
+            tile: (74.0 + more, 75.0 + more),
             icon: 37.0,
             title: 12.0,
-            name: 8.0,
-            note: 7.0,
-            label: 62.0,
-            gap: (8.0, 5.0),
+            name: 9.5,
+            note: 9.0,
+            label: 66.0,
+            gap: (4.0, 5.0),
             text_gap: 2.0,
+            note_lines: 0,
             ..USUAL
         }
     }
@@ -523,7 +524,7 @@ impl Layout {
             padding: PADDING,
             border: 0.0,
             corner: (USUAL.corner * factor).max(7.0),
-            dimmed: 0.5,
+            dimmed: USUAL.dimmed,
             has_names,
             note_lines: 1,
             message: name,
@@ -560,7 +561,7 @@ fn small_other(factor: f32, largest_icon: f32) -> RowStyle {
         padding: PADDING,
         border: 0.0,
         corner: (USUAL.corner * factor).max(6.0),
-        dimmed: 0.5,
+        dimmed: USUAL.dimmed,
         has_names: false,
         note_lines: 0,
         message: title,

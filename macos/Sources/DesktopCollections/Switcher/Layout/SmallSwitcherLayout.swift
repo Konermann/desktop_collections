@@ -19,7 +19,6 @@ extension SwitcherLayoutEngine {
         static let neighborIcon: CGFloat = 44
         static let padding: CGFloat = 3
         static let neighborPadding: CGFloat = 2
-        static let dimmed: CGFloat = 0.5
     }
 
     /// - Parameter room: The space for the picture.
@@ -150,7 +149,6 @@ extension SwitcherLayoutEngine {
             borderInset: 0,
             cornerRadius: max(6, 12 * factor),
             isSmall: true,
-            dimmed: Small.dimmed,
             hasLabels: false,
             noteLineLimit: 0,
             messageFontSize: font.pointSize

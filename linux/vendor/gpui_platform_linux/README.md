@@ -12,6 +12,8 @@ It also exposes small Wayland helpers (`wayland_shortcuts_inhibited`, `wayland_r
 
 Scroll events without a source, for example from a remote control, are not ignored. The original waits for the steps of a mouse wheel then, which never come.
 
+GPUI starts one worker thread per processor core. Here there are at most four, because each of them needs memory of its own.
+
 GPUI can only blur the background of a whole window. `wayland_set_blur_area` blurs a rounded rectangle behind the overlay and tells whether the compositor supports that.
 
 `wayland_key_text` and `wayland_held_keys` tell what a key writes in the current layout and which keys are down, for the drawn keyboard in the settings.

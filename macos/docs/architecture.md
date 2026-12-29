@@ -15,9 +15,11 @@ flowchart LR
     choose --> go["Bring the app to the front,<br/>then switch the other displays<br/>Activation"]
 ```
 
-The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background. Each name is drawn once and then shown as a picture (`SwitcherText`), because labels took macOS longer than everything else in the switcher.
+The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background. Each name and title is drawn once and then shown as a picture (`SwitcherText`), because labels took macOS longer than everything else in the switcher.
 
 After a pause, the processor needs some milliseconds to get fast again, so a key press should draw nothing. `SwitcherPreparation` fills the hidden panel whenever something has changed. While the switcher is open, it also draws the rows that are one key away, each in a `SwitcherScene` of its own. The key only shows what is there. The usual way of drawing follows right after it and corrects what has changed unnoticed. Whatever changes the look of the closed switcher therefore has to call `contentDidChange()`.
+
+Some seconds after the last change, the closed switcher rests. It keeps the views and pictures that it opens with, and frees the views of the other rows. The other pictures of icons and texts stay in a `PictureCache`, but macOS may take their memory at any time. So nobody may show a picture from there without asking for it again.
 
 macOS keeps the focus in a password field when another app asks for it. `SwitcherFocus` knows the exception.
 
