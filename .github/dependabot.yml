@@ -1,0 +1,12 @@
+# The workflows use fixed versions of all actions. This proposes newer ones, in one pull request per month.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - "*"

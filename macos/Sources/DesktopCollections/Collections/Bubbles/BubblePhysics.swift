@@ -183,7 +183,8 @@ struct BubblePhysics {
                 let state = states[index]
                 if body.homes.isEmpty {
                     // Every disc hangs on a spring that wants to have it back.
-                    pushes[index] -= state.way * (pace * pace) + state.speed * (2 * pace)
+                    let pull: Way = state.way * (pace * pace), brake: Way = state.speed * (2 * pace)
+                    pushes[index] -= pull + brake
                 } else {
                     // Shared apps are always between their homes, and pull them a bit.
                     let share = 1 / Double(body.homes.count)
@@ -194,7 +195,8 @@ struct BubblePhysics {
                         pushes[home] += (state.way - states[home].way) * (0.4 * pace * pace)
                     }
                     let pace = pace * 1.4
-                    pushes[index] += (way - state.way) * (pace * pace) + (speed - state.speed) * (2 * pace)
+                    let pull: Way = (way - state.way) * (pace * pace), brake: Way = (speed - state.speed) * (2 * pace)
+                    pushes[index] += pull + brake
                 }
                 addWalls(index, state, body, room)
                 for other in (index + 1)..<max(bodies.count, index + 1) where !body.belongs(to: other, bodies[other], index) {
