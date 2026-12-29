@@ -160,9 +160,9 @@ If you want live window previews, choose AltTab. If you want your windows arrang
 <!-- benchmarks:start -->
 | Action | macOS | Linux |
 | --- | ---: | ---: |
-| Open the switcher | 8.0 ms | 2.4 ms |
+| Open the switcher | 2.6 ms | 2.4 ms |
 | Select the next app | 0.8 ms | 2.2 ms |
-| Show the next collection | 7.6 ms | 2.6 ms |
+| Show the next collection | 0.2 ms | 2.6 ms |
 | Type a search letter | 7.6 ms | 2.7 ms |
 
 <sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.2.0: Apple M4 Pro, macOS 26.6; Linux 0.2.0: AMD Ryzen 9 7950X3D, NVIDIA GeForce RTX 3070 Ti, Fedora Linux 45, Plasma 6.8.4.</sub>
