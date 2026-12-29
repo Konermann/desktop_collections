@@ -42,6 +42,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Fixed
 
 - If the desktops change while you browse through collections, the switcher stays open above all windows. Before, it closed after the first step.
+- If you open the switcher from a password field, it gets what you type. Before, macOS kept the keys in the field.
 - A click on *Quick Access* in the switcher keeps the collection that you came from below it, as the Command key does.
 - The app offers the 16 desktops that macOS has shortcuts for. Before, it also offered four that it could never reach.
 - Apps that live in the menu bar, for example Bitwarden, show their window when you choose them. Before, each try started one more hidden copy.

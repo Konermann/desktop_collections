@@ -57,6 +57,7 @@ The [test cases](../fixtures/search-ranking-cases.json) cover the order.
 ## Keyboard and mouse
 
 - The switcher stays open until the user chooses or cancels, and above all windows, also while the desktops change. Letters and digits also work while the key of the shortcut is still held.
+- It gets every key as soon as it is open, even if it opens from a password field.
 - The pointer selects an app only after it has moved. A resting pointer does not disturb the keyboard.
 - Return or a click opens the app. Escape or a click outside closes the switcher, and the previous window has the focus again.
 - While the switcher is open, a modifier key on its own does not open a menu of the system.

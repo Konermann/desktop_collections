@@ -7,6 +7,7 @@ final class SwitcherCoordinator {
 
     let renderer = SwitcherRenderer()
     let inputController = SwitcherInputController()
+    var focus = SwitcherFocus()
     let appIdentityService = SwitcherAppIdentityService()
     let activationService = SwitcherActivationService()
     let placementService = SwitcherPlacementService()

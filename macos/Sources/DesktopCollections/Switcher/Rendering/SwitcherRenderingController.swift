@@ -399,7 +399,7 @@ final class SwitcherRenderingController {
         guard !panel.isVisible || !panel.isKeyWindow || !NSApp.isActive else {
             return
         }
-        NSApp.activate(ignoringOtherApps: true)
+        app.switcherCoordinator.focus.take()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.contentView)
     }

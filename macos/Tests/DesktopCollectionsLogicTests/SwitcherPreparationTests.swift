@@ -245,6 +245,27 @@ func testAChangeForgetsTheRowsOneKeyAway() throws {
     }
 }
 
+func testAClosedSwitcherGivesThePasswordFieldBack() throws {
+    let usual = switcher.focus, panel = try require(switcher.renderer.panel, "the switcher should have a window")
+    var timesOn = 0
+    switcher.focus = SwitcherFocus(
+        secureInput: SwitcherFocus.SecureInput(isOn: { true }, turnOn: { timesOn += 1 }, turnOff: { timesOn -= 1 }),
+        activate: {}
+    )
+    // Nobody at this Mac should see it.
+    (panel.alphaValue, panel.ignoresMouseEvents, panel.animationBehavior) = (0, true, .none)
+    defer {
+        (panel.alphaValue, panel.ignoresMouseEvents, panel.animationBehavior) = (1, false, .default)
+        switcher.focus = usual
+    }
+    try withSwitcher {
+        switcher.renderingController.showSwitcherPanel()
+        try expect(panel.isVisible && timesOn == 1, "macOS refuses the focus otherwise")
+        switcher.activationController.hideWindowSwitcher(restoreFocus: false)
+        try expect(!panel.isVisible && timesOn == 0, "the next app should not find secure input turned on")
+    }
+}
+
 func testOnlyVisibleRowsReactToThePointer() throws {
     func check(visible: SwitcherScene, hidden: SwitcherScene) throws {
         let overlay = try require(switcher.renderer.overlayView, "the switcher should have its views")

@@ -87,3 +87,48 @@ func testTheSwitcherTakesKeysButNoneForTheDesktops() throws {
     try expect(tap.handle(type: .flagsChanged, event: option) != nil, "apps have to know which keys are held")
     try expect(keys == [125, 0] && flags == 1, "got \(keys) and \(flags)")
 }
+
+func testTheSwitcherGetsTheFocusFromAPasswordField() throws {
+    var steps: [String] = [], hasPasswordField = false, isActive = false
+    var focus: SwitcherFocus? = SwitcherFocus(
+        secureInput: SwitcherFocus.SecureInput(
+            isOn: { hasPasswordField },
+            turnOn: { steps.append("on") },
+            turnOff: { steps.append("off") }
+        ),
+        isActive: { isActive },
+        activate: { steps.append("ask") }
+    )
+    func getFocus() {
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    }
+
+    focus?.take()
+    getFocus()
+    focus?.stopTaking()
+    try expect(steps == ["ask"], "usually macOS gives the focus at once, got \(steps)")
+
+    (steps, hasPasswordField) = ([], true)
+    focus?.take()
+    focus?.take()
+    try expect(steps == ["on", "ask", "ask"], "macOS counts how often it was turned on, got \(steps)")
+    getFocus()
+    getFocus()
+    focus?.stopTaking()
+    try expect(steps == ["on", "ask", "ask", "off"], "with the focus, everything is as usual, got \(steps)")
+
+    steps = []
+    focus?.take()
+    focus?.stopTaking()
+    getFocus()
+    try expect(steps == ["on", "ask", "off"], "the switcher closed without the focus, got \(steps)")
+
+    (steps, isActive) = ([], true)
+    focus?.take()
+    try expect(steps == ["ask"], "the app has the focus already, got \(steps)")
+
+    (steps, isActive) = ([], false)
+    focus?.take()
+    focus = nil
+    try expect(steps == ["on", "ask", "off"], "nothing stays turned on, got \(steps)")
+}

@@ -19,6 +19,8 @@ The switcher has to appear at once, so opening it never waits for slow questions
 
 After a pause, the processor needs some milliseconds to get fast again, so a key press should draw nothing. `SwitcherPreparation` fills the hidden panel whenever something has changed. While the switcher is open, it also draws the rows that are one key away, each in a `SwitcherScene` of its own. The key only shows what is there. The usual way of drawing follows right after it and corrects what has changed unnoticed. Whatever changes the look of the closed switcher therefore has to call `contentDidChange()`.
 
+macOS keeps the focus in a password field when another app asks for it. `SwitcherFocus` knows the exception.
+
 After a choice, `SwitcherTransitionController` first activates the app. macOS then shows the desktop with its window. All other displays get the desktops of the collection from `SpaceSwitcher`.
 
 ## Where to find what

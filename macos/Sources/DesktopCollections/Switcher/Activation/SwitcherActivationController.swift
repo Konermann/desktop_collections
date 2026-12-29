@@ -63,7 +63,7 @@ final class SwitcherActivationController {
             return
         }
 
-        NSApp.activate(ignoringOtherApps: true)
+        app.switcherCoordinator.focus.take()
         panel.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.contentView)
@@ -440,6 +440,7 @@ final class SwitcherActivationController {
     func hideWindowSwitcher(restoreFocus: Bool = true, restoreCollection: Bool = true) {
         app.switcherCoordinator.renderer.panel?.orderOut(nil)
         app.switcherCoordinator.inputController.removeMonitors()
+        app.switcherCoordinator.focus.stopTaking()
 
         if restoreFocus {
             if restoreCollection {
