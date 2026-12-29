@@ -15,21 +15,32 @@ final class SwitcherPreviewRenderer {
     }
 
     private unowned let app: AppCoordinator
-    private let views = SwitcherRenderer()
-    let overlayView: SwitcherOverlayView
+    private var views = SwitcherRenderer()
+    private(set) lazy var overlayView = makeOverlay()
     private var preparedContent: [RowsKey: SwitcherCoordinator.Content] = [:]
     /// The bubble whose apps the preview shows. Without one, it is as the switcher would open now.
     var focus: BubbleID?
 
     init(app: AppCoordinator) {
         self.app = app
-        overlayView = views.buildOverlay(around: NSView())
+    }
+
+    private func makeOverlay() -> SwitcherOverlayView {
+        let overlayView = views.buildOverlay(around: NSView())
         overlayView.isPreview = true
+        return overlayView
     }
 
     /// For changes of the apps, their windows or the collections.
     func forgetRows() {
         preparedContent.removeAll()
+    }
+
+    /// While nobody sees the settings.
+    func releaseViews() {
+        forgetRows()
+        views = SwitcherRenderer()
+        overlayView = makeOverlay()
     }
 
     func show(_ variant: Variant?, on screen: NSScreen?) {

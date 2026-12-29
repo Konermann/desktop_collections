@@ -60,6 +60,8 @@ private func machine() -> String {
 }
 
 NSApplication.shared.setActivationPolicy(.prohibited)
+// Otherwise macOS makes the pauses longer, because nobody sees anything of this program.
+let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Benchmark")
 // Never the settings and logs of the person running this.
 let workspace = FileManager.default.temporaryDirectory
     .appendingPathComponent("desktop-collections-benchmark-\(UUID().uuidString)", isDirectory: true)
@@ -67,11 +69,18 @@ AppPaths.overrideDirectory = workspace
 defer { try? FileManager.default.removeItem(at: workspace) }
 
 let setup = BenchmarkSetup()
-setup.open()
+setup.openUnprepared()
 private let report = Report(machine: machine(), setup: BenchmarkSetup.description, metrics: [
-    measure("open", "Open the switcher", preparation: { _ in setup.selectNextCollection() }, work: { _ in setup.open() }),
+    measure("open", "Open the switcher", preparation: { _ in setup.prepareOpening() }, work: { _ in setup.open() }),
+    measure("open_unprepared", "Open the switcher right after a change", preparation: { _ in
+        setup.prepareNextCollection()
+        setup.selectNextCollection()
+        setup.close()
+    }, work: { _ in setup.openUnprepared() }),
     measure("next_app", "Select the next app", work: { _ in setup.selectNextApp() }),
-    measure("next_collection", "Show the next collection", work: { _ in setup.selectNextCollection() }),
+    measure("next_collection", "Show the next collection", preparation: { _ in setup.prepareNextCollection() }, work: { _ in
+        setup.selectNextCollection()
+    }),
     measure("search", "Type a search letter", preparation: { run in
         if run % 3 == 0 { setup.clearSearch() }
     }, work: { run in

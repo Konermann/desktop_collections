@@ -260,6 +260,7 @@ final class AppCoordinator: NSObject {
 
     @discardableResult
     func saveSettings() -> Bool {
+        switcherCoordinator.preparation.contentDidChange()
         settingsService.scheduleSave { [weak self] succeeded in
             DispatchQueue.main.async {
                 guard let self else {
@@ -403,11 +404,13 @@ final class AppCoordinator: NSObject {
         collectionsController.commitEditing()
         window?.orderOut(nil)
         hideFromDockIfNoPrimaryWindowIsVisible()
+        settingsWindowCoordinator.releaseWindowLater()
     }
 
     func showDesktopCollectionsWindow() {
         guard requireConsentedRuntime() else { return }
         showInDockForPrimaryWindow()
+        settingsWindowCoordinator.keepWindow()
         if window == nil {
             settingsWindowCoordinator.buildWindow()
         }

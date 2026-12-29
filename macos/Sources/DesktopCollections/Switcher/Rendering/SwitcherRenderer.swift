@@ -1,135 +1,80 @@
 import AppKit
 import Foundation
 
-/// Owns the views that show the rows, and uses them again for the next picture. The switcher has one with a
-/// panel around it, and its preview in the settings another one.
+/// Owns the scenes and the views around them. The switcher has one with a panel, and its preview in the settings
+/// another one.
 final class SwitcherRenderer {
     static let panelCornerRadius: CGFloat = 14
 
-    var panel: SwitcherPanel?
-    var overlayView: SwitcherOverlayView?
-    var effectView: NSVisualEffectView?
-    var rowsCanvas: SwitcherRowsCanvasView?
-    var titleOverlayView: SwitcherPassThroughOverlayView?
-    var connectionView: SwitcherConnectionView?
-    var renderedIconViewsByRowIndex: [Int: [SwitcherIconView]] = [:]
-    var highlightedRowIndex: Int?
-    var highlightedItemIndex: Int?
-    var lastRenderedMetrics: SwitcherLayoutMetrics?
+    private(set) var panel: SwitcherPanel?
+    private(set) var overlayView: SwitcherOverlayView?
+    private(set) var effectView: NSVisualEffectView?
+    /// The visible one.
+    private(set) var scene: SwitcherScene?
+    private var scenes: [SwitcherScene] = []
 
-    private var rowPool: [SwitcherRowContainerView] = []
-    private var titleOverlayPool: [SwitcherLabelField] = []
-    private var titleTextCacheBySlot: [Int: String] = [:]
-    private var titleFontSizeCacheBySlot: [Int: CGFloat] = [:]
-    private var titleIsCurrentCacheBySlot: [Int: Bool] = [:]
-    private var activeRowCount = 0
-
-    func clearRenderedState() {
-        renderedIconViewsByRowIndex.removeAll(keepingCapacity: true)
-        highlightedRowIndex = nil
-        highlightedItemIndex = nil
-        lastRenderedMetrics = nil
-    }
-
-    func beginRenderPass() {
-        renderedIconViewsByRowIndex.removeAll(keepingCapacity: true)
-        activeRowCount = 0
-    }
-
-    func dequeueRowView(at slot: Int) -> SwitcherRowContainerView? {
-        guard let rowsCanvas else {
+    /// The scene that shows a row already, or else one that nobody needs any more.
+    ///
+    /// - Parameter rowIDs: Each of these rows can have a scene of its own. Without them, all rows share one.
+    func scene(for rowID: UUID?, keeping rowIDs: Set<UUID> = []) -> SwitcherScene? {
+        guard let content = overlayView?.switcherContentView else {
             return nil
         }
-        while rowPool.count <= slot {
-            let rowView = SwitcherRowContainerView()
-            rowView.isHidden = true
-            rowsCanvas.addSubview(rowView)
-            rowPool.append(rowView)
+        if let known = scenes.first(where: { $0.rowID == rowID }) {
+            return known
         }
-        let rowView = rowPool[slot]
-        if rowView.isHidden {
-            rowView.isHidden = false
+        if scenes.count < max(rowIDs.count, 1) {
+            let scene = SwitcherScene()
+            scene.isVisible = scenes.isEmpty
+            scene.takesPointer = scenes.isEmpty
+            content.addSubview(scene.view)
+            scenes.append(scene)
         }
-        activeRowCount = max(activeRowCount, slot + 1)
-        return rowView
+        let free = scenes.filter { !($0.rowID.map(rowIDs.contains) ?? false) }
+        let scene = free.first { $0 !== self.scene } ?? free.first ?? scenes[0]
+        scene.rowID = rowID
+        return scene
     }
 
-    func configureTitleOverlay(
-        at slot: Int,
-        text: String,
-        attributedTitle: NSAttributedString,
-        appearance: SwitcherRowAppearance,
-        isCurrent: Bool,
-        toolTip: String?,
-        onClick: (() -> Void)?
-    ) {
-        guard let titleOverlayView else {
-            return
-        }
-        while titleOverlayPool.count <= slot {
-            let title = SwitcherLabelField(labelWithString: "")
-            title.translatesAutoresizingMaskIntoConstraints = true
-            title.alignment = .center
-            title.wantsLayer = true
-            title.layer?.zPosition = 10_001
-            title.isHidden = true
-            titleOverlayView.addSubview(title)
-            titleOverlayPool.append(title)
-        }
-        let title = titleOverlayPool[slot], fontSize = appearance.titleFont.pointSize
-        if title.isHidden {
-            title.isHidden = false
-        }
-        if titleTextCacheBySlot[slot] != text ||
-            titleFontSizeCacheBySlot[slot] != fontSize ||
-            titleIsCurrentCacheBySlot[slot] != isCurrent {
-            titleTextCacheBySlot[slot] = text
-            titleFontSizeCacheBySlot[slot] = fontSize
-            titleIsCurrentCacheBySlot[slot] = isCurrent
-            title.attributedStringValue = Self.centered(attributedTitle)
-            title.alphaValue = isCurrent ? 1 : appearance.dimmed
-        }
-        title.onClick = onClick
-        // Beside the title of the current row, a click closes the switcher.
-        title.clickWidth = isCurrent && onClick != nil ? ceil(attributedTitle.size().width) + 16 : nil
-        if title.toolTip != toolTip {
-            title.toolTip = toolTip
+    /// The scene for a row if somebody has drawn it in advance.
+    func readyScene(for rowID: UUID?) -> SwitcherScene? {
+        scenes.first { $0.isReady && $0.rowID == rowID }
+    }
+
+    /// For changes of what the switcher shows.
+    func forgetReadyScenes() {
+        scenes.forEach { $0.isReady = false }
+    }
+
+    func show(_ scene: SwitcherScene) {
+        if scene !== self.scene {
+            self.scene?.isVisible = false
+            scene.isVisible = true
+            self.scene = scene
         }
     }
 
-    /// Attributed strings ignore the alignment of their text field, so it has to be part of the text.
-    private static func centered(_ title: NSAttributedString) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineBreakMode = .byTruncatingTail
-        let centered = NSMutableAttributedString(attributedString: title)
-        centered.addAttribute(
-            .paragraphStyle,
-            value: paragraph,
-            range: NSRange(location: 0, length: centered.length)
-        )
-        return centered
+    /// Makes the panel as large as the visible scene.
+    func fitOverlay() {
+        if let scene, let overlayView {
+            overlayView.panelSize = scene.size
+            overlayView.layout()
+        }
     }
 
-    func endRenderPass(metrics: SwitcherLayoutMetrics) {
-        lastRenderedMetrics = metrics
-        for slot in activeRowCount..<rowPool.count {
-            if !rowPool[slot].isHidden {
-                rowPool[slot].isHidden = true
-            }
+    /// Draws what has changed and hands it to macOS at once, instead of after everything else that a key press does.
+    func display() {
+        let window = overlayView?.window
+        window?.layoutIfNeeded()
+        window?.displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    /// Only the visible apps react to the pointer.
+    func updatePointerAreas() {
+        for scene in scenes {
+            scene.takesPointer = scene === self.scene
         }
-        for slot in activeRowCount..<titleOverlayPool.count {
-            if !titleOverlayPool[slot].isHidden {
-                titleOverlayPool[slot].isHidden = true
-            }
-        }
-        rowsCanvas?.activeRows = Array(rowPool.prefix(activeRowCount))
-        rowsCanvas?.activeTitles = Array(titleOverlayPool.prefix(activeRowCount))
-        rowsCanvas?.spacing = metrics.spacing
-        connectionView?.lineWidth = metrics.spacing.line
-        overlayView?.panelSize = NSSize(width: metrics.panelWidth, height: metrics.panelHeight)
-        overlayView?.layout()
-        rowsCanvas?.layoutRowsAndTitles()
     }
 
     func buildPanelIfNeeded(
@@ -168,7 +113,7 @@ final class SwitcherRenderer {
         let tintView = SwitcherBackdropTintView(frame: effectView.bounds)
         tintView.wantsLayer = true
         tintView.layer?.cornerRadius = Self.panelCornerRadius
-        tintView.translatesAutoresizingMaskIntoConstraints = true
+        tintView.autoresizingMask = [.width, .height]
         effectView.addSubview(tintView)
 
         let overlayView = buildOverlay(around: effectView)
@@ -181,27 +126,13 @@ final class SwitcherRenderer {
         self.effectView = effectView
     }
 
-    /// Puts the lines, the rows and their titles into a view, and that into the middle of another one.
+    /// Puts a view, which will contain the scenes, into the middle of another one.
     func buildOverlay(around contentView: NSView) -> SwitcherOverlayView {
-        let connectionView = SwitcherConnectionView(frame: contentView.bounds)
-        let rowsCanvas = SwitcherRowsCanvasView(frame: contentView.bounds)
-        let titleOverlayView = SwitcherPassThroughOverlayView(frame: contentView.bounds)
-        titleOverlayView.wantsLayer = true
-        titleOverlayView.layer?.zPosition = 10_000
-        for view in [connectionView, rowsCanvas, titleOverlayView] {
-            view.translatesAutoresizingMaskIntoConstraints = true
-            contentView.addSubview(view)
-        }
-
         let overlayView = SwitcherOverlayView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
         overlayView.wantsLayer = true
         overlayView.addSubview(contentView)
         overlayView.switcherContentView = contentView
-
         self.overlayView = overlayView
-        self.connectionView = connectionView
-        self.rowsCanvas = rowsCanvas
-        self.titleOverlayView = titleOverlayView
         return overlayView
     }
 }

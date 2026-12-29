@@ -1,5 +1,6 @@
 import AppKit
-import Foundation
+import CoreImage
+import IOSurface
 
 func testEqualTextsAreOnlyDrawnOnce() throws {
     let dark = try require(NSAppearance(named: .darkAqua), "macOS has a dark look")
@@ -45,7 +46,7 @@ func testTextsHaveTheColorsAndSizeOfTheDisplay() throws {
                 picture.width == Int((80 * pixelsPerPoint).rounded()) && picture.height == Int((16 * pixelsPerPoint).rounded()),
                 "a name needs one pixel for each of the display, but has \(picture.width) x \(picture.height)"
             )
-            let bitmap = NSBitmapImageRep(cgImage: picture)
+            let bitmap = try pixels(of: picture)
             var strongest: NSColor?
             for x in 0..<picture.width {
                 for y in 0..<picture.height {
@@ -85,6 +86,11 @@ private func makeText(_ content: SwitcherText.Content, _ appearance: NSAppearanc
     return text
 }
 
-private func shownPicture(_ text: SwitcherText) throws -> CGImage {
-    try require(text.layer?.contents as AnyObject?, "\(text.content.text) should be visible") as! CGImage
+private func shownPicture(_ text: SwitcherText) throws -> IOSurface {
+    try require(text.layer?.contents as? IOSurface, "\(text.content.text) should be visible")
+}
+
+private func pixels(of picture: IOSurface) throws -> NSBitmapImageRep {
+    let image = CIContext().createCGImage(CIImage(ioSurface: picture), from: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+    return NSBitmapImageRep(cgImage: try require(image, "the picture should be readable"))
 }

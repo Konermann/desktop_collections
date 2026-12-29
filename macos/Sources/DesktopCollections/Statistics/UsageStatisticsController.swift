@@ -60,6 +60,13 @@ final class UsageStatisticsController: ObservableObject {
         }
     }
 
+    /// A year of it can need some megabytes. Opening the page loads it again.
+    func forgetHistory() {
+        history = ActivityHistory()
+        apps = [:]
+        summarize()
+    }
+
     func show(_ history: ActivityHistory, names: [ActivityKey: String], now: Date = Date()) {
         self.history = history
         today = ActivityEvent.hour(of: now) / 24

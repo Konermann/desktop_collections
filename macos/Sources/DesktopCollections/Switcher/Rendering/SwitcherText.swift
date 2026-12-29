@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 
 /// A short text in the switcher that looks like a label of AppKit, but is only drawn once.
 ///
@@ -101,7 +102,7 @@ final class SwitcherTextPictures {
         }
     }
 
-    private let pictures = NSCache<Key, CGImage>()
+    private let pictures = NSCache<Key, IOSurface>()
     private var widths: [Measured: CGFloat] = [:]
     private var vibrantColors: [ColorUse: Bool] = [:]
     /// Draws all of them, so that they look like any other label.
@@ -139,7 +140,7 @@ final class SwitcherTextPictures {
         return width
     }
 
-    func picture(of content: SwitcherText.Content, size: NSSize, appearance: NSAppearance) -> CGImage? {
+    func picture(of content: SwitcherText.Content, size: NSSize, appearance: NSAppearance) -> IOSurface? {
         let text = Text(
             content: content,
             pixelsWide: Int((size.width * content.pixelsPerPoint).rounded()),
@@ -156,27 +157,13 @@ final class SwitcherTextPictures {
         guard let picture = draw(text, appearance) else {
             return nil
         }
-        pictures.setObject(picture, forKey: key, cost: picture.bytesPerRow * picture.height)
+        pictures.setObject(picture, forKey: key, cost: picture.allocationSize)
         return picture
     }
 
-    private func draw(_ text: Text, _ appearance: NSAppearance) -> CGImage? {
+    private func draw(_ text: Text, _ appearance: NSAppearance) -> IOSurface? {
         let content = text.content
         let scale = content.pixelsPerPoint
-        guard let colors = CGColorSpace(name: CGColorSpace.displayP3),
-              let context = CGContext(
-                  data: nil,
-                  width: text.pixelsWide,
-                  height: text.pixelsHigh,
-                  bitsPerComponent: 8,
-                  bytesPerRow: 0,
-                  space: colors,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-              ) else {
-            return nil
-        }
-        context.translateBy(x: 0, y: CGFloat(text.pixelsHigh))
-        context.scaleBy(x: scale, y: -scale)
         label.appearance = appearance
         label.stringValue = content.text
         label.font = content.font
@@ -185,12 +172,15 @@ final class SwitcherTextPictures {
         label.maximumNumberOfLines = content.lineCount
         label.lineBreakMode = content.lineCount > 1 ? .byWordWrapping : .byTruncatingTail
         label.frame = NSRect(x: 0, y: 0, width: CGFloat(text.pixelsWide) / scale, height: CGFloat(text.pixelsHigh) / scale)
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        appearance.performAsCurrentDrawingAppearance {
-            label.cell?.draw(withFrame: label.bounds, in: label)
+        return SharedPicture.draw(pixelsWide: text.pixelsWide, pixelsHigh: text.pixelsHigh) { context in
+            context.translateBy(x: 0, y: CGFloat(text.pixelsHigh))
+            context.scaleBy(x: scale, y: -scale)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            appearance.performAsCurrentDrawingAppearance {
+                label.cell?.draw(withFrame: label.bounds, in: label)
+            }
         }
-        return context.makeImage()
     }
 }

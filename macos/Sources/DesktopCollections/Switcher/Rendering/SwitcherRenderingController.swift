@@ -40,19 +40,36 @@ final class SwitcherRenderingController {
         )
     }
 
+    /// Shows the rows with everything that is selected.
+    ///
     /// - Parameter preview: The views in the settings. Without them, the switcher itself shows the rows.
     func renderSwitcherItems(into preview: SwitcherRenderer? = nil) {
-        let renderer = preview ?? app.switcherCoordinator.renderer
-        guard renderer.rowsCanvas != nil else {
+        let switcher = app.switcherCoordinator, renderer = preview ?? switcher.renderer
+        let neighbors = preview == nil ? switcher.inputSelectionController.rowsWithinOneKey : []
+        guard let scene = renderer.scene(
+            for: selectedSwitcherRow()?.configuration.id,
+            keeping: Set(neighbors.map { switcher.rows[$0].configuration.id })
+        ) else {
             return
         }
+        // Whatever has changed here can also have changed there.
+        renderer.forgetReadyScenes()
+        renderer.show(scene)
+        renderer.updatePointerAreas()
+        draw(in: scene, smallIn: preview?.overlayView?.frame.size)
+        renderer.fitOverlay()
+        if preview == nil {
+            switcher.preparation.drawNeighbors()
+        }
+    }
 
-        renderer.beginRenderPass()
+    /// - Parameter room: How much room the small switcher in the settings has.
+    func draw(in scene: SwitcherScene, smallIn room: NSSize? = nil) {
+        scene.beginRenderPass()
         app.switcherCoordinator.placementController.updateNames()
         let displayedRows = displayedSwitcherRows()
-        let metrics = preview?.overlayView.map { small in
-            layoutEngine(displayedRows: displayedRows).smallMetrics(in: small.frame.size)
-        } ?? switcherLayoutMetrics(displayedRows: displayedRows)
+        let metrics = room.map(layoutEngine(displayedRows: displayedRows).smallMetrics) ??
+            switcherLayoutMetrics(displayedRows: displayedRows)
         var rowIndexByConfigurationID: [UUID: Int] = [:]
         rowIndexByConfigurationID.reserveCapacity(app.switcherCoordinator.rows.count)
         for (idx, row) in app.switcherCoordinator.rows.enumerated() {
@@ -67,8 +84,8 @@ final class SwitcherRenderingController {
         var renderedRows: [RenderedSwitcherRow] = []
         renderedRows.reserveCapacity(displayedRows.count)
         for (slot, displayedRow) in displayedRows.enumerated() {
-            guard let renderedRow = renderSwitcherRow(
-                into: renderer,
+            let renderedRow = renderSwitcherRow(
+                into: scene,
                 slot: slot,
                 row: displayedRow.row,
                 role: displayedRow.role,
@@ -76,39 +93,33 @@ final class SwitcherRenderingController {
                 usageScales: scalesByRow[slot],
                 usageIconSizeRange: usageIconSizeRange,
                 rowIndexByConfigurationID: rowIndexByConfigurationID
-            ) else {
-                continue
-            }
+            )
             renderedRows.append(renderedRow)
-            renderer.renderedIconViewsByRowIndex[renderedRow.rowIndex] =
-                renderedRow.icons.map(\.view)
+            scene.setTiles(renderedRow.icons.map(\.view), forRowAt: renderedRow.rowIndex)
         }
 
-        renderer.highlightedRowIndex = app.switcherCoordinator.selectedCollectionIndex
-        renderer.highlightedItemIndex = app.switcherCoordinator.selectedIndex
-        renderer.endRenderPass(metrics: metrics)
-        updateSwitcherConnectionLines(for: renderedRows, in: renderer)
+        scene.endRenderPass(
+            metrics: metrics,
+            highlighting: app.switcherCoordinator.selectedCollectionIndex,
+            item: app.switcherCoordinator.selectedIndex
+        )
+        updateSwitcherConnectionLines(for: renderedRows, in: scene)
     }
 
     func updateSelectedSwitcherItemHighlight() {
-        let renderer = app.switcherCoordinator.renderer
-        let targetRowIndex = app.switcherCoordinator.selectedCollectionIndex
-        let targetItemIndex = app.switcherCoordinator.selectedIndex
-        guard renderer.highlightedRowIndex == targetRowIndex,
-              let rowIcons = renderer.renderedIconViewsByRowIndex[targetRowIndex],
-              rowIcons.count == app.switcherCoordinator.items.count,
-              rowIcons.indices.contains(targetItemIndex) else {
+        guard let scene = app.switcherCoordinator.renderer.scene, highlightSelectedItem(in: scene) else {
             renderSwitcherItems()
             return
         }
+    }
 
-        if let previousItemIndex = renderer.highlightedItemIndex,
-           rowIcons.indices.contains(previousItemIndex),
-           previousItemIndex != targetItemIndex {
-            rowIcons[previousItemIndex].isSelected = false
-        }
-        rowIcons[targetItemIndex].isSelected = true
-        renderer.highlightedItemIndex = targetItemIndex
+    /// Returns whether the scene shows the selected row with all of its apps.
+    func highlightSelectedItem(in scene: SwitcherScene) -> Bool {
+        scene.highlight(
+            row: app.switcherCoordinator.selectedCollectionIndex,
+            item: app.switcherCoordinator.selectedIndex,
+            of: app.switcherCoordinator.items.count
+        )
     }
 
     func displayedSwitcherRows() -> [(row: SwitcherCollectionRow, role: String)] {
@@ -256,7 +267,7 @@ final class SwitcherRenderingController {
     }
 
     private func renderSwitcherRow(
-        into renderer: SwitcherRenderer,
+        into scene: SwitcherScene,
         slot: Int,
         row: SwitcherCollectionRow,
         role: String,
@@ -264,16 +275,13 @@ final class SwitcherRenderingController {
         usageScales: [CGFloat],
         usageIconSizeRange: SwitcherIconSizeRange,
         rowIndexByConfigurationID: [UUID: Int]
-    ) -> RenderedSwitcherRow? {
+    ) -> RenderedSwitcherRow {
         DesktopCollectionsProfiler.measure(
             "Switcher.makeRow",
             thresholdMs: 6,
             metadata: "role=\(role) collectionIndex=\(row.configurationIndex) apps=\(row.items.count) collection=\"\(row.configuration.name)\""
         ) {
-            guard let rowView = renderer.dequeueRowView(at: slot) else {
-                return nil
-            }
-
+            let rowView = scene.dequeueRowView(at: slot)
             let isCurrentRow = isSelectedSwitcherRow(row)
             let rowIndex = rowIndexByConfigurationID[row.configuration.id] ?? row.configurationIndex
             let appearance = isCurrentRow ? metrics.currentAppearance : metrics.neighborAppearance
@@ -286,7 +294,7 @@ final class SwitcherRenderingController {
             rowView.iconFlowHeight = appearance.grid.height(items: row.items.count, in: metrics.iconRowWidth)
             rowView.iconFlow.grid = appearance.grid
 
-            renderer.configureTitleOverlay(
+            scene.configureTitle(
                 at: slot,
                 text: titleText,
                 attributedTitle: titleValue,
@@ -356,10 +364,8 @@ final class SwitcherRenderingController {
         } : nil
     }
 
-    private func updateSwitcherConnectionLines(for rows: [RenderedSwitcherRow], in renderer: SwitcherRenderer) {
-        guard let connectionView = renderer.connectionView else {
-            return
-        }
+    private func updateSwitcherConnectionLines(for rows: [RenderedSwitcherRow], in scene: SwitcherScene) {
+        let connectionView = scene.connectionView
         guard app.switcherCoordinator.optionsController.shouldConnectQuickAccessDuplicates else {
             connectionView.connections = []
             return
@@ -385,27 +391,26 @@ final class SwitcherRenderingController {
         }
     }
 
-    func showSwitcherPanel(reusingLastMetrics: Bool = true) {
-        let renderer = app.switcherCoordinator.renderer
-        guard let panel = renderer.panel, let screen = switcherScreen() else {
+    func showSwitcherPanel() {
+        guard let panel = app.switcherCoordinator.renderer.panel, let screen = switcherScreen() else {
             return
         }
-
-        let screenFrame = screen.frame
-        let metrics = (reusingLastMetrics ? renderer.lastRenderedMetrics : nil) ??
-            switcherLayoutMetrics(for: screen)
-        renderer.overlayView?.panelSize = NSSize(width: metrics.panelWidth, height: metrics.panelHeight)
-        if panel.frame != screenFrame {
-            panel.setFrame(screenFrame, display: true)
-        }
-        renderer.overlayView?.layout()
-        renderer.rowsCanvas?.layoutRowsAndTitles()
+        fitPanel(to: screen)
         guard !panel.isVisible || !panel.isKeyWindow || !NSApp.isActive else {
             return
         }
-        NSApp.activate(ignoringOtherApps: true)
+        app.switcherCoordinator.focus.take()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.contentView)
+    }
+
+    /// The panel covers the whole display, with the rows in the middle.
+    func fitPanel(to screen: NSScreen) {
+        let renderer = app.switcherCoordinator.renderer
+        if let panel = renderer.panel, panel.frame != screen.frame {
+            panel.setFrame(screen.frame, display: true)
+        }
+        renderer.overlayView?.layout()
     }
 
     func switcherLayoutMetrics(for screen: NSScreen? = nil) -> SwitcherLayoutMetrics {
@@ -426,7 +431,7 @@ final class SwitcherRenderingController {
         displayedRows: [(row: SwitcherCollectionRow, role: String)]
     ) -> SwitcherLayoutEngine {
         SwitcherLayoutEngine(
-            visibleFrame: visibleFrameOverride ?? (screen ?? switcherScreen())?.visibleFrame ?? .zero,
+            visibleFrame: screen.map { visibleFrameOverride ?? $0.visibleFrame } ?? visibleFrame,
             displayedRows: displayedRows.map { SwitcherLayoutRow(row: $0.row, role: $0.role) },
             selectedRowID: selectedSwitcherRow()?.configuration.id,
             orderedDisplayIDs: app.displays.map(\.id),
@@ -442,6 +447,11 @@ final class SwitcherRenderingController {
                 app.switcherCoordinator.optionsController.usageIconSizeRange :
                 .defaultUsage
         )
+    }
+
+    /// Where the rows have to fit in.
+    var visibleFrame: NSRect {
+        visibleFrameOverride ?? switcherScreen()?.visibleFrame ?? .zero
     }
 
     /// Nil only without any display, for example while a closed laptop loses its monitor.

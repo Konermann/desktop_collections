@@ -102,6 +102,14 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
             }
         }
     }
+    /// Not while the tile is only drawn in advance.
+    var takesPointer = true {
+        didSet {
+            if takesPointer != oldValue {
+                updateTrackingAreas()
+            }
+        }
+    }
     var onClick: (() -> Void)?
     var onHover: (() -> Void)?
     var onMouseMoved: ((NSEvent) -> Void)?
@@ -330,7 +338,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         })
     }
 
-    private func show(_ picture: CGImage?) {
+    private func show(_ picture: IOSurface?) {
         guard (imageLayer.contents as AnyObject?) !== picture else {
             return
         }
@@ -359,23 +367,25 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         // The preview in the settings is only a picture.
-        guard lastTrackingBounds != bounds, window is SwitcherPanel else {
+        let area = takesPointer && window is SwitcherPanel ? bounds : .zero
+        guard lastTrackingBounds != area else {
             return
         }
-        lastTrackingBounds = bounds
+        lastTrackingBounds = area
         for trackingArea in trackingAreas {
             removeTrackingArea(trackingArea)
         }
+        removeAllToolTips()
+        guard !area.isEmpty else {
+            return
+        }
         addTrackingArea(NSTrackingArea(
-            rect: bounds,
+            rect: area,
             options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
             owner: self,
             userInfo: nil
         ))
-        removeAllToolTips()
-        if !bounds.isEmpty {
-            addToolTip(bounds, owner: self, userData: nil)
-        }
+        addToolTip(area, owner: self, userData: nil)
     }
 
     override func accessibilityLabel() -> String? {

@@ -166,6 +166,7 @@ final class SessionLifecycleController {
             return
         }
         app.switcherCoordinator.settingsAppSnapshotController.schedulePreload()
+        app.switcherCoordinator.preparation.contentDidChange()
         app.switcherCoordinator.placementSnapshotController.scheduleRefresh(after: 0.4)
     }
 

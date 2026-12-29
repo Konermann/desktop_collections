@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 
 /// App icons as pictures that are ready to be shown, in a few sizes.
 ///
@@ -43,8 +44,8 @@ final class SwitcherIconPictures {
 
     /// Whether each size gets a picture of its own.
     private let isExact: Bool
-    private let pictures = NSCache<Key, CGImage>()
-    private var waiting: [Key: [(CGImage) -> Void]] = [:]
+    private let pictures = NSCache<Key, IOSurface>()
+    private var waiting: [Key: [(IOSurface) -> Void]] = [:]
     private let queue = OperationQueue()
     /// The sizes that were shown last, the newest at the end.
     private var recentSizes: [Int] = []
@@ -62,8 +63,8 @@ final class SwitcherIconPictures {
         of icon: NSImage,
         pixels: CGFloat,
         isDark: Bool,
-        whenReady: @escaping (CGImage) -> Void
-    ) -> CGImage? {
+        whenReady: @escaping (IOSurface) -> Void
+    ) -> IOSurface? {
         let size = pictureSize(for: Int(pixels.rounded()))
         if recentSizes.last != size {
             recentSizes.removeAll { $0 == size }
@@ -116,7 +117,7 @@ final class SwitcherIconPictures {
     }
 
     /// Rather a larger one than a smaller one.
-    private func similarPicture(_ key: Key) -> CGImage? {
+    private func similarPicture(_ key: Key) -> IOSurface? {
         let larger = Self.sizes.filter { $0 > key.size }
         let smaller = Self.sizes.filter { $0 < key.size }.reversed()
         for size in larger + smaller {
@@ -127,7 +128,7 @@ final class SwitcherIconPictures {
         return nil
     }
 
-    private func load(_ key: Key, _ whenReady: @escaping (CGImage) -> Void) {
+    private func load(_ key: Key, _ whenReady: @escaping (IOSurface) -> Void) {
         waiting[key, default: []].append(whenReady)
         guard waiting[key]?.count == 1, let ownIcon = key.icon.copy() as? NSImage else {
             return
@@ -144,36 +145,24 @@ final class SwitcherIconPictures {
     }
 
     @discardableResult
-    private func keep(_ picture: CGImage?, for key: Key) -> CGImage? {
+    private func keep(_ picture: IOSurface?, for key: Key) -> IOSurface? {
         if let picture {
-            pictures.setObject(picture, forKey: key, cost: picture.bytesPerRow * picture.height)
+            pictures.setObject(picture, forKey: key, cost: picture.allocationSize)
         }
         return picture
     }
 
-    /// In the format that the graphics card needs.
-    private static func draw(_ icon: NSImage, _ key: Key) -> CGImage? {
-        guard let colors = CGColorSpace(name: CGColorSpace.displayP3),
-              let context = CGContext(
-                  data: nil,
-                  width: key.size,
-                  height: key.size,
-                  bitsPerComponent: 8,
-                  bytesPerRow: 0,
-                  space: colors,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-              ) else {
-            return nil
+    private static func draw(_ icon: NSImage, _ key: Key) -> IOSurface? {
+        SharedPicture.draw(pixelsWide: key.size, pixelsHigh: key.size) { context in
+            context.interpolationQuality = .high
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            // Icons can look different in dark mode.
+            NSAppearance(named: key.isDark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                icon.draw(in: NSRect(x: 0, y: 0, width: key.size, height: key.size))
+            }
         }
-        context.interpolationQuality = .high
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        // Icons can look different in dark mode.
-        NSAppearance(named: key.isDark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
-            icon.draw(in: NSRect(x: 0, y: 0, width: key.size, height: key.size))
-        }
-        return context.makeImage()
     }
 }
 

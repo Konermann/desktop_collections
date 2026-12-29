@@ -17,6 +17,10 @@ flowchart LR
 
 The switcher has to appear at once, so opening it never waits for slow questions to macOS. The list of running apps (`RunningApplicationList`), icons (`SwitcherIconCache`) and window positions are kept ready and are checked again in the background. Each name is drawn once and then shown as a picture (`SwitcherText`), because labels took macOS longer than everything else in the switcher.
 
+After a pause, the processor needs some milliseconds to get fast again, so a key press should draw nothing. `SwitcherPreparation` fills the hidden panel whenever something has changed. While the switcher is open, it also draws the rows that are one key away, each in a `SwitcherScene` of its own. The key only shows what is there. The usual way of drawing follows right after it and corrects what has changed unnoticed. Whatever changes the look of the closed switcher therefore has to call `contentDidChange()`.
+
+macOS keeps the focus in a password field when another app asks for it. `SwitcherFocus` knows the exception.
+
 After a choice, `SwitcherTransitionController` first activates the app. macOS then shows the desktop with its window. All other displays get the desktops of the collection from `SpaceSwitcher`.
 
 ## Where to find what
@@ -45,6 +49,8 @@ All paths are below `macos/Sources/DesktopCollections/`.
 `SettingsService` holds the only copy of the settings. Change them there and call `saveSettings()`.
 
 A settings page is a SwiftUI view with a model. The model turns the settings into a plain `State` when the page opens or something changes, and hands clicks to the controller that owns the setting. The view contains no rules.
+
+Most of the time the app only waits for a shortcut, so it should need little memory then. `SettingsWindowCoordinator` lets go of the window and all pages half a minute after they were closed. Nothing else may hold on to them. Pictures in the switcher come from `SharedPicture`, because macOS copies all others.
 
 Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* only calculates, so tests can check it without a screen. A *Controller* or *Service* talks to macOS or changes something.
 

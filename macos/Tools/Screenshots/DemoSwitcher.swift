@@ -75,7 +75,7 @@ final class DemoSwitcher {
     /// is added by the scene.
     func contentImage(scale: CGFloat) -> CGImage {
         let renderer = app.switcherCoordinator.renderer
-        let layers: [NSView] = [renderer.connectionView, renderer.rowsCanvas, renderer.titleOverlayView].compactMap { $0 }
+        let layers: [NSView] = renderer.scene.map { [$0.connectionView, $0.rowsCanvas, $0.titleOverlayView] } ?? []
         guard let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: Int(panelSize.width * scale),
@@ -110,15 +110,15 @@ final class DemoSwitcher {
     /// Frame of a tile inside the panel, with the origin at the top left.
     func tileFrame(app name: String, in collection: DemoStory.Collection?) -> NSRect? {
         let switcher = app.switcherCoordinator
-        guard let rowIndex = rowIndex(of: collection), let canvas = switcher.renderer.rowsCanvas else {
+        guard let rowIndex = rowIndex(of: collection), let scene = switcher.renderer.scene else {
             return nil
         }
         let items = rowIndex == switcher.selectedCollectionIndex ? switcher.items : switcher.rows[rowIndex].items
         guard let itemIndex = items.firstIndex(where: { $0.name == name }),
-              let tile = switcher.renderer.renderedIconViewsByRowIndex[rowIndex]?[itemIndex] else {
+              let tile = scene.tilesByRowIndex[rowIndex]?[itemIndex] else {
             return nil
         }
-        return tile.convert(tile.bounds, to: canvas)
+        return tile.convert(tile.bounds, to: scene.rowsCanvas)
     }
 
     /// Quick Access is the row without a collection.

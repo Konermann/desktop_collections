@@ -28,7 +28,9 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - The welcome window offers links to websites as well as links to your editor. Both are on unless you change it.
 - If you start for the first time, the Finder is in Quick Access. Notes, Calendar, Calculator and System Settings are only in search.
 - *Refresh Displays* and *Reset Desktop Numbers* are gone, because the app follows displays and desktops by itself. *Match Desktops* only appears if there is something to do.
-- The switcher opens faster and reacts at least twice as fast to every key, and the app does much less in the background. The pages of the settings open faster as well, above all *Links*.
+- The switcher appears almost at once, and so does the next collection, because both are drawn before you press a key. All other keys are at least twice as fast. It looks the same as before.
+- The app does much less in the background and needs less memory there. A moment after you close the settings, what they needed is free again.
+- The pages of the settings open faster, above all *Links*.
 - Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.
 - A link belongs to the collection that you see, even if you got there with a swipe or in Mission Control.
@@ -40,6 +42,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 ### Fixed
 
 - If the desktops change while you browse through collections, the switcher stays open above all windows. Before, it closed after the first step.
+- If you open the switcher from a password field, it gets what you type. Before, macOS kept the keys in the field.
+- A click on *Quick Access* in the switcher keeps the collection that you came from below it, as the Command key does.
 - The app offers the 16 desktops that macOS has shortcuts for. Before, it also offered four that it could never reach.
 - Apps that live in the menu bar, for example Bitwarden, show their window when you choose them. Before, each try started one more hidden copy.
 - A removed collection takes along its own desktop and no other one. All others keep theirs, also if you add, remove or move desktops in Mission Control.
