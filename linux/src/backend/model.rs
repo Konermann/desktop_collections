@@ -1327,6 +1327,16 @@ pub struct Places<'a> {
     pub displays: &'a [(String, String)],
 }
 
+/// For example "Desktop 2" or "Desktops 1, 4 and 7".
+pub fn desktops_in_words(numbers: &[usize]) -> String {
+    let words: Vec<String> = numbers.iter().map(ToString::to_string).collect();
+    match words.split_last() {
+        None => String::new(),
+        Some((only, [])) => format!("Desktop {only}"),
+        Some((last, others)) => format!("Desktops {} and {last}", others.join(", ")),
+    }
+}
+
 /// One or two names, or how many there are.
 fn names(names: &[&str]) -> Option<String> {
     match names {
@@ -1423,7 +1433,7 @@ impl Places<'_> {
             let target = find_collection(self.preferences, &item.move_collection);
             return note(&text, Mark::Green, self.with_move(on, item, target));
         }
-        note(&self.codes(&here, home), Mark::None, on)
+        note(&self.desktops_of(&here, home), Mark::None, on)
     }
 
     fn is_in(&self, window: &WindowInfo, collection: &Collection) -> bool {
@@ -1459,43 +1469,26 @@ impl Places<'_> {
             .flat_map(|window| &window.desktops)
             .filter_map(|desktop| self.number(desktop))
             .collect();
-        let list: Vec<String> = numbers.iter().map(ToString::to_string).collect();
-        match list.len() {
-            0 => "Desktop unknown".to_string(),
-            1 => format!("On desktop {}", list[0]),
-            _ => format!("On desktops {}", list.join(", ")),
+        if numbers.is_empty() {
+            return "Desktop unknown".to_string();
         }
+        let numbers: Vec<usize> = numbers.into_iter().collect();
+        format!("On {}", desktops_in_words(&numbers).to_lowercase())
     }
 
-    /// Display and desktop in short, for example "M1 D2".
-    fn codes(&self, windows: &[&WindowInfo], home: Option<&Collection>) -> String {
+    /// The desktops of windows that are where they belong.
+    fn desktops_of(&self, windows: &[&WindowInfo], home: Option<&Collection>) -> String {
         if windows.iter().any(|window| window.sticky) {
             return "All desktops".to_string();
         }
-        let places: BTreeSet<(Option<usize>, Option<usize>)> = windows
+        let numbers: BTreeSet<usize> = windows
             .iter()
-            .map(|window| {
-                let mut displays = self.displays.iter();
-                let display = displays.position(|(name, _)| *name == window.output);
-                let desktop = home
-                    .map(|home| target_desktop(home, self.workspace, &window.output))
-                    .and_then(|desktop| self.number(&desktop));
-                (display, desktop)
+            .filter_map(|window| {
+                let desktop = target_desktop(home?, self.workspace, &window.output);
+                self.number(&desktop)
             })
             .collect();
-        let codes: Vec<String> = places
-            .into_iter()
-            .map(|(display, desktop)| {
-                let display = display.map(|index| format!("M{}", index + 1));
-                let desktop = desktop.map(|number| format!("D{number}"));
-                let parts: Vec<String> = display.into_iter().chain(desktop).collect();
-                parts.join(" ")
-            })
-            .collect();
-        match codes.len() {
-            0..=2 => codes.join(", "),
-            count => format!("{} +{}", codes[..2].join(", "), count - 2),
-        }
+        desktops_in_words(&numbers.into_iter().collect::<Vec<_>>())
     }
 
     /// Desktops and displays with their names.

@@ -24,7 +24,7 @@ final class WorkspaceNamingService {
         includeSystemNameForCustom: Bool = false
     ) -> String {
         guard app.displays.indices.contains(index) else {
-            return "M?"
+            return "Unknown display"
         }
         let display = app.displays[index]
         return WorkspaceNameFormatter.monitorLabel(
@@ -40,7 +40,7 @@ final class WorkspaceNamingService {
         includeSystemNameForCustom: Bool = false
     ) -> String {
         guard let index = app.displays.firstIndex(where: { $0.id == display.id }) else {
-            return "M? - \(display.name)"
+            return display.name
         }
         return monitorLabel(
             forDisplayAt: index,
@@ -48,10 +48,13 @@ final class WorkspaceNamingService {
         )
     }
 
-    func desktopLabel(_ desktopNumber: Int) -> String {
-        WorkspaceNameFormatter.desktopLabel(
-            number: desktopNumber,
-            customName: customDesktopName(for: desktopNumber)
-        )
+    /// The desktops that a collection uses on the connected displays, for example "Desktops 1 and 4".
+    func desktops(of configuration: DesktopConfiguration) -> String {
+        let shown = app.displays.compactMap { configuration.assignments[$0.id] }
+        return desktops(Set(shown.isEmpty ? Array(configuration.assignments.values) : shown).sorted())
+    }
+
+    func desktops(_ numbers: [Int]) -> String {
+        WorkspaceNameFormatter.desktops(numbers, names: app.settings.desktopNames ?? [:])
     }
 }

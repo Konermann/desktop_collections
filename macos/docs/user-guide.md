@@ -86,7 +86,7 @@ The page draws your keyboard with its own letters. Point at a shortcut to see it
 
 Open apps that are in no collection wait in a row of their own above the first one, **Not sorted yet**. Go up to it and click its title to sort them.
 
-The second line of a tile shows display and desktop: *M2 D5* is desktop 5 on the second display.
+Below the name of an app is the place of its window: *Desktop 5*, or in color if it is not where it belongs.
 
 | Color | Meaning |
 | --- | --- |

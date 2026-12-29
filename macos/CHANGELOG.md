@@ -22,14 +22,15 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps, and its text stays large enough to read.
 - A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
 - The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. While a page scrolls, or if your system asks for less motion, all of this rests.
-- Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
+- The switcher uses words instead of codes like *M1 D2*: a window is on *Desktop 2*, *In Study* or *From Personal*, and the title of a collection says *Desktops 1 and 4*. Its number is a gray badge before the name.
+- The smaller rows of the switcher only show icons and names. The names are larger, and the whole switcher is a little lower.
 - The switcher knows which apps are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
 - The welcome window offers links to websites as well as links to your editor. Both are on unless you change it.
 - If you start for the first time, the Finder is in Quick Access. Notes, Calendar, Calculator and System Settings are only in search.
 - *Refresh Displays* and *Reset Desktop Numbers* are gone, because the app follows displays and desktops by itself. *Match Desktops* only appears if there is something to do.
-- The switcher appears almost at once, and so does the next collection, because both are drawn before you press a key. All other keys are at least twice as fast. It looks the same as before.
-- The app does much less in the background and needs less memory there. A moment after you close the settings, what they needed is free again.
+- The switcher appears almost at once, and so does the next collection, because both are drawn before you press a key. All other keys are at least twice as fast.
+- The app does much less in the background and needs much less memory there. Some seconds after the switcher or the settings have closed, what they needed is free again.
 - The pages of the settings open faster, above all *Links*.
 - Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.

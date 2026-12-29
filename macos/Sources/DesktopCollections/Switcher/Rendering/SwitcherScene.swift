@@ -5,13 +5,6 @@ import AppKit
 /// Several scenes lie on top of each other. All of them are drawn, but only one is visible, so that a key press only
 /// has to show another one.
 final class SwitcherScene {
-    private final class Title {
-        let field = SwitcherLabelField(labelWithString: "")
-        var text: String?
-        var fontSize: CGFloat = 0
-        var isCurrent = false
-    }
-
     let view = SwitcherSceneView()
     let connectionView = SwitcherConnectionView()
     let rowsCanvas = SwitcherRowsCanvasView()
@@ -24,7 +17,7 @@ final class SwitcherScene {
     private(set) var tilesByRowIndex: [Int: [SwitcherIconView]] = [:]
     private var highlighted: (row: Int, item: Int)?
     private var rowPool: [SwitcherRowContainerView] = []
-    private var titlePool: [Title] = []
+    private var titlePool: [SwitcherRowTitleView] = []
     private var activeRowCount = 0
 
     init() {
@@ -81,8 +74,7 @@ final class SwitcherScene {
 
     func configureTitle(
         at slot: Int,
-        text: String,
-        attributedTitle: NSAttributedString,
+        _ content: SwitcherRowTitle,
         appearance: SwitcherRowAppearance,
         isCurrent: Bool,
         toolTip: String?,
@@ -91,47 +83,31 @@ final class SwitcherScene {
         while titlePool.count <= slot {
             titlePool.append(makeTitle())
         }
-        let title = titlePool[slot], field = title.field, fontSize = appearance.titleFont.pointSize
-        if field.isHidden {
-            field.isHidden = false
+        let title = titlePool[slot], opacity = isCurrent ? 1 : appearance.dimmed
+        if title.isHidden {
+            title.isHidden = false
         }
-        if title.text != text || title.fontSize != fontSize || title.isCurrent != isCurrent {
-            (title.text, title.fontSize, title.isCurrent) = (text, fontSize, isCurrent)
-            field.attributedStringValue = Self.centered(attributedTitle)
-            field.alphaValue = isCurrent ? 1 : appearance.dimmed
+        if title.alphaValue != opacity {
+            title.alphaValue = opacity
         }
-        field.onClick = onClick
-        // Beside the title of the current row, a click closes the switcher.
-        field.clickWidth = isCurrent && onClick != nil ? ceil(attributedTitle.size().width) + 16 : nil
-        let toolTip = takesPointer ? toolTip : nil
-        if field.toolTip != toolTip {
-            field.toolTip = toolTip
-        }
-    }
-
-    private func makeTitle() -> Title {
-        let title = Title()
-        title.field.translatesAutoresizingMaskIntoConstraints = true
-        title.field.alignment = .center
-        title.field.wantsLayer = true
-        title.field.layer?.zPosition = 10_001
-        title.field.isHidden = true
-        titleOverlayView.addSubview(title.field)
-        return title
-    }
-
-    /// Attributed strings ignore the alignment of their text field, so it has to be part of the text.
-    private static func centered(_ title: NSAttributedString) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineBreakMode = .byTruncatingTail
-        let centered = NSMutableAttributedString(attributedString: title)
-        centered.addAttribute(
-            .paragraphStyle,
-            value: paragraph,
-            range: NSRange(location: 0, length: centered.length)
+        title.content = .init(
+            title: content, font: appearance.titleFont, pixelsPerPoint: view.window?.backingScaleFactor ?? 2
         )
-        return centered
+        title.onClick = onClick
+        // Beside the title of the current row, a click closes the switcher.
+        title.takesClicksBeside = !isCurrent
+        let toolTip = takesPointer ? toolTip : nil
+        if title.toolTip != toolTip {
+            title.toolTip = toolTip
+        }
+    }
+
+    private func makeTitle() -> SwitcherRowTitleView {
+        let title = SwitcherRowTitleView()
+        title.layer?.zPosition = 10_001
+        title.isHidden = true
+        titleOverlayView.addSubview(title)
+        return title
     }
 
     func setTiles(_ tiles: [SwitcherIconView], forRowAt index: Int) {
@@ -144,11 +120,11 @@ final class SwitcherScene {
         for rowView in rowPool.dropFirst(activeRowCount) where !rowView.isHidden {
             rowView.isHidden = true
         }
-        for title in titlePool.dropFirst(activeRowCount) where !title.field.isHidden {
-            title.field.isHidden = true
+        for title in titlePool.dropFirst(activeRowCount) where !title.isHidden {
+            title.isHidden = true
         }
         rowsCanvas.activeRows = Array(rowPool.prefix(activeRowCount))
-        rowsCanvas.activeTitles = titlePool.prefix(activeRowCount).map(\.field)
+        rowsCanvas.activeTitles = Array(titlePool.prefix(activeRowCount))
         rowsCanvas.spacing = metrics.spacing
         connectionView.lineWidth = metrics.spacing.line
         let frame = NSRect(x: 0, y: 0, width: metrics.panelWidth, height: metrics.panelHeight)
@@ -159,6 +135,27 @@ final class SwitcherScene {
             }
         }
         rowsCanvas.layoutRowsAndTitles()
+    }
+
+    // MARK: Memory
+
+    /// Frees what earlier selections needed.
+    func releaseHiddenViews() {
+        for row in rowPool.dropFirst(activeRowCount) {
+            row.removeFromSuperview()
+        }
+        for title in titlePool.dropFirst(activeRowCount) {
+            title.removeFromSuperview()
+        }
+        rowPool.removeSubrange(min(activeRowCount, rowPool.count)...)
+        titlePool.removeSubrange(min(activeRowCount, titlePool.count)...)
+        rowPool.forEach { $0.iconFlow.releaseHiddenTiles() }
+    }
+
+    /// The icons, names and titles that it shows.
+    var pictures: Set<ObjectIdentifier> {
+        let tiles = rowPool.flatMap { $0.iconFlow.activeTiles() }.flatMap(\.pictures)
+        return Set((tiles + titlePool.compactMap(\.picture)).map(ObjectIdentifier.init))
     }
 
     // MARK: Selection

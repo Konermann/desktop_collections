@@ -27,11 +27,4 @@ final class CollectionsController {
     func commitEditing() {
         app.window?.makeFirstResponder(nil)
     }
-
-    func desktopSummary(for configuration: DesktopConfiguration) -> String {
-        app.displays
-            .compactMap { configuration.assignments[$0.id] }
-            .map(app.workspaceNaming.desktopLabel)
-            .joined(separator: "+")
-    }
 }

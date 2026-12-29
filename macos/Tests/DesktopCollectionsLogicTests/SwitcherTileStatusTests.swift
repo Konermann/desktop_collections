@@ -22,14 +22,14 @@ private let formatter = SwitcherPlacementStatusFormatter(
 func testPlacementNotesNameCollections() throws {
     let cases: [(windows: [Set<SpaceID>], note: String, mark: SwitcherAppPlacementStatus.Mark)] = [
         ([], "No window", .none),
-        ([[11]], "M1 D1", .none),
-        ([[11], [11], [21]], "M1 D1, M2 D7", .none),
-        ([[12], [11]], "M1 D1", .none),
+        ([[11]], "Desktop 1", .none),
+        ([[21], [11], [11]], "Desktops 1 and 7", .none),
+        ([[12], [11]], "Desktop 1", .none),
         ([[12]], "In Study", .red),
         ([[23], [12]], "In Study, Personal", .red),
         ([[13], [12], [24]], "In 3 collections", .red),
         ([[15]], "On desktop 5", .red),
-        ([[16], [15]], "On desktops 5, 6", .red),
+        ([[16], [15]], "On desktops 5 and 6", .red),
         // A window that is also in a collection is easier to find there.
         ([[15], [12]], "In Study", .red),
         // Full screen, without a desktop that it came from.
@@ -56,7 +56,7 @@ func testPlacementNotesNameCollections() throws {
         collections: [.init(id: work, name: "Work", spaceIDs: [11])]
     )
     try expect(
-        single.status(windows: [[11]], isComplete: true, in: work).note == "M1 D1",
+        single.status(windows: [[11]], isComplete: true, in: work).note == "Desktop 1",
         "the only desktop is not \"all desktops\""
     )
 }
@@ -117,7 +117,7 @@ func testTilesSayWhyAnAppIsThere() throws {
 
     try check(tile(.assigned, nil), "Not running", .none, "an app that is not running has no place")
     try check(tile(.assigned, nil) { $0.launchURL = nil }, "Unavailable", .none, "an app that is gone cannot start")
-    try check(tile(.assigned, here), "M1 D1", .none, "an app in its place needs no color")
+    try check(tile(.assigned, here), "Desktop 1", .none, "an app in its place needs no color")
     try check(tile(.assigned, elsewhere), "In Study", .red, "red says where the app is")
 
     let guest: (inout SwitcherItem) -> Void = { $0.homeCollections = ["Study", "Personal"] }

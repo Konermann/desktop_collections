@@ -194,27 +194,28 @@ func testTheTitleOfAppsWithoutAPlaceLeadsToTheSettings() throws {
     try withSwitcher {
         let views = SwitcherRenderer()
         let overlay = views.buildOverlay(around: NSView())
-        func title(_ prefix: String) throws -> SwitcherLabelField {
+        func title(_ name: String) throws -> SwitcherRowTitleView {
             switcher.renderingController.visibleFrameOverride = NSRect(x: 0, y: 0, width: 1440, height: 900)
             overlay.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
             switcher.renderingController.renderSwitcherItems(into: views)
-            let titles = views.scene?.titleOverlayView.subviews.compactMap { $0 as? SwitcherLabelField } ?? []
-            return try require(titles.first { !$0.isHidden && $0.stringValue.hasPrefix(prefix) }, "expected \(prefix)")
+            let titles = views.scene?.titleOverlayView.subviews.compactMap { $0 as? SwitcherRowTitleView } ?? []
+            return try require(titles.first { !$0.isHidden && $0.content.title?.name == name }, "expected \(name)")
         }
-        func takesClick(_ title: SwitcherLabelField, at x: CGFloat) -> Bool {
+        func takesClick(_ title: SwitcherRowTitleView, at x: CGFloat) -> Bool {
             overlay.hitTest(title.convert(NSPoint(x: x, y: title.bounds.midY), to: overlay)) === title
         }
 
         try select("Work")
         let small = try title("Not sorted yet")
-        try expect(small.stringValue == "Not sorted yet" && takesClick(small, at: small.bounds.midX), "a click selects the row")
+        try expect(small.content.title?.end == SwitcherRowTitle.End.none, "only the current one leads somewhere else")
+        try expect(takesClick(small, at: small.bounds.midX), "a click selects the row")
         try expect(takesClick(small, at: 10), "anywhere on its line")
         let current = try title("Work")
         try expect(!takesClick(current, at: current.bounds.midX), "the title of a collection does nothing")
 
         try select("Not sorted yet")
         let large = try title("Not sorted yet")
-        try expect(large.stringValue == "Not sorted yet ›" && large.toolTip != nil, "the title says that it leads somewhere")
+        try expect(large.content.title?.end == .arrow && large.toolTip != nil, "the title says that it leads somewhere")
         try expect(takesClick(large, at: large.bounds.midX), "a click on it opens the settings")
         try expect(!takesClick(large, at: 10), "a click beside it closes the switcher")
         try select("Not sorted yet", search: "term")

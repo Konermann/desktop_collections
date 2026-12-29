@@ -41,6 +41,15 @@ final class SwitcherRenderer {
         scenes.first { $0.isReady && $0.rowID == rowID }
     }
 
+    /// Frees all views that nobody sees.
+    func releaseHiddenViews() {
+        for hidden in scenes where hidden !== scene {
+            hidden.view.removeFromSuperview()
+        }
+        scenes = scene.map { [$0] } ?? []
+        scene?.releaseHiddenViews()
+    }
+
     /// For changes of what the switcher shows.
     func forgetReadyScenes() {
         scenes.forEach { $0.isReady = false }

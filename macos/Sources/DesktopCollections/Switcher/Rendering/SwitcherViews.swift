@@ -60,8 +60,8 @@ final class SwitcherOverlayView: NSView {
             return iconView
         }
 
-        if let clickableLabel = switcherClickableLabel(at: point) {
-            return clickableLabel
+        if let title = clickableTitle(at: point) {
+            return title
         }
 
         return self
@@ -128,7 +128,7 @@ final class SwitcherOverlayView: NSView {
         return nil
     }
 
-    private func switcherClickableLabel(at point: NSPoint) -> SwitcherLabelField? {
+    private func clickableTitle(at point: NSPoint) -> SwitcherRowTitleView? {
         guard let switcherContentView else {
             return nil
         }
@@ -138,10 +138,10 @@ final class SwitcherOverlayView: NSView {
             return nil
         }
 
-        return switcherClickableLabel(in: switcherContentView, at: contentPoint)
+        return clickableTitle(in: switcherContentView, at: contentPoint)
     }
 
-    private func switcherClickableLabel(in view: NSView, at point: NSPoint) -> SwitcherLabelField? {
+    private func clickableTitle(in view: NSView, at point: NSPoint) -> SwitcherRowTitleView? {
         for subview in view.subviews.reversed() {
             guard !subview.isHidden,
                   subview.alphaValue > 0 else {
@@ -153,12 +153,12 @@ final class SwitcherOverlayView: NSView {
                 continue
             }
 
-            if let label = subview as? SwitcherLabelField, label.takesClick(at: subviewPoint) {
-                return label
+            if let title = subview as? SwitcherRowTitleView, title.takesClick(at: subviewPoint) {
+                return title
             }
 
-            if let label = switcherClickableLabel(in: subview, at: subviewPoint) {
-                return label
+            if let title = clickableTitle(in: subview, at: subviewPoint) {
+                return title
             }
         }
 
@@ -180,45 +180,6 @@ final class SwitcherBackdropTintView: NSView {
 
     override func updateLayer() {
         layer?.backgroundColor = Self.tintColor.cgColor
-    }
-}
-
-final class SwitcherLabelField: NSTextField {
-    var onClick: (() -> Void)?
-    /// How much of the middle takes clicks. Nil is all of it.
-    var clickWidth: CGFloat?
-
-    func takesClick(at point: NSPoint) -> Bool {
-        onClick != nil && abs(point.x - bounds.midX) <= (clickWidth ?? bounds.width) / 2
-    }
-
-    convenience init(labelWithString string: String) {
-        self.init(frame: .zero)
-        stringValue = string
-        isBordered = false
-        isEditable = false
-        isSelectable = false
-        drawsBackground = false
-        backgroundColor = .clear
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, bounds.contains(point), takesClick(at: point) else {
-            return nil
-        }
-        return self
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        true
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if let onClick {
-            onClick()
-        } else {
-            super.mouseDown(with: event)
-        }
     }
 }
 
@@ -414,6 +375,13 @@ final class SwitcherIconFlowView: NSView {
         } else if !emptyLabel.isHidden {
             emptyLabel.isHidden = true
         }
+    }
+
+    func releaseHiddenTiles() {
+        for tile in iconPool.dropFirst(activeTileCount) {
+            tile.removeFromSuperview()
+        }
+        iconPool.removeSubrange(min(activeTileCount, iconPool.count)...)
     }
 
     func activeTiles() -> [SwitcherIconView] {

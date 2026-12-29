@@ -250,8 +250,8 @@ final class SpacesOutputFormatter {
         for (displayIndex, display) in app.displays.enumerated() {
             if let desktopNumber = app.desktopSpaceIDByDisplayID[display.id]?.first(where: { $0.value == spaceID })?.key {
                 let activeSuffix = try app.spacesAPI.activeSpaces().values.contains(spaceID) ? ", active" : ""
-                return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)) " +
-                    "\(app.workspaceNaming.desktopLabel(desktopNumber)) " +
+                return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)), " +
+                    "\(app.workspaceNaming.desktops([desktopNumber])) " +
                     "(Space ID \(spaceID)\(activeSuffix))"
             }
         }
@@ -261,7 +261,7 @@ final class SpacesOutputFormatter {
                 continue
             }
             let activeSuffix = display.currentSpaceID == spaceID ? ", active" : ""
-            return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)) " +
+            return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)), " +
                 "Space \(spaceIndex + 1) (ID \(spaceID)\(activeSuffix))"
         }
         return "Unknown display (Space ID \(spaceID))"

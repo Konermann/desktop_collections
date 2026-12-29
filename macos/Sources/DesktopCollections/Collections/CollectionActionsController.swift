@@ -77,7 +77,7 @@ final class CollectionActionsController: NSObject {
         }
 
         desktopCollectionsDebugLog(
-            "restore current collection \(configuration.name) assignments=\(app.collectionsController.desktopSummary(for: configuration))",
+            "restore current collection \(configuration.name) assignments=\(app.workspaceNaming.desktops(of: configuration))",
             category: "Collections"
         )
         apply(configuration: configuration)
@@ -157,7 +157,7 @@ final class CollectionActionsController: NSObject {
                 app.setStatus(problem, isError: true)
                 return
             }
-            app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")
+            app.setStatus("Applied \(configuration.name): \(app.workspaceNaming.desktops(of: configuration)).")
         } catch {
             app.setStatus(error.localizedDescription, isError: true)
         }

@@ -24,7 +24,9 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
 - The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. While a page scrolls, or if your system asks for less motion, all of this rests.
 - With a mouse wheel, the settings glide instead of jumping from step to step.
-- Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
+- The switcher uses words instead of codes like *M1 D2*: a window is on *Desktop 2*, *In Study* or *From Personal*, and the title of a collection says *Desktops 1 and 4*. Its number is a gray badge before the name.
+- The smaller rows of the switcher only show icons and names. The names are larger, and the whole switcher is a little lower.
+- The app needs less memory in the background. Some seconds after the switcher or the settings have closed, what they needed is free again.
 - The switcher knows which windows are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
 - Icons are as large as on the Mac. Sizes that you changed stay.

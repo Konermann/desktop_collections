@@ -15,7 +15,7 @@
         "columns": 3,
         "icon": 128.0,
         "tile": [224.0, 276.0],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -27,11 +27,11 @@
       "fitRange": [1.0, 2.0],
       "usageRange": [0.7, 1.3],
       "expected": {
-        "panel": [1432.0, 504.76],
+        "panel": [1432.0, 478.76],
         "columns": 8,
         "icon": 88.47,
         "tile": [154.82, 190.76],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -43,11 +43,11 @@
       "fitRange": [1.0, 2.0],
       "usageRange": [0.7, 1.3],
       "expected": {
-        "panel": [2480.0, 663.12],
+        "panel": [2480.0, 624.12],
         "columns": 12,
         "icon": 103.48,
         "tile": [181.08, 223.12],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -59,11 +59,11 @@
       "fitRange": [1.0, 2.0],
       "usageRange": [0.7, 1.3],
       "expected": {
-        "panel": [1432.0, 455.54],
+        "panel": [1432.0, 442.54],
         "columns": 6,
         "icon": 118.51,
         "tile": [207.4, 255.54],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -75,11 +75,11 @@
       "fitRange": [1.0, 2.0],
       "usageRange": [0.7, 1.3],
       "expected": {
-        "panel": [1432.0, 830.63],
+        "panel": [1432.0, 791.63],
         "columns": 11,
         "icon": 64.09,
         "tile": [112.16, 138.2],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -95,7 +95,7 @@
         "columns": 6,
         "icon": 64.0,
         "tile": [112.0, 138.0],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -107,11 +107,11 @@
       "fitRange": [1.0, 2.0],
       "usageRange": [0.7, 1.3],
       "expected": {
-        "panel": [926.0, 445.0],
+        "panel": [926.0, 419.0],
         "columns": 7,
         "icon": 64.0,
         "tile": [112.0, 138.0],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -123,11 +123,11 @@
       "fitRange": [0.5, 1.25],
       "usageRange": [0.7, 1.3],
       "expected": {
-        "panel": [828.0, 484.5],
+        "panel": [828.0, 458.5],
         "columns": 5,
         "icon": 80.0,
         "tile": [140.0, 172.5],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     },
     {
@@ -139,11 +139,11 @@
       "fitRange": [1.0, 2.0],
       "usageRange": [0.5, 2.0],
       "expected": {
-        "panel": [1840.0, 695.07],
+        "panel": [1840.0, 669.07],
         "columns": 6,
         "icon": 112.83,
         "tile": [276.43, 322.27],
-        "smallTile": [93.9, 113.9]
+        "smallTile": [99.9, 100.9]
       }
     },
     {
@@ -155,11 +155,11 @@
       "fitRange": [1.0, 2.0],
       "usageRange": [0.7, 1.3],
       "expected": {
-        "panel": [430.0, 601.0],
+        "panel": [444.0, 575.0],
         "columns": 1,
         "icon": 128.0,
         "tile": [224.0, 276.0],
-        "smallTile": [68.0, 88.0]
+        "smallTile": [74.0, 75.0]
       }
     }
   ],
@@ -235,8 +235,8 @@
       "usageRange": [0.7, 1.3],
       "expected": {
         "names": false,
-        "columns": 12,
-        "content": [447, 229],
+        "columns": 11,
+        "content": [422.0, 229.0],
         "icon": 20.17,
         "tile": [33, 33],
         "gap": [4, 4],

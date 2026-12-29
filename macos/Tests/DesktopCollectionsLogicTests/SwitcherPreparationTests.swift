@@ -233,6 +233,37 @@ private func state() -> [String] {
     ]
 }
 
+func testARestingSwitcherKeepsWhatItOpensWith() throws {
+    try withSwitcher {
+        let next = try require(switcher.rows.firstIndex { $0.configuration.id == study.id }, "Study should be there")
+        switcher.renderingController.renderSwitcherItems()
+        preparation.drawNeighbor(next)
+        switcher.renderer.display()
+        let neighbor = try require(switcher.renderer.readyScene(for: study.id), "it is one key away")
+        let others = neighbor.tilesByRowIndex.values.joined().flatMap(\.pictures)
+        preparation.drawOpening()
+        let opening = try look()
+
+        preparation.rest()
+        let scene = try require(switcher.renderer.scene, "the opening should still be there")
+        let shown = scene.tilesByRowIndex.values.joined().flatMap(\.pictures)
+        try expect(!shown.isEmpty && !shown.contains(where: isResting), "macOS should not take what is on the screen next")
+        try expect(neighbor.view.superview == nil, "nobody needs these views for now")
+        let hidden = others.filter { other in !shown.contains { $0 === other } }
+        try expect(!hidden.isEmpty && hidden.allSatisfy(isResting), "macOS may take the other pictures")
+
+        hidden.forEach(takeMemory)
+        try expect(preparation.useOpening(), "nothing has changed")
+        try expect(try look() == opening, "the switcher should open as if it had never rested")
+        preparation.drawNeighbor(next)
+        switcher.renderer.display()
+        let again = try require(switcher.renderer.readyScene(for: study.id), "it is one key away again")
+        let drawn = again.tilesByRowIndex.values.joined().flatMap(\.pictures)
+        try expect(drawn.count == others.count, "each icon and each name should be there again")
+        try expect(!drawn.contains(where: isResting), "with a picture that stays")
+    }
+}
+
 func testAChangeForgetsTheRowsOneKeyAway() throws {
     try withSwitcher {
         let next = try require(switcher.rows.firstIndex { $0.configuration.id == study.id }, "Study should be there")

@@ -39,10 +39,10 @@ struct SwitcherRowAppearance {
     /// Whether it is the small switcher in the settings.
     var isSmall = false
     /// How visible a row is that is not the current one.
-    var dimmed: CGFloat = 0.36
+    var dimmed: CGFloat = 0.5
     /// Whether the name and a note are below the icon, and a number beside it.
     var hasLabels = true
-    /// A long note continues on another line.
+    /// A long note continues on another line. Zero leaves out all notes.
     var noteLineLimit = 2
     /// For the words in a row without apps.
     var messageFontSize: CGFloat = 11
@@ -61,6 +61,16 @@ struct SwitcherRowAppearance {
 
     func lineHeight(_ font: NSFont) -> CGFloat {
         ceil(font.ascender - font.descender + (isSmall ? 0 : 2))
+    }
+
+    /// A long name gets a little smaller before it is cut, but not in the settings, where all are small already.
+    func nameFont(for name: String, width: CGFloat) -> NSFont {
+        let smallest = appNameFont.pointSize * (isSmall ? 1 : 0.84)
+        var font = appNameFont
+        while SwitcherTextPictures.shared.width(of: name, font) > width, font.pointSize - 0.5 >= smallest {
+            font = .systemFont(ofSize: font.pointSize - 0.5, weight: .medium)
+        }
+        return font
     }
 
     /// Height below the icon for the app name and a note.
@@ -85,19 +95,18 @@ struct SwitcherLayoutRow {
 
 /// The rules are the same as on Linux, and both apps are tested with `shared/fixtures/switcher-layout-cases.json`.
 struct SwitcherLayoutEngine {
-    /// Unscaled tile heights. They hold an icon at the default usage maximum plus the app name and
-    /// a two-line placement note.
+    /// Unscaled tile heights. They hold an icon at the default usage maximum plus the app name, and in the current
+    /// row a two-line placement note.
     static let currentTileHeight: CGFloat = 138
-    static let neighborTileHeight: CGFloat = 88
+    static let neighborTileHeight: CGFloat = 75
     /// Rounding must never push the last icon into the next line.
     private static let margin: CGFloat = 2
 
     var visibleFrame: NSRect
     var displayedRows: [SwitcherLayoutRow]
     var selectedRowID: UUID?
-    var orderedDisplayIDs: [String]
-    var desktopNames: [String: String] = [:]
-    var titleOverridesByRowID: [UUID: String] = [:]
+    /// Without one, a row has its name as title.
+    var titles: [UUID: SwitcherRowTitle] = [:]
     var fitsIconSizesToAvailableSpace = true
     var fitToSpaceIconSizeRange = SwitcherIconSizeRange.defaultFitToSpace
     var usageIconSizeRange = SwitcherIconSizeRange.defaultUsage
@@ -199,43 +208,9 @@ struct SwitcherLayoutEngine {
         row.configuration.id == selectedRowID
     }
 
-    private static let titleWidthCacheLock = NSLock()
-    private static var titleWidthCache: [TitleWidthCacheKey: CGFloat] = [:]
-    private static let maximumTitleWidthCacheEntries = 512
-
-    private struct TitleWidthCacheKey: Hashable {
-        var title: String
-        var fontName: String
-        var pointSizeTenths: Int
-    }
-
     func titleWidth(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> CGFloat {
-        let title = titleOverridesByRowID[row.configuration.id] ??
-            Self.collectionTitleText(
-                for: row,
-                orderedDisplayIDs: orderedDisplayIDs,
-                desktopNames: desktopNames
-            )
-        let key = TitleWidthCacheKey(
-            title: title,
-            fontName: appearance.titleFont.fontName,
-            pointSizeTenths: Int((appearance.titleFont.pointSize * 10).rounded())
-        )
-        Self.titleWidthCacheLock.lock()
-        if let cached = Self.titleWidthCache[key] {
-            Self.titleWidthCacheLock.unlock()
-            return cached
-        }
-        Self.titleWidthCacheLock.unlock()
-
-        let measured = ceil((title as NSString).size(withAttributes: [.font: appearance.titleFont]).width)
-        Self.titleWidthCacheLock.lock()
-        if Self.titleWidthCache.count >= Self.maximumTitleWidthCacheEntries {
-            Self.titleWidthCache.removeAll(keepingCapacity: true)
-        }
-        Self.titleWidthCache[key] = measured
-        Self.titleWidthCacheLock.unlock()
-        return measured
+        let title = titles[row.configuration.id] ?? SwitcherRowTitle(name: row.configuration.name)
+        return SwitcherTextPictures.shared.width(of: title, appearance.titleFont)
     }
 
     static func currentGrid(scale: CGFloat, maximumIconScale: CGFloat) -> SwitcherTileGrid {
@@ -272,61 +247,19 @@ struct SwitcherLayoutEngine {
         let neighborIconOverflow = 37 * max(0, maximumIconScale - 1.30)
         return SwitcherRowAppearance(
             itemSize: NSSize(
-                width: 68 + neighborIconOverflow,
+                width: 74 + neighborIconOverflow,
                 height: neighborTileHeight + neighborIconOverflow
             ),
             imageSize: 37,
             titleFont: .systemFont(ofSize: 12, weight: .medium),
-            appNameFont: .systemFont(ofSize: 8, weight: .medium),
-            appNameLabelWidth: 62,
-            placementFontSize: 7,
-            placementLabelWidth: 62,
-            horizontalSpacing: 8,
+            appNameFont: .systemFont(ofSize: 9.5, weight: .medium),
+            appNameLabelWidth: 70,
+            placementFontSize: 9,
+            placementLabelWidth: 70,
+            horizontalSpacing: 4,
             verticalSpacing: 5,
-            contentSpacing: 2
+            contentSpacing: 2,
+            noteLineLimit: 0
         )
-    }
-
-    static func collectionTitleText(
-        for row: SwitcherCollectionRow,
-        orderedDisplayIDs: [String],
-        desktopNames: [String: String] = [:]
-    ) -> String {
-        guard row.isCollection else {
-            return row.configuration.name
-        }
-
-        let collectionNumber = row.configurationIndex + 1
-        let desktopText = desktopText(
-            for: row.configuration,
-            orderedDisplayIDs: orderedDisplayIDs,
-            desktopNames: desktopNames
-        )
-        guard !desktopText.isEmpty else {
-            return "\(row.configuration.name) – \(collectionNumber)"
-        }
-        return "\(row.configuration.name) – \(collectionNumber) – \(desktopText)"
-    }
-
-    static func desktopText(
-        for configuration: DesktopConfiguration,
-        orderedDisplayIDs: [String],
-        desktopNames: [String: String] = [:]
-    ) -> String {
-        let desktopNumbers = orderedDisplayIDs
-            .compactMap { configuration.assignments[$0] }
-
-        let orderedNumbers = desktopNumbers.isEmpty ?
-            configuration.assignments.values.sorted() :
-            desktopNumbers
-
-        return orderedNumbers
-            .map { desktopNumber in
-                WorkspaceNameFormatter.desktopLabel(
-                    number: desktopNumber,
-                    customName: desktopNames[String(desktopNumber)]
-                )
-            }
-            .joined(separator: " ")
     }
 }
