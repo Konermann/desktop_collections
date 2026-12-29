@@ -1,7 +1,7 @@
 //! The controls that all pages use. They look like those of macOS.
 use super::bubbles::Color;
 use super::icons::{Symbol, symbol};
-use super::lively::{Cover, Id, Mark, giving_way, highlight, ink, leaning, mark};
+use super::lively::{Cover, Id, Mark, giving_way, highlight, ink, leaning, mark, pointed_at};
 use super::menu::MenuItem;
 use super::preview::Variant;
 use super::{Settings, Tip};
@@ -288,12 +288,12 @@ fn follow_pointer(
             })
         }
         Help::Variant(variant) => {
-            control.on_hover(cx.listener(move |me, over: &bool, window, cx| {
+            control.child(pointed_at(cx.listener(move |me, over, window, cx| {
                 let over = *over;
                 me.preview.update(cx, |preview, cx| {
                     preview.point(variant, over, window, cx);
                 });
-            }))
+            })))
         }
     }
 }

@@ -104,7 +104,6 @@ private struct MotionRow: View {
         }
         .padding(.horizontal, Self.inset)
         .padding(.vertical, 6)
-        .leaning(1, 0)
         .rowHighlight()
     }
 

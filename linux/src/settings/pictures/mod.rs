@@ -5,7 +5,7 @@ mod scene;
 use super::Settings;
 use super::bubbles::Color;
 use super::geometry::{Point, Rect};
-use super::lively::{Id, giving_way, highlight};
+use super::lively::{Id, giving_way, highlight, pointed_at};
 use super::preview::Variant;
 use super::questions::Question;
 use super::widgets::{CORNER, Help, PICTURE, clear, column, control, ring, row};
@@ -54,10 +54,10 @@ pub fn picture_choice(
                 .id(SharedString::from(format!("{id}-scene")))
                 .absolute()
                 .inset_0()
-                .on_hover(move |over, _, cx| {
+                .child(pointed_at(move |over, _, cx| {
                     let over = *over;
                     scene.update(cx, |scene, cx| scene.point(over, cx));
-                })
+                }))
         });
         control(
             card.id,

@@ -37,56 +37,40 @@ private struct KeyboardBox: View {
 
 private struct ShortcutList: View {
     @ObservedObject var controller: ShortcutSettingsController
-    @ObservedObject var keyboard: KeyboardModel
+    /// Only the lines follow it, so that the others stay as they are.
+    let keyboard: KeyboardModel
 
     var body: some View {
-        let shown = Set(keyboard.shownActions.map(\.id))
         SettingsPage {
             SettingsSection("Everywhere", note: "Click a shortcut to change it.") {
                 SettingsBox {
-                    row(.windowSwitcher, shown)
-                    row(.next, shown)
-                    row(.previous, shown)
-                    fixedRow(.collections, [["⌃", "⌥", "1"], ["⌃", "⌥", "0"]], joinedBy: "to", shown)
-                    row(.restore, shown)
-                    row(.show, shown, isLast: true)
+                    row(.windowSwitcher)
+                    row(.next)
+                    row(.previous)
+                    fixedRow(.collections, [["⌃", "⌥", "1"], ["⌃", "⌥", "0"]], joinedBy: "to")
+                    row(.restore)
+                    row(.show, isLast: true)
                 }
             }
             SettingsSection("In the switcher", note: "These keys are always the same.") {
                 SettingsBox {
-                    fixedRow(.select, [["Tab"], ["←"], ["→"]], shown)
-                    fixedRow(.browse, [["↑"], ["↓"]], shown)
-                    fixedRow(.quickAccess, [["⌘ Command"]], shown)
-                    fixedRow(.search, [["Any letter"]], shown)
-                    fixedRow(.open, [["Return"]], shown)
-                    fixedRow(.close, [["Esc"]], shown, isLast: true)
+                    fixedRow(.select, [["Tab"], ["←"], ["→"]])
+                    fixedRow(.browse, [["↑"], ["↓"]])
+                    fixedRow(.quickAccess, [["⌘ Command"]])
+                    fixedRow(.search, [["Any letter"]])
+                    fixedRow(.open, [["Return"]])
+                    fixedRow(.close, [["Esc"]], isLast: true)
                 }
             }
         }
     }
 
-    /// Lights up its keys on the keyboard, and is lit while they are.
-    private func line(_ id: KeyAction.ID, isShown: Bool, @ViewBuilder control: () -> some View) -> some View {
-        SettingsRow(title: id.title, control: control)
-            .frame(minHeight: 50)
-            .background(RowLook(strength: isShown ? 0.12 : 0))
-            .animation(Motion.follow(.highlight), value: isShown)
-            .contentShape(Rectangle())
-            .onHover { isPointedAt in
-                if isPointedAt {
-                    keyboard.pointedAction = id
-                } else if keyboard.pointedAction == id {
-                    keyboard.pointedAction = nil
-                }
-            }
-    }
-
     // MARK: Shortcuts that can change
 
     @ViewBuilder
-    private func row(_ kind: ShortcutKind, _ shown: Set<KeyAction.ID>, isLast: Bool = false) -> some View {
+    private func row(_ kind: ShortcutKind, isLast: Bool = false) -> some View {
         let shortcut = controller.shortcuts[kind]
-        line(.shortcut(kind), isShown: shown.contains(.shortcut(kind))) {
+        ShortcutLine(id: .shortcut(kind), keyboard: keyboard) {
             if !controller.isStandard(kind) {
                 iconButton("arrow.counterclockwise", "Reset") { controller.resetShortcut(kind) }
             }
@@ -143,10 +127,9 @@ private struct ShortcutList: View {
         _ id: KeyAction.ID,
         _ shortcuts: [[String]],
         joinedBy word: String? = nil,
-        _ shown: Set<KeyAction.ID>,
         isLast: Bool = false
     ) -> some View {
-        line(id, isShown: shown.contains(id)) {
+        ShortcutLine(id: id, keyboard: keyboard) {
             ForEach(Array(shortcuts.enumerated()), id: \.offset) { index, keys in
                 if index > 0, let word {
                     Text(word).foregroundStyle(.secondary)
@@ -158,6 +141,33 @@ private struct ShortcutList: View {
         if !isLast {
             SettingsDivider()
         }
+    }
+}
+
+/// Lights up its keys on the keyboard, and is lit while they are.
+private struct ShortcutLine<Control: View>: View {
+    let id: KeyAction.ID
+    let keyboard: KeyboardModel
+    @ViewBuilder var control: Control
+    @State private var isLit = false
+
+    var body: some View {
+        SettingsRow(title: id.title) { control }
+            .frame(minHeight: 50)
+            .background {
+                RowLook(strength: 0.12)
+                    .opacity(isLit ? 1 : 0)
+                    .animation(Motion.follow(.highlight), value: isLit)
+            }
+            .contentShape(Rectangle())
+            .onHoverAtRest { isPointedAt in
+                if isPointedAt {
+                    keyboard.pointedAction = id
+                } else if keyboard.pointedAction == id {
+                    keyboard.pointedAction = nil
+                }
+            }
+            .onReceive(keyboard.$litActions) { isLit = $0.contains(id) }
     }
 }
 

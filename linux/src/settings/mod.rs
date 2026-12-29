@@ -768,9 +768,6 @@ impl Settings {
                 };
                 self.scroll
                     .set_offset(point(offset.x, y.max(-limit).min(px(0.0))));
-                if self.page.get() == Page::Activity {
-                    self.activity_scrolls(window, cx);
-                }
                 cx.notify();
             }
             // A text field takes these keys for itself.

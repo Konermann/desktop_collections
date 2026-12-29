@@ -2,6 +2,8 @@
 use super::floating::Floating;
 use super::mark::{Cover, Id, Lean, Mark, opacity};
 use super::moving::{Area, Group, Level, move_groups};
+use super::resting::{self, PAUSE};
+use super::wheel::{self, Wheel};
 use crate::motion::{Kind, Soft, lean};
 use gpui::{
     Bounds, Canvas, Corners, DispatchPhase, MouseButton, MouseDownEvent, MouseExitEvent,
@@ -19,8 +21,6 @@ use std::time::Instant;
 const SINKING: f64 = 0.025;
 /// There is a line between two rows. The highlight waits that long for the next one.
 const WAITING: f64 = 0.06;
-/// How long a page rests between two parts of the same scrolling.
-const PAUSE: f64 = 0.12;
 /// After a break, nothing should jump.
 const LONGEST_STEP: f64 = 1.0 / 30.0;
 /// Nobody would see the rest of a way, in points, or of a color.
@@ -49,9 +49,17 @@ struct Leaning {
 struct Highlight {
     row: Id,
     opacity: Soft<f64>,
-    left_for: f64,
+    /// For so many seconds, the pointer is not at its row anymore.
+    left_for: Option<f64>,
     /// How far its left, top, right and bottom edge still are from those of the row, in points.
     edges: [Soft<f64>; 4],
+}
+
+impl Highlight {
+    /// Whether the pointer is there, or could still come to the row beside it.
+    fn is_wanted(&self) -> bool {
+        self.left_for.is_none_or(|seconds| seconds < WAITING)
+    }
 }
 
 struct Knob {
@@ -80,28 +88,32 @@ pub struct Effects {
     /// How much is left until a picture has turned into the one after it.
     fades: BTreeMap<Id, Soft<f64>>,
     floating: Option<Rc<RefCell<dyn Floating>>>,
+    wheel: Rc<RefCell<Wheel>>,
     is_moving: bool,
     /// As long as something moves.
     last_step: Option<Instant>,
 }
 
-/// Tells the effects where the pointer is. Belongs into the outermost element of a window.
+/// Tells the effects and all areas where the pointer is. Belongs into the outermost element of a window,
+/// before everything else.
 pub fn follow_pointer(effects: &Rc<RefCell<Effects>>) -> Canvas<()> {
     let effects = effects.clone();
     canvas(
         |_, _, _| {},
         move |_, (), window, _| {
             let me = effects.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
+                    resting::enter(true, cx);
                     let is_pressed = event.pressed_button == Some(MouseButton::Left);
                     me.borrow_mut()
                         .point_at(Some(event.position), is_pressed, window);
                 }
             });
             let me = effects.clone();
-            window.on_mouse_event(move |_: &MouseExitEvent, phase, window, _| {
+            window.on_mouse_event(move |_: &MouseExitEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
+                    resting::enter(false, cx);
                     me.borrow_mut().point_at(None, false, window);
                 }
             });
@@ -117,9 +129,12 @@ pub fn follow_pointer(effects: &Rc<RefCell<Effects>>) -> Canvas<()> {
                     me.borrow_mut().press(None, window);
                 }
             });
-            window.on_mouse_event(move |_: &ScrollEvent, phase, window, _| {
+            let line = window.line_height();
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
+                    resting::scroll(window, cx);
                     effects.borrow_mut().scroll(window);
+                    wheel::turn(&effects.borrow().wheel, event, line, window, cx);
                 }
             });
         },
@@ -242,7 +257,7 @@ impl Effects {
         self.highlights
             .retain(|highlight| row(highlight.row).is_some());
         for highlight in &mut self.highlights {
-            highlight.left_for += seconds;
+            highlight.left_for = Some(highlight.left_for.unwrap_or_default() + seconds);
         }
         for found in marks.iter().filter(|found| found.is_pointed_at) {
             let Mark::Highlight { id, .. } = found.mark else {
@@ -251,7 +266,7 @@ impl Effects {
             // One that is on its way out stays at its row.
             let mut others = self.highlights.iter();
             let known = others
-                .position(|other| other.row.is_beside(id) && other.left_for < WAITING)
+                .position(|other| other.row.is_beside(id) && other.is_wanted())
                 .or_else(|| self.highlights.iter().position(|other| other.row == id));
             let mut highlight = known.map_or_else(
                 || Highlight {
@@ -268,14 +283,14 @@ impl Effects {
                 }
             }
             highlight.row = id;
-            highlight.left_for = 0.0;
+            highlight.left_for = None;
             self.highlights.push(highlight);
         }
         for highlight in &mut self.highlights {
-            let is_there = highlight.left_for < WAITING;
+            let is_wanted = highlight.is_wanted();
             // It still has to go if the pointer has left.
-            self.is_moving |= is_there && highlight.left_for > 0.0;
-            let goal = f64::from(is_there);
+            self.is_moving |= is_wanted && highlight.left_for.is_some();
+            let goal = f64::from(is_wanted);
             self.is_moving |= highlight.opacity.approach(goal, feel.time, seconds, FAINT);
             for edge in &mut highlight.edges {
                 self.is_moving |= edge.approach(0.0, feel.time, seconds, SHORT);
@@ -283,7 +298,7 @@ impl Effects {
         }
         let is_visible = |highlight: &Highlight| highlight.opacity != Soft::default();
         self.highlights
-            .retain(|highlight| highlight.left_for < WAITING || is_visible(highlight));
+            .retain(|highlight| highlight.is_wanted() || is_visible(highlight));
         for highlight in &self.highlights {
             let Some((found, color)) = row(highlight.row) else {
                 continue;
@@ -694,6 +709,18 @@ mod tests {
     fn once(effects: &mut Effects, mut page: Scene) -> Scene {
         effects.step(&mut page, 2.0, FRAME);
         page
+    }
+
+    #[test]
+    fn a_highlight_goes_if_the_pointer_leaves_the_window() {
+        let mut effects = at(LEANING);
+        rest(&mut effects, || page(0.0, false));
+        effects.pointer = None;
+        // The first picture after a rest is only the beginning. No other event follows it.
+        effects.step(&mut page(0.0, false), 2.0, 0.0);
+        assert!(effects.is_moving);
+        let (scene, _) = rest(&mut effects, || page(0.0, false));
+        assert!(alpha(&scene.quads[FIRST]) < 0.001);
     }
 
     #[test]

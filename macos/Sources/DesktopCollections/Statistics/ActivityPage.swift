@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 /// Everything that the journal can tell. A click on anything in a chart shows only what belongs to it.
@@ -57,30 +56,8 @@ struct ActivityPage: View {
 /// The app under the pointer, in the list and in the round picture at the same time.
 final class ActivityPointer: ObservableObject {
     @Published private(set) var app: ActivityKey?
-    /// While the page scrolls, a new app is below the pointer all the time. Only the last one counts.
-    private var latest: ActivityKey?
-    private var scrolling: AnyCancellable?
-
-    init() {
-        scrolling = Scrolling.shared.changes.dropFirst().sink { [weak self] isScrolling in
-            self?.show(isScrolling ? nil : self?.latest)
-        }
-    }
 
     func enter(_ app: ActivityKey?) {
-        latest = app
-        if !Scrolling.shared.isActive {
-            show(app)
-        }
-    }
-
-    func leave(_ app: ActivityKey) {
-        if latest == app {
-            enter(nil)
-        }
-    }
-
-    private func show(_ app: ActivityKey?) {
         if self.app != app {
             self.app = app
         }
@@ -192,6 +169,7 @@ private struct ActivityFilterBar: View {
 /// The most used apps. The bars have the colors of the collections.
 private struct AppsChart: View {
     private static let shortest = 8
+    fileprivate static let rowHeight: CGFloat = 30
 
     @ObservedObject var controller: UsageStatisticsController
     /// Only the parts that show the app under it follow it, because the list can be long.
@@ -200,14 +178,20 @@ private struct AppsChart: View {
 
     var body: some View {
         let apps = controller.summary.apps
+        let shown = showsAll ? apps : Array(apps.prefix(Self.shortest))
         let highest = max(apps.first?.total ?? 1, 1)
         SettingsSection("Apps") {
             AppsNote(controller: controller, pointer: pointer)
             SettingsBox(padding: 6) {
                 LazyVStack(spacing: 0) {
-                    ForEach(showsAll ? apps : Array(apps.prefix(Self.shortest)), id: \.key) { app in
+                    ForEach(shown, id: \.key) { app in
                         AppRow(controller: controller, pointer: pointer, app: app, highest: highest)
                     }
+                }
+                // One area for the pointer instead of one for each row.
+                .onContinuousHoverAtRest { place in
+                    let row = place.map { Int(($0.y / Self.rowHeight).rounded(.down)) }
+                    pointer.enter(row.flatMap { shown.indices.contains($0) ? shown[$0].key : nil })
                 }
                 if apps.count > Self.shortest {
                     Button(showsAll ? "Show Fewer" : "Show All \(apps.count) Apps") {
@@ -275,7 +259,7 @@ private struct AppRow: View {
                     .monospacedDigit()
             }
             .padding(.horizontal, 8)
-            .frame(height: 30)
+            .frame(height: AppsChart.rowHeight)
             .opacity(chosen != nil && !isChosen && !isPointedAt ? 0.45 : 1)
         }
         .buttonStyle(.row)
@@ -283,7 +267,6 @@ private struct AppRow: View {
             Color.accentColor.opacity(isChosen ? 0.22 : isPointedAt ? min(0.09 * Motion[.highlight].strength, 1) : 0),
             in: RoundedRectangle(cornerRadius: 7, style: .continuous)
         )
-        .onHover { $0 ? pointer.enter(app.key) : pointer.leave(app.key) }
         .onReceive(pointer.$app) { isPointedAt = $0 == app.key }
         .animation(Motion.follow(.highlight), value: isPointedAt)
         .accessibilityAddTraits(isChosen ? .isSelected : [])

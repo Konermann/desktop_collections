@@ -70,12 +70,14 @@ final class KeyboardModel: ObservableObject {
 
     @Published private(set) var labels: KeyboardLabels
     @Published private(set) var plan: KeyboardPlan
-    @Published private(set) var pressed: Set<UInt16> = []
-    @Published var pointedAction: KeyAction.ID?
-    @Published var pointedKey: UInt16?
+    @Published private(set) var pressed: Set<UInt16> = [] { didSet { light() } }
+    @Published var pointedAction: KeyAction.ID? { didSet { light() } }
+    @Published var pointedKey: UInt16? { didSet { light() } }
     /// Somebody chooses new keys, so what they do now does not matter.
-    @Published var isRecording = false
-    @Published private(set) var actions: [KeyAction] = []
+    @Published var isRecording = false { didSet { light() } }
+    @Published private(set) var actions: [KeyAction] = [] { didSet { light() } }
+    /// The lines of the list that are lit.
+    @Published private(set) var litActions: Set<KeyAction.ID> = []
 
     init(labels: KeyboardLabels = .current()) {
         self.labels = labels
@@ -137,6 +139,13 @@ final class KeyboardModel: ObservableObject {
             } else {
                 !action.held.union(action.choices).isDisjoint(with: keys)
             }
+        }
+    }
+
+    private func light() {
+        let new = Set(shownActions.map(\.id))
+        if new != litActions {
+            litActions = new
         }
     }
 

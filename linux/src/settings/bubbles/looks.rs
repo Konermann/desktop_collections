@@ -9,13 +9,6 @@ use crate::motion::{Kind, Soft};
 use crate::settings::soft_values::SoftValues;
 use std::collections::BTreeMap;
 
-/// What the pointer attracts.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Attraction {
-    Light,
-    Outlines,
-}
-
 pub struct Looks {
     /// The time for the motion of the outlines.
     pub wobble: f64,
@@ -23,10 +16,14 @@ pub struct Looks {
     emphasis: SoftValues<Place>,
     /// How much each bubble makes room for a dragged app.
     swelling: SoftValues<Place>,
+    /// The light on each bubble, see [`light_from`](super::cloud::light_from).
+    lights: SoftValues<Place, Point>,
     /// How much larger each icon is than usual.
     growth: SoftValues<String>,
-    attraction: SoftValues<Attraction>,
-    /// Where the light and the outlines think that the pointer is. They come after it.
+    /// Whether the outlines come closer to the pointer, and how much they do it now.
+    is_attracted: bool,
+    attraction: Soft<f64>,
+    /// Where the outlines think that the pointer is. They come after it.
     pointer: Soft<Point>,
     pointer_goal: Point,
 }
@@ -43,8 +40,10 @@ impl Default for Looks {
             wobble: 3.0,
             emphasis: SoftValues::default(),
             swelling: SoftValues::default(),
+            lights: SoftValues::default(),
             growth: SoftValues::default(),
-            attraction: SoftValues::default(),
+            is_attracted: false,
+            attraction: Soft::default(),
             pointer: Soft::default(),
             pointer_goal: Point::default(),
         }
@@ -92,18 +91,21 @@ impl Looks {
             .into_iter()
             .collect();
 
-        let attracted: &[Attraction] = match (pointer.position(), pointer.is_dragging()) {
-            (None, _) => &[],
-            (Some(_), true) => &[Attraction::Light],
-            (Some(_), false) => &[Attraction::Light, Attraction::Outlines],
-        };
-        self.attraction.goals = attracted.iter().map(|what| (*what, 1.0)).collect();
+        self.is_attracted = pointer.position().is_some() && !pointer.is_dragging();
         if let Some(place) = pointer.position() {
             // One that was gone starts at its new place.
-            if self.attraction.get(&Attraction::Light) == 0.0 {
+            if self.attraction.value == 0.0 {
                 self.pointer = Soft::new(place);
             }
             self.pointer_goal = place;
+        }
+    }
+
+    /// Follows the light that each bubble should have. A new one has it at once.
+    pub fn shine(&mut self, lights: impl Iterator<Item = (Place, Point)>) {
+        self.lights.goals.clear();
+        for (place, light) in lights {
+            self.lights.place(place, light);
         }
     }
 
@@ -114,10 +116,13 @@ impl Looks {
         self.swelling.step(seconds, |_| time);
         self.growth.step(seconds, |_| time);
         let time = Kind::Shine.time();
-        self.attraction.step(seconds, |_| time);
+        self.lights.step(seconds, |_| time);
+        let attraction = f64::from(self.is_attracted);
         if let Some(seconds) = seconds {
+            self.attraction.approach(attraction, time, seconds, 0.002);
             self.pointer.approach(self.pointer_goal, time, seconds, 0.3);
         } else {
+            self.attraction = Soft::new(attraction);
             self.pointer = Soft::new(self.pointer_goal);
         }
     }
@@ -125,8 +130,9 @@ impl Looks {
     pub fn is_moving(&self) -> bool {
         self.emphasis.is_moving()
             || self.swelling.is_moving()
+            || self.lights.is_moving()
             || self.growth.is_moving()
-            || self.attraction.is_moving()
+            || self.attraction != Soft::new(self.is_attracted.into())
             || self.pointer != Soft::new(self.pointer_goal)
     }
 
@@ -138,8 +144,7 @@ impl Looks {
         Light {
             is_dark,
             pointer: self.pointer.value,
-            share: self.attraction.get(&Attraction::Light),
-            pull: self.attraction.get(&Attraction::Outlines) * PULL * Kind::Follow.strength(),
+            pull: self.attraction.value * PULL * Kind::Follow.strength(),
             shine: Kind::Shine.strength(),
             time: self.wobble,
         }
@@ -158,6 +163,7 @@ impl Looks {
             cloud.color = bubble.color;
             cloud.opacity = opacity;
             cloud.emphasis = self.emphasis.get(place);
+            cloud.light = self.lights.get(place);
             Some(cloud)
         });
         clouds.collect()
@@ -190,11 +196,10 @@ mod tests {
             [work(), study()].map(|place| looks.emphasis.get(&place))
         };
         assert_eq!(follow(&mut looks, &pointer), [0.65, 0.0]);
-        assert_eq!(looks.light(true).share, 0.0);
+        assert_eq!(looks.light(true).pull, 0.0);
         pointer.move_to(middle(Element::Title(study())), &ground);
         assert_eq!(follow(&mut looks, &pointer), [0.65, 0.25]);
-        let light = looks.light(true);
-        assert_eq!((light.share, light.pull), (1.0, PULL));
+        assert_eq!(looks.light(true).pull, PULL);
 
         // A bubble makes room for an app that somebody holds over it.
         pointer.press(middle(Element::App("notes".to_owned())), 1, &ground);
@@ -203,8 +208,7 @@ mod tests {
         assert_eq!(looks.swelling.get(&study()), 7.0);
         assert_eq!(looks.growth(&"notes".to_owned()), LARGEST_GROWTH);
         // The outlines stay where they are, so that it is clear where the app goes.
-        let light = looks.light(true);
-        assert_eq!((light.share, light.pull), (1.0, 0.0));
+        assert_eq!(looks.light(true).pull, 0.0);
 
         let clouds = looks.clouds(&scene, 0.0);
         let emphasis: Vec<f64> = clouds.iter().map(|cloud| cloud.emphasis).collect();
@@ -219,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn the_light_comes_after_the_pointer() {
+    fn the_outlines_come_after_the_pointer() {
         let mut scene = Scene::default();
         show(&mut scene, content(), None);
         let ground = Ground {

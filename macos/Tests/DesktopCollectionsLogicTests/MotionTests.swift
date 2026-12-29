@@ -22,6 +22,9 @@ private struct CurveFixture: Decodable {
     var followCases: [FollowCase]
     var travel: [[Double]]
     var leaning: [[Double]]
+    var lightAtRest: [Double]
+    /// Each has a place of the pointer and the light.
+    var light: [[Double]]
 }
 
 func testMovementsPassTheSharedCases() throws {
@@ -55,6 +58,41 @@ func testMovementsPassTheSharedCases() throws {
     }
     for moment in shared.leaning {
         try expect(abs(Motion.lean(at: moment[0]) - moment[1]) < 0.0001, "leaning at \(moment[0])")
+    }
+    for place in stride(from: 0, through: 300, by: 7) {
+        let lean = Motion.lean(to: CGFloat(place), in: 300, reach: 1.5)
+        try expect((lean * 2).rounded() == lean * 2 && abs(lean) <= 1.5, "text should only rest on whole pixels, not at \(lean)")
+    }
+}
+
+func testLightFollowsThePointerAcrossABubble() throws {
+    let shared = try fixture("motion-cases.json", as: CurveFixture.self)
+    let disc = BubbleLayout.Disc(center: CGPoint(x: 300, y: 200), radius: 80)
+    try expect(BubbleLight.goal(from: nil, on: disc) == SIMD2(shared.lightAtRest), "without a pointer, it comes from the upper left")
+    for example in shared.light {
+        let place = SIMD2(disc.center) + SIMD2(example[0], example[1]) * disc.radius
+        let light = BubbleLight.goal(from: place, on: disc)
+        try expect((light - SIMD2(example[2], example[3])).length < 0.0001, "the light from \(example) is \(light)")
+    }
+
+    // A fast pointer, once through the middle and once a bit above it.
+    for height in [0.0, 12] {
+        var lights = SoftValues<Int, SIMD2<Double>>()
+        func light(_ x: Double) -> [Int: SIMD2<Double>] {
+            [0: BubbleLight.goal(from: SIMD2(disc.center) + SIMD2(x, height), on: disc)]
+        }
+        lights.follow(light(-200))
+        try expect(lights[0].x < -0.9 && !lights.isMoving, "a new bubble should have its light at once")
+        var weakest = 1.0
+        for picture in 0..<240 {
+            let last = lights[0]
+            lights.follow(light(min(-200 + Double(picture) * 80, 200)))
+            lights.step(by: 1 / 120, time: 0.6)
+            try expect((lights[0] - last).length < 0.07, "picture \(picture): the light should not jump from \(last) to \(lights[0])")
+            weakest = min(weakest, lights[0].length)
+        }
+        try expect(weakest < 0.35, "it should fade on the way to the other side, not turn around with \(weakest)")
+        try expect(lights[0].x > 0.9 && !lights.isMoving, "it should arrive there")
     }
 }
 

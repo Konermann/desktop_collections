@@ -4,6 +4,8 @@ import SwiftUI
 private struct Leaning: ViewModifier {
     /// How far it goes at most.
     let reach: CGSize
+    /// For a view that also looks different under the pointer.
+    let isPointedAt: Binding<Bool>?
     @State private var size = CGSize.zero
     @State private var lean = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -21,29 +23,24 @@ private struct Leaning: ViewModifier {
             })
             // The area for the pointer stays where it is.
             .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                if case .active(let place) = phase, isEnabled, !reducesMotion, size.width > 0, size.height > 0 {
-                    let strength = Motion[.lean].strength
+            .onContinuousHoverAtRest { place in
+                if let place, isEnabled, !reducesMotion {
                     lean = CGSize(
-                        width: Self.wholePixels(Motion.lean(at: 2 * place.x / size.width - 1) * reach.width * strength),
-                        height: Self.wholePixels(Motion.lean(at: 2 * place.y / size.height - 1) * reach.height * strength)
+                        width: Motion.lean(to: place.x, in: size.width, reach: reach.width),
+                        height: Motion.lean(to: place.y, in: size.height, reach: reach.height)
                     )
                 } else {
                     lean = .zero
                 }
+                isPointedAt?.wrappedValue = place != nil
             }
             .animation(Motion.follow(.lean), value: lean)
-    }
-
-    /// Text that rests between two pixels would be blurred.
-    private static func wholePixels(_ way: Double) -> Double {
-        (way * 2).rounded() / 2
     }
 }
 
 extension View {
-    func leaning(_ width: CGFloat, _ height: CGFloat) -> some View {
-        modifier(Leaning(reach: CGSize(width: width, height: height)))
+    func leaning(_ width: CGFloat, _ height: CGFloat, isPointedAt: Binding<Bool>? = nil) -> some View {
+        modifier(Leaning(reach: CGSize(width: width, height: height), isPointedAt: isPointedAt))
     }
 }
 
@@ -57,7 +54,7 @@ private struct LighterUnderPointer<Outline: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(outline.fill(color.opacity(isPointedAt && isEnabled ? min(0.12 * Motion[.highlight].strength, 1) : 0)).allowsHitTesting(false))
-            .onHover { isPointedAt = $0 }
+            .onHoverAtRest { isPointedAt = $0 }
             .animation(Motion.follow(.highlight), value: isPointedAt)
     }
 }
@@ -103,8 +100,7 @@ struct LivelyButtonStyle: ButtonStyle {
                     }
                 }
                 .opacity(isEnabled ? 1 : 0.4)
-                .modifier(GivingWay(isPressed: configuration.isPressed))
-                .onHover { isPointedAt = $0 }
+                .modifier(GivingWay(isPressed: configuration.isPressed, isPointedAt: $isPointedAt))
                 .animation(Motion.follow(.highlight), value: isPointedAt)
         }
     }
@@ -125,8 +121,7 @@ struct LivelySymbolStyle: ButtonStyle {
                 .foregroundStyle(isPointedAt ? Color.accentColor : Color.secondary)
                 .padding(4)
                 .background(Color.accentColor.opacity(isPointedAt ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .modifier(GivingWay(isPressed: configuration.isPressed))
-                .onHover { isPointedAt = $0 }
+                .modifier(GivingWay(isPressed: configuration.isPressed, isPointedAt: $isPointedAt))
                 .animation(Motion.follow(.highlight), value: isPointedAt)
                 .padding(-4)
         }
@@ -150,13 +145,14 @@ struct RowButtonStyle: ButtonStyle {
 /// Leans toward the pointer, and sinks a little while it is pressed.
 struct GivingWay: ViewModifier {
     let isPressed: Bool
+    var isPointedAt: Binding<Bool>?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     func body(content: Content) -> some View {
         content
             .scaleEffect(isPressed && !reducesMotion ? max(1 - 0.025 * Motion[.click].strength, 0.5) : 1)
             .animation(Motion.follow(.click), value: isPressed)
-            .leaning(1.5, 1)
+            .leaning(1.5, 1, isPointedAt: isPointedAt)
     }
 }
 

@@ -116,7 +116,6 @@ struct LinksPage: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 40)
-        .leaning(1, 0)
         .rowHighlight()
     }
 
@@ -169,7 +168,6 @@ struct LinksPage: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
-        .leaning(1, 0)
         .rowHighlight()
     }
 

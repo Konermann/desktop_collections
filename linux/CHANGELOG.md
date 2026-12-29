@@ -22,7 +22,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - Open apps that are in no collection no longer land in the first one. They wait in a row of their own above it, *Not sorted yet*. Go up to it and click its title to sort them.
 - The *Switcher* page asks one question for each option, with moving pictures as answers. The small switcher at the top shows the difference with your own apps, and its text stays large enough to read.
 - A page of its own for desktops, and the browser and the editor of each collection are on the *Links* page.
-- The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. If your system asks for less motion, all of this rests.
+- The settings react to the pointer: the highlight slides from row to row, and what you can click leans toward it a little. Every movement starts and ends softly. While a page scrolls, or if your system asks for less motion, all of this rests.
+- With a mouse wheel, the settings glide instead of jumping from step to step.
 - Tiles say in words where a window is, for example *In Study* or *From Personal*, instead of a second desktop number.
 - The switcher knows which windows are on all desktops. You no longer have to set this.
 - The app asks before it adds or removes a desktop for the first time. On the first start, each desktop becomes a collection, and no desktop is added.
@@ -53,6 +54,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - With several displays, a link belongs to the one with the keyboard focus, even if the window there is not in the task bar.
 - The icon preview in the settings is exactly as large as the icons in the switcher.
 - The settings scroll to the control that you reach with the Tab key. The arrow keys go through the list of pages, and Tab goes on to the page.
+- The settings also scroll if another program sends the scrolling, for example a remote control.
 
 ## [0.2.0] - 2026-12-23
 

@@ -10,7 +10,7 @@ func testKeysFillTheDrawnKeyboard() throws {
     for (type, shape) in keyboardTypes {
         let labels = KeyboardLabels(keyboardType: type)
         try expect(labels.shape == shape, "type \(type) should have the shape \(shape)")
-        let keys = KeyboardPlan(shape).keys
+        let plan = KeyboardPlan(shape), keys = plan.keys
         try expect(Set(keys.map(\.id)).count == keys.count, "\(shape): a key is there twice")
         for (index, key) in keys.enumerated() {
             try expect(whole.insetBy(dx: -0.001, dy: -0.001).contains(key.frame), "\(shape): key \(key.id) is outside")
@@ -22,6 +22,17 @@ func testKeysFillTheDrawnKeyboard() throws {
                 try expect(common.isNull || common.width * common.height < 0.001, "\(shape): \(key.id) covers \(other.id)")
             }
         }
+        for key in keys where key.notch == 0 {
+            let middle = CGPoint(x: key.frame.midX, y: key.frame.midY)
+            try expect(plan.key(at: middle)?.id == key.id, "\(shape): the pointer should find key \(key.id)")
+        }
+        if let large = keys.first(where: { $0.notch > 0 }) {
+            let bottom = large.frame.maxY - 0.1
+            try expect(plan.key(at: CGPoint(x: large.frame.maxX - 0.1, y: bottom))?.id == large.id, "\(shape): the Return key goes down there")
+            let beside = plan.key(at: CGPoint(x: large.frame.minX + large.notch / 2, y: bottom))
+            try expect(beside != nil && beside?.id != large.id, "\(shape): its notch belongs to the key beside it")
+        }
+        try expect(plan.key(at: CGPoint(x: whole.maxX - 0.5, y: whole.maxY - 0.75)) == nil, "\(shape): no key is there")
         // Only the places beside the upper arrow are free.
         let area = keys.reduce(0) { $0 + $1.frame.width * $1.frame.height - $1.notch }
         try expect(abs(area - (whole.width * whole.height - 1)) < 0.001, "\(shape): the keys take \(area)")
@@ -35,13 +46,15 @@ func testKeysAndShortcutsShowEachOther() throws {
 
     model.pointedAction = .shortcut(.next)
     try expect(model.looks == lit(KeyCode.control, KeyCode.option, KeyCode.right), "a shortcut should light up its keys")
+    try expect(model.litActions == [.shortcut(.next)], "its line should be lit")
     model.pointedAction = nil
+    try expect(model.litActions.isEmpty, "no line should stay lit")
 
     model.pointedKey = KeyCode.digits[2]
     try expect(model.looks == lit(KeyCode.control, KeyCode.option, KeyCode.digits[2]), "the other digits do something else")
     try expect(model.explanation == "Collection 3", model.explanation)
     model.pointedKey = KeyCode.up
-    try expect(model.shownActions.map(\.id) == [.shortcut(.show), .browse], "both shortcuts with this key should be marked")
+    try expect(model.litActions == [.shortcut(.show), .browse], "both shortcuts with this key should be marked")
     try expect(model.explanation == "Open the settings · In the switcher: Look into another collection", model.explanation)
     model.pointedKey = KeyCode.capsLock
     try expect(model.shownActions.isEmpty && model.looks[KeyCode.tab] == .used, "a free key should change nothing")

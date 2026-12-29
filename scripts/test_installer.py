@@ -133,7 +133,7 @@ class MacInstallerTest(InstallerTest):
         result = self.install()
         self.assertEqual((0, "0.10.0"), (result.returncode, self.installed()), result)
         self.assertFalse((self.target / APP / "left over").exists())
-        self.assertEqual(f"open {self.target / APP}", self.calls()[-1])
+        self.assertEqual(f"open -n {self.target / APP}", self.calls()[-1])
 
     def test_refuses_wrong_or_damaged_downloads(self):
         self.release("0.2.0")

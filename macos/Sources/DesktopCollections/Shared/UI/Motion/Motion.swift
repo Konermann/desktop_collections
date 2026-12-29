@@ -107,17 +107,29 @@ enum Motion {
         let place = min(max(place, -1), 1), rest = 1 - place * place
         return place * rest * rest * 3.4939
     }
+
+    /// The same in points, for a pointer that is somewhere in a length. Only half points, because text that rests between two
+    /// pixels would be blurred.
+    static func lean(to place: CGFloat, in length: CGFloat, reach: CGFloat) -> CGFloat {
+        length > 0 ? (lean(at: 2 * place / length - 1) * reach * self[.lean].strength * 2).rounded() / 2 : 0
+    }
 }
 
 /// A number or a way.
 protocol SoftNumber: Equatable {
     static var zero: Self { get }
+    var length: Double { get }
     static func + (first: Self, second: Self) -> Self
     static func - (first: Self, second: Self) -> Self
     static func * (number: Self, factor: Double) -> Self
 }
 
-extension Double: SoftNumber {}
+extension Double: SoftNumber {
+    var length: Double {
+        magnitude
+    }
+}
+
 extension SIMD2: SoftNumber where Scalar == Double {}
 
 /// Follows its goal like a critically damped spring.
@@ -131,6 +143,19 @@ struct Soft<Number: SoftNumber>: Equatable {
         let distance = value - goal, pull = speed + distance * pace
         value = goal + (distance + pull * seconds) * rest
         speed = (speed - pull * (pace * seconds)) * rest
+    }
+
+    /// Like `follow`, but it arrives, because nobody would see the rest of the way.
+    /// - Parameters:
+    ///   - seconds: Without them, it is there at once.
+    ///   - near: How long the rest is.
+    mutating func reach(_ goal: Number, time: Double, for seconds: Double?, near: Double) {
+        if let seconds {
+            follow(goal, time: time, for: seconds)
+        }
+        if seconds == nil || (value - goal).length < near && speed.length < near * 10 {
+            self = Soft(value: goal)
+        }
     }
 }
 

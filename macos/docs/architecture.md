@@ -52,7 +52,9 @@ Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* o
 
 `Shared/UI/Motion/Motion.swift` is the only place with curves and times. A view names the kind of its movement, for example `Motion.follow(.highlight)`, so that the sliders on the page Diagnostics change everything at once.
 
-Views that react to the pointer keep that to themselves. If it reached the model of a page, every move of the pointer would draw the whole page again. `PointedRow.swift` moves the highlight of a box from row to row, and holds it back while the page scrolls.
+Views that react to the pointer keep that to themselves. If it reached the model of a page, every move of the pointer would draw the whole page again. `PointedRow.swift` moves the highlight of a box from row to row.
+
+While a page scrolls, nothing reacts to the pointer. So views use `onHoverAtRest` from `Scrolling.swift` instead of `onHover`. The same file keeps macOS from drawing the pointer again at every step, which can take longer than the page itself.
 
 ## How the bubbles work
 

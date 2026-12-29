@@ -1,5 +1,5 @@
 //! Numbers that never jump, for example how much something is lit.
-use crate::motion::{Kind, Soft};
+use crate::motion::{Kind, Number, Soft};
 use gpui::{App, Window};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -8,15 +8,15 @@ use std::time::Instant;
 const LONGEST_STEP: f64 = 1.0 / 30.0;
 
 /// Numbers that follow their goals softly.
-pub struct SoftValues<Key> {
-    values: BTreeMap<Key, Soft<f64>>,
+pub struct SoftValues<Key, N = f64> {
+    values: BTreeMap<Key, Soft<N>>,
     /// What is not in here goes back to 0.
-    pub goals: BTreeMap<Key, f64>,
+    pub goals: BTreeMap<Key, N>,
     /// As long as something moves.
     last_step: Option<Instant>,
 }
 
-impl<Key> Default for SoftValues<Key> {
+impl<Key, N> Default for SoftValues<Key, N> {
     fn default() -> Self {
         Self {
             values: BTreeMap::new(),
@@ -26,9 +26,9 @@ impl<Key> Default for SoftValues<Key> {
     }
 }
 
-impl<Key: Ord + Clone> SoftValues<Key> {
-    pub fn get(&self, key: &Key) -> f64 {
-        self.values.get(key).map_or(0.0, |soft| soft.value)
+impl<Key: Ord + Clone, N: Number> SoftValues<Key, N> {
+    pub fn get(&self, key: &Key) -> N {
+        self.values.get(key).copied().unwrap_or_default().value
     }
 
     pub fn is_moving(&self) -> bool {
@@ -38,7 +38,7 @@ impl<Key: Ord + Clone> SoftValues<Key> {
     }
 
     /// Something that was not there before starts at its goal.
-    pub fn place(&mut self, key: Key, goal: f64) {
+    pub fn place(&mut self, key: Key, goal: N) {
         self.values
             .entry(key.clone())
             .or_insert_with(|| Soft::new(goal));
@@ -73,7 +73,7 @@ impl<Key: Ord + Clone> SoftValues<Key> {
         }
         self.values.retain(|key, soft| {
             let goal = self.goals.get(key);
-            let end = goal.copied().unwrap_or(0.0);
+            let end = goal.copied().unwrap_or_default();
             let moves =
                 seconds.is_some_and(|seconds| soft.approach(end, time(key), seconds, 0.002));
             if !moves {

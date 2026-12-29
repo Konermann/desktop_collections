@@ -36,22 +36,31 @@ func testHighlightFollowsThePointerFromRowToRow() throws {
 }
 
 func testNothingReactsWhileAPageScrolls() throws {
-    let pointed = PointedRow()
-    let rows = (0..<4).map { PointedRow.Row(id: UUID(), frame: CGRect(x: 0, y: $0 * 40, width: 300, height: 40), color: .accentColor) }
-    pointed.enter(rows[0])
-    var changes = 0
-    let observer = pointed.objectWillChange.sink { changes += 1 }
-    defer { observer.cancel() }
-
-    // The page moves on below the pointer.
-    for (last, next) in zip(rows, rows.dropFirst()) {
+    let pointer = RestingPointer<Int?>(nowhere: nil)
+    var told: [Int?] = []
+    pointer.tell = { told.append($0) }
+    func scroll() {
         NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: nil)
-        pointed.leave(last.id)
-        pointed.enter(next)
     }
-    try expect(Scrolling.shared.isActive && !pointed.highlight.isVisible, "the highlight should be gone")
-    try expect(changes == 1, "rows that pass should not cost anything, but there were \(changes) changes")
-    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-    try expect(!Scrolling.shared.isActive && pointed.highlight.isVisible, "afterwards the highlight should come back")
-    try expect(pointed.highlight.frame == rows[3].frame && !pointed.highlight.slides, "it should start where the pointer is now")
+    func rest() {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    }
+
+    pointer.move(to: 1)
+    // The page moves on below the pointer.
+    for row in 2...4 {
+        scroll()
+        pointer.move(to: nil)
+        pointer.move(to: row)
+    }
+    try expect(Scrolling.shared.isActive, "the page should scroll")
+    try expect(told == [1, nil], "the first row should let go, and those that pass should not cost anything: \(told)")
+    rest()
+    try expect(!Scrolling.shared.isActive, "the page should rest")
+    try expect(told == [1, nil, 4], "the row under the pointer should react now: \(told)")
+
+    scroll()
+    pointer.move(to: nil)
+    rest()
+    try expect(told == [1, nil, 4, nil], "a row should not react after the pointer has left it: \(told)")
 }

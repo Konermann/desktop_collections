@@ -89,7 +89,8 @@ install_macos() {
   staging=""
 
   echo "Installed Desktop Collections in $folder. Look for its icon in the menu bar."
-  open "$folder/$app"
+  # macOS can take a moment to notice that the old app has ended. Without -n, it would look for that one and fail.
+  open -n "$folder/$app"
 }
 
 stop_app() {

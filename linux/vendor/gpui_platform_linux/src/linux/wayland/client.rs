@@ -1153,7 +1153,8 @@ impl WaylandConnection {
             },
             capslock: Capslock { on: false },
             scroll_event_received: false,
-            axis_source: AxisSource::Wheel,
+            // Changed for Desktop Collections: events without a source are as smooth as those of a touchpad.
+            axis_source: AxisSource::Continuous,
             mouse_location: None,
             continuous_scroll_delta: None,
             discrete_scroll_delta: None,
@@ -3015,6 +3016,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
             }
             wl_pointer::Event::Frame => {
+                // Changed for Desktop Collections: a source only counts for its own frame. Remote controls
+                // send none.
+                state.axis_source = AxisSource::Continuous;
                 if state.scroll_event_received {
                     state.scroll_event_received = false;
                     let continuous = state.continuous_scroll_delta.take();

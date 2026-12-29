@@ -94,7 +94,7 @@ struct DaysChart: View {
             .opacity(chosen != nil && chosen != column.days && !isPointedAt ? 0.45 : 1)
         }
         .buttonStyle(.givingWay)
-        .onHover { isInside in
+        .onHoverAtRest { isInside in
             if isInside {
                 pointedDays = column.days
             } else if pointedDays == column.days {
@@ -202,15 +202,14 @@ struct HoursChart: View {
             color: controller.collection(filter.collection).map { Color($0.color) } ?? .accentColor
         )
         .contentShape(Rectangle())
-        .onContinuousHover { phase in
-            switch phase {
-            case .active(let location):
+        .onContinuousHoverAtRest { location in
+            if let location {
                 pointer = location
                 pointedField = grid.field(at: location, in: size)
                 if pull == 0 {
                     withAnimation(Motion.follow(.lean)) { pull = 1 }
                 }
-            case .ended:
+            } else {
                 pointedField = nil
                 withAnimation(Motion.follow(.lean)) { pull = 0 }
             }

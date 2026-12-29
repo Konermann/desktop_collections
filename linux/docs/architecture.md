@@ -67,6 +67,8 @@ The small switcher above the pages *Collections* and *Switcher* is a view of its
 
 GPUI draws a page again if anything on it changes, which takes far too long for each move of the pointer. So the pages only leave marks in their picture: rectangles that nobody can see, whose color says for example "this row leans". Right before a picture is shown, `vendor/gpui_platform_linux` passes a copy of it to `settings/lively/effects.rs`. The effect finds the marks, colors the row below the pointer and moves whatever leans. The page itself stays as it is.
 
+Some areas have to tell the page that the pointer is there, for example an hour in a chart. They use `settings/lively/resting.rs` instead of `on_hover` from GPUI, so they hear nothing while the page scrolls or after the pointer has left the window. `settings/lively/wheel.rs` turns each step of a mouse wheel into many small ones, so every page glides.
+
 Parts that change on their own, such as a moving picture, are views of their own. `embed` in `settings/mod.rs` keeps the picture of such a view until it changes. But if GPUI draws a view again, it also draws all views inside of it again. So whatever lies around a moving part goes in with `put` instead.
 
 ## How the bubbles work
