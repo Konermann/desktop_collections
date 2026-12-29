@@ -338,7 +338,7 @@ final class SwitcherIconView: NSView, NSViewToolTipOwner {
         })
     }
 
-    private func show(_ picture: CGImage?) {
+    private func show(_ picture: IOSurface?) {
         guard (imageLayer.contents as AnyObject?) !== picture else {
             return
         }

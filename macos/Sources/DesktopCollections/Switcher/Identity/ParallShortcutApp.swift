@@ -68,9 +68,9 @@ enum ParallShortcutScanner {
     }
 
     private static func shortcutApp(at appURL: URL) -> ParallShortcutApp? {
+        // A Bundle would stay in memory for each app on this Mac.
         guard appURL.pathExtension == "app",
-              let bundle = Bundle(url: appURL),
-              let info = bundle.infoDictionary,
+              let info = CFBundleCopyInfoDictionaryInDirectory(appURL as CFURL) as? [String: Any],
               let bundleID = nonEmptyString(info["CFBundleIdentifier"]),
               let targetBundleID = nonEmptyString(info["ParallAppBundleId"]) else {
             return nil

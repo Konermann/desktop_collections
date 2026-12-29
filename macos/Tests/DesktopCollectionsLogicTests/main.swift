@@ -113,6 +113,7 @@ do {
     try suite.run("display arrangement looks like the desk", testDisplayArrangementLooksLikeTheDesk)
     try suite.run("every settings page can be shown", testEverySettingsPageCanBeShown)
     try suite.run("keyboard reaches the fields of the pages", testKeyboardReachesTheFieldsOfThePages)
+    try suite.run("a closed settings window leaves nothing behind", testAClosedSettingsWindowLeavesNothingBehind)
     try suite.run("a hidden app is in no other place", testAHiddenAppIsInNoOtherPlace)
     try suite.run("switcher preview leaves no trace", testSwitcherPreviewLeavesNoTrace)
     try suite.run("pictures end as they begin", testPicturesEndAsTheyBegin)

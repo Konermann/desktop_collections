@@ -29,7 +29,7 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 - If you start for the first time, the Finder is in Quick Access. Notes, Calendar, Calculator and System Settings are only in search.
 - *Refresh Displays* and *Reset Desktop Numbers* are gone, because the app follows displays and desktops by itself. *Match Desktops* only appears if there is something to do.
 - The switcher appears almost at once, and so does the next collection, because both are drawn before you press a key. All other keys are at least twice as fast. It looks the same as before.
-- The app does much less in the background.
+- The app does much less in the background and needs less memory there. A moment after you close the settings, what they needed is free again.
 - The pages of the settings open faster, above all *Links*.
 - Each collection uses the browser and the editor that you put into it, unless you choose others.
 - Apps that are *Only in search* are in no other place anymore. A new place for a hidden app shows it again.

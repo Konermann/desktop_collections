@@ -77,6 +77,11 @@ final class MotionSettingsController: NSObject, ObservableObject {
         panel.orderFront(nil)
     }
 
+    func releasePanel() {
+        panel?.close()
+        panel = nil
+    }
+
     private func makePanel() -> NSPanel {
         let view = NSHostingView(rootView: MotionPanelView(controller: self).buttonStyle(.lively))
         let panel = NSPanel(

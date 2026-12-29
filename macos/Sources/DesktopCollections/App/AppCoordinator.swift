@@ -404,11 +404,13 @@ final class AppCoordinator: NSObject {
         collectionsController.commitEditing()
         window?.orderOut(nil)
         hideFromDockIfNoPrimaryWindowIsVisible()
+        settingsWindowCoordinator.releaseWindowLater()
     }
 
     func showDesktopCollectionsWindow() {
         guard requireConsentedRuntime() else { return }
         showInDockForPrimaryWindow()
+        settingsWindowCoordinator.keepWindow()
         if window == nil {
             settingsWindowCoordinator.buildWindow()
         }

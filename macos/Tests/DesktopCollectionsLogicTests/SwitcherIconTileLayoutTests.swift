@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IOSurface
 
 func testSwitcherTileContentStaysInsideTile() throws {
     let notes = ["", "Running", "M1 D2", "Switch to International Projects"]
@@ -113,10 +114,10 @@ func testSwitcherTileShowsTheIconOfItsApp() throws {
     let tile = makeTile(appearance: appearance, iconScale: 1, note: "")
     try expect(tile.imageLayer.contents == nil, "a tile without an icon should stay empty")
 
-    func picture() throws -> CGImage {
-        try require(tile.imageLayer.contents as AnyObject?, "nobody should have to wait for a picture") as! CGImage
+    func picture() throws -> IOSurface {
+        try require(tile.imageLayer.contents as? IOSurface, "nobody should have to wait for a picture")
     }
-    var pictures: [CGImage] = []
+    var pictures: [IOSurface] = []
     for color in [NSColor.red, .blue] {
         let icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
             color.setFill()

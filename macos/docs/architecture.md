@@ -48,6 +48,8 @@ All paths are below `macos/Sources/DesktopCollections/`.
 
 A settings page is a SwiftUI view with a model. The model turns the settings into a plain `State` when the page opens or something changes, and hands clicks to the controller that owns the setting. The view contains no rules.
 
+Most of the time the app only waits for a shortcut, so it should need little memory then. `SettingsWindowCoordinator` lets go of the window and all pages half a minute after they were closed. Nothing else may hold on to them. Pictures in the switcher come from `SharedPicture`, because macOS copies all others.
+
 Names tell what a type may do. A *Policy*, *Planner*, *Builder* or *Formatter* only calculates, so tests can check it without a screen. A *Controller* or *Service* talks to macOS or changes something.
 
 ## How the settings move

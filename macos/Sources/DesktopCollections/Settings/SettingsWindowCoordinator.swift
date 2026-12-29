@@ -1,20 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// Owns the settings window. Builds each page when it is shown for the first time.
+/// Owns the settings window. Builds each page when it is shown for the first time, and drops all of them some time after
+/// the window was closed. They need more memory than the rest of the app.
 final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
+    /// How long a closed window waits for the user to come back, in seconds.
+    var patience = 30.0
+
     private unowned let app: AppCoordinator
     private lazy var detail = SettingsDetailController(model: model, setup: app.missingSetup)
     private var pages: [SettingsTab: NSView] = [:]
-    /// Two pages share it, so that the switcher on top stays where it is.
-    private lazy var switcherSetupPage = hosting(SwitcherSetupPage(
-        window: model,
-        collections: app.collectionsPageModel,
-        switcher: app.switcherPageModel
-    ))
+    /// As the user left the window.
+    private var lastSize: NSSize?
     private var lastRefresh: TimeInterval = 0
     private var isRefreshScheduled = false
     private var clickMonitor: Any?
+    private var pendingRelease: DispatchWorkItem?
 
     init(app: AppCoordinator) {
         self.app = app
@@ -70,8 +71,48 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         showSelectedPage()
     }
 
+    /// Call it whenever the window goes away.
+    func releaseWindowLater() {
+        pendingRelease?.cancel()
+        let release = DispatchWorkItem { [weak self] in
+            self?.releaseWindow()
+        }
+        pendingRelease = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + patience, execute: release)
+    }
+
+    func keepWindow() {
+        pendingRelease?.cancel()
+        pendingRelease = nil
+    }
+
+    /// The next time, a new one opens on the same page and in the same size.
+    func releaseWindow() {
+        keepWindow()
+        guard let window = app.window, !window.isVisible, !window.isMiniaturized else {
+            return
+        }
+        lastSize = window.contentRect(forFrameRect: window.frame).size
+        app.motionSettingsController.releasePanel()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        clickMonitor.map(NSEvent.removeMonitor)
+        clickMonitor = nil
+        model.onSelectionChanged = nil
+        window.delegate = nil
+        window.contentViewController = nil
+        // AppKit also holds a window that was only hidden.
+        window.close()
+        app.window = nil
+        pages = [:]
+        detail = SettingsDetailController(model: model, setup: app.missingSetup)
+        app.switcherPageModel.preview.renderer.releaseViews()
+        app.usageStatisticsController.forgetHistory()
+        SwitcherIconPictures.small.clear()
+        desktopCollectionsDebugLog("released the settings window", category: "Window")
+    }
+
     private func initialContentSize(on screen: NSScreen?) -> NSSize {
-        let preferred = SettingsWindowMetrics.preferredContentSize
+        let preferred = lastSize ?? SettingsWindowMetrics.preferredContentSize
         let minimum = SettingsWindowMetrics.minimumContentSize
         let available = screen?.visibleFrame.size ?? preferred
         return NSSize(
@@ -119,7 +160,13 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
 
     private func makePage(_ tab: SettingsTab) -> NSView {
         switch tab {
-        case .collections, .appSwitcher: switcherSetupPage
+        case .collections, .appSwitcher:
+            // Both share one, so that the switcher on top stays where it is.
+            pages[.collections] ?? pages[.appSwitcher] ?? hosting(SwitcherSetupPage(
+                window: model,
+                collections: app.collectionsPageModel,
+                switcher: app.switcherPageModel
+            ))
         case .desktops: hosting(DesktopsPage(model: app.desktopsPageModel, system: app.systemController))
         case .shortcuts: hosting(ShortcutsPage(controller: app.shortcutSettingsController))
         case .links: hosting(LinksPage(model: app.linksPageModel))
@@ -216,6 +263,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         app.collectionsController.commitEditing()
         app.hideFromDockIfNoPrimaryWindowIsVisible()
+        releaseWindowLater()
     }
 
     /// The page "Collections" marks the visible one, and its preview shows which windows are here.

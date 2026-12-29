@@ -11,7 +11,7 @@ func testEverySettingsPageCanBeShown() throws {
     ])
     app.settingsWindowCoordinator.buildWindow()
     let window = try require(app.window, "expected a window")
-    defer { app.window = nil }
+    defer { app.settingsWindowCoordinator.releaseWindow() }
     window.setContentSize(SettingsWindowMetrics.minimumContentSize)
     for tab in SettingsTab.allCases {
         app.settingsWindowModel.selectTab(tab)
@@ -23,6 +23,60 @@ func testEverySettingsPageCanBeShown() throws {
         )
     }
     try expect(!window.isVisible, "tests must not show a window")
+}
+
+func testAClosedSettingsWindowLeavesNothingBehind() throws {
+    _ = NSApplication.shared
+    let coordinator = app.settingsWindowCoordinator
+    app.displays = [display("left")]
+    app.settings = AppSettings(selectedConfigurationID: nil, configurations: [
+        DesktopConfiguration(id: UUID(), name: "Work", assignments: ["left": 1])
+    ])
+    defer {
+        coordinator.patience = 30
+        app.settingsWindowModel.selectTab(.collections)
+        coordinator.releaseWindow()
+    }
+    let size = NSSize(width: SettingsWindowMetrics.minimumContentSize.width + 30, height: SettingsWindowMetrics.minimumContentSize.height + 20)
+    weak var window: NSWindow?
+    weak var page: NSView?
+    try autoreleasepool {
+        coordinator.buildWindow()
+        window = app.window
+        try require(window, "expected a window").setContentSize(size)
+        for tab in SettingsTab.allCases {
+            app.settingsWindowModel.selectTab(tab)
+            window?.layoutIfNeeded()
+        }
+        page = window?.contentView
+
+        // Somebody opens it again right away.
+        coordinator.patience = 0.02
+        coordinator.releaseWindowLater()
+        coordinator.keepWindow()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try expect(app.window != nil && app.window === window, "a window that is needed again should stay")
+        coordinator.releaseWindowLater()
+    }
+    wait { window == nil && page == nil }
+    try expect(app.window == nil && window == nil, "nobody should hold the closed window")
+    try expect(page == nil, "nobody should hold its pages")
+
+    // Links and the menu can choose a page while there is no window.
+    app.settingsWindowModel.selectTab(.links)
+    coordinator.refreshSelectedPage()
+    coordinator.refreshIfVisible()
+    coordinator.buildWindow()
+    let next = try require(app.window, "expected a new window")
+    next.layoutIfNeeded()
+    try expect(next.title == SettingsTab.links.title, "expected the chosen page, got \(next.title)")
+    try expect(next.contentRect(forFrameRect: next.frame).size == size, "the window should keep its size, got \(next.frame.size)")
+    app.settingsWindowModel.selectTab(.collections)
+    next.layoutIfNeeded()
+    try expect(
+        !views(SwitcherOverlayView.self, in: next.contentView!).isEmpty,
+        "the new window should show the switcher again"
+    )
 }
 
 private func views<Found: NSView>(_ type: Found.Type, in view: NSView) -> [Found] {
@@ -46,7 +100,7 @@ func testKeyboardReachesTheFieldsOfThePages() throws {
     let window = try require(app.window, "expected a window")
     defer {
         app.settingsWindowModel.selectTab(.collections)
-        app.window = nil
+        app.settingsWindowCoordinator.releaseWindow()
     }
 
     app.settingsWindowModel.selectTab(.collections)
