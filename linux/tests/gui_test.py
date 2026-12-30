@@ -180,6 +180,7 @@ def main():
     step("Move a window to its collection")
     check.open()
     check.press("3", "Ctrl+m", "Escape")
+    check.wayland.wait_for(lambda: check.wayland.focused, "a window after the move")
     check.switch("3")
     check.expect_window("checkout.py", "Work")
 
@@ -187,6 +188,7 @@ def main():
     check.switch("7")
     check.expect_window("Climbing group", "Work")
     check.open()
+    # So quick that KWin still has to confirm the move.
     check.press("7", "Ctrl+m", "Escape")
     check.expect_window("checkout.py", "Work")
 
@@ -261,6 +263,8 @@ def main():
     desktop.add_application("org.kde.marble", "Marble", "marble")
     check.wayland.add_window("org.kde.marble", "World map", 500, 400)
     desktop.place({"World map": ("Study", 300, 200)})
+    # The app needs a moment until it knows a new program.
+    check.wayland.handle_events(1)
     # Such apps have a row before the first collection. This one leads to its window.
     check.switch("Up")
     check.expect_window("World map", "Study")
@@ -321,7 +325,7 @@ def main():
     check.open_settings(5)
     check.press("Tab", "Space")
     wait_for(AUTOSTART.exists, "the autostart file")
-    check.wayland.handle_events(0.5)
+    check.wayland.handle_events(1)
     check.press("Space")
     wait_for(lambda: not AUTOSTART.exists(), "the end of the autostart file")
     check.wayland.handle_events(0.5)
