@@ -29,6 +29,10 @@ Or with Homebrew on macOS:
 brew install --cask konermann/tap/desktop-collections
 ```
 
+Or by hand, with the files from [Releases](https://github.com/Konermann/desktop_collections/releases).
+
+Apple has not notarized the Mac app. After Homebrew or a download by hand, macOS therefore blocks its first start until you choose **Open Anyway** in System Settings > Privacy & Security.
+
 The app guides you through the setup. Then press <kbd>Option</kbd> <kbd>Tab</kbd>, or <kbd>Meta</kbd> <kbd>Tab</kbd> on Linux.
 
 ## What it does
@@ -98,7 +102,7 @@ It is the same switcher on both systems. The keys have other names, but the same
 | <kbd>Return</kbd> or a click | Go there |
 | <kbd>Esc</kbd> | Stay where you are |
 
-More shortcuts jump straight to a collection. You can change them in the settings.
+More shortcuts jump straight to a collection. You can change most of them in the settings.
 
 ## Features
 
@@ -160,12 +164,12 @@ If you want live window previews, choose AltTab. If you want your windows arrang
 <!-- benchmarks:start -->
 | Action | macOS | Linux |
 | --- | ---: | ---: |
-| Open the switcher | 2.0 ms | 2.3 ms |
-| Select the next app | 0.8 ms | 2.1 ms |
+| Open the switcher | 1.8 ms | 2.4 ms |
+| Select the next app | 0.8 ms | 2.0 ms |
 | Show the next collection | 0.3 ms | 2.4 ms |
-| Type a search letter | 5.5 ms | 2.4 ms |
+| Type a search letter | 6.5 ms | 2.5 ms |
 
-<sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.2.0: Apple M4 Pro, macOS 26.6; Linux 0.2.0: AMD Ryzen 9 7950X3D, NVIDIA GeForce RTX 3070 Ti, Fedora Linux 45, Plasma 6.8.4.</sub>
+<sub>Median time from the input to the finished picture with 9 collections, 40 apps, 90 windows, 2 displays. One frame at 60 Hz takes 16.7 ms. macOS 0.3.0: Apple M4 Pro, macOS 26.6; Linux 0.3.0: AMD Ryzen 9 7950X3D, NVIDIA GeForce RTX 3070 Ti, Fedora Linux 45, Plasma 6.8.4.</sub>
 <!-- benchmarks:end -->
 
 Measure your own computer with `python3 scripts/update_benchmarks.py`. It runs the real switcher, stores the numbers in [`benchmarks/results.json`](benchmarks/results.json) and writes this table from them.

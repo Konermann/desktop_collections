@@ -196,7 +196,7 @@ private extension MissingSetup.Step {
     var detail: String {
         switch self {
         case .accessibility: "They need the permission Accessibility, which lets the app read keys and windows."
-        case .shortcuts: "Its own shortcuts for that are off. The app turns them on, also for new desktops."
+        case .shortcuts: "Its own shortcuts, Control+1 and so on, are off. The app turns them on, also for new desktops."
         }
     }
 

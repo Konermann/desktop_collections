@@ -78,6 +78,8 @@ install_macos() {
   staging=$(mktemp -d "$folder/.desktop-collections.XXXXXX")
   ditto "$new" "$staging/$app"
   stop_app
+  # Whoever stopped the installer now would lose both.
+  trap '' HUP INT TERM
   if [ -e "$folder/$app" ]; then
     mv "$folder/$app" "$staging/old"
   fi
@@ -85,6 +87,7 @@ install_macos() {
     [ ! -e "$staging/old" ] || mv "$staging/old" "$folder/$app"
     fail "$folder/$app could not be replaced."
   fi
+  trap 'exit 1' HUP INT TERM
   rm -rf "$staging"
   staging=""
 
@@ -94,7 +97,8 @@ install_macos() {
 }
 
 stop_app() {
-  running="/$app/Contents/MacOS/Desktop Collections\$"
+  # After an update from within the app, options follow the name.
+  running="/$app/Contents/MacOS/Desktop Collections( |\$)"
   pkill -U "$(id -u)" -f "$running" || return 0
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     pgrep -U "$(id -u)" -f "$running" > /dev/null || return 0
@@ -109,6 +113,14 @@ install_linux() {
     bash "$checkout/linux/rebuild.sh"
     return
   fi
+  [ "$(uname -m)" = x86_64 ] || fail "releases are only made for x86-64 processors. On others, build the app from source."
+  # Without a desktop, for example over SSH, these are empty, and nobody can tell.
+  case "${XDG_CURRENT_DESKTOP:-KDE}" in
+    *KDE*) ;;
+    *) fail "the app needs KDE Plasma 6, and this desktop is $XDG_CURRENT_DESKTOP." ;;
+  esac
+  [ "${KDE_SESSION_VERSION:-6}" -ge 6 ] || fail "the app needs KDE Plasma 6 or newer."
+  [ "${XDG_SESSION_TYPE:-wayland}" != x11 ] || fail "the app needs Wayland. Choose it when you log in."
   version=${version:-$(newest_version linux)}
   [ -n "$version" ] || fail "there is no Linux release yet."
   name="desktop-collections-linux-$version-$(uname -m)"

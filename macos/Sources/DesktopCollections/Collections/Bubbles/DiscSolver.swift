@@ -121,10 +121,12 @@ struct DiscSolver {
 
     mutating func addGroup(radius: Double, of bubbles: [Int], order: Int) {
         let homes = bubbles.map { nodes[$0].center }
+        let count = CGFloat(homes.count)
         // Not exactly in the middle, so that it can leave another disc to one side.
+        let aside = CGVector(dx: order.isMultiple(of: 3) ? 2 : -2, dy: order.isMultiple(of: 2) ? 3 : -3)
         let middle = CGPoint(
-            x: homes.map(\.x).reduce(0, +) / Double(homes.count) + (order.isMultiple(of: 3) ? 2 : -2),
-            y: homes.map(\.y).reduce(0, +) / Double(homes.count) + (order.isMultiple(of: 2) ? 3 : -3)
+            x: homes.map(\.x).reduce(0, +) / count + aside.dx,
+            y: homes.map(\.y).reduce(0, +) / count + aside.dy
         )
         nodes.append(Node(center: isFree ? gap(for: radius, between: bubbles) : middle, radius: radius, start: nil))
         members.append(Set(bubbles))

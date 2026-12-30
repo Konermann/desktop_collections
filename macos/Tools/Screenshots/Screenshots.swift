@@ -42,8 +42,8 @@ final class Screenshots {
         guard let tile = switcher.tileFrame(app: app, in: row) else {
             fatalError("\(app) is not visible in this row.")
         }
-        // Wide enough to show the panel around the tile, but none of its neighbors.
-        let margin = tile.height * 0.1
+        // Wide enough to show the panel around the tile, but none of its neighbors. Small tiles are close together.
+        let margin = row == nil ? 5 : tile.height * 0.1
         let panel = panelFrame()
         let frame = tile.offsetBy(dx: panel.minX, dy: panel.minY).insetBy(dx: -margin, dy: -margin)
         let image = screenImage(collection: .work, scale: scale).cropping(to: frame.scaled(by: scale))!
@@ -90,6 +90,34 @@ final class Screenshots {
                 let name = scene.collection.title
                 text("Clicked in \(name), opens in \(name)", at: NSPoint(x: frame.midX, y: frame.maxY + 34), size: 27, weight: .semibold, color: .white, alignment: .center)
             }
+        }
+        return canvas.image
+    }
+
+    /// What chats and other websites show next to a link to the repository. The name has to be readable on a small card.
+    func socialPreview() -> CGImage {
+        let canvas = SceneCanvas(size: NSSize(width: 1280, height: 640), scale: 1)
+        switcher.select(.work, app: "Google Chrome")
+        let panel = panelFrame()
+        let picture = screenImage(collection: .work, scale: 2).cropping(to: panel.scaled(by: 2))!
+        // The lower edge cuts the last row, so that the others get larger.
+        let frame = NSRect(x: 50, y: 184, width: 1180, height: 1180 * panel.height / panel.width)
+        let radius = SwitcherRenderer.panelCornerRadius * frame.width / panel.width
+        let icon = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../../shared/assets/icon.svg")
+        canvas.draw {
+            draw(DesktopScene(display: .laptop, collection: .work, size: canvas.size).wallpaper(scale: 1), in: canvas.bounds)
+            fill(canvas.bounds, NSColor.black.withAlphaComponent(0.34))
+            if let icon = NSImage(contentsOf: icon) {
+                // The icon has a margin of its own.
+                draw(icon, in: NSRect(x: 43, y: 34, width: 120, height: 120))
+            }
+            text("Desktop Collections", at: NSPoint(x: 192, y: 32), size: 62, weight: .bold, color: .white)
+            text("The app switcher that knows what you are working on", at: NSPoint(x: 195, y: 108), size: 31, weight: .medium, color: NSColor.white.withAlphaComponent(0.86))
+            drawShadow(under: frame, radius: radius, blur: 34, offset: 8, alpha: 0.5)
+            withClip(frame, radius: radius) { draw(picture, in: frame) }
+            stroke(frame, NSColor.white.withAlphaComponent(0.2), radius: radius)
         }
         return canvas.image
     }

@@ -264,7 +264,9 @@ struct BubblePhysics {
             for (inward, rest) in sides {
                 let overlap = min(reach, rest) - rest - (state.way * inward).sum()
                 if overlap > 0 {
-                    pushes[index] += inward * max((overlap * 1800 * haste - (state.speed * inward).sum() * 40) * haste, 0)
+                    let speed = (state.speed * inward).sum()
+                    let force = (overlap * 1800 * haste - speed * 40) * haste
+                    pushes[index] += inward * max(force, 0)
                     squeezes[index] -= inward.doubled * overlap * 0.5
                 }
             }
