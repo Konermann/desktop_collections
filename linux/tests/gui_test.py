@@ -160,7 +160,8 @@ def main():
 
     step("Search and choose while Meta is still held")
     check.wayland.key("Meta", True)
-    check.press("Tab", "f", "i", "1")
+    check.open("Tab")
+    check.press("f", "i", "1")
     check.wayland.key("Meta", False)
     check.press("Return")
     check.expect_window("Sprint board", "Work")
