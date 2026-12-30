@@ -16,8 +16,10 @@ final class SwitcherPreviewModel: ObservableObject {
     private var lastChange: TimeInterval = 0
     /// How long the pointer has to rest, and what counts as rest, in points.
     private static let rest = 0.08, stillness = 10.0
-    /// Where the pointer is.
+    /// Where the pointer is, what time it is, and how to do something later. Tests decide this themselves.
     var pointer: () -> CGPoint = { NSEvent.mouseLocation }
+    var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var later: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
 
     init(app: AppCoordinator) {
         renderer = SwitcherPreviewRenderer(app: app)
@@ -55,7 +57,7 @@ final class SwitcherPreviewModel: ObservableObject {
             return
         }
         pointed = isPointedAt ? variant : nil
-        let fades = lastChange + Motion[.highlight].time - ProcessInfo.processInfo.systemUptime
+        let fades = lastChange + Motion[.highlight].time - now()
         showPointed(after: max(fades, Self.rest))
     }
 
@@ -67,15 +69,15 @@ final class SwitcherPreviewModel: ObservableObject {
             guard let self, self.variant != self.pointed else {
                 return
             }
-            let now = self.pointer()
-            guard hypot(now.x - last.x, now.y - last.y) < Self.stillness else {
+            let place = self.pointer()
+            guard hypot(place.x - last.x, place.y - last.y) < Self.stillness else {
                 return self.showPointed(after: Self.rest)
             }
             self.variant = self.pointed
-            self.lastChange = ProcessInfo.processInfo.systemUptime
+            self.lastChange = self.now()
         }
         pendingChange = change
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: change)
+        later(seconds, change)
     }
 
     /// Shows the result of a click, even if the pointer is still there.

@@ -8,8 +8,9 @@ struct TestFailure: Error, CustomStringConvertible {
 struct TestSuite {
     /// Only the tests with these words in their name. Without any, all of them run.
     private let words = CommandLine.arguments.dropFirst().joined(separator: " ")
-    private var passed = 0
+    private var passed = 0, failed = 0
 
+    /// Goes on after a failure, so that one run shows all of them.
     mutating func run(_ name: String, _ test: () throws -> Void) throws {
         guard words.isEmpty || name.contains(words) else {
             return
@@ -19,12 +20,14 @@ struct TestSuite {
             passed += 1
             print("PASS \(name)")
         } catch {
-            throw TestFailure(description: "FAIL \(name): \(error)")
+            failed += 1
+            print("FAIL \(name): \(error)")
         }
     }
 
-    func finish() {
-        print("DesktopCollectionsLogicTests: \(passed) passed")
+    func finish() throws {
+        print("DesktopCollectionsLogicTests: \(passed) passed, \(failed) failed")
+        try expect(failed == 0, "Look for FAIL above.")
     }
 }
 
@@ -50,6 +53,26 @@ func expectThrows<Failure: Error & Equatable>(
         throw TestFailure(description: "Expected \(expected) to be thrown")
     } catch let error as Failure {
         try expect(error == expected, "Expected \(expected), received \(error)")
+    }
+}
+
+/// A clock that only moves when a test waits, so a slow computer changes nothing.
+final class TestClock {
+    private(set) var now: TimeInterval = 1000
+    private var plans: [(time: TimeInterval, work: DispatchWorkItem)] = []
+
+    func plan(after seconds: TimeInterval, _ work: DispatchWorkItem) {
+        plans.append((now + seconds, work))
+    }
+
+    func wait(_ seconds: TimeInterval) {
+        let end = now + seconds
+        while let next = plans.indices.min(by: { plans[$0].time < plans[$1].time }), plans[next].time <= end {
+            let plan = plans.remove(at: next)
+            now = plan.time
+            plan.work.perform()
+        }
+        now = end
     }
 }
 

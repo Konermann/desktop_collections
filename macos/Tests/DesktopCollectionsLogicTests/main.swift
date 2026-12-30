@@ -6,6 +6,8 @@ let testFolder = FileManager.default.temporaryDirectory
 AppPaths.overrideDirectory = testFolder
 DesktopShortcuts.store = TestShortcuts()
 atexit { try? FileManager.default.removeItem(at: testFolder) }
+// Without a terminal, the results would otherwise only arrive at the end, and not at all after a crash.
+setvbuf(stdout, nil, _IOLBF, 0)
 
 do {
     var suite = TestSuite()
@@ -366,7 +368,7 @@ do {
     try suite.run("update checksum must match", testUpdateChecksumMustMatch)
     try suite.run("updates replace only the same app of the same signer", testUpdatesReplaceOnlyTheSameAppOfTheSameSigner)
     try suite.run("automatic updates are off by default", testAutomaticUpdatesAreOffByDefault)
-    suite.finish()
+    try suite.finish()
 } catch {
     fputs("\(error)\n", stderr)
     exit(1)
