@@ -1359,6 +1359,7 @@ impl Controller {
                     let info = |id| self.kwin_snapshot.windows.get(id);
                     if let Some(window) = window
                         && info(&window).is_some_and(|info| info.is_on(&desktops))
+                        && !self.moves_away(&window, &desktops)
                     {
                         self.kwin.focus_window(window);
                     }
@@ -1392,6 +1393,17 @@ impl Controller {
                 self.continue_operation();
             }
         }
+    }
+
+    /// Whether KWin still has to confirm that this window goes to another desktop than these.
+    fn moves_away(&self, window: &str, desktops: &HashMap<String, String>) -> bool {
+        self.operation.as_ref().is_some_and(|op| {
+            op.phase == Phase::Move
+                && op.target_window == window
+                && !desktops
+                    .values()
+                    .any(|desktop| *desktop == op.target_desktop)
+        })
     }
 
     fn presentation_closed(&mut self, session: i64) {

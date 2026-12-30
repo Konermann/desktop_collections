@@ -22,7 +22,6 @@ private let app: AppCoordinator = {
     app.settings = settings
     switcher.renderingController.visibleFrameOverride = visibleFrame
     switcher.prepareForRuntime()
-    switcher.renderer.panel?.setFrame(visibleFrame, display: false)
     return app
 }()
 private let switcher = app.switcherCoordinator
@@ -92,6 +91,9 @@ private func withSwitcher(_ test: () throws -> Void) throws {
     }
     switcher.prepareRows()
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    // The app has fitted it to the display of this computer, which can be too small for the rows.
+    switcher.renderer.panel?.setFrame(visibleFrame, display: false)
+    switcher.renderer.overlayView?.layout()
     try test()
     switcher.placementSnapshotController.stop()
     preparation.contentDidChange()
