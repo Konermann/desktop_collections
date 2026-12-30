@@ -78,6 +78,7 @@ struct UsageStatisticsRecord: Codable, Equatable {
     var displayName: String
     var sizingScore: Int
     var activationCount: Int
+    /// Only the day. With too many apps, those that were not used for the longest time go first.
     var lastUsedAt: Date
 }
 
@@ -202,7 +203,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
                 displayName: UsageAppKey.sanitizedDisplayName(record.displayName),
                 sizingScore: min(max(record.sizingScore, 1), SwitcherUsageSizingPolicy.countDecayThreshold - 1),
                 activationCount: min(max(record.activationCount, 1), Self.maximumActivationCount),
-                lastUsedAt: Self.validDate(record.lastUsedAt, now: safeNow)
+                lastUsedAt: Self.withoutTime(Self.validDate(record.lastUsedAt, now: safeNow))
             )
         }
         recordsByFingerprint = Dictionary(uniqueKeysWithValues: recordsByFingerprint
@@ -277,6 +278,10 @@ struct UsageStatisticsArchive: Codable, Equatable {
 
     private static func localDayKey(for date: Date) -> String {
         String(localDayNumber(for: date))
+    }
+
+    private static func withoutTime(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 86_400) * 86_400)
     }
 
     private static func validDate(_ date: Date, now: Date) -> Date {

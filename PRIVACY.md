@@ -7,7 +7,7 @@ Desktop Collections has no account, no analytics, no ads and no server of its ow
 | | Contents |
 | --- | --- |
 | Settings | Your collections, shortcuts, assigned apps and link rules |
-| Activity | How often Desktop Collections opened an app, and a daily total for the last 30 days. For a year also the hour, the collection and the app before. Apps are stored as fingerprints. On macOS, the file with the counts also contains their names. |
+| Activity | How often Desktop Collections opened an app, and a daily total for the last 30 days. For a year also the hour, the collection and the app before. Apps are stored as fingerprints. On macOS, the file with the counts also contains their names and the day of the last use. |
 | Log (macOS) | App and collection names, desktops, file paths of apps and error messages. Never links or window titles. |
 
 | | macOS | Linux |
@@ -40,4 +40,4 @@ Links that you open go to your browser or app, which follow their own privacy ru
 ## Delete everything
 
 - **macOS:** General > Factory Reset. If you remove the app, also delete its entries under System Settings > Privacy & Security.
-- **Linux:** run `desktop-collections-setup uninstall`, then delete the two folders above.
+- **Linux:** run `~/.local/bin/desktop-collections-setup uninstall`, then delete the two folders above.

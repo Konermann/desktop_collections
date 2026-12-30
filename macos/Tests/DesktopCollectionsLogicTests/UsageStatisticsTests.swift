@@ -32,6 +32,13 @@ func testUsageStatisticsUsePseudonymousBoundedKeys() throws {
         "per-app statistics should remain bounded"
     )
     try expect(snapshot.apps.first?.displayName == "Private Browser", "statistics should retain a safe display label")
+
+    archive.recordsByFingerprint[fingerprint]?.lastUsedAt = Date(timeIntervalSince1970: 1_790_000_123)
+    archive.normalize()
+    try expect(
+        archive.recordsByFingerprint[fingerprint]?.lastUsedAt == Date(timeIntervalSince1970: 1_789_948_800),
+        "files from older versions should lose the time of day as well"
+    )
 }
 
 func testUsageStatisticsLedgerSerializesConcurrentUpdates() throws {
@@ -61,6 +68,8 @@ func testUsageStatisticsLedgerSerializesConcurrentUpdates() throws {
 
     let persistedText = String(decoding: try Data(contentsOf: url), as: UTF8.self)
     try expect(!persistedText.contains("/Applications/Test App"), "usage storage must not persist raw app paths")
+    let times = persistedText.components(separatedBy: "\"lastUsedAt\" : \"").dropFirst().map { $0.prefix(20).suffix(10) }
+    try expect(times.count == 120 && times.allSatisfy { $0 == "T00:00:00Z" }, "only the day of the last use may be stored")
 
     let reloaded = UsageStatisticsLedger(store: UsageStatisticsStore(url: url), saveDelay: 60)
     try expect(reloaded.snapshot().totalActivationCount == 120, "atomic usage storage should reload all flushed updates")
