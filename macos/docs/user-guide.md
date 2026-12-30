@@ -2,7 +2,9 @@
 
 ## Set up
 
-You need a Mac with Apple silicon and macOS 13 or newer. The welcome window asks what the app may do. Two steps are left to you:
+You need a Mac with Apple silicon and macOS 13 or newer. The app is tested on macOS 26, so please [report](https://github.com/Konermann/desktop_collections/issues) what does not work on an older one.
+
+The welcome window asks what the app may do. Two steps are left to you:
 
 1. **Allow Accessibility** when macOS asks. The shortcuts and the switcher need it. A small card shows which switch to turn on.
 2. **Check two options** in System Settings > Desktop & Dock > Mission Control. *Displays have separate Spaces* must be on. *Automatically rearrange Spaces based on most recent use* should be off, so that your desktops stay in order.
