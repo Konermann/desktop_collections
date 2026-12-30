@@ -29,6 +29,8 @@ Or with Homebrew on macOS:
 brew install --cask konermann/tap/desktop-collections
 ```
 
+Or by hand, with the files from [Releases](https://github.com/Konermann/desktop_collections/releases).
+
 The app guides you through the setup. Then press <kbd>Option</kbd> <kbd>Tab</kbd>, or <kbd>Meta</kbd> <kbd>Tab</kbd> on Linux.
 
 ## What it does
