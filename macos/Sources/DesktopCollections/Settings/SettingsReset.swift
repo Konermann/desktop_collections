@@ -9,7 +9,7 @@ enum SettingsReset {
         settings.windowSwitcherShortcut = .defaultWindowSwitcher
         settings.disabledShortcuts = nil
         settings.switcherApplyCollectionWhileBrowsing = false
-        settings.switcherEverywhereAppsDisplayMode = .hidden
+        settings.switcherEverywhereAppsDisplayMode = .separateTopRow
         settings.switcherReopenRunningAppsWithoutWindows = true
         settings.switcherAdaptiveAppSizing = true
         settings.switcherFitIconSizesToAvailableSpace = true
@@ -20,18 +20,26 @@ enum SettingsReset {
         settings.spacesMissionControlWaitTime = nil
         settings.linkRoutingPreferredBrowserFamily = nil
         settings.linkRoutingUseAnyAssignedBrowserFallback = true
-        settings.codeLinkRoutingEnabled = true
         settings.sanitizeIncomingAppLinks = true
-        settings.automaticallyManageSpacesForCollections = true
+        settings.automaticallyManageSpacesForCollections = nil
+        settings.turnsOnDesktopShortcuts = nil
+        settings.automaticUpdatesEnabled = nil
+        settings.motion = nil
     }
 
-    static func factorySettings(displays: [DisplayInfo]) -> AppSettings {
-        var settings = AppSettings(
-            selectedConfigurationID: nil,
-            configurations: SettingsStore.defaultConfigurations(displays: displays)
-        )
-        settings.selectedConfigurationID = settings.configurations.first?.id
-        SettingsStore.prepareLoadedSettings(&settings, displays: displays)
+    /// The welcome window asks for every permission again, so nothing is counted until then.
+    static func factorySettings(
+        displays: [DisplayInfo],
+        desktops: DesktopNumbers = [:],
+        replacing previous: AppSettings? = nil
+    ) -> AppSettings {
+        var settings = SettingsStore.firstSettings(displays: displays, desktops: desktops)
+        settings.switcherUsageTrackingEnabled = false
+        // macOS may still send links here. These are the way back to the previous browser and editor.
+        settings.linkRoutingFallbackBrowser = previous?.linkRoutingFallbackBrowser
+        settings.codeLinkRoutingFallbackEditor = previous?.codeLinkRoutingFallbackEditor
+        settings.codeLinkRoutingPreviousEditors = previous?.codeLinkRoutingPreviousEditors
+        SettingsStore.prepareLoadedSettings(&settings, displays: displays, desktops: desktops)
         return settings
     }
 }

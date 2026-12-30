@@ -2,12 +2,22 @@ import AppKit
 import Foundation
 
 struct SwitcherLayoutMetrics {
+    /// Space around the rows, between two of them, and between a title and its icons. The last one is how thick the
+    /// lines between equal apps are.
+    struct Spacing {
+        var edge: CGFloat = 18
+        var rows: CGFloat = 10
+        var title: CGFloat = 5
+        var line: CGFloat = 2.5
+    }
+
     var panelWidth: CGFloat
     var panelHeight: CGFloat
     var iconRowWidth: CGFloat
     var iconColumns: Int
     var currentAppearance: SwitcherRowAppearance
     var neighborAppearance: SwitcherRowAppearance
+    var spacing = Spacing()
 }
 
 struct SwitcherRowAppearance {
@@ -21,6 +31,61 @@ struct SwitcherRowAppearance {
     var horizontalSpacing: CGFloat
     var verticalSpacing: CGFloat
     var contentSpacing: CGFloat
+    /// Space kept free between the edge of the tile and its content.
+    var tilePadding: CGFloat = 5
+    /// How far the border of a tile is from its edge.
+    var borderInset: CGFloat = 3
+    var cornerRadius: CGFloat = 12
+    /// Whether it is the small switcher in the settings.
+    var isSmall = false
+    /// How visible a row is that is not the current one.
+    var dimmed: CGFloat = 0.5
+    /// Whether the name and a note are below the icon, and a number beside it.
+    var hasLabels = true
+    /// A long note continues on another line. Zero leaves out all notes.
+    var noteLineLimit = 2
+    /// For the words in a row without apps.
+    var messageFontSize: CGFloat = 11
+
+    var noteFont: NSFont {
+        .systemFont(ofSize: placementFontSize, weight: .semibold)
+    }
+
+    var grid: SwitcherTileGrid {
+        SwitcherTileGrid(itemSize: itemSize, horizontalSpacing: horizontalSpacing, verticalSpacing: verticalSpacing)
+    }
+
+    var titleHeight: CGFloat {
+        ceil(titleFont.ascender - titleFont.descender + (isSmall ? 1 : 4))
+    }
+
+    func lineHeight(_ font: NSFont) -> CGFloat {
+        ceil(font.ascender - font.descender + (isSmall ? 0 : 2))
+    }
+
+    /// A long name gets a little smaller before it is cut, but not in the settings, where all are small already.
+    func nameFont(for name: String, width: CGFloat) -> NSFont {
+        let smallest = appNameFont.pointSize * (isSmall ? 1 : 0.84)
+        var font = appNameFont
+        while SwitcherTextPictures.shared.width(of: name, font) > width, font.pointSize - 0.5 >= smallest {
+            font = .systemFont(ofSize: font.pointSize - 0.5, weight: .medium)
+        }
+        return font
+    }
+
+    /// Height below the icon for the app name and a note.
+    func textHeight(noteHeight: CGFloat) -> CGFloat {
+        guard hasLabels else {
+            return 0
+        }
+        return contentSpacing + lineHeight(appNameFont) + (noteHeight > 0 ? contentSpacing + noteHeight : 0)
+    }
+
+    /// Icons enlarged by usage give way to the labels, so text never crosses the tile border. Whole points keep the
+    /// edges of an icon sharp.
+    func iconSize(wanted: CGFloat, tileHeight: CGFloat, textHeight: CGFloat) -> CGFloat {
+        min(wanted.rounded(), max(0, floor(tileHeight - tilePadding * 2 - textHeight)))
+    }
 }
 
 struct SwitcherLayoutRow {
@@ -28,150 +93,109 @@ struct SwitcherLayoutRow {
     var role: String
 }
 
+/// The rules are the same as on Linux, and both apps are tested with `shared/fixtures/switcher-layout-cases.json`.
 struct SwitcherLayoutEngine {
+    /// Unscaled tile heights. They hold an icon at the default usage maximum plus the app name, and in the current
+    /// row a two-line placement note.
+    static let currentTileHeight: CGFloat = 138
+    static let neighborTileHeight: CGFloat = 75
+    /// Rounding must never push the last icon into the next line.
+    private static let margin: CGFloat = 2
+
     var visibleFrame: NSRect
     var displayedRows: [SwitcherLayoutRow]
     var selectedRowID: UUID?
-    var orderedDisplayIDs: [String]
-    var desktopNames: [String: String] = [:]
-    var titleOverridesByRowID: [UUID: String] = [:]
+    /// Without one, a row has its name as title.
+    var titles: [UUID: SwitcherRowTitle] = [:]
     var fitsIconSizesToAvailableSpace = true
     var fitToSpaceIconSizeRange = SwitcherIconSizeRange.defaultFitToSpace
     var usageIconSizeRange = SwitcherIconSizeRange.defaultUsage
 
     func metrics() -> SwitcherLayoutMetrics {
-        let maxAvailableWidth = max(280, visibleFrame.width - 80)
+        let maxPanelWidth = max(280, visibleFrame.width - 80)
         let maxPanelHeight = max(170, visibleFrame.height - 80)
-        let maxContentWidth = max(224, maxAvailableWidth - 56)
-        let safetyMargin: CGFloat = 2
-        let maximumUsageScale = CGFloat(usageIconSizeRange.normalized(for: .usage).maximum)
-        let baseCurrentAppearance = Self.rowAppearance(
-            isCurrent: true,
-            maximumIconScale: maximumUsageScale
-        )
-        let currentRow = displayedRows.first(where: { isSelectedRow($0.row) })?.row
-        let currentItemCount = max(currentRow?.items.count ?? 1, 1)
-        let baseColumnsThatFit = Self.iconColumnCount(
-            for: max(baseCurrentAppearance.itemSize.width, maxContentWidth - safetyMargin),
-            appearance: baseCurrentAppearance
-        )
-        let targetCurrentColumns = min(currentItemCount, max(1, baseColumnsThatFit))
-        let currentScale = currentRowScale(
-            maxContentWidth: maxContentWidth,
-            maxPanelHeight: maxPanelHeight,
-            targetColumns: targetCurrentColumns
-        )
-        let currentAppearance = Self.rowAppearance(
-            isCurrent: true,
-            scale: currentScale,
-            maximumIconScale: maximumUsageScale
-        )
-        let neighborAppearance = Self.rowAppearance(
-            isCurrent: false,
-            maximumIconScale: maximumUsageScale
-        )
+        let maxWidth = max(224, maxPanelWidth - 56)
+        let usage = CGFloat(usageIconSizeRange.normalized(for: .usage).maximum)
+        let fitRange = fitToSpaceIconSizeRange.normalized(for: .fitToSpace)
+        let spacing = SwitcherLayoutMetrics.Spacing()
+        let usual = Self.rowAppearance(isCurrent: true, maximumIconScale: usage)
+        let neighbor = Self.rowAppearance(isCurrent: false, maximumIconScale: usage)
+        let currentRow = displayedRows.first { isSelectedRow($0.row) }?.row
+        let neighborRows = displayedRows.map(\.row).filter { !isSelectedRow($0) }
 
-        let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
-            let isCurrentRow = isSelectedRow(rowInfo.row)
-            let appearance = isCurrentRow ? currentAppearance : neighborAppearance
-            let iconWidth = isCurrentRow ?
-                Self.iconWidth(columns: targetCurrentColumns, appearance: currentAppearance) :
-                Self.iconRowWidth(
-                    itemCount: max(rowInfo.row.items.count, 1),
-                    maxContentWidth: maxContentWidth,
-                    appearance: appearance
-                )
-            let titleWidth = min(maxContentWidth, titleWidth(for: rowInfo.row, appearance: appearance))
-            return min(maxContentWidth, max(iconWidth + safetyMargin, titleWidth))
+        // Measuring a title again for every size would take too long.
+        let usualTitleWidth = currentRow.map { titleWidth(for: $0, appearance: usual) } ?? 0
+        let usualTitleSpan = usual.titleFont.ascender - usual.titleFont.descender
+        func currentTitleWidth(_ scale: CGFloat) -> CGFloat {
+            min(maxWidth, ceil(usualTitleWidth * scale))
         }
-        let iconRowWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
-        let iconColumns = Self.iconColumnCount(for: iconRowWidth, appearance: currentAppearance)
-        let panelWidth = min(max(iconRowWidth + 56, 280), maxAvailableWidth)
-
-        let rowHeights = displayedRows.map { rowInfo -> CGFloat in
-            let appearance = isSelectedRow(rowInfo.row) ? currentAppearance : neighborAppearance
-            return Self.rowHeight(
-                itemCount: max(rowInfo.row.items.count, 1),
-                width: iconRowWidth,
-                appearance: appearance
-            )
+        func currentGrid(_ scale: CGFloat) -> SwitcherTileGrid {
+            Self.currentGrid(scale: scale, maximumIconScale: usage)
         }
-        let rowsHeight = rowHeights.reduce(0, +)
-        let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
-        let panelHeight = min(max(rowsHeight + interRowSpacing + 36, 170), maxPanelHeight)
+        let count = max(currentRow?.items.count ?? 1, 1)
+        /// As many as in a line of icons with the usual size.
+        let columns = min(count, usual.grid.columns(in: maxWidth - Self.margin))
 
+        let neighborsWidth = neighborRows.map { row -> CGFloat in
+            let columns = min(max(row.items.count, 1), neighbor.grid.columns(in: maxWidth))
+            let icons = neighbor.grid.width(columns: columns) + Self.margin
+            return min(maxWidth, max(icons, titleWidth(for: row, appearance: neighbor)))
+        }.max() ?? 0
+        /// The space for the icons of all rows.
+        func width(_ currentWidth: CGFloat) -> CGFloat {
+            max(224, min(maxWidth, max(currentWidth, neighborsWidth)))
+        }
+        func panelHeight(_ currentHeight: CGFloat, in width: CGFloat) -> CGFloat {
+            let title = neighbor.titleHeight + spacing.title
+            let neighbors = neighborRows.map { title + neighbor.grid.height(items: $0.items.count, in: width) }
+            let between = CGFloat(max(displayedRows.count - 1, 0)) * spacing.rows
+            return neighbors.reduce(currentHeight, +) + between + 2 * spacing.edge
+        }
+        func currentHeight(in width: CGFloat, grid: SwitcherTileGrid, titleHeight: CGFloat) -> CGFloat {
+            titleHeight + spacing.title + grid.height(items: count, in: width)
+        }
+        func fits(_ scale: CGFloat) -> Bool {
+            let grid = currentGrid(scale)
+            let icons = grid.width(columns: columns) + Self.margin
+            guard icons <= maxWidth else {
+                return false
+            }
+            let width = width(max(icons, currentTitleWidth(scale)))
+            let titleHeight = ceil(usualTitleSpan * scale + 4)
+            let height = currentHeight(in: width, grid: grid, titleHeight: titleHeight)
+            return panelHeight(height, in: width) + Self.margin <= maxPanelHeight
+        }
+
+        let isFitting = fitsIconSizesToAvailableSpace && currentRow != nil
+        let scale = isFitting ? Self.largest(from: fitRange.minimum, to: fitRange.maximum, where: fits) : 1
+        let appearance = Self.rowAppearance(isCurrent: true, scale: scale, maximumIconScale: usage)
+        let grid = appearance.grid
+        let ownWidth = currentRow.map { row in
+            max(grid.width(columns: columns) + Self.margin, titleWidth(for: row, appearance: appearance))
+        }
+        let rowWidth = width(ownWidth ?? 0)
+        let height = currentRow == nil ? 0 :
+            currentHeight(in: rowWidth, grid: grid, titleHeight: appearance.titleHeight)
         return SwitcherLayoutMetrics(
-            panelWidth: panelWidth,
-            panelHeight: panelHeight,
-            iconRowWidth: iconRowWidth,
-            iconColumns: iconColumns,
-            currentAppearance: currentAppearance,
-            neighborAppearance: neighborAppearance
+            panelWidth: min(max(rowWidth + 56, 280), maxPanelWidth),
+            panelHeight: min(max(panelHeight(height, in: rowWidth), 170), maxPanelHeight),
+            iconRowWidth: rowWidth,
+            iconColumns: grid.columns(in: rowWidth),
+            currentAppearance: appearance,
+            neighborAppearance: neighbor,
+            spacing: spacing
         )
     }
 
-    func currentRowScale(maxContentWidth: CGFloat, maxPanelHeight: CGFloat, targetColumns: Int) -> CGFloat {
-        guard fitsIconSizesToAvailableSpace,
-              displayedRows.contains(where: { isSelectedRow($0.row) }) else {
-            return 1
-        }
-
-        let maximumUsageScale = CGFloat(usageIconSizeRange.normalized(for: .usage).maximum)
-        let neighborAppearance = Self.rowAppearance(
-            isCurrent: false,
-            maximumIconScale: maximumUsageScale
-        )
-        let safetyMargin: CGFloat = 2
-
-        func isValidScale(_ scale: CGFloat) -> Bool {
-            let currentAppearance = Self.rowAppearance(
-                isCurrent: true,
-                scale: scale,
-                maximumIconScale: maximumUsageScale
-            )
-            let currentIconWidth = Self.iconWidth(columns: targetColumns, appearance: currentAppearance)
-            guard currentIconWidth + safetyMargin <= maxContentWidth else {
-                return false
-            }
-
-            let rowContentWidths = displayedRows.map { rowInfo -> CGFloat in
-                let isCurrentRow = isSelectedRow(rowInfo.row)
-                let appearance = isCurrentRow ? currentAppearance : neighborAppearance
-                let iconWidth = isCurrentRow ?
-                    currentIconWidth :
-                    Self.iconRowWidth(
-                        itemCount: max(rowInfo.row.items.count, 1),
-                        maxContentWidth: maxContentWidth,
-                        appearance: appearance
-                    )
-                let titleWidth = min(maxContentWidth, titleWidth(for: rowInfo.row, appearance: appearance))
-                return min(maxContentWidth, max(iconWidth + safetyMargin, titleWidth))
-            }
-            let sharedWidth = max(224, min(maxContentWidth, rowContentWidths.max() ?? 224))
-            let rowsHeight = displayedRows
-                .map { rowInfo -> CGFloat in
-                    let appearance = isSelectedRow(rowInfo.row) ? currentAppearance : neighborAppearance
-                    return Self.rowHeight(
-                        itemCount: max(rowInfo.row.items.count, 1),
-                        width: sharedWidth,
-                        appearance: appearance
-                    )
-                }
-                .reduce(0, +)
-            let interRowSpacing = CGFloat(max(displayedRows.count - 1, 0)) * 10
-            return rowsHeight + interRowSpacing + 36 + safetyMargin <= maxPanelHeight
-        }
-
-        let normalizedRange = fitToSpaceIconSizeRange.normalized(for: .fitToSpace)
-        var low = CGFloat(normalizedRange.minimum)
-        var high = CGFloat(normalizedRange.maximum)
-        guard isValidScale(low) else {
+    /// The largest number that fits, or the smallest one if none does.
+    static func largest(from low: Double, to high: Double, where fits: (CGFloat) -> Bool) -> CGFloat {
+        var low = CGFloat(low), high = CGFloat(high)
+        guard fits(low) else {
             return low
         }
-
         for _ in 0..<18 {
             let candidate = (low + high) / 2
-            if isValidScale(candidate) {
+            if fits(candidate) {
                 low = candidate
             } else {
                 high = candidate
@@ -185,13 +209,17 @@ struct SwitcherLayoutEngine {
     }
 
     func titleWidth(for row: SwitcherCollectionRow, appearance: SwitcherRowAppearance) -> CGFloat {
-        let title = titleOverridesByRowID[row.configuration.id] ??
-            Self.collectionTitleText(
-                for: row,
-                orderedDisplayIDs: orderedDisplayIDs,
-                desktopNames: desktopNames
-            )
-        return ceil((title as NSString).size(withAttributes: [.font: appearance.titleFont]).width)
+        let title = titles[row.configuration.id] ?? SwitcherRowTitle(name: row.configuration.name)
+        return SwitcherTextPictures.shared.width(of: title, appearance.titleFont)
+    }
+
+    static func currentGrid(scale: CGFloat, maximumIconScale: CGFloat) -> SwitcherTileGrid {
+        let overflow = 64 * scale * max(0, maximumIconScale - 1.30)
+        return SwitcherTileGrid(
+            itemSize: NSSize(width: 112 * scale + overflow, height: currentTileHeight * scale + overflow),
+            horizontalSpacing: 14 * scale,
+            verticalSpacing: 8 * scale
+        )
     }
 
     static func rowAppearance(
@@ -199,119 +227,39 @@ struct SwitcherLayoutEngine {
         scale: CGFloat = 1,
         maximumIconScale: CGFloat = 1.30
     ) -> SwitcherRowAppearance {
-        let overflowScale = max(0, maximumIconScale - 1.30)
         if isCurrent {
-            let imageSize = 64 * scale
-            let iconOverflow = imageSize * overflowScale
+            let grid = currentGrid(scale: scale, maximumIconScale: maximumIconScale)
+            let textScale = min(max(scale, 0.85), 1.4)
             return SwitcherRowAppearance(
-                itemSize: NSSize(
-                    width: 112 * scale + iconOverflow,
-                    height: 126 * scale + iconOverflow
-                ),
-                imageSize: imageSize,
+                itemSize: grid.itemSize,
+                imageSize: 64 * scale,
                 titleFont: .systemFont(ofSize: 15 * scale, weight: .semibold),
-                appNameFont: .systemFont(ofSize: 11, weight: .medium),
+                appNameFont: .systemFont(ofSize: 11 * textScale, weight: .medium),
                 appNameLabelWidth: 104 * scale,
-                placementFontSize: 9 * scale,
+                placementFontSize: 9 * textScale,
                 placementLabelWidth: 104 * scale,
-                horizontalSpacing: 14 * scale,
-                verticalSpacing: 8 * scale,
+                horizontalSpacing: grid.horizontalSpacing,
+                verticalSpacing: grid.verticalSpacing,
                 contentSpacing: 4 * scale
             )
         }
 
-        let neighborIconOverflow = 37 * overflowScale
+        let neighborIconOverflow = 37 * max(0, maximumIconScale - 1.30)
         return SwitcherRowAppearance(
             itemSize: NSSize(
-                width: 68 + neighborIconOverflow,
-                height: 78 + neighborIconOverflow
+                width: 74 + neighborIconOverflow,
+                height: neighborTileHeight + neighborIconOverflow
             ),
             imageSize: 37,
             titleFont: .systemFont(ofSize: 12, weight: .medium),
-            appNameFont: .systemFont(ofSize: 8, weight: .medium),
-            appNameLabelWidth: 62,
-            placementFontSize: 7,
-            placementLabelWidth: 62,
-            horizontalSpacing: 8,
+            appNameFont: .systemFont(ofSize: 9.5, weight: .medium),
+            appNameLabelWidth: 70,
+            placementFontSize: 9,
+            placementLabelWidth: 70,
+            horizontalSpacing: 4,
             verticalSpacing: 5,
-            contentSpacing: 2
+            contentSpacing: 2,
+            noteLineLimit: 0
         )
-    }
-
-    static func collectionTitleText(
-        for row: SwitcherCollectionRow,
-        orderedDisplayIDs: [String],
-        desktopNames: [String: String] = [:]
-    ) -> String {
-        if row.isEverywhereRow {
-            return row.configuration.name
-        }
-
-        let collectionNumber = row.configurationIndex + 1
-        let desktopText = desktopText(
-            for: row.configuration,
-            orderedDisplayIDs: orderedDisplayIDs,
-            desktopNames: desktopNames
-        )
-        guard !desktopText.isEmpty else {
-            return "\(row.configuration.name) – \(collectionNumber)"
-        }
-        return "\(row.configuration.name) – \(collectionNumber) – \(desktopText)"
-    }
-
-    static func desktopText(
-        for configuration: DesktopConfiguration,
-        orderedDisplayIDs: [String],
-        desktopNames: [String: String] = [:]
-    ) -> String {
-        let desktopNumbers = orderedDisplayIDs
-            .compactMap { configuration.assignments[$0] }
-
-        let orderedNumbers = desktopNumbers.isEmpty ?
-            configuration.assignments.values.sorted() :
-            desktopNumbers
-
-        return orderedNumbers
-            .map { desktopNumber in
-                WorkspaceNameFormatter.desktopLabel(
-                    number: desktopNumber,
-                    customName: desktopNames[String(desktopNumber)]
-                )
-            }
-            .joined(separator: " ")
-    }
-
-    static func iconColumnCount(for width: CGFloat, appearance: SwitcherRowAppearance) -> Int {
-        let effectiveWidth = max(width, appearance.itemSize.width)
-        return max(1, Int((effectiveWidth + appearance.horizontalSpacing) / (appearance.itemSize.width + appearance.horizontalSpacing)))
-    }
-
-    static func iconWidth(columns: Int, appearance: SwitcherRowAppearance) -> CGFloat {
-        let columnCount = max(columns, 1)
-        return CGFloat(columnCount) * appearance.itemSize.width +
-            CGFloat(max(columnCount - 1, 0)) * appearance.horizontalSpacing
-    }
-
-    static func iconRowWidth(itemCount: Int, maxContentWidth: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
-        let usableWidth = max(appearance.itemSize.width, maxContentWidth)
-        let columns = min(max(itemCount, 1), iconColumnCount(for: usableWidth, appearance: appearance))
-        return iconWidth(columns: columns, appearance: appearance)
-    }
-
-    static func iconFlowHeight(itemCount: Int, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
-        let columns = iconColumnCount(for: width, appearance: appearance)
-        let rows = Int(ceil(Double(max(itemCount, 1)) / Double(columns)))
-        return CGFloat(rows) * appearance.itemSize.height +
-            CGFloat(max(rows - 1, 0)) * appearance.verticalSpacing
-    }
-
-    static func rowHeight(itemCount: Int, width: CGFloat, appearance: SwitcherRowAppearance) -> CGFloat {
-        let iconHeight = iconFlowHeight(
-            itemCount: max(itemCount, 1),
-            width: width,
-            appearance: appearance
-        )
-        let titleHeight = ceil(appearance.titleFont.ascender - appearance.titleFont.descender + 4)
-        return titleHeight + iconHeight + 5
     }
 }

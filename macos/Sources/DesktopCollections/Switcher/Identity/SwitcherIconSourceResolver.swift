@@ -1,11 +1,11 @@
-import Foundation
+import AppKit
 
 enum SwitcherIconSourceResolver {
-    static func preferredPath(
+    /// The icon of the first of these places that exists. An icon that is already loaded needs no look at the disk.
+    static func icon(
         for item: SwitcherItem,
-        fileExists: (String) -> Bool = FileManager.default.fileExists(atPath:)
-    ) -> String? {
-        let candidatePaths = [item.iconPath, item.launchURL?.path, item.id]
-        return candidatePaths.compactMap { $0 }.first(where: fileExists)
+        load: (String) -> NSImage? = SwitcherIconCache.shared.icon(forFilePath:)
+    ) -> NSImage? {
+        item.iconPath.flatMap(load) ?? item.launchURL.flatMap { load($0.path) } ?? load(item.id)
     }
 }

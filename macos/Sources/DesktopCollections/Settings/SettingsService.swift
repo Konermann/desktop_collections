@@ -13,15 +13,28 @@ final class SettingsService {
         store.settingsURL
     }
 
+    var loadProblem: String? {
+        store.loadProblem
+    }
+
     @discardableResult
-    func load(displays: [DisplayInfo]) -> AppSettings {
-        current = store.load(displays: displays)
+    func load(displays: [DisplayInfo], desktops: DesktopNumbers = [:]) -> AppSettings {
+        current = store.load(displays: displays, desktops: desktops)
         return current
     }
 
     @discardableResult
     func save() -> Bool {
         store.save(current)
+    }
+
+    func scheduleSave(delay: TimeInterval = 0.15, onCompletion: ((Bool) -> Void)? = nil) {
+        store.scheduleSave(current, delay: delay, onCompletion: onCompletion)
+    }
+
+    @discardableResult
+    func flush() -> Bool {
+        store.flush()
     }
 
     @discardableResult
@@ -34,41 +47,21 @@ final class SettingsService {
         SettingsReset.resetPreferences(&current)
     }
 
-    func factoryReset(displays: [DisplayInfo]) {
-        current = SettingsReset.factorySettings(displays: displays)
-    }
-
-    func addMissingDisplayAssignments(displays: [DisplayInfo]) {
-        Self.addMissingDisplayAssignments(&current, displays: displays)
+    func factoryReset(displays: [DisplayInfo], desktops: DesktopNumbers) {
+        current = SettingsReset.factorySettings(displays: displays, desktops: desktops, replacing: current)
+        store.discardDamagedFile()
     }
 
     @discardableResult
-    func resetDesktopAssignments(displays: [DisplayInfo]) -> Int {
-        Self.resetDesktopAssignments(&current, displays: displays)
-    }
-
-    @discardableResult
-    func addConfiguration(displays: [DisplayInfo], selectedConfiguration: DesktopConfiguration?) -> DesktopConfiguration {
-        let defaultCollectionCount = SettingsStore.defaultCollectionCount(displays: displays)
-        let collectionIndex = current.configurations.count
-        let assignments: [String: Int]
-        if collectionIndex < defaultCollectionCount {
-            assignments = SettingsStore.defaultAssignments(
-                displays: displays,
-                collectionIndex: collectionIndex,
-                collectionCount: defaultCollectionCount
-            )
-        } else {
-            assignments = selectedConfiguration?.assignments ?? [:]
-        }
-
+    func addConfiguration(assignments: [String: Int]) -> DesktopConfiguration {
         let configuration = DesktopConfiguration(
             id: UUID(),
             name: "Collection \(current.configurations.count + 1)",
-            assignments: assignments
+            assignments: assignments,
+            colorNumber: DesktopConfiguration.unusedColorNumber(beside: current.configurations)
         )
         current.configurations.append(configuration)
-        current.selectedConfigurationID = configuration.id
+        ensureSelectedConfiguration()
         return configuration
     }
 
@@ -85,7 +78,20 @@ final class SettingsService {
             collectionApps.removeValue(forKey: removedConfiguration.id.uuidString)
             current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
         }
-        current.selectedConfigurationID = current.configurations.first?.id
+        setBubblePlaces(current.bubblePlaces)
+        if current.selectedConfigurationID == removedConfiguration.id {
+            current.selectedConfigurationID = current.configurations[min(index, current.configurations.count - 1)].id
+        }
+        ensureSelectedConfiguration()
+    }
+
+    /// Only for bubbles that there are.
+    func setBubblePlaces(_ chosen: BubblePlaces?) {
+        let bubbles = current.configurations.map { BubbleID.collection($0.id) } +
+            [.quickAccess, .searchOnly, .hidden, .unsorted]
+        let known = Set(bubbles.map(\.settingsKey))
+        let places = chosen?.places.filter { known.contains($0.key) } ?? [:]
+        current.bubblePlaces = places.isEmpty ? nil : chosen.map { BubblePlaces(places: places, appSize: $0.appSize) }
     }
 
     func selectConfiguration(at index: Int) throws -> DesktopConfiguration {
@@ -130,7 +136,6 @@ final class SettingsService {
         destinationIndex = max(0, min(destinationIndex, current.configurations.count))
 
         current.configurations.insert(movedConfiguration, at: destinationIndex)
-        current.selectedConfigurationID = movedConfiguration.id
         return movedConfiguration
     }
 
@@ -147,7 +152,6 @@ final class SettingsService {
         }
 
         current.configurations[index].name = trimmedName
-        current.selectedConfigurationID = current.configurations[index].id
         return true
     }
 
@@ -230,6 +234,33 @@ final class SettingsService {
         current.disabledShortcuts = ShortcutKind.allCases.filter(disabled.contains)
     }
 
+    func defaultShortcut(for kind: ShortcutKind) -> KeyboardShortcut {
+        switch kind {
+        case .previous: .defaultPrevious
+        case .next: .defaultNext
+        case .show: .defaultShow
+        case .restore: .defaultRestore
+        case .windowSwitcher: .defaultWindowSwitcher
+        }
+    }
+
+    func resetShortcut(for kind: ShortcutKind) throws {
+        try setShortcut(defaultShortcut(for: kind), for: kind)
+    }
+
+    func conflictingShortcutKind(
+        for shortcut: KeyboardShortcut,
+        excluding excludedKind: ShortcutKind
+    ) -> ShortcutKind? {
+        for kind in ShortcutKind.allCases where kind != excludedKind {
+            if let existing = self.shortcut(for: kind),
+               existing.conflicts(with: shortcut) {
+                return kind
+            }
+        }
+        return nil
+    }
+
     func shortcut(for kind: ShortcutKind) -> KeyboardShortcut? {
         guard !(current.disabledShortcuts ?? []).contains(kind) else {
             return nil
@@ -275,33 +306,5 @@ final class SettingsService {
         if values?.isEmpty == true {
             values = nil
         }
-    }
-
-    static func addMissingDisplayAssignments(_ settings: inout AppSettings, displays: [DisplayInfo]) {
-        let collectionCount = max(settings.configurations.count, SettingsStore.defaultCollectionCount(displays: displays))
-        for index in settings.configurations.indices {
-            for (displayIndex, display) in displays.enumerated() {
-                if settings.configurations[index].assignments[display.id] == nil {
-                    settings.configurations[index].assignments[display.id] = SettingsStore.defaultDesktopNumber(
-                        displayIndex: displayIndex,
-                        collectionIndex: index,
-                        collectionCount: collectionCount
-                    )
-                }
-            }
-        }
-    }
-
-    @discardableResult
-    static func resetDesktopAssignments(_ settings: inout AppSettings, displays: [DisplayInfo]) -> Int {
-        let collectionCount = max(settings.configurations.count, 1)
-        for collectionIndex in settings.configurations.indices {
-            settings.configurations[collectionIndex].assignments = SettingsStore.defaultAssignments(
-                displays: displays,
-                collectionIndex: collectionIndex,
-                collectionCount: collectionCount
-            )
-        }
-        return collectionCount
     }
 }

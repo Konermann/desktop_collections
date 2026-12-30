@@ -4,19 +4,26 @@ on:
   push:
     branches:
       - main
+      - dev
     paths:
       - "macos/**"
       - "shared/**"
+      - "install.sh"
+      - "scripts/test_installer.py"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - ".github/workflows/macos-ci.yml"
+      - ".github/workflows/macos-release.yml"
   pull_request:
     paths:
       - "macos/**"
       - "shared/**"
+      - "install.sh"
+      - "scripts/test_installer.py"
       - "scripts/check_sensitive_data.sh"
       - "scripts/check_versions.py"
       - ".github/workflows/macos-ci.yml"
+      - ".github/workflows/macos-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +36,8 @@ concurrency:
 jobs:
   quality:
     name: macOS lint, tests, build, and bundle checks
-    runs-on: macos-15
+    # Not older than the look of the app: macOS shows apps from an older Xcode in an older design.
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -38,4 +46,39 @@ jobs:
       - name: Run macOS quality gate
         env:
           DESKTOP_COLLECTIONS_ALLOW_ADHOC: "1"
+          DESKTOP_COLLECTIONS_BUILD_NUMBER: ${{ github.run_number }}
         run: sh macos/scripts/check_quality.sh
+
+      - name: Package macOS arm64 build artifact
+        run: sh macos/scripts/package_release.sh
+
+      - name: Upload macOS arm64 build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64-build
+          path: dist/
+          retention-days: 14
+
+  tools:
+    name: Links, README images and benchmark
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open links in test apps
+        run: sh macos/scripts/check_links.sh
+
+      - name: Draw the README images
+        run: sh macos/scripts/generate_screenshots.sh "$RUNNER_TEMP/images"
+
+      - name: Measure the switcher
+        run: sh macos/scripts/benchmark_switcher.sh
+
+      - name: Upload the images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-images
+          path: ${{ runner.temp }}/images
+          retention-days: 14

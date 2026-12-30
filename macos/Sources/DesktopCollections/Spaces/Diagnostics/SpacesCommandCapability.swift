@@ -1,6 +1,6 @@
 import Foundation
 
-enum SpacesCommandReliability: String {
+enum SpacesCommandReliability: CaseIterable {
     case available
     case experimental
     case knownIssue
@@ -55,7 +55,7 @@ enum SpacesCommandCapabilityCatalog {
         macOSMajorVersion: Int
     ) -> SpacesCommandCapability {
         switch command {
-        case .screensHaveSeparateSpaces, .placementLog, .saveMissionControlWaitTime:
+        case .screensHaveSeparateSpaces, .saveMissionControlWaitTime:
             return available("Uses a public macOS API or local Desktop Collections data.")
         case .startWatcher, .stopWatcher:
             return available("Uses the public active-space notification; reported IDs still depend on a private API.")

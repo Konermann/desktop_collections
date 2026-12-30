@@ -1,6 +1,48 @@
 {
   "version": 1,
-  "description": "Shared link-routing and sanitization test vectors verified by platform unit tests.",
+  "description": "Link rules that every platform must pass. Editor target cases name the schemes of an editor in the collection and of another one that is only installed, and the address that the chosen editor gets. App link cases may name the schemes their target app declares (default: http and https).",
+  "webCases": [
+    {
+      "name": "valid_plain_link",
+      "url": "https://example.org/docs?q=1#top",
+      "expectValid": true
+    },
+    {
+      "name": "valid_encoded_newline",
+      "url": "https://example.org/issues/new?title=t&body=line1%0Aline2",
+      "expectValid": true
+    },
+    {
+      "name": "valid_zero_width_joiners",
+      "url": "https://example.org/wiki/%D9%85%DB%8C%E2%80%8C?q=%F0%9F%91%A9%E2%80%8D%F0%9F%92%BB",
+      "expectValid": true
+    },
+    {
+      "name": "valid_user_name",
+      "url": "https://team@localhost:8443/team/project",
+      "expectValid": true
+    },
+    {
+      "name": "valid_page_on_the_disk",
+      "url": "file:///srv/reports/week%201/%C3%BCbersicht%20%231.html",
+      "expectValid": true
+    },
+    {
+      "name": "valid_page_on_localhost",
+      "url": "file://localhost/srv/reports/index.html",
+      "expectValid": true
+    },
+    {
+      "name": "reject_page_on_another_computer",
+      "url": "file://server/reports/index.html",
+      "expectValid": false
+    },
+    {
+      "name": "reject_other_scheme",
+      "url": "ftp://example.org/file",
+      "expectValid": false
+    }
+  ],
   "editorCases": [
     {
       "name": "valid_vscode_file_url_rewrites_to_vscodium",
@@ -42,6 +84,36 @@
       "expectValid": false
     }
   ],
+  "editorTargetCases": [
+    {
+      "name": "file_opens_in_the_editor_of_the_collection",
+      "url": "vscode://file/project/Main.swift:3",
+      "collectionEditor": ["cursor"],
+      "otherEditor": ["vscode"],
+      "expected": "cursor://file/project/Main.swift:3"
+    },
+    {
+      "name": "sign_in_ends_in_the_editor_with_its_scheme",
+      "url": "vscode://publisher.extension/done?code=1",
+      "collectionEditor": ["cursor"],
+      "otherEditor": ["vscode"],
+      "expected": "vscode://publisher.extension/done?code=1"
+    },
+    {
+      "name": "sign_in_without_such_an_editor_changes_its_scheme",
+      "url": "vscode://publisher.extension/done?code=1",
+      "collectionEditor": ["cursor"],
+      "otherEditor": ["vscodium"],
+      "expected": "cursor://publisher.extension/done?code=1"
+    },
+    {
+      "name": "editor_with_several_schemes_gets_the_link_unchanged",
+      "url": "vscode://file/project/Main.swift",
+      "collectionEditor": ["vscodium", "vscode"],
+      "otherEditor": ["cursor"],
+      "expected": "vscode://file/project/Main.swift"
+    }
+  ],
   "appLinkCases": [
     {
       "name": "valid_allowlisted_https_payload",
@@ -70,6 +142,105 @@
       "query": "?url=desktop-collections%3A%2F%2Fopen%2F11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
       "sanitize": true,
       "expectValid": false
+    },
+    {
+      "name": "valid_web_payload_with_encoded_newline",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=https%3A%2F%2Fexample.test%2F%3Fbody%3Da%250Ab",
+      "sanitize": true,
+      "expectValid": true
+    },
+    {
+      "name": "valid_editor_file_payload",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=vscode%3A%2F%2Ffile%2Fproject%2FMain.swift",
+      "sanitize": true,
+      "expectValid": true,
+      "declaredSchemes": [
+        "vscode"
+      ]
+    },
+    {
+      "name": "reject_editor_extension_payload",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=vscode%3A%2F%2Fpublisher.extension%2Frun",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "vscode"
+      ]
+    },
+    {
+      "name": "reject_extension_payload_of_another_vscode_based_editor",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=vscode-insiders%3A%2F%2Fpublisher.extension%2Frun",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "vscode-insiders"
+      ]
+    },
+    {
+      "name": "reject_file_payload_even_if_declared",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=file%3A%2F%2F%2Ftmp%2Ftest",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "file",
+        "https"
+      ]
+    },
+    {
+      "name": "reject_extension_payload_of_an_editor_variant",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=windsurf-next%3A%2F%2Fpublisher.extension%2Frun",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "windsurf-next"
+      ]
+    },
+    {
+      "name": "reject_file_payload_without_sanitizing",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=file%3A%2F%2F%2Ftmp%2Ftest",
+      "sanitize": false,
+      "expectValid": false,
+      "declaredSchemes": [
+        "file",
+        "https"
+      ]
+    },
+    {
+      "name": "reject_script_payload_without_sanitizing",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=javascript%3Aalert(1)",
+      "sanitize": false,
+      "expectValid": false,
+      "declaredSchemes": [
+        "https"
+      ]
+    },
+    {
+      "name": "valid_undeclared_payload_without_sanitizing",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=my-app%3A%2F%2Fopen",
+      "sanitize": false,
+      "expectValid": true,
+      "declaredSchemes": [
+        "https"
+      ]
+    },
+    {
+      "name": "reject_payload_that_cannot_be_decoded",
+      "routeId": "11b44bc2-63e3-4996-a6b3-2bffaf3526c9",
+      "query": "?url=my-app%3A%2F%2Fx%3Fq%3D%250A%25FF",
+      "sanitize": true,
+      "expectValid": false,
+      "declaredSchemes": [
+        "my-app"
+      ]
     }
   ]
 }

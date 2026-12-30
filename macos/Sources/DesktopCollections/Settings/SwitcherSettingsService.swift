@@ -1,24 +1,8 @@
 import Foundation
 
 extension SettingsService {
-    func setSwitcherApplyCollectionWhileBrowsing(_ isEnabled: Bool) {
-        current.switcherApplyCollectionWhileBrowsing = isEnabled
-    }
-
     func setSwitcherEverywhereAppsDisplayMode(_ mode: SwitcherEverywhereAppsDisplayMode) {
         current.switcherEverywhereAppsDisplayMode = mode
-    }
-
-    func setSwitcherReopenRunningAppsWithoutWindows(_ isEnabled: Bool) {
-        current.switcherReopenRunningAppsWithoutWindows = isEnabled
-    }
-
-    func setSwitcherAdaptiveAppSizing(_ isEnabled: Bool) {
-        current.switcherAdaptiveAppSizing = isEnabled
-    }
-
-    func setSwitcherFitIconSizesToAvailableSpace(_ isEnabled: Bool) {
-        current.switcherFitIconSizesToAvailableSpace = isEnabled
     }
 
     func setSwitcherUsageIconSizeRange(_ range: SwitcherIconSizeRange) {
@@ -33,113 +17,65 @@ extension SettingsService {
         current.switcherUsageTrackingEnabled = isEnabled
     }
 
-    func setSwitcherConnectQuickAccessDuplicates(_ isEnabled: Bool) {
-        current.switcherConnectQuickAccessDuplicates = isEnabled
-    }
-
-    func setSwitcherSearchAllCollections(_ isEnabled: Bool) {
-        current.switcherSearchAllCollections = isEnabled
-    }
-
-    func setSwitcherBlocklist(_ blocklist: [SwitcherBlockedApp]) {
-        current.switcherBlocklist = blocklist.sorted {
+    /// A hidden app keeps its other places, so that they are there when it appears again.
+    func setSwitcherApplicationHidden(_ entry: SwitcherKnownApp, isHidden: Bool) {
+        var blocklist = (current.switcherBlocklist ?? []).filter { $0.id != entry.id }
+        if isHidden {
+            blocklist.append(SwitcherBlockedApp(id: entry.id, name: entry.name))
+        }
+        current.switcherBlocklist = blocklist.isEmpty ? nil : blocklist.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
 
-    func isSwitcherApplicationWindowPerCollection(_ id: String) -> Bool {
-        (current.switcherWindowPerCollectionApps ?? []).contains { $0.id == id }
+    /// - Parameter choice: Nil for what the app does from the start.
+    func setSwitcherApplicationWindowPerCollection(_ entry: SwitcherKnownApp, _ choice: Bool?) {
+        func changed(_ entries: [SwitcherKnownApp]?, isListed: Bool) -> [SwitcherKnownApp]? {
+            let entries = (entries ?? []).filter { $0.id != entry.id } + (isListed ? [entry] : [])
+            return entries.isEmpty ? nil : entries.sorted(by: Self.sortSwitcherKnownApps)
+        }
+        current.switcherWindowPerCollectionApps = changed(
+            current.switcherWindowPerCollectionApps, isListed: choice == true
+        )
+        current.switcherSharedWindowApps = changed(current.switcherSharedWindowApps, isListed: choice == false)
     }
 
-    func setSwitcherApplicationWindowPerCollection(
-        _ entry: SwitcherKnownApp,
-        enabled: Bool
-    ) {
-        var entriesByID: [String: SwitcherKnownApp] = [:]
-        for existingEntry in current.switcherWindowPerCollectionApps ?? [] {
-            entriesByID[existingEntry.id] = existingEntry
+    /// Puts an app into a collection, Quick Access or "Only in search", or takes it out.
+    /// An app that shows up only in the search has no other place. A new place shows a hidden app again.
+    func setSwitcherApplication(_ entry: SwitcherKnownApp, inCollectionKey key: String, isOn: Bool) {
+        guard isPlace(key) else {
+            return
         }
-        if enabled {
-            entriesByID[entry.id] = entry
-        } else {
-            entriesByID.removeValue(forKey: entry.id)
+        let searchOnly = AppCoordinator.switcherSearchOnlyKey
+        var places = current.switcherCollectionApps ?? [:]
+        for place in places.keys where place == key || isOn && (key == searchOnly || place == searchOnly) {
+            places[place]?.removeAll { $0.id == entry.id }
         }
-        let entries = entriesByID.values.sorted(by: Self.sortSwitcherKnownApps)
-        current.switcherWindowPerCollectionApps = entries.isEmpty ? nil : entries
+        if isOn {
+            places[key] = ((places[key] ?? []) + [entry]).sorted(by: Self.sortSwitcherKnownApps)
+            setSwitcherApplicationHidden(entry, isHidden: false)
+        }
+        places = places.filter { !$0.value.isEmpty }
+        current.switcherCollectionApps = places.isEmpty ? nil : places
     }
 
-    func isSwitcherApplicationAssignedToAllDesktops(_ id: String) -> Bool {
-        (current.switcherAllDesktopsApps ?? []).contains { $0.id == id }
+    private func isPlace(_ key: String) -> Bool {
+        AppCoordinator.switcherGlobalCollectionKeys.contains(key) ||
+            current.configurations.contains { $0.id.uuidString == key }
     }
 
-    func setSwitcherApplicationAssignedToAllDesktops(
-        _ entry: SwitcherKnownApp,
-        enabled: Bool
-    ) {
-        var entriesByID: [String: SwitcherKnownApp] = [:]
-        for existingEntry in current.switcherAllDesktopsApps ?? [] {
-            entriesByID[existingEntry.id] = existingEntry
+    /// Puts an app into exactly these places, or nowhere without any. If the only one is gone, it stays where it is.
+    func setSwitcherApplication(_ entry: SwitcherKnownApp, inCollectionKeys keys: Set<String>) {
+        guard keys.isEmpty || keys.contains(where: isPlace) else {
+            return
         }
-        if enabled {
-            entriesByID[entry.id] = entry
-        } else {
-            entriesByID.removeValue(forKey: entry.id)
+        for key in Set((current.switcherCollectionApps ?? [:]).keys).subtracting(keys) {
+            setSwitcherApplication(entry, inCollectionKey: key, isOn: false)
         }
-        let entries = entriesByID.values.sorted(by: Self.sortSwitcherKnownApps)
-        current.switcherAllDesktopsApps = entries.isEmpty ? nil : entries
-    }
-
-    @discardableResult
-    func addSwitcherApplication(
-        _ entry: SwitcherKnownApp,
-        toCollectionKey collectionKey: String,
-        globalCollectionKeys: Set<String>
-    ) throws -> Bool {
-        let validCollectionIDs = Set(current.configurations.map { $0.id.uuidString })
-        guard globalCollectionKeys.contains(collectionKey) || validCollectionIDs.contains(collectionKey) else {
-            throw SettingsMutationError.invalidCollectionKey
+        for key in keys {
+            setSwitcherApplication(entry, inCollectionKey: key, isOn: true)
         }
-
-        var collectionApps = current.switcherCollectionApps ?? [:]
-        var knownByID: [String: SwitcherKnownApp] = [:]
-        for knownApp in collectionApps[collectionKey] ?? [] {
-            knownByID[knownApp.id] = knownApp
-        }
-
-        guard knownByID[entry.id] != entry else {
-            return false
-        }
-
-        knownByID[entry.id] = entry
-        collectionApps[collectionKey] = knownByID.values.sorted(by: Self.sortSwitcherKnownApps)
-        current.switcherCollectionApps = collectionApps
-        return true
-    }
-
-    func removeSwitcherApplication(
-        id: String,
-        fromCollectionKey collectionKey: String,
-        globalCollectionKeys: Set<String>
-    ) throws -> SwitcherKnownApp? {
-        let validCollectionIDs = Set(current.configurations.map { $0.id.uuidString })
-        guard globalCollectionKeys.contains(collectionKey) || validCollectionIDs.contains(collectionKey) else {
-            throw SettingsMutationError.invalidCollectionKey
-        }
-
-        var collectionApps = current.switcherCollectionApps ?? [:]
-        guard var entries = collectionApps[collectionKey],
-              let removedEntry = entries.first(where: { $0.id == id }) else {
-            return nil
-        }
-
-        entries.removeAll { $0.id == id }
-        if entries.isEmpty {
-            collectionApps.removeValue(forKey: collectionKey)
-        } else {
-            collectionApps[collectionKey] = entries.sorted(by: Self.sortSwitcherKnownApps)
-        }
-        current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
-        return removedEntry
+        setSwitcherApplicationHidden(entry, isHidden: false)
     }
 
     @discardableResult
@@ -164,15 +100,9 @@ extension SettingsService {
         }
         current.switcherCollectionApps = collectionApps.isEmpty ? nil : collectionApps
 
-        let windowPolicies = current.switcherWindowPerCollectionApps ?? []
-        let retainedWindowPolicies = windowPolicies.filter { $0.id != id }
-        result.windowPolicies = windowPolicies.count - retainedWindowPolicies.count
-        current.switcherWindowPerCollectionApps = retainedWindowPolicies.isEmpty ? nil : retainedWindowPolicies
-
-        let allDesktopsPolicies = current.switcherAllDesktopsApps ?? []
-        let retainedAllDesktopsPolicies = allDesktopsPolicies.filter { $0.id != id }
-        result.allDesktopsPolicies = allDesktopsPolicies.count - retainedAllDesktopsPolicies.count
-        current.switcherAllDesktopsApps = retainedAllDesktopsPolicies.isEmpty ? nil : retainedAllDesktopsPolicies
+        let windowPolicies = (current.switcherWindowPerCollectionApps ?? []) + (current.switcherSharedWindowApps ?? [])
+        result.windowPolicies = windowPolicies.filter { $0.id == id }.count
+        setSwitcherApplicationWindowPerCollection(SwitcherKnownApp(id: id, name: ""), nil)
 
         let hiddenEntries = current.switcherBlocklist ?? []
         let retainedHiddenEntries = hiddenEntries.filter { $0.id != id }

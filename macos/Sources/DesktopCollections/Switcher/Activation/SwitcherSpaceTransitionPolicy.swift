@@ -1,5 +1,10 @@
 import Foundation
 
+enum SwitcherSpaceTransitionOrder: Equatable {
+    case activateThenRepairDisplays
+    case switchCollectionThenActivate
+}
+
 struct SwitcherDisplaySpaceTarget: Equatable {
     var displayID: String
     var managedDisplayID: String?
@@ -13,6 +18,39 @@ struct SwitcherSpaceTransitionPlan: Equatable {
 }
 
 enum SwitcherSpaceTransitionPolicy {
+    static func transitionOrder(
+        hasWindowOnAllDesktops: Bool,
+        isEverywhereApp: Bool,
+        hasTargetFullscreenSpace: Bool = false
+    ) -> SwitcherSpaceTransitionOrder {
+        if hasTargetFullscreenSpace {
+            return .activateThenRepairDisplays
+        }
+        return (hasWindowOnAllDesktops || isEverywhereApp)
+            ? .switchCollectionThenActivate
+            : .activateThenRepairDisplays
+    }
+
+    static func collectionFirstPlan(
+        targets: [SwitcherDisplaySpaceTarget],
+        activeSpaces: [String: SpaceID]?
+    ) -> SwitcherSpaceTransitionPlan {
+        let displayIDsToSwitch: Set<String>
+        if let activeSpaces {
+            displayIDsToSwitch = mismatchedDisplayIDs(
+                targets: targets,
+                activeSpaces: activeSpaces
+            )
+        } else {
+            displayIDsToSwitch = Set(targets.map(\.displayID))
+        }
+        return SwitcherSpaceTransitionPlan(
+            displayIDsToSwitch: displayIDsToSwitch,
+            selectedWindowDisplayIDs: [],
+            movementBudgetConsumedDisplayIDs: []
+        )
+    }
+
     static func mismatchedDisplayIDs(
         targets: [SwitcherDisplaySpaceTarget],
         activeSpaces: [String: SpaceID],
@@ -36,7 +74,9 @@ enum SwitcherSpaceTransitionPolicy {
         activeSpacesBeforeActivation: [String: SpaceID]?,
         activeSpacesAfterActivation: [String: SpaceID],
         selectedWindowSpaceIDs: Set<SpaceID>,
-        focusedWindowDisplayID: String?
+        focusedWindowDisplayID: String?,
+        focusedWindowSpaceIDs: Set<SpaceID>? = nil,
+        targetFullscreenSpaceIDByDisplayID: [String: SpaceID] = [:]
     ) -> SwitcherSpaceTransitionPlan {
         let mismatchedDisplayIDs = mismatchedDisplayIDs(
             targets: targets,
@@ -60,10 +100,25 @@ enum SwitcherSpaceTransitionPolicy {
             }
             return target.displayID
         })
-        var selectedWindowDisplayIDs = Set<String>()
+        let focusedWindowAlreadyOnExpectedSpace: Bool
         if let focusedWindowDisplayID,
+           let focusedWindowSpaceIDs,
+           let expectedSpaceID = targets.first(where: { $0.displayID == focusedWindowDisplayID })?.expectedSpaceID {
+            focusedWindowAlreadyOnExpectedSpace = focusedWindowSpaceIDs.contains(expectedSpaceID)
+        } else {
+            focusedWindowAlreadyOnExpectedSpace = false
+        }
+        var selectedWindowDisplayIDs = Set<String>()
+        if !focusedWindowAlreadyOnExpectedSpace,
+           let focusedWindowDisplayID,
            mismatchedDisplayIDs.contains(focusedWindowDisplayID) {
             selectedWindowDisplayIDs.insert(focusedWindowDisplayID)
+        }
+
+        // Preserve any display hosting the target app's fullscreen Space so we never
+        // override a fullscreen switch back onto the collection's regular desktop.
+        for target in targets where targetFullscreenSpaceIDByDisplayID[target.displayID] != nil {
+            selectedWindowDisplayIDs.insert(target.displayID)
         }
 
         if selectedWindowDisplayIDs.isEmpty && focusedWindowDisplayID == nil {

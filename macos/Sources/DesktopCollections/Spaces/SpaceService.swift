@@ -4,24 +4,48 @@ import Foundation
 
 final class SpaceService {
     let spacesAPI = HammerspoonSpaces()
+    let fullscreenSpaceStore = FullscreenSpaceOriginStore()
     var displays: [DisplayInfo] = []
-    var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] = [:]
+    var desktopSpaceIDByDisplayID: DesktopNumbers = [:]
     var managedDisplayIDByDisplayID: [String: String] = [:]
+    /// Asks macOS. Tests have desktops of their own.
+    lazy var readDesktopSpaceMap: () throws -> NativeDesktopSpaceMap = { [unowned self] in
+        try currentDesktopSpaceMap()
+    }
 
     func reloadDisplays() {
         displays = NSScreen.screens.enumerated().map { index, screen in
             let fallbackName = "Display \(index + 1)"
             let name = screen.localizedName.isEmpty ? fallbackName : screen.localizedName
-            return DisplayInfo(id: Self.displayID(for: screen, fallbackIndex: index), name: name, frame: screen.frame)
+            return DisplayInfo(
+                id: Self.displayID(for: screen, fallbackIndex: index),
+                name: name,
+                frame: screen.frame,
+                isBuiltIn: Self.screenCGDisplayID(screen).map { CGDisplayIsBuiltin($0) != 0 } ?? false
+            )
         }
     }
 
-    func refreshDesktopSpaceCache(settings _: AppSettings) throws {
+    /// Returns whether the desktops changed. macOS reorders them in Mission Control and, unless
+    /// "Automatically rearrange Spaces" is off, on its own.
+    @discardableResult
+    func refreshDesktopSpaceMap() throws -> Bool {
         guard !displays.isEmpty else {
-            return
+            return false
         }
+        let map = try readDesktopSpaceMap()
+        guard desktopSpaceIDByDisplayID != map.desktopSpaceIDByDisplayID ||
+                managedDisplayIDByDisplayID != map.managedDisplayIDByDisplayID else {
+            return false
+        }
+        desktopSpaceIDByDisplayID = map.desktopSpaceIDByDisplayID
+        managedDisplayIDByDisplayID = map.managedDisplayIDByDisplayID
+        return true
+    }
 
+    private func currentDesktopSpaceMap() throws -> NativeDesktopSpaceMap {
         let managedDisplays = try spacesAPI.managedDisplaySpaces()
+        observeManagedDisplays(managedDisplays)
         let screensHaveSeparateSpaces = spacesAPI.screensHaveSeparateSpaces()
         var targets: [NativeDesktopSpaceMapTarget] = []
         for (displayIndex, display) in displays.enumerated() {
@@ -44,7 +68,7 @@ final class SpaceService {
             ))
         }
 
-        let cache = try NativeDesktopSpaceMapBuilder.make(
+        return try NativeDesktopSpaceMapBuilder.make(
             managedDisplays: managedDisplays,
             targets: targets,
             displayIdentifier: { $0.displayIdentifier },
@@ -52,44 +76,46 @@ final class SpaceService {
             spaceID: { $0.id },
             isUserSpace: { $0.kind == .user }
         )
-        (desktopSpaceIDByDisplayID, managedDisplayIDByDisplayID) = (
-            cache.desktopSpaceIDByDisplayID,
-            cache.managedDisplayIDByDisplayID
-        )
     }
 
-    func nativeSpaceOrderedDisplays() -> [DisplayInfo] {
-        guard spacesAPI.screensHaveSeparateSpaces(),
-              let managedDisplays = try? spacesAPI.managedDisplaySpaces() else {
-            return displays
+    /// The number of the desktop on each display. A full-screen app counts as the desktop it came from.
+    func visibleDesktopNumbers() -> [String: Int] {
+        guard let activeSpaces = try? spacesAPI.activeSpaces() else {
+            return [:]
         }
-
-        var managedIdentifierByDisplayID: [String: String] = [:]
-        for (displayIndex, display) in displays.enumerated() {
-            if let identifier = rawManagedDisplayIdentifier(for: display, displayIndex: displayIndex) {
-                managedIdentifierByDisplayID[display.id] = identifier
+        return desktopSpaceIDByDisplayID.reduce(into: [:]) { numbers, desktops in
+            guard let managedDisplayID = managedDisplayIDByDisplayID[desktops.key],
+                  let activeSpaceID = activeSpaces[managedDisplayID] else {
+                return
             }
+            let desktopID = fullscreenSpaceStore.originUserSpace(forFullscreenSpaceID: activeSpaceID) ?? activeSpaceID
+            numbers[desktops.key] = desktops.value.first { $0.value == desktopID }?.key
         }
-        let orderedDisplays = NativeDesktopOrder.displays(
-            displays,
-            managedIdentifierByDisplayID: managedIdentifierByDisplayID,
-            orderedManagedIdentifiers: managedDisplays.map(\.displayIdentifier)
-        )
-        if orderedDisplays.map(\.id) != displays.map(\.id) {
-            desktopCollectionsDebugLog(
-                "native desktop display order=\(orderedDisplays.map(\.id).joined(separator: ",")) screen order=\(displays.map(\.id).joined(separator: ","))",
-                category: "Spaces"
+    }
+
+    /// The display with the keyboard focus, which is where the user clicked last.
+    func focusedDisplayID() -> String? {
+        guard spacesAPI.screensHaveSeparateSpaces() else {
+            return displays.first?.id
+        }
+        return NSScreen.main.map { Self.displayID(for: $0, fallbackIndex: 0) }
+    }
+
+    func observeManagedDisplays(_ managedDisplays: [ManagedDisplaySpaces]) {
+        let descriptors = managedDisplays.map { display in
+            ManagedDisplaySpaceDescriptor(
+                displayIdentifier: display.displayIdentifier,
+                currentSpaceID: display.currentSpaceID,
+                spaces: display.spaces.map { space in
+                    ManagedSpaceDescriptor(
+                        id: space.id,
+                        isUserSpace: space.kind == .user,
+                        isFullscreenSpace: space.kind == .fullscreen
+                    )
+                }
             )
         }
-        return orderedDisplays
-    }
-
-    func rawManagedDisplayIdentifier(for display: DisplayInfo, displayIndex: Int) -> String? {
-        rawManagedDisplayIdentifier(
-            for: display,
-            displayIndex: displayIndex,
-            screensHaveSeparateSpaces: spacesAPI.screensHaveSeparateSpaces()
-        )
+        fullscreenSpaceStore.observeManagedDisplays(descriptors)
     }
 
     private func rawManagedDisplayIdentifier(

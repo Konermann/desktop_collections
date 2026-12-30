@@ -20,8 +20,9 @@ concurrency:
 
 jobs:
   build:
-    name: Build, sign, notarize, and package macOS release
-    runs-on: macos-15
+    name: Build, verify, and package macOS release
+    # Not older than the look of the app: macOS shows apps from an older Xcode in an older design.
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -30,107 +31,120 @@ jobs:
       channel: ${{ steps.meta.outputs.channel }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       artifact_name: ${{ steps.package.outputs.artifact_name }}
+      signing_mode: ${{ steps.signing.outputs.mode }}
     steps:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
           fetch-depth: 0
+
+      - name: Accept only commits that are on main
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - name: Validate release tag, macos/VERSION, and changelog
         id: meta
         run: python3 scripts/check_versions.py --platform macos --tag "$RELEASE_TAG" --github-output
 
-      - name: Verify Apple Developer ID and notarization secrets
+      - name: Determine macOS signing and notarization mode
+        id: signing
         shell: bash
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-          DEVELOPER_ID_APPLICATION: ${{ secrets.DEVELOPER_ID_APPLICATION }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           set -euo pipefail
-          missing=()
-          for var in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD KEYCHAIN_PASSWORD DEVELOPER_ID_APPLICATION APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do
-            if [[ -z "${!var:-}" ]]; then
-              missing+=("$var")
-            fi
+          present=""
+          for name in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do
+            if [[ -n "${!name:-}" ]]; then present+="$name "; fi
           done
-          if (( ${#missing[@]} > 0 )); then
-            echo "error: missing required macOS signing/notarization secrets: ${missing[*]}" >&2
-            echo "Configure these repository secrets as documented in docs/releasing.md and macos/docs/releasing.md." >&2
-            exit 1
-          fi
+          case "$present" in
+            "") mode=adhoc ;;
+            "MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD ") mode=certificate ;;
+            "MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD ") mode=developer-id ;;
+            *)
+              echo "error: incomplete signing secrets, see docs/releasing.md. Set are only: $present" >&2
+              exit 1
+              ;;
+          esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Signing mode: $mode"
 
-      - name: Run macOS quality checks
+      - name: Run macOS quality checks and build arm64 bundle
         env:
           DESKTOP_COLLECTIONS_ALLOW_ADHOC: "1"
+          DESKTOP_COLLECTIONS_VERSION: ${{ steps.meta.outputs.version }}
+          DESKTOP_COLLECTIONS_BUILD_NUMBER: ${{ github.run_number }}
         run: sh macos/scripts/check_quality.sh
 
-      - name: Import Developer ID certificate
+      - name: Build signed release bundle
+        if: steps.signing.outputs.mode != 'adhoc'
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-        run: |
-          set -euo pipefail
-          certificate_path="$RUNNER_TEMP/developer-id.p12"
-          keychain_path="$RUNNER_TEMP/desktop-collections.keychain-db"
-          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$certificate_path"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
-          security set-keychain-settings -lut 21600 "$keychain_path"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
-          security import "$certificate_path" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$keychain_path"
-          security list-keychain -d user -s "$keychain_path"
-          rm -f "$certificate_path"
-          echo "RELEASE_KEYCHAIN=$keychain_path" >> "$GITHUB_ENV"
-
-      - name: Build signed release bundle
-        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           DESKTOP_COLLECTIONS_VERSION: ${{ steps.meta.outputs.version }}
           DESKTOP_COLLECTIONS_BUILD_NUMBER: ${{ github.run_number }}
-          DESKTOP_COLLECTIONS_CODESIGN_IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION }}
-          DESKTOP_COLLECTIONS_CODESIGN_TIMESTAMP: "1"
         run: |
           set -euo pipefail
-          ./macos/build.sh
-          DESKTOP_COLLECTIONS_REQUIRE_TRUSTED_SIGNATURE=1 sh macos/scripts/check_release_bundle.sh
-          codesign -d --verbose=4 "macos/build/Desktop Collections.app" 2>&1 | grep -F "Authority=Developer ID Application"
+          DESKTOP_COLLECTIONS_CODESIGN_IDENTITY=$(sh macos/scripts/import_signing_certificate.sh "$RUNNER_TEMP/release.keychain-db")
+          export DESKTOP_COLLECTIONS_CODESIGN_IDENTITY
+          if [[ "$SIGNING_MODE" == developer-id ]]; then
+            [[ "$DESKTOP_COLLECTIONS_CODESIGN_IDENTITY" == "Developer ID Application: "* ]]
+            export DESKTOP_COLLECTIONS_CODESIGN_TIMESTAMP=1
+          fi
+          sh macos/build.sh
+          sh macos/scripts/check_release_bundle.sh
 
-      - name: Notarize, staple, and package ZIP + SHA-256
-        id: package
+      - name: Notarize and staple Developer ID bundle
+        if: steps.signing.outputs.mode == 'developer-id'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          artifact="Desktop-Collections-macos-${RELEASE_VERSION}-arm64.zip"
-          ditto -c -k --keepParent "macos/build/Desktop Collections.app" "dist/$artifact"
-          xcrun notarytool submit "dist/$artifact" \
+          notary_zip="$RUNNER_TEMP/notarization-submission.zip"
+          ditto -c -k --keepParent "macos/build/Desktop Collections.app" "$notary_zip"
+          xcrun notarytool submit "$notary_zip" \
             --apple-id "$APPLE_ID" \
             --team-id "$APPLE_TEAM_ID" \
             --password "$APPLE_APP_SPECIFIC_PASSWORD" \
             --wait
+          rm -f "$notary_zip"
           xcrun stapler staple "macos/build/Desktop Collections.app"
           xcrun stapler validate "macos/build/Desktop Collections.app"
-          rm -f "dist/$artifact"
-          ditto -c -k --keepParent "macos/build/Desktop Collections.app" "dist/$artifact"
-          (cd dist && shasum -a 256 "$artifact" > "$artifact.sha256" && shasum -a 256 -c "$artifact.sha256")
+
+      - name: Package macOS release ZIP and SHA-256 checksum
+        id: package
+        env:
+          DESKTOP_COLLECTIONS_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          sh macos/scripts/package_release.sh
+          artifact="Desktop-Collections-macos-${DESKTOP_COLLECTIONS_VERSION}-arm64.zip"
           echo "artifact_name=$artifact" >> "$GITHUB_OUTPUT"
 
       - name: Generate release notes
+        shell: bash
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
+          set -euo pipefail
           python3 scripts/extract_release_notes.py \
             --platform macos \
             --tag "$RELEASE_TAG" \
             --output dist/release-notes.md
+          if [[ "$SIGNING_MODE" != developer-id ]]; then
+            cat >> dist/release-notes.md <<'EOF'
+
+          ### If you download the ZIP file yourself
+          Apple has not notarized this build, so macOS blocks its first start. Open the app once, then choose **Open Anyway** in **System Settings > Privacy & Security**. The installer above avoids this.
+          EOF
+          fi
 
       - name: Upload staged release bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -138,13 +152,6 @@ jobs:
           name: macos-release-dist
           path: dist/
           retention-days: 7
-
-      - name: Remove temporary keychain
-        if: always()
-        run: |
-          if [[ -n "${RELEASE_KEYCHAIN:-}" ]]; then
-            security delete-keychain "$RELEASE_KEYCHAIN" || true
-          fi
 
   publish:
     name: Publish macOS GitHub Release
@@ -170,16 +177,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          args=(
-            release create "$RELEASE_TAG"
+          assets=(
             "dist/$ARTIFACT_NAME"
             "dist/$ARTIFACT_NAME.sha256"
-            --repo "$GITHUB_REPOSITORY"
-            --verify-tag
-            --title "Desktop Collections for macOS $RELEASE_VERSION"
-            --notes-file dist/release-notes.md
           )
-          if [[ "$IS_PRERELEASE" == "true" ]]; then
-            args+=(--prerelease)
+          title="Desktop Collections for macOS $RELEASE_VERSION"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            edit_args=(
+              release edit "$RELEASE_TAG"
+              --repo "$GITHUB_REPOSITORY"
+              --title "$title"
+              --notes-file dist/release-notes.md
+            )
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              edit_args+=(--prerelease)
+            else
+              edit_args+=(--prerelease=false)
+            fi
+            gh "${edit_args[@]}"
+          else
+            args=(
+              release create "$RELEASE_TAG"
+              "${assets[@]}"
+              --repo "$GITHUB_REPOSITORY"
+              --verify-tag
+              --title "$title"
+              --notes-file dist/release-notes.md
+            )
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh "${args[@]}"
           fi
-          gh "${args[@]}"

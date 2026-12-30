@@ -1,24 +1,32 @@
 import AppKit
 import Foundation
 
-func testSecureLocalStoragePermissionsAndBounds() throws {
+func testDebugLogIsPrivateAndLimited() throws {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("DesktopCollectionsStorageTests-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
 
-    let url = root.appendingPathComponent("diagnostics/debug.log")
-    try SecureLocalStorage.write(Data("initial".utf8), to: url)
-    try SecureLocalStorage.append(Data(repeating: 65, count: 96), to: url, maximumBytes: 64)
+    let folder = root.appendingPathComponent("logs")
+    let log = DesktopCollectionsDebugLog(folder: folder, maximumBytes: 200)
+    for index in 0..<20 {
+        log.append("entry \(index)")
+    }
+    let text = log.read()
+    try expect(text.contains("entry 19") && !text.contains("entry 0\n"), "the newest entries should survive the limit")
+    try expect(text.utf8.count <= 200, "the log should stay below its limit")
 
-    let directoryAttributes = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
-    let fileAttributes = try FileManager.default.attributesOfItem(atPath: url.path)
-    let directoryMode = (directoryAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
+    let folderAttributes = try FileManager.default.attributesOfItem(atPath: folder.path)
+    let fileAttributes = try FileManager.default.attributesOfItem(atPath: log.url.path)
+    let folderMode = (folderAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
     let fileMode = (fileAttributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
-    let fileSize = (fileAttributes[.size] as? NSNumber)?.intValue ?? 0
+    try expect(folderMode & 0o777 == 0o700, "private folders should use mode 0700")
+    try expect(fileMode & 0o777 == 0o600, "private files should use mode 0600")
 
-    try expect(directoryMode & 0o777 == 0o700, "private storage directories should use mode 0700")
-    try expect(fileMode & 0o777 == 0o600, "private storage files should use mode 0600")
-    try expect(fileSize == 64, "bounded append should not exceed its byte limit")
+    try FileManager.default.removeItem(at: log.url)
+    log.append("after deletion")
+    try expect(log.read().contains("after deletion"), "deleting the log should start a new one")
+    log.clear()
+    try expect(log.read().isEmpty, "clearing should empty the log")
 }
 
 func testDefaultDesktopAssignments() throws {
@@ -30,40 +38,18 @@ func testDefaultDesktopAssignments() throws {
     try expect(configurations[2].assignments == ["m1": 3, "m2": 6, "m3": 9], "collection 3 should map to 3+6+9")
 }
 
-func testDesktopShortcutDescriptors() throws {
-    let desktop1 = try requireShortcut(1)
-    let desktop10 = try requireShortcut(10)
-    let desktop11 = try requireShortcut(11)
-    let desktop20 = try requireShortcut(20)
+func testActivityDaysFollowTheLocalCalendar() throws {
+    let justAfterMidnight = Calendar.current.startOfDay(for: Date()).addingTimeInterval(60)
+    var archive = UsageStatisticsArchive()
+    archive.record(fingerprint: String(repeating: "a", count: 64), displayName: "Editor", at: justAfterMidnight)
+    let today = try require(archive.snapshot(now: justAfterMidnight).recentDays.last, "expected a current day")
 
-    try expect(desktop1.keyCode == 18 && !desktop1.usesOption, "desktop 1 should use Control+1")
-    try expect(desktop10.keyCode == 29 && !desktop10.usesOption, "desktop 10 should use Control+0")
-    try expect(desktop11.keyCode == 18 && desktop11.usesOption, "desktop 11 should use Control+Option+1")
-    try expect(desktop20.keyCode == 29 && desktop20.usesOption, "desktop 20 should use Control+Option+0")
-    try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 0) == nil, "desktop 0 should not be supported")
-    try expect(SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: 21) == nil, "desktop 21 should not be supported")
-
-    let displays = [display("1"), display("2"), display("3")]
-    let work = DesktopConfiguration(
-        id: UUID(),
-        name: "Work",
-        assignments: ["1": 2, "2": 7, "3": 12]
-    )
-    let batches = try SpaceSwitcher.modifierSeparatedDisplayBatches(
-        configuration: work,
-        displays: displays
-    )
-    try expect(
-        batches.map { batch in batch.map { $0.id } } == [["1", "2"], ["3"]],
-        "Control and Control+Option desktops should be dispatched as separate batches"
-    )
-}
-
-func requireShortcut(_ desktopNumber: Int) throws -> (keyCode: CGKeyCode, usesOption: Bool) {
-    guard let descriptor = SpaceSwitcher.desktopShortcutDescriptor(forDesktopNumber: desktopNumber) else {
-        throw TestFailure(description: "missing shortcut for desktop \(desktopNumber)")
-    }
-    return descriptor
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let shownDay = calendar.dateComponents([.year, .month, .day], from: today.date)
+    let localDay = Calendar.current.dateComponents([.year, .month, .day], from: justAfterMidnight)
+    try expect(today.activationCount == 1, "today's use should be counted today")
+    try expect(shownDay.day == localDay.day && shownDay.month == localDay.month, "days should change at local midnight")
 }
 
 func testSettingsDefaultsAreBackfilled() throws {
@@ -95,7 +81,7 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.linkRoutingUseAnyAssignedBrowserFallback == true, "loaded settings should use assigned browser fallback by default")
     try expect(settings.codeLinkRoutingEnabled == true, "VS Code link routing should be enabled by default")
     try expect(settings.sanitizeIncomingAppLinks == true, "incoming app-link sanitization should be on by default")
-    try expect(settings.automaticallyManageSpacesForCollections == true, "automatic Space management should be on by default")
+    try expect(settings.automaticallyManageSpacesForCollections == nil, "nobody has agreed to new desktops yet")
     try expect(settings.switcherConnectQuickAccessDuplicates == true, "Quick Access duplicate connections should be on by default")
     try expect(settings.switcherFitIconSizesToAvailableSpace == true, "switcher screen-fit icon sizing should be on by default")
     try expect(settings.switcherUsageIconSizeRange == .defaultUsage, "usage icon sizing should use the default range")
@@ -103,9 +89,25 @@ func testSettingsDefaultsAreBackfilled() throws {
     try expect(settings.switcherUsageTrackingEnabled == true, "adaptive sizing should keep local usage tracking enabled")
     try expect(settings.switcherSearchAllCollections == true, "switcher search should include every collection by default")
 
-    settings.automaticallyManageSpacesForCollections = false
-    SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
-    try expect(settings.automaticallyManageSpacesForCollections == false, "an explicit manual Space choice should be preserved")
+    for choice in [true, false] {
+        settings.automaticallyManageSpacesForCollections = choice
+        SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1"), display("m2")])
+        try expect(settings.automaticallyManageSpacesForCollections == choice, "an answer about desktops should be kept")
+    }
+}
+
+func testImpossibleDesktopNumbersCountAsMissing() throws {
+    let desktops: DesktopNumbers = ["m1": [1: 101, 2: 102, 3: 103]]
+    let numbers = [Int.min, 2, .max]
+    var settings = AppSettings(
+        selectedConfigurationID: nil,
+        configurations: numbers.map { DesktopConfiguration(id: UUID(), name: "Work", assignments: ["m1": $0]) }
+    )
+    SettingsStore.prepareLoadedSettings(&settings, displays: [display("m1")], desktops: desktops)
+    try expect(
+        settings.configurations.map { $0.assignments["m1"] } == [1, 2, 3],
+        "a number that no Mac has should not stop the app: \(settings.configurations)"
+    )
 }
 
 func testLoadedShortcutConflictsAreDisabledDeterministically() throws {
@@ -160,110 +162,11 @@ func testOnboardingConsentPolicy() throws {
     let choices = OnboardingChoices()
     try expect(choices.requestAccessibility, "Accessibility should be offered by default")
     try expect(choices.startAtLogin, "Start at Login should be offered by default")
-    try expect(choices.routeCodeLinks, "VS Code routing should be offered by default")
+    try expect(choices.routeLinks, "links to browsers and editors should be offered by default")
     try expect(choices.storeUsageStatistics, "local usage statistics should be offered by default")
 }
 
-func testSettingsResetLevelsPreserveTheExpectedData() throws {
-    let configurationID = UUID()
-    let configuredApp = known("com.example.code", "Code")
-    var settings = AppSettings(
-        selectedConfigurationID: configurationID,
-        configurations: [
-            DesktopConfiguration(id: configurationID, name: "Work", assignments: ["m1": 7])
-        ]
-    )
-    settings.switcherCollectionApps = ["collection": [configuredApp]]
-    settings.switcherAppDisplayNames = [configuredApp.id: "Editor"]
-    settings.switcherApplyCollectionWhileBrowsing = true
-    settings.switcherSearchAllCollections = false
-    settings.switcherAdaptiveAppSizing = false
-    settings.switcherFitIconSizesToAvailableSpace = false
-    settings.switcherUsageIconSizeRange = SwitcherIconSizeRange(minimum: 0.85, maximum: 1.10)
-    settings.switcherFitToSpaceIconSizeRange = SwitcherIconSizeRange(minimum: 0.75, maximum: 2.50)
-    settings.switcherUsageTrackingEnabled = false
-    settings.disabledShortcuts = [.show, .windowSwitcher]
-    settings.automaticallyManageSpacesForCollections = true
-    settings.codeLinkRoutingEnabled = false
-    settings.sanitizeIncomingAppLinks = false
-    settings.onboardingVersion = OnboardingPolicy.currentVersion
-    settings.previousShortcut = KeyboardShortcut(keyCode: 0, modifierRawValue: 0, keyName: "A")
-
-    SettingsReset.resetPreferences(&settings)
-
-    try expect(settings.configurations[0].name == "Work", "settings reset should preserve collections")
-    try expect(settings.switcherCollectionApps?["collection"] == [configuredApp], "settings reset should preserve configured apps")
-    try expect(settings.switcherAppDisplayNames?[configuredApp.id] == "Editor", "settings reset should preserve app aliases")
-    try expect(settings.switcherApplyCollectionWhileBrowsing == false, "settings reset should defer collection changes")
-    try expect(settings.switcherSearchAllCollections == true, "settings reset should restore global search")
-    try expect(settings.switcherAdaptiveAppSizing == true, "settings reset should restore adaptive sizing")
-    try expect(settings.switcherFitIconSizesToAvailableSpace == true, "settings reset should restore screen-fit icon sizing")
-    try expect(settings.switcherUsageIconSizeRange == .defaultUsage, "settings reset should restore the default usage icon range")
-    try expect(settings.switcherFitToSpaceIconSizeRange == .defaultFitToSpace, "settings reset should restore fit-to-space sizing")
-    try expect(settings.switcherUsageTrackingEnabled == false, "settings reset should preserve the usage privacy choice")
-    try expect(settings.automaticallyManageSpacesForCollections == true, "settings reset should restore automatic Space management")
-    try expect(settings.codeLinkRoutingEnabled == true, "settings reset should enable VS Code link routing")
-    try expect(settings.sanitizeIncomingAppLinks == true, "settings reset should restore app-link sanitization")
-    try expect(
-        settings.onboardingVersion == OnboardingPolicy.currentVersion,
-        "settings reset should preserve completed consent"
-    )
-    try expect(settings.previousShortcut == .defaultPrevious, "settings reset should restore default shortcuts")
-    try expect(settings.disabledShortcuts == nil, "settings reset should re-enable default shortcuts")
-
-    let factorySettings = SettingsReset.factorySettings(displays: [display("m1")])
-    try expect(factorySettings.configurations.count == 9, "factory reset should rebuild default collections")
-    try expect(factorySettings.switcherCollectionApps == nil, "factory reset should remove configured apps")
-    try expect(factorySettings.switcherAppDisplayNames == nil, "factory reset should remove app aliases")
-    try expect(factorySettings.switcherSearchAllCollections == true, "factory reset should use global search by default")
-    try expect(factorySettings.automaticallyManageSpacesForCollections == true, "factory reset should enable automatic Space management")
-    try expect(factorySettings.codeLinkRoutingEnabled == true, "factory reset should enable VS Code link routing")
-    try expect(factorySettings.onboardingVersion == nil, "factory reset should clear completed consent")
-}
-
-func testSettingsResetDesktopAssignments() throws {
-    let displays = [display("m1"), display("m2"), display("m3")]
-    var settings = AppSettings(
-        selectedConfigurationID: nil,
-        configurations: (0..<4).map { index in
-            DesktopConfiguration(
-                id: UUID(),
-                name: "Collection \(index + 1)",
-                assignments: ["stale": 99]
-            )
-        }
-    )
-
-    let collectionCount = SettingsService.resetDesktopAssignments(&settings, displays: displays)
-
-    try expect(collectionCount == 4, "reset should use the current collection count")
-    try expect(settings.configurations[0].assignments == ["m1": 1, "m2": 5, "m3": 9], "collection 1 should own first desktop of each display group")
-    try expect(settings.configurations[1].assignments == ["m1": 2, "m2": 6, "m3": 10], "collection 2 should own second desktop of each display group")
-    try expect(settings.configurations[2].assignments == ["m1": 3, "m2": 7, "m3": 11], "collection 3 should own third desktop of each display group")
-    try expect(settings.configurations[3].assignments == ["m1": 4, "m2": 8, "m3": 12], "collection 4 should own fourth desktop of each display group")
-}
-
-func testSettingsAddMissingDisplayAssignments() throws {
-    let firstID = UUID(uuidString: "55555555-5555-5555-5555-555555555555")!
-    let secondID = UUID(uuidString: "66666666-6666-6666-6666-666666666666")!
-    var settings = AppSettings(
-        selectedConfigurationID: firstID,
-        configurations: [
-            DesktopConfiguration(id: firstID, name: "One", assignments: ["m1": 42]),
-            DesktopConfiguration(id: secondID, name: "Two", assignments: [:])
-        ]
-    )
-
-    SettingsService.addMissingDisplayAssignments(&settings, displays: [display("m1"), display("m2")])
-
-    try expect(settings.configurations[0].assignments["m1"] == 42, "existing assignments should not be overwritten")
-    try expect(settings.configurations[0].assignments["m2"] == 5, "first collection should get display 2 desktop 5 when two displays reserve four collections")
-    try expect(settings.configurations[1].assignments["m1"] == 2, "second collection should get display 1 desktop 2")
-    try expect(settings.configurations[1].assignments["m2"] == 6, "second collection should get display 2 desktop 6 when two displays reserve four collections")
-}
-
 func testSettingsServiceCollectionMutations() throws {
-    let displays = [display("m1"), display("m2")]
     let service = SettingsService()
     service.current = AppSettings(
         selectedConfigurationID: nil,
@@ -272,9 +175,10 @@ func testSettingsServiceCollectionMutations() throws {
         ]
     )
 
-    let added = service.addConfiguration(displays: displays, selectedConfiguration: service.current.configurations[0])
-    try expect(service.current.configurations.count == 2, "add should append a collection")
-    try expect(service.current.selectedConfigurationID == added.id, "added collection should become selected")
+    let first = service.current.configurations[0]
+    let added = service.addConfiguration(assignments: ["m1": 2, "m2": 4])
+    try expect(service.current.configurations.map(\.id) == [first.id, added.id], "add should append a collection")
+    try expect(service.current.selectedConfigurationID == first.id, "adding a collection must not switch to it")
 
     service.setAutomaticSpaceManagementEnabled(true)
     try expect(service.current.automaticallyManageSpacesForCollections == true, "automatic Space management should persist through SettingsService")
@@ -286,6 +190,7 @@ func testSettingsServiceCollectionMutations() throws {
     let moved = try service.moveConfiguration(from: 1, to: 0)
     try expect(moved.name == "Work", "move should return the moved collection")
     try expect(service.current.configurations[0].name == "Work", "move should reorder collections")
+    try expect(service.current.selectedConfigurationID == first.id, "changing the order must not switch to another collection")
 
     try service.updateDesktopAssignment(configurationIndex: 0, displayID: "m1", desktopNumber: 9)
     try expect(service.current.configurations[0].assignments["m1"] == 9, "desktop assignment should update through the service")
@@ -327,7 +232,7 @@ func testWorkspaceNamingSettingsAndLabels() throws {
             systemName: "Studio Display",
             customName: nil,
             includeSystemNameForCustom: true
-        ) == "M1 - Studio Display",
+        ) == "Display 1 - Studio Display",
         "default monitor labels should include the macOS display name"
     )
     try expect(
@@ -336,13 +241,15 @@ func testWorkspaceNamingSettingsAndLabels() throws {
             systemName: "Studio Display",
             customName: "Desk",
             includeSystemNameForCustom: true
-        ) == "M1 - Desk (Studio Display)",
+        ) == "Display 1 - Desk (Studio Display)",
         "detailed custom monitor labels should retain the physical display name"
     )
-    try expect(
-        WorkspaceNameFormatter.desktopLabel(number: 4, customName: "Coding") == "D4 - Coding",
-        "desktop labels should include their stable number and custom name"
-    )
+    for (numbers, words) in [
+        ([], ""), ([1], "Desktop 1"), ([1, 4], "Desktops 1 and 4 (Coding)"), ([1, 3, 7], "Desktops 1, 3 and 7")
+    ] {
+        let desktops = WorkspaceNameFormatter.desktops(numbers, names: ["4": " Coding "])
+        try expect(desktops == words, "\(numbers) should be \(words), not \(desktops)")
+    }
 
     service.setMonitorName(" ", displayID: "m1")
     service.setDesktopName(nil, desktopNumber: 4)
@@ -407,14 +314,14 @@ func testSettingsServiceBrowserPreference() throws {
 
     try service.setPreferredBrowser(browser, configurationIndex: 0)
     let windowPerCollectionApp = SwitcherKnownApp(id: browser.id, name: browser.name)
-    service.setSwitcherApplicationWindowPerCollection(windowPerCollectionApp, enabled: true)
+    service.setSwitcherApplicationWindowPerCollection(windowPerCollectionApp, true)
     service.setLinkRoutingFallbackBrowser(browser)
     service.setLinkRoutingPreferredBrowserFamily("firefox")
     service.setLinkRoutingUseAnyAssignedBrowserFallback(false)
 
     try expect(service.current.configurations[0].preferredBrowser == browser, "collection browser preference should persist")
     try expect(
-        service.isSwitcherApplicationWindowPerCollection(browser.id),
+        service.current.switcherWindowPerCollectionApps == [windowPerCollectionApp],
         "window-per-collection behavior should persist independently from assignments"
     )
     try expect(service.current.linkRoutingFallbackBrowser == browser, "fallback browser should persist")
@@ -435,38 +342,30 @@ func testSettingsQuickAccessAndCollectionAssignmentsCoexist() throws {
     )
 
     let app = known("code", "Code")
-    let didAddNormal = try service.addSwitcherApplication(
-        app,
-        toCollectionKey: firstID.uuidString,
-        globalCollectionKeys: ["__every__", "__search__"]
-    )
-    let didAddEverywhere = try service.addSwitcherApplication(
-        app,
-        toCollectionKey: "__every__",
-        globalCollectionKeys: ["__every__", "__search__"]
-    )
-    let didAddSearchOnly = try service.addSwitcherApplication(
-        app,
-        toCollectionKey: "__search__",
-        globalCollectionKeys: ["__every__", "__search__"]
-    )
-    try expect(didAddNormal, "app should be added to a normal collection")
-    try expect(didAddEverywhere, "app should also be added to quick access")
-    try expect(didAddSearchOnly, "app should also be added to Search Only")
+    let searchOnly = AppCoordinator.switcherSearchOnlyKey
+    let quickAccess = AppCoordinator.switcherQuickAccessKey
+    let places = { Set((service.current.switcherCollectionApps ?? [:]).filter { $0.value == [app] }.keys) }
+    service.setSwitcherApplication(app, inCollectionKey: firstID.uuidString, isOn: true)
+    service.setSwitcherApplication(app, inCollectionKey: quickAccess, isOn: true)
+    service.setSwitcherApplication(app, inCollectionKey: quickAccess, isOn: true)
+    try expect(places() == [firstID.uuidString, quickAccess], "an app can be in a collection and in Quick Access, but only once")
 
-    try expect(service.current.switcherCollectionApps?[firstID.uuidString] == [app], "quick access should preserve the normal collection assignment")
-    try expect(service.current.switcherCollectionApps?["__every__"] == [app], "quick access should store its own membership")
-    try expect(service.current.switcherCollectionApps?["__search__"] == [app], "Search Only should store its own membership")
-}
+    service.setSwitcherApplication(app, inCollectionKey: searchOnly, isOn: true)
+    try expect(places() == [searchOnly], "an app that only shows up in the search has no other place")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: true)
+    try expect(places() == [secondID.uuidString], "another place should end \"Only in search\"")
 
-func testSettingsAllDesktopsPolicyCanBeToggled() throws {
-    let service = SettingsService()
-    let app = known("com.example.global", "Global App")
+    service.setSwitcherApplication(app, inCollectionKey: UUID().uuidString, isOn: true)
+    try expect(places() == [secondID.uuidString], "a collection that is gone must not come back")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: false)
+    try expect(service.current.switcherCollectionApps == nil, "no empty list should stay in the file")
 
-    service.setSwitcherApplicationAssignedToAllDesktops(app, enabled: true)
-    try expect(service.isSwitcherApplicationAssignedToAllDesktops(app.id), "enabling should persist the All Desktops marker")
-
-    service.setSwitcherApplicationAssignedToAllDesktops(app, enabled: false)
-    try expect(!service.isSwitcherApplicationAssignedToAllDesktops(app.id), "disabling should remove the All Desktops marker")
-    try expect(service.current.switcherAllDesktopsApps == nil, "an empty All Desktops policy list should not be persisted")
+    service.setSwitcherApplication(app, inCollectionKey: firstID.uuidString, isOn: true)
+    service.setSwitcherApplicationHidden(app, isHidden: true)
+    try expect(places() == [firstID.uuidString], "a hidden app keeps its places for later")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: false)
+    try expect(service.current.switcherBlocklist?.map(\.id) == ["code"], "taking an app out does not show it")
+    service.setSwitcherApplication(app, inCollectionKey: secondID.uuidString, isOn: true)
+    try expect(service.current.switcherBlocklist == nil, "a new place shows a hidden app again")
+    try expect(places() == [firstID.uuidString, secondID.uuidString], "its old places come back")
 }

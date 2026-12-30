@@ -1,82 +1,94 @@
-# Versioning and Release Process
+# Releasing
 
-Desktop Collections releases **macOS** and **Linux** independently using [Semantic Versioning 2.0.0](https://semver.org/) from a single authoritative `main` branch.
+The macOS app and the Linux app have separate versions. Each platform keeps its version in one file, `macos/VERSION` or `linux/VERSION`. A tag such as `macos-v1.2.0` starts the release on GitHub.
 
-## Single Source of Truth & Tags
+## Make a release
 
-| Platform | Version File | Synced Manifests | Changelog | Tag Format |
-| --- | --- | --- | --- | --- |
-| **macOS** | [`macos/VERSION`](../macos/VERSION) | `macos/Resources/DesktopCollections-Info.plist` (`CFBundleShortVersionString`, also stamped by `macos/build.sh`) | [`macos/CHANGELOG.md`](../macos/CHANGELOG.md) | `macos-vX.Y.Z` |
-| **Linux** | [`linux/VERSION`](../linux/VERSION) | `linux/CMakeLists.txt` (reads `VERSION` directly), `linux/gpui/Cargo.toml`, `linux/gpui/Cargo.lock` | [`linux/CHANGELOG.md`](../linux/CHANGELOG.md) | `linux-vX.Y.Z` |
+The example releases version 1.2.0 of the macOS app. For Linux, replace `macos` with `linux`.
 
-### Release Channels
-- **Stable channel**: `X.Y.Z` (tags `macos-vX.Y.Z`, `linux-vX.Y.Z`). Published as a standard GitHub Release.
-- **Prerelease channels**: explicit `alpha`, `beta`, or `rc` suffixes:
-  - `X.Y.Z-alpha.N`
-  - `X.Y.Z-beta.N`
-  - `X.Y.Z-rc.N`
-  - Tags `macos-vX.Y.Z-rc.1`, `linux-vX.Y.Z-beta.1`, etc. Release workflows automatically mark these GitHub Releases with `--prerelease`.
+1. **Prepare it on `dev`.** This sets the version everywhere and turns `## [Unreleased]` into the notes of this release. Read them as a user would.
 
-Both release workflows strictly verify that the pushed tag matches the platform's `VERSION` file and has a populated `## [X.Y.Z]` entry in its `CHANGELOG.md`.
-
-## Step-by-Step Release Procedure
-
-1. **Bump version on a short-lived release-prep branch from `main`**:
    ```sh
-   git checkout main && git pull --ff-only origin main
-   git checkout -b release/linux-0.2.0
-   python3 scripts/bump_version.py linux 0.2.0
+   python3 scripts/bump_version.py macos 1.2.0
    ```
-   (Use `macos` instead of `linux` for macOS releases, or e.g. `0.2.0-rc.1` for a prerelease.)
-2. **Finalize changelog notes**:
-   Review and curate the new `## [X.Y.Z] - YYYY-MM-DD` section in `macos/CHANGELOG.md` or `linux/CHANGELOG.md`.
-3. **Verify locally and merge via Pull Request**:
+
+2. **Refresh the README.** Both commands need a Mac. For the Linux numbers, see [below](#benchmark-numbers).
+
    ```sh
-   python3 scripts/check_versions.py --platform all --require-changelog
-   # Run the platform quality gate (macos/scripts/check_quality.sh or linux/scripts/check_quality.sh)
+   sh macos/scripts/generate_screenshots.sh
+   python3 scripts/update_benchmarks.py
    ```
-   Push the branch, open a PR into `main`, wait for CI checks to pass, and merge.
-4. **Create and push the annotated release tag on the merged `main` commit**:
+
+3. **Check everything** with the commands in [CONTRIBUTING.md](../CONTRIBUTING.md#how-a-change-gets-in), open a pull request from `dev` into `main` and merge it when all checks pass.
+
+4. **Tag the merged commit.**
+
    ```sh
-   git checkout main && git pull --ff-only origin main
-   git tag -a linux-v0.2.0 -m "Desktop Collections for Linux 0.2.0"
-   git push origin linux-v0.2.0
+   git checkout main && git pull --ff-only
+   git tag -a macos-v1.2.0 -m "Desktop Collections for macOS 1.2.0"
+   git push origin macos-v1.2.0
    ```
-   (For macOS: `macos-v0.2.0`.)
-5. **Monitor the automated release pipeline**:
-   - Pushing `macos-v*` triggers `.github/workflows/macos-release.yml`.
-   - Pushing `linux-v*` triggers `.github/workflows/linux-release.yml`.
-   - Both workflows can also be re-run manually via `workflow_dispatch` for an existing tag.
 
-## Generated Artifacts & Release Notes
+5. **Try the published version** with the one-line installer from the README.
 
-Each release automatically publishes:
-- **Release notes**: extracted from `<platform>/CHANGELOG.md` plus a scoped commit summary since the previous `<platform>-v*` tag via `scripts/extract_release_notes.py`.
-- **macOS artifacts**:
-  - `Desktop-Collections-macos-<version>-arm64.zip` (Developer ID signed, hardened runtime, notarized, and stapled)
-  - `Desktop-Collections-macos-<version>-arm64.zip.sha256`
-- **Linux artifacts**:
-  - `desktop-collections-linux-<version>-x86_64.tar.gz` (reproducible archive containing `bin/desktop-collections-gpui`, `bin/desktop-collections-platform`, `bin/desktop-collections-setup`, `install.sh`, licenses, and changelog)
-  - `desktop-collections-linux-<version>-x86_64.tar.gz.sha256`
-  - `desktop-collections-linux-<version>-x86_64.tar.gz.sha256.asc` (optional detached GPG signature when GPG secrets are configured)
+6. **Update Homebrew** (macOS only). Homebrew reads the version and its checksum from the repository [homebrew-tap](https://github.com/Konermann/homebrew-tap).
 
-## Signing & Notarization Prerequisites
+   ```sh
+   gh repo clone Konermann/homebrew-tap ../homebrew-tap  # only the first time
+   python3 scripts/update_cask.py ../homebrew-tap
+   git -C ../homebrew-tap add Casks
+   git -C ../homebrew-tap commit -m "desktop-collections 1.2.0"
+   git -C ../homebrew-tap push
+   ```
 
-### macOS (Required for `macos-release.yml`)
-Configure these GitHub Actions repository secrets before tagging `macos-v*`:
-- `MACOS_CERTIFICATE`: base64-encoded Developer ID Application `.p12`
-- `MACOS_CERTIFICATE_PASSWORD`: password for the `.p12`
-- `KEYCHAIN_PASSWORD`: ephemeral CI keychain password
-- `DEVELOPER_ID_APPLICATION`: full signing identity (`Developer ID Application: Name (TEAMID)`)
-- `APPLE_ID`: Apple ID for `notarytool`
-- `APPLE_TEAM_ID`: Apple Developer Team ID
-- `APPLE_APP_SPECIFIC_PASSWORD`: app-specific password for notarization
+   Then try the Homebrew command from the README.
 
-If any required macOS secret is missing, `macos-release.yml` fails fast with the exact list of missing secrets rather than publishing an unsigned or unnotarized macOS binary. See [`macos/docs/releasing.md`](../macos/docs/releasing.md) for entitlements and certificate details.
+For a test version, use a number like `1.2.0-rc.1`. GitHub marks it as a prerelease, and neither the installer nor the automatic updates offer it. To try it, run the installer with `sh -s -- --version 1.2.0-rc.1`.
 
-### Linux (Optional Detached Checksum Signing for `linux-release.yml`)
-Linux release archives always include verified `SHA-256` checksums. To also attach an ASCII-armored detached GPG signature (`.sha256.asc`), configure:
-- `LINUX_GPG_PRIVATE_KEY`: ASCII-armored GPG private signing key
-- `LINUX_GPG_PASSPHRASE`: passphrase for the signing key (if encrypted)
+## What gets published
 
-If `LINUX_GPG_PRIVATE_KEY` is omitted, `linux-release.yml` logs a notice and publishes the archive and `.sha256` checksum without `.asc`.
+| Platform | File |
+| --- | --- |
+| macOS | `Desktop-Collections-macos-<version>-arm64.zip` |
+| Linux | `desktop-collections-linux-<version>-x86_64.tar.gz` |
+
+Each file comes with a `.sha256` file. The installer, the automatic updates and Homebrew refuse a download that does not match it.
+
+## Sign the macOS app
+
+The secrets in the repository settings on GitHub decide how a release is signed:
+
+| Secrets | Result for users |
+| --- | --- |
+| none | The app loses its Accessibility permission with every update, and automatic updates only announce new versions. |
+| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | Permissions stay and automatic updates work. After a manual download, macOS asks people to allow the app once. |
+| also `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_SPECIFIC_PASSWORD` | Apple has checked the app, so macOS opens it without a question. |
+
+**With a free certificate,** run this once. It creates the certificate and says how to store it on GitHub.
+
+```sh
+sh macos/scripts/create_signing_certificate.sh release.p12
+```
+
+Keep `release.p12` and its password in a password manager, not in this folder. GitHub does not give them back, and the app refuses updates signed with another certificate.
+
+**With an Apple Developer account,** export a *Developer ID Application* certificate as `release.p12`, store it in the same two secrets and add the three Apple secrets. The app-specific password comes from [account.apple.com](https://account.apple.com). Then run `update_cask.py` with `--notarized`.
+
+A release stops if only some of the secrets are set.
+
+## Sign the Linux app
+
+This is optional. With the secrets `LINUX_GPG_PRIVATE_KEY` and, if the key has one, `LINUX_GPG_PASSPHRASE`, a release also contains a signature of the checksum file (`.sha256.asc`).
+
+## Picture for shared links
+
+Chats and other websites show `docs/images/social-preview.jpg` next to a link to the repository. The screenshot script draws it, but GitHub only takes it by hand, under **Settings > General > Social preview**.
+
+## Benchmark numbers
+
+`benchmarks/results.json` keeps one result per platform, always from the same kind of computer. Measure Linux on a computer with KDE Plasma, then copy the file over:
+
+```sh
+python3 linux/scripts/benchmark.py > linux.json
+python3 scripts/update_benchmarks.py linux linux.json
+```

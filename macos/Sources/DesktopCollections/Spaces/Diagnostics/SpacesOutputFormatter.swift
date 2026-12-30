@@ -13,7 +13,7 @@ final class SpacesOutputFormatter {
         let displays = try app.spacesAPI.managedDisplaySpaces()
         let names = includeMissionControlNames
             ? (try? app.spacesAPI.missionControlSpaceNames(
-                closeMissionControl: app.spacesDiagnosticsController.shouldCloseMissionControlAfterCommand()
+                closeMissionControl: app.spacesDiagnosticsController.closesMissionControl
             ))
             : nil
         let focusedSpace = try? app.spacesAPI.focusedSpace()
@@ -46,9 +46,9 @@ final class SpacesOutputFormatter {
     }
 
     func formattedSelectedScreenSpaces() throws -> String {
-        let spaces = try app.spacesAPI.spacesForScreen(app.spacesDiagnosticsController.selectedSpaceScreenSpecifier())
-        let displayTitle = app.settingsUI.spacesScreenPopup.selectedItem?.title ?? "Selected Screen"
-        var lines = ["\(displayTitle)"]
+        let diagnostics = app.spacesDiagnosticsController
+        let spaces = try app.spacesAPI.spacesForScreen(diagnostics.selectedScreen())
+        var lines = [diagnostics.displays.first { $0.id == diagnostics.displayID }?.name ?? "Selected Display"]
         for (index, spaceID) in spaces.enumerated() {
             let kind = (try? app.spacesAPI.spaceType(spaceID).displayName) ?? "unknown"
             lines.append("  Space \(index + 1): id=\(spaceID), type=\(kind)")
@@ -250,8 +250,8 @@ final class SpacesOutputFormatter {
         for (displayIndex, display) in app.displays.enumerated() {
             if let desktopNumber = app.desktopSpaceIDByDisplayID[display.id]?.first(where: { $0.value == spaceID })?.key {
                 let activeSuffix = try app.spacesAPI.activeSpaces().values.contains(spaceID) ? ", active" : ""
-                return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)) " +
-                    "\(app.workspaceNaming.desktopLabel(desktopNumber)) " +
+                return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)), " +
+                    "\(app.workspaceNaming.desktops([desktopNumber])) " +
                     "(Space ID \(spaceID)\(activeSuffix))"
             }
         }
@@ -261,7 +261,7 @@ final class SpacesOutputFormatter {
                 continue
             }
             let activeSuffix = display.currentSpaceID == spaceID ? ", active" : ""
-            return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)) " +
+            return "\(app.workspaceNaming.monitorLabel(forDisplayAt: displayIndex)), " +
                 "Space \(spaceIndex + 1) (ID \(spaceID)\(activeSuffix))"
         }
         return "Unknown display (Space ID \(spaceID))"
@@ -282,7 +282,7 @@ final class SpacesOutputFormatter {
     private func monitorDisplayLabel(for screen: NSScreen) -> String {
         guard let screenIndex = NSScreen.screens.firstIndex(where: { $0 === screen }),
               app.displays.indices.contains(screenIndex) else {
-            return monitorLabel(for: screen)
+            return screen.localizedName
         }
         return app.workspaceNaming.monitorLabel(
             forDisplayAt: screenIndex,

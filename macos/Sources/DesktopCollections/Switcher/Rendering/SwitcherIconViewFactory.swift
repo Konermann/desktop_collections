@@ -3,113 +3,95 @@ import Foundation
 
 final class SwitcherIconViewFactory {
     private unowned let app: AppCoordinator
+    private var noteFontCache: [Int: NSFont] = [:]
+    private var badgeFontCache: [Int: NSFont] = [:]
 
     init(app: AppCoordinator) {
         self.app = app
     }
 
-    func makeSwitcherIcon(
+    func configureSwitcherIcon(
+        _ tile: SwitcherIconView,
         item: SwitcherItem,
         index: Int,
         rowIndex: Int,
         rowConfigurationID: UUID,
-        placementStatus: SwitcherAppPlacementStatus,
-        showsGreenAccent: Bool,
+        status: SwitcherAppPlacementStatus,
         isQuickAccessRow: Bool,
         isCurrentRow: Bool,
-        showsOpenWindowAccent: Bool,
         iconScale: CGFloat,
         appearance: SwitcherRowAppearance
-    ) -> NSView {
-        let tile = SwitcherIconView()
-        tile.isSelected = rowIndex == app.switcherCoordinator.selectedCollectionIndex &&
+    ) {
+        let isSelected = rowIndex == app.switcherCoordinator.selectedCollectionIndex &&
             index == app.switcherCoordinator.selectedIndex
-        tile.isMisplaced = placementStatus.isMisplaced
-        tile.showsGreenAccent = showsGreenAccent
-        tile.showsEverywhereOpenWindowAccent = showsOpenWindowAccent
+        let tileAlpha: CGFloat
         if isQuickAccessRow {
-            tile.alphaValue = showsOpenWindowAccent ? 1 : (item.isRunning ? 0.76 : 0.48)
+            tileAlpha = status.mark == .blue ? 1 : (item.isRunning ? 0.76 : 0.48)
         } else if !isCurrentRow {
-            tile.alphaValue = 0.36
+            tileAlpha = appearance.dimmed
+        } else {
+            tileAlpha = 1
         }
+
         let clickTarget = SwitcherIconClickTarget(
             rowConfigurationID: rowConfigurationID,
             item: item
         )
-        tile.onClick = { [weak self, clickTarget] in
-            self?.app.switcherCoordinator.activationController.activateSwitcherItem(
-                for: clickTarget
-            )
-        }
-        tile.onHover = { [weak self] in
-            guard self?.app.switcherCoordinator.selectedCollectionIndex == rowIndex,
-                  self?.app.switcherCoordinator.inputSelectionController.shouldHonorSwitcherHover == true else {
-                return
+
+        tile.configure(SwitcherIconTileConfiguration(
+            name: item.name,
+            image: app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: item),
+            imageAlpha: status.mark == .blue || item.isRunning ? 1 : 0.55,
+            imageSize: appearance.imageSize * iconScale,
+            note: status.note,
+            noteFont: noteFont(size: appearance.placementFontSize, isBold: status.mark == .red),
+            mark: status.mark,
+            badgeText: (isCurrentRow && index < 10 && appearance.hasLabels) ? String((index + 1) % 10) : nil,
+            badgeFont: badgeFont(size: max(8, appearance.placementFontSize - 0.5)),
+            tileAlpha: tileAlpha,
+            isSelected: isSelected,
+            toolTip: { [item.name, status.detail].filter { !$0.isEmpty }.joined(separator: "\n") },
+            accessibilityLabel: { [item.name, status.note].filter { !$0.isEmpty }.joined(separator: ", ") },
+            appearance: appearance,
+            onClick: { [weak self, clickTarget] in
+                self?.app.switcherCoordinator.activationController.activateSwitcherItem(
+                    for: clickTarget
+                )
+            },
+            onHover: { [weak self] in
+                guard self?.app.switcherCoordinator.selectedCollectionIndex == rowIndex,
+                      self?.app.switcherCoordinator.inputSelectionController.shouldHonorSwitcherHover == true else {
+                    return
+                }
+                self?.app.switcherCoordinator.inputSelectionController.selectSwitcherItem(index: index)
+            },
+            onMouseMoved: { [weak self] event in
+                self?.app.switcherCoordinator.inputSelectionController.recordSwitcherMouseMovement(event)
+                guard self?.app.switcherCoordinator.selectedCollectionIndex == rowIndex else {
+                    return
+                }
+                self?.app.switcherCoordinator.inputSelectionController.selectSwitcherItem(index: index)
             }
-            self?.app.switcherCoordinator.inputSelectionController.selectSwitcherItem(index: index)
+        ))
+    }
+
+    private func noteFont(size: CGFloat, isBold: Bool) -> NSFont {
+        let key = Int((size * 10).rounded()) * 2 + (isBold ? 1 : 0)
+        if let cached = noteFontCache[key] {
+            return cached
         }
-        tile.onMouseMoved = { [weak self] event in
-            self?.app.switcherCoordinator.inputSelectionController.recordSwitcherMouseMovement(event)
-            guard self?.app.switcherCoordinator.selectedCollectionIndex == rowIndex else {
-                return
-            }
-            self?.app.switcherCoordinator.inputSelectionController.selectSwitcherItem(index: index)
+        let font = NSFont.systemFont(ofSize: size, weight: isBold ? .semibold : .medium)
+        noteFontCache[key] = font
+        return font
+    }
+
+    private func badgeFont(size: CGFloat) -> NSFont {
+        let key = Int((size * 10).rounded())
+        if let cached = badgeFontCache[key] {
+            return cached
         }
-        tile.translatesAutoresizingMaskIntoConstraints = true
-        tile.toolTip = "\(item.name)\n\(placementStatus.detail)"
-
-        let content = NSStackView()
-        content.orientation = .vertical
-        content.alignment = .centerX
-        content.spacing = appearance.contentSpacing
-        content.translatesAutoresizingMaskIntoConstraints = false
-        tile.addSubview(content)
-
-        let imageView = NSImageView()
-        imageView.image = app.switcherCoordinator.appIdentityLookupController.switcherIcon(for: item)
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.alphaValue = showsOpenWindowAccent || item.isRunning ? 1 : 0.55
-        let imageSize = appearance.imageSize * iconScale
-        imageView.widthAnchor.constraint(equalToConstant: imageSize).isActive = true
-        imageView.heightAnchor.constraint(equalToConstant: imageSize).isActive = true
-        content.addArrangedSubview(imageView)
-
-        let nameLabel = NSTextField(labelWithString: item.name)
-        nameLabel.font = appearance.appNameFont
-        nameLabel.textColor = .labelColor
-        nameLabel.alignment = .center
-        nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.maximumNumberOfLines = 1
-        nameLabel.widthAnchor.constraint(lessThanOrEqualToConstant: appearance.appNameLabelWidth).isActive = true
-        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        content.addArrangedSubview(nameLabel)
-
-        let placementLabel = NSTextField(labelWithString: placementStatus.note)
-        placementLabel.font = .systemFont(
-            ofSize: appearance.placementFontSize,
-            weight: placementStatus.isMisplaced ? .semibold : .medium
-        )
-        if placementStatus.isMisplaced {
-            placementLabel.textColor = .systemRed
-        } else if showsGreenAccent {
-            placementLabel.textColor = .systemGreen
-        } else if showsOpenWindowAccent {
-            placementLabel.textColor = SwitcherIconView.everywhereOpenWindowColor
-        } else {
-            placementLabel.textColor = .secondaryLabelColor
-        }
-        placementLabel.alignment = .center
-        placementLabel.lineBreakMode = .byTruncatingTail
-        placementLabel.maximumNumberOfLines = placementStatus.isMisplaced || showsGreenAccent ? 2 : 1
-        placementLabel.widthAnchor.constraint(lessThanOrEqualToConstant: appearance.placementLabelWidth).isActive = true
-        placementLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        content.addArrangedSubview(placementLabel)
-
-        NSLayoutConstraint.activate([
-            content.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
-            content.centerYAnchor.constraint(equalTo: tile.centerYAnchor)
-        ])
-
-        return tile
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
+        badgeFontCache[key] = font
+        return font
     }
 }

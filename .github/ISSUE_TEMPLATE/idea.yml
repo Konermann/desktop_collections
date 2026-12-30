@@ -1,0 +1,38 @@
+name: Idea
+description: Suggest a new feature or an improvement
+title: "[Idea]: "
+labels:
+  - idea
+body:
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Platform / Area
+      description: Choose all that apply.
+      options:
+        - label: "macos: Mac app"
+        - label: "linux: Linux app"
+        - label: "kde: KDE Plasma, KWin or Wayland"
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: What is the problem?
+      description: What do you want to do, and what gets in the way?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: cross_platform
+    attributes:
+      label: Anything else?
+      description: For example other solutions that you thought of, or differences between macOS and Linux.
+    validations:
+      required: false

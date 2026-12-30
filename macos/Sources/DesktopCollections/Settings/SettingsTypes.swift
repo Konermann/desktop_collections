@@ -3,7 +3,6 @@ import Foundation
 enum SettingsMutationError: Error, Equatable {
     case cannotRemoveLastCollection
     case invalidCollectionIndex
-    case invalidCollectionKey
     case duplicateShortcut
 }
 
@@ -14,13 +13,13 @@ enum ShortcutKind: String, Codable, CaseIterable, Hashable {
     case restore
     case windowSwitcher
 
-    var statusName: String {
+    var title: String {
         switch self {
-        case .previous: "Previous Collection"
-        case .next: "Next Collection"
-        case .show: "Show Settings"
-        case .restore: "Restore Desktops"
-        case .windowSwitcher: "App Switcher"
+        case .previous: "Previous collection"
+        case .next: "Next collection"
+        case .show: "Open the settings"
+        case .restore: "Show the desktops of this collection again"
+        case .windowSwitcher: "Open the switcher"
         }
     }
 }
@@ -28,7 +27,6 @@ enum ShortcutKind: String, Codable, CaseIterable, Hashable {
 struct SwitcherAppRemovalResult: Equatable {
     var collectionAssignments = 0
     var windowPolicies = 0
-    var allDesktopsPolicies = 0
     var hiddenEntries = 0
     var displayNames = 0
     var browserOverrides = 0
@@ -36,7 +34,7 @@ struct SwitcherAppRemovalResult: Equatable {
     var appLinkTargets = 0
 
     var removedReferenceCount: Int {
-        collectionAssignments + windowPolicies + allDesktopsPolicies + hiddenEntries + displayNames +
-            browserOverrides + codeEditorOverrides + appLinkTargets
+        collectionAssignments + windowPolicies + hiddenEntries + displayNames + browserOverrides +
+            codeEditorOverrides + appLinkTargets
     }
 }

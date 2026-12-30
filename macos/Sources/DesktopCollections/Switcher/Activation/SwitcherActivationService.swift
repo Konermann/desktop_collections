@@ -49,12 +49,20 @@ final class SwitcherActivationService {
         })
     }
 
+    /// Asks an app without a window to show one, as a click on its Dock icon does.
     func reopenApplication(_ application: NSRunningApplication) -> Bool {
         guard !application.isTerminated,
-              application.isFinishedLaunching else {
+              application.upToDate.isFinishedLaunching else {
             return false
         }
+        if let bundleURL = application.bundleURL, application.isOnlyCopy {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.allowsRunningApplicationSubstitution = false
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration)
+            return true
+        }
 
+        // macOS would pick any of the copies. An event reaches the right one.
         let targetDescriptor = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
         let event = NSAppleEventDescriptor(
             eventClass: AEEventClass(kCoreEventClass),
@@ -65,41 +73,11 @@ final class SwitcherActivationService {
         )
 
         do {
-            _ = try event.sendEvent(options: [.noReply], timeout: 1)
+            _ = try event.sendEvent(options: [.noReply, .neverAsk], timeout: 1)
             return true
         } catch {
             return false
         }
-    }
-
-    func openURLs(_ urls: [URL], in application: NSRunningApplication) -> Bool {
-        guard !urls.isEmpty,
-              !application.isTerminated,
-              application.isFinishedLaunching else {
-            return false
-        }
-
-        let targetDescriptor = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
-        for url in urls {
-            let event = NSAppleEventDescriptor(
-                eventClass: AEEventClass(kInternetEventClass),
-                eventID: AEEventID(kAEGetURL),
-                targetDescriptor: targetDescriptor,
-                returnID: AEReturnID(kAutoGenerateReturnID),
-                transactionID: AETransactionID(kAnyTransactionID)
-            )
-            event.setParam(
-                NSAppleEventDescriptor(string: url.absoluteString),
-                forKeyword: AEKeyword(keyDirectObject)
-            )
-
-            do {
-                _ = try event.sendEvent(options: [.noReply], timeout: 1)
-            } catch {
-                return false
-            }
-        }
-        return true
     }
 
     private func visibleWindowInfo() -> [[String: Any]]? {

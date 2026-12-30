@@ -7,56 +7,43 @@ import ServiceManagement
 
 enum SpaceSwitcher {
     static let syntheticDesktopShortcutEventMarker: Int64 = 0x44434F4C4C
-    private static let controlKeyCode: CGKeyCode = 59
-    private static let optionKeyCode: CGKeyCode = 58
-    private struct DesktopShortcut: Hashable {
-        var keyCode: CGKeyCode
-        var usesOption: Bool
-    }
-    private static let digitKeyCodes: [Int: CGKeyCode] = [
-        1: 18,
-        2: 19,
-        3: 20,
-        4: 21,
-        5: 23,
-        6: 22,
-        7: 26,
-        8: 28,
-        9: 25,
-        0: 29
+    private static let postingQueue = DispatchQueue(
+        label: "io.github.konermann.desktopcollections.space-switcher",
+        qos: .userInteractive
+    )
+    private static let modifierKeys: [(flag: CGEventFlags, keyCode: CGKeyCode)] = [
+        (.maskControl, 59),
+        (.maskAlternate, 58),
+        (.maskShift, 56),
+        (.maskCommand, 55)
     ]
 
     static func requestAccessibilityPrompt() {
         _ = isAccessibilityTrusted(prompt: true)
     }
 
-    static func desktopShortcutDescriptor(forDesktopNumber desktopNumber: Int) -> (keyCode: CGKeyCode, usesOption: Bool)? {
-        guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
-            return nil
-        }
-        return (shortcut.keyCode, shortcut.usesOption)
-    }
-
+    /// Displays whose shortcuts share the same modifiers, so they can be pressed together.
+    /// Leaves out displays on desktops that have no shortcut.
     static func modifierSeparatedDisplayBatches(
         configuration: DesktopConfiguration,
         displays: [DisplayInfo]
-    ) throws -> [[DisplayInfo]] {
-        var controlDisplays: [DisplayInfo] = []
-        var controlOptionDisplays: [DisplayInfo] = []
-
-        for display in displays {
-            let desktopNumber = configuration.assignments[display.id] ?? 1
-            guard let shortcut = shortcut(forDesktopNumber: desktopNumber) else {
-                throw DesktopCollectionsError.message("Desktop \(desktopNumber) cannot be applied with the built-in shortcut method. Use desktops 1 through 20.")
-            }
-            if shortcut.usesOption {
-                controlOptionDisplays.append(display)
-            } else {
-                controlDisplays.append(display)
-            }
+    ) -> [[DisplayInfo]] {
+        let shortcuts = displays.map { DesktopShortcuts.current(for: configuration.assignments[$0.id] ?? 1) }
+        return Set(shortcuts.compactMap { $0?.modifiers }).sorted().map { modifiers in
+            zip(displays, shortcuts).filter { $0.1?.modifiers == modifiers }.map(\.0)
         }
+    }
 
-        return [controlDisplays, controlOptionDisplays].filter { !$0.isEmpty }
+    /// Why the app cannot switch to some desktops of a collection. Nothing if it reaches all of them.
+    static func problem(with configuration: DesktopConfiguration, displays: [DisplayInfo]) -> String? {
+        let desktops = Set(displays.map { configuration.assignments[$0.id] ?? 1 })
+        let last = DesktopShortcuts.desktops.upperBound
+        let beyond = desktops.filter { $0 > last }.sorted()
+        guard beyond.isEmpty else {
+            return "The app cannot switch to desktop \(beyond.map(String.init).listed), because macOS has shortcuts for \(last) desktops only."
+        }
+        let off = DesktopShortcuts.turnedOff(among: desktops)
+        return off.isEmpty ? nil : "macOS cannot switch to desktop \(off.map(String.init).listed) yet, because its shortcuts are off."
     }
 
     static func apply(
@@ -71,25 +58,22 @@ enum SpaceSwitcher {
             throw DesktopCollectionsError.message("Grant Accessibility access to Desktop Collections, then try Apply again.")
         }
 
+        let displayBatches = modifierSeparatedDisplayBatches(configuration: configuration, displays: displays)
+        guard !displayBatches.isEmpty else {
+            let problem = problem(with: configuration, displays: displays)
+            throw DesktopCollectionsError.message(problem ?? "The app cannot switch to these desktops.")
+        }
         guard let source = CGEventSource(stateID: .combinedSessionState) else {
             throw DesktopCollectionsError.message("Could not create a keyboard event source.")
         }
 
-        let displayBatches = try modifierSeparatedDisplayBatches(
-            configuration: configuration,
-            displays: displays
-        )
-        for displayBatch in displayBatches {
-            var seenShortcuts = Set<DesktopShortcut>()
-            let shortcutsToPost = displayBatch.compactMap { display -> DesktopShortcut? in
-                let desktopNumber = configuration.assignments[display.id] ?? 1
-                guard let shortcut = shortcut(forDesktopNumber: desktopNumber),
-                      seenShortcuts.insert(shortcut).inserted else {
-                    return nil
-                }
-                return shortcut
-            }
-            postShortcutChord(shortcutsToPost, source: source)
+        let chords = displayBatches.map { displays in
+            Set(displays.compactMap { DesktopShortcuts.current(for: configuration.assignments[$0.id] ?? 1) })
+                .sorted { $0.keyCode < $1.keyCode }
+        }
+        // Holding the keys takes up to a tenth of a second, which the main thread must not wait for.
+        postingQueue.async {
+            chords.forEach { postShortcutChord($0, source: source) }
         }
     }
 
@@ -98,40 +82,16 @@ enum SpaceSwitcher {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    private static func shortcut(forDesktopNumber desktopNumber: Int) -> DesktopShortcut? {
-        if (1...9).contains(desktopNumber),
-           let keyCode = digitKeyCodes[desktopNumber] {
-            return DesktopShortcut(keyCode: keyCode, usesOption: false)
-        }
-
-        if desktopNumber == 10,
-           let keyCode = digitKeyCodes[0] {
-            return DesktopShortcut(keyCode: keyCode, usesOption: false)
-        }
-
-        if (11...19).contains(desktopNumber),
-           let keyCode = digitKeyCodes[desktopNumber - 10] {
-            return DesktopShortcut(keyCode: keyCode, usesOption: true)
-        }
-
-        if desktopNumber == 20,
-           let keyCode = digitKeyCodes[0] {
-            return DesktopShortcut(keyCode: keyCode, usesOption: true)
-        }
-
-        return nil
-    }
-
-    private static func postShortcutChord(_ shortcuts: [DesktopShortcut], source: CGEventSource) {
-        guard !shortcuts.isEmpty else {
+    /// All shortcuts have the same modifiers.
+    private static func postShortcutChord(_ shortcuts: [SystemShortcut], source: CGEventSource) {
+        guard let first = shortcuts.first else {
             return
         }
 
-        let usesOption = shortcuts.contains { $0.usesOption }
-        let flags: CGEventFlags = usesOption ? [.maskControl, .maskAlternate] : .maskControl
-        postKey(controlKeyCode, keyDown: true, flags: flags, source: source)
-        if usesOption {
-            postKey(optionKeyCode, keyDown: true, flags: flags, source: source)
+        let flags = CGEventFlags(rawValue: first.modifiers)
+        let modifiers = modifierKeys.filter { flags.contains($0.flag) }
+        for modifier in modifiers {
+            postKey(modifier.keyCode, keyDown: true, flags: flags, source: source)
         }
         usleep(20_000)
 
@@ -147,10 +107,11 @@ enum SpaceSwitcher {
             usleep(8_000)
         }
 
-        if usesOption {
-            postKey(optionKeyCode, keyDown: false, flags: .maskControl, source: source)
+        var held = flags
+        for modifier in modifiers.reversed() {
+            held.remove(modifier.flag)
+            postKey(modifier.keyCode, keyDown: false, flags: held, source: source)
         }
-        postKey(controlKeyCode, keyDown: false, flags: [], source: source)
     }
 
     private static func postKey(_ keyCode: CGKeyCode, keyDown: Bool, flags: CGEventFlags, source: CGEventSource) {

@@ -21,7 +21,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Henning Konermann</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.3.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>CFBundleURLTypes</key>
@@ -41,10 +41,12 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>VS Code URL</string>
+			<string>Editor URL</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>vscode</string>
+				<string>vscodium</string>
+				<string>cursor</string>
 			</array>
 		</dict>
 		<dict>
@@ -58,6 +60,39 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Web Page</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.html</string>
+				<string>public.xhtml</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.konermann.desktopcollections.collection</string>
+			<key>UTTypeDescription</key>
+			<string>Collection of Desktop Collections</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>NSUserActivityTypeBrowsingWeb</string>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSArchitecturePriority</key>
@@ -65,7 +100,7 @@
 		<string>arm64</string>
 	</array>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Desktop Collections sends links and new-window requests to applications you select for each collection.</string>
+	<string>Two copies of this app are open. Allow this, so that your link or your click reaches the right one.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

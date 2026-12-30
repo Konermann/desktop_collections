@@ -15,7 +15,7 @@ def validate_link_cases(path: Path) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("version") != 1:
         raise ValueError(f"{path}: expected version == 1")
-    for group in ("editorCases", "appLinkCases"):
+    for group in ("webCases", "editorCases", "appLinkCases"):
         items = data.get(group)
         if not isinstance(items, list) or not items:
             raise ValueError(f"{path}: '{group}' must be a non-empty list")
@@ -52,6 +52,20 @@ def validate_search_cases(path: Path) -> None:
             raise ValueError(f"{path}: '{name}' expectedOrder must be a subset of candidates")
 
 
+def validate_layout_cases(path: Path) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("version") != 1:
+        raise ValueError(f"{path}: expected version == 1")
+    names = [item["name"] for item in data["cases"]]
+    if not names or len(set(names)) != len(names):
+        raise ValueError(f"{path}: every case needs its own name")
+    for item in data["cases"]:
+        if not 0 <= item["current"] < len(item["rows"]):
+            raise ValueError(f"{path}: '{item['name']}' has no current row")
+        if not item["fitRange"][0] <= item["fitRange"][1] or not item["usageRange"][0] <= item["usageRange"][1]:
+            raise ValueError(f"{path}: '{item['name']}' has a range that ends before it starts")
+
+
 def validate_svg(path: Path) -> None:
     root = ET.fromstring(path.read_text(encoding="utf-8"))
     if not root.tag.endswith("svg"):
@@ -62,8 +76,9 @@ def main() -> int:
     try:
         validate_link_cases(FIXTURES / "link-routing-cases.json")
         validate_search_cases(FIXTURES / "search-ranking-cases.json")
+        validate_layout_cases(FIXTURES / "switcher-layout-cases.json")
         validate_svg(ASSETS / "icon.svg")
-    except (OSError, json.JSONDecodeError, ET.ParseError, ValueError) as error:
+    except (OSError, KeyError, ET.ParseError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     print("Shared fixtures and assets validated.")

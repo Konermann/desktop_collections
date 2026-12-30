@@ -5,6 +5,10 @@ enum UsageAppKey {
     static let maximumRawKeyBytes = 16_384
     static let maximumDisplayNameLength = 96
     private static let runtimeIdentifierPrefix = "__desktopcollections_runtime_pid__:"
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+    private static let cacheLock = NSLock()
+    private static var fingerprintCache: [String: String] = [:]
+    private static let maximumFingerprintCacheEntries = 1_024
 
     static func fingerprint(for rawKey: String) -> String? {
         let canonicalKey = canonicalRawKey(rawKey)
@@ -13,9 +17,30 @@ enum UsageAppKey {
             return nil
         }
 
-        return SHA256.hash(data: Data(canonicalKey.utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
+        cacheLock.lock()
+        if let cached = fingerprintCache[canonicalKey] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let digest = SHA256.hash(data: Data(canonicalKey.utf8))
+        var hexBytes = [UInt8](repeating: 0, count: 64)
+        var offset = 0
+        for byte in digest {
+            hexBytes[offset] = hexDigits[Int(byte >> 4)]
+            hexBytes[offset + 1] = hexDigits[Int(byte & 0x0f)]
+            offset += 2
+        }
+        let hex = String(decoding: hexBytes, as: UTF8.self)
+
+        cacheLock.lock()
+        if fingerprintCache.count >= maximumFingerprintCacheEntries {
+            fingerprintCache.removeAll(keepingCapacity: true)
+        }
+        fingerprintCache[canonicalKey] = hex
+        cacheLock.unlock()
+        return hex
     }
 
     static func isValidFingerprint(_ value: String) -> Bool {
@@ -36,10 +61,6 @@ enum UsageAppKey {
         return String(name.prefix(maximumDisplayNameLength))
     }
 
-    static func isRuntimeIdentifier(_ rawKey: String) -> Bool {
-        rawKey.hasPrefix(runtimeIdentifierPrefix)
-    }
-
     private static func canonicalRawKey(_ rawKey: String) -> String {
         guard rawKey.hasPrefix(runtimeIdentifierPrefix) else {
             return rawKey
@@ -57,6 +78,7 @@ struct UsageStatisticsRecord: Codable, Equatable {
     var displayName: String
     var sizingScore: Int
     var activationCount: Int
+    /// Only the day. With too many apps, those that were not used for the longest time go first.
     var lastUsedAt: Date
 }
 
@@ -64,29 +86,19 @@ struct UsageStatisticsAppItem: Equatable {
     let fingerprint: String
     let displayName: String
     let activationCount: Int
-    let sizingScore: Int
-    let lastUsedAt: Date
 }
 
 struct UsageStatisticsDayItem: Equatable {
+    /// Midnight in UTC of the local calendar day, so it has to be shown with a UTC formatter.
     let date: Date
     let activationCount: Int
 }
 
 struct UsageStatisticsSnapshot: Equatable {
     let totalActivationCount: Int
-    let trackedAppCount: Int
-    let lastUsedAt: Date?
-    let topApps: [UsageStatisticsAppItem]
+    /// The most used one first.
+    let apps: [UsageStatisticsAppItem]
     let recentDays: [UsageStatisticsDayItem]
-
-    static let empty = UsageStatisticsSnapshot(
-        totalActivationCount: 0,
-        trackedAppCount: 0,
-        lastUsedAt: nil,
-        topApps: [],
-        recentDays: []
-    )
 }
 
 struct UsageStatisticsArchive: Codable, Equatable {
@@ -131,14 +143,19 @@ struct UsageStatisticsArchive: Codable, Equatable {
         return true
     }
 
+    /// Takes an app out, also from the total and from the days on which it was opened.
+    ///
+    /// - Parameter countsByDay: How often that was, as far as the journal knows.
     @discardableResult
-    mutating func removeRecords(fingerprints: Set<String>) -> Int {
-        let validFingerprints = fingerprints.filter(UsageAppKey.isValidFingerprint)
-        var removedCount = 0
-        for fingerprint in validFingerprints where recordsByFingerprint.removeValue(forKey: fingerprint) != nil {
-            removedCount += 1
+    mutating func removeRecords(fingerprints: Set<String>, countsByDay: [Int: Int] = [:]) -> Int {
+        let records = fingerprints.compactMap { recordsByFingerprint.removeValue(forKey: $0) }
+        for (day, count) in countsByDay {
+            dailyActivationCounts[String(day)] = dailyActivationCounts[String(day)].map { $0 - count }.flatMap { $0 > 0 ? $0 : nil }
         }
-        return removedCount
+        let count = max(records.map(\.activationCount).reduce(0, +), countsByDay.values.reduce(0, +))
+        // Days from before the journal do not say which apps they are about, so they stay as they are.
+        lifetimeActivationCount = max(lifetimeActivationCount - count, dailyActivationCounts.values.reduce(0, +))
+        return records.count
     }
 
     mutating func record(fingerprint: String, displayName: String, at date: Date) {
@@ -168,7 +185,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
             }
         }
 
-        let dayKey = Self.utcDayKey(for: safeDate)
+        let dayKey = Self.localDayKey(for: safeDate)
         dailyActivationCounts[dayKey] = min(
             (dailyActivationCounts[dayKey] ?? 0) + 1,
             Self.maximumActivationCount
@@ -186,7 +203,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
                 displayName: UsageAppKey.sanitizedDisplayName(record.displayName),
                 sizingScore: min(max(record.sizingScore, 1), SwitcherUsageSizingPolicy.countDecayThreshold - 1),
                 activationCount: min(max(record.activationCount, 1), Self.maximumActivationCount),
-                lastUsedAt: Self.validDate(record.lastUsedAt, now: safeNow)
+                lastUsedAt: Self.withoutTime(Self.validDate(record.lastUsedAt, now: safeNow))
             )
         }
         recordsByFingerprint = Dictionary(uniqueKeysWithValues: recordsByFingerprint
@@ -195,7 +212,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
             .prefix(SwitcherUsageSizingPolicy.maximumTrackedApps)
             .map { ($0.key, $0.value) })
 
-        let currentDay = Self.utcDayNumber(for: safeNow)
+        let currentDay = Self.localDayNumber(for: safeNow)
         dailyActivationCounts = dailyActivationCounts.filter { key, value in
             guard let day = Int(key) else {
                 return false
@@ -209,12 +226,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
         schemaVersion = Self.currentSchemaVersion
     }
 
-    func snapshot(
-        now: Date = Date(),
-        recentDayCount: Int = 14,
-        topAppLimit: Int = 10,
-        displayNameOverrides: [String: String] = [:]
-    ) -> UsageStatisticsSnapshot {
+    func snapshot(now: Date = Date()) -> UsageStatisticsSnapshot {
         let sortedRecords = recordsByFingerprint.sorted { lhs, rhs in
             if lhs.value.activationCount != rhs.value.activationCount {
                 return lhs.value.activationCount > rhs.value.activationCount
@@ -224,18 +236,15 @@ struct UsageStatisticsArchive: Codable, Equatable {
             }
             return lhs.value.displayName.localizedStandardCompare(rhs.value.displayName) == .orderedAscending
         }
-        let topApps = sortedRecords.prefix(max(topAppLimit, 0)).map { fingerprint, record in
+        let apps = sortedRecords.map { fingerprint, record in
             UsageStatisticsAppItem(
                 fingerprint: fingerprint,
-                displayName: displayNameOverrides[fingerprint] ?? record.displayName,
-                activationCount: record.activationCount,
-                sizingScore: record.sizingScore,
-                lastUsedAt: record.lastUsedAt
+                displayName: record.displayName,
+                activationCount: record.activationCount
             )
         }
-        let dayCount = min(max(recentDayCount, 0), Self.maximumDailyBuckets)
-        let currentDay = Self.utcDayNumber(for: now)
-        let days = (0..<dayCount).reversed().map { offset in
+        let currentDay = Self.localDayNumber(for: now)
+        let days = (0..<Self.maximumDailyBuckets).reversed().map { offset in
             let day = currentDay - offset
             return UsageStatisticsDayItem(
                 date: Date(timeIntervalSince1970: TimeInterval(day) * 86_400),
@@ -244,9 +253,7 @@ struct UsageStatisticsArchive: Codable, Equatable {
         }
         return UsageStatisticsSnapshot(
             totalActivationCount: lifetimeActivationCount,
-            trackedAppCount: recordsByFingerprint.count,
-            lastUsedAt: recordsByFingerprint.values.map(\.lastUsedAt).max(),
-            topApps: topApps,
+            apps: apps,
             recentDays: days
         )
     }
@@ -264,12 +271,17 @@ struct UsageStatisticsArchive: Codable, Equatable {
         return lhs.key < rhs.key
     }
 
-    private static func utcDayNumber(for date: Date) -> Int {
-        Int(floor(date.timeIntervalSince1970 / 86_400))
+    private static func localDayNumber(for date: Date) -> Int {
+        let localTime = date.timeIntervalSince1970 + TimeInterval(TimeZone.current.secondsFromGMT(for: date))
+        return Int(floor(localTime / 86_400))
     }
 
-    private static func utcDayKey(for date: Date) -> String {
-        String(utcDayNumber(for: date))
+    private static func localDayKey(for date: Date) -> String {
+        String(localDayNumber(for: date))
+    }
+
+    private static func withoutTime(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 86_400) * 86_400)
     }
 
     private static func validDate(_ date: Date, now: Date) -> Date {

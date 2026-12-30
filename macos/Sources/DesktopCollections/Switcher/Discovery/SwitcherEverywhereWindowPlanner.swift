@@ -15,18 +15,21 @@ enum SwitcherEverywhereWindowPlanner {
         targetSpaceIDsByConfigurationID: [UUID: Set<SpaceID>],
         sortItems: (SwitcherItem, SwitcherItem) -> Bool
     ) -> SwitcherEverywhereWindowPlan {
-        let everywhereKeys = Set(everywhereItems.map(\.dedupeKey))
-        let preparedEverywhereItems = everywhereItems.map { item in
-            preparedEverywhereItem(
-                item,
-                openWindowItemKeys: openWindowItemKeys
-            )
+        var everywhereKeys: Set<String> = []
+        everywhereKeys.reserveCapacity(everywhereItems.count)
+        let sortedEverywhereItems = everywhereItems.map { item -> SwitcherItem in
+            everywhereKeys.insert(item.dedupeKey)
+            return preparedEverywhereItem(item, openWindowItemKeys: openWindowItemKeys)
+        }.sorted(by: sortItems)
+
+        let windowPerCollectionEverywhereItems = sortedEverywhereItems.filter {
+            windowPerCollectionItemKeys.contains($0.dedupeKey)
         }
 
         let plannedRows = rows.map { originalRow -> SwitcherCollectionRow in
             var row = originalRow
             if row.isEverywhereRow {
-                row.items = preparedEverywhereItems.sorted(by: sortItems)
+                row.items = sortedEverywhereItems
                 return row
             }
 
@@ -36,37 +39,51 @@ enum SwitcherEverywhereWindowPlanner {
                         everywhereKeys.contains(item.dedupeKey) &&
                         windowPerCollectionItemKeys.contains(item.dedupeKey))
             }
-            row.items = row.items.map { item in
-                guard everywhereKeys.contains(item.dedupeKey) else {
-                    return item
+
+            if !everywhereKeys.isEmpty {
+                for index in row.items.indices {
+                    if everywhereKeys.contains(row.items[index].dedupeKey) {
+                        row.items[index].showsEverywhereOpenWindowAccent =
+                            openWindowItemKeys.contains(row.items[index].dedupeKey)
+                    }
                 }
-                return preparedEverywhereItem(
-                    item,
-                    openWindowItemKeys: openWindowItemKeys
-                )
             }
 
-            let targetSpaceIDs = targetSpaceIDsByConfigurationID[row.configuration.id] ?? []
-            let additions = preparedEverywhereItems.compactMap { item -> SwitcherItem? in
+            guard !windowPerCollectionEverywhereItems.isEmpty,
+                  let targetSpaceIDs = targetSpaceIDsByConfigurationID[row.configuration.id],
+                  !targetSpaceIDs.isEmpty else {
+                return row
+            }
+
+            var existingKeys: Set<String> = []
+            existingKeys.reserveCapacity(row.items.count)
+            for item in row.items {
+                existingKeys.insert(item.dedupeKey)
+            }
+
+            var addedAny = false
+            for item in windowPerCollectionEverywhereItems {
                 let key = item.dedupeKey
-                guard windowPerCollectionItemKeys.contains(key),
-                      !row.items.contains(where: { $0.dedupeKey == key }),
+                guard !existingKeys.contains(key),
                       let windowSpaceIDs = windowSpaceIDsByItemKey[key],
                       !windowSpaceIDs.isDisjoint(with: targetSpaceIDs) else {
-                    return nil
+                    continue
                 }
                 var addition = item
                 addition.collectionRole = .everywhereWindow
-                return addition
+                row.items.append(addition)
+                existingKeys.insert(key)
+                addedAny = true
             }
-            row.items.append(contentsOf: additions)
-            row.items.sort(by: sortItems)
+            if addedAny {
+                row.items.sort(by: sortItems)
+            }
             return row
         }
 
         return SwitcherEverywhereWindowPlan(
             rows: plannedRows,
-            everywhereItems: preparedEverywhereItems.sorted(by: sortItems)
+            everywhereItems: sortedEverywhereItems
         )
     }
 

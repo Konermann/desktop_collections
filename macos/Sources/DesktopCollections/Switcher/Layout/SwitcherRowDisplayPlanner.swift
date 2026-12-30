@@ -65,10 +65,10 @@ enum SwitcherRowDisplayPlanner {
         selectedConfigurationID: UUID?
     ) -> Int {
         if let selectedConfigurationID,
-           let rowIndex = rows.firstIndex(where: { !$0.isEverywhereRow && $0.configuration.id == selectedConfigurationID }) {
+           let rowIndex = rows.firstIndex(where: { $0.isCollection && $0.configuration.id == selectedConfigurationID }) {
             return rowIndex
         }
-        return rows.firstIndex { !$0.isEverywhereRow } ?? 0
+        return rows.firstIndex(where: \.isCollection) ?? 0
     }
 
     static func validReturnIndexFromEverywhere(

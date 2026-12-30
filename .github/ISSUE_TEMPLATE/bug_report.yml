@@ -1,0 +1,51 @@
+name: Bug Report
+description: Something does not work
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Platform / Area
+      description: Choose all that apply.
+      options:
+        - label: "macos: Mac app"
+        - label: "linux: Linux app"
+        - label: "kde: KDE Plasma, KWin or Wayland"
+
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: The version of the app and of your system.
+      placeholder: "0.3.0 on macOS 26, or 0.3.0 on Fedora 45 with Plasma 6.8"
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can it be seen again?
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Log
+      description: Optional. The log can contain names of apps and collections, so remove what you do not want to share. The guides tell where to find it.
+      render: text
+    validations:
+      required: false

@@ -2,50 +2,6 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-func testSwitcherPlacementFormatterUnknownWindows() throws {
-    let formatter = makePlacementFormatter()
-    let status = formatter.status(appName: "Code", placements: [], expectedSpaceIDs: [10, 30])
-
-    try expect(status.isMisplaced == false, "apps without reported windows should not be marked misplaced")
-    try expect(status.note == "Desktop unknown", "missing window spaces should use the unknown desktop note")
-    try expect(status.detail.contains("Code: no Space-managed windows reported"), "detail should explain missing windows")
-    try expect(status.detail.contains("M1 D1") && status.detail.contains("M2 D5"), "detail should still include expected spaces")
-}
-
-func testSwitcherPlacementFormatterMisplacedSuggestion() throws {
-    let formatter = makePlacementFormatter()
-    let status = formatter.status(
-        appName: "Code",
-        placements: [
-            placement(windowID: 1, spaceIDs: [20], suggestedTargetSpaceID: 10)
-        ],
-        expectedSpaceIDs: [10]
-    )
-
-    try expect(status.isMisplaced, "a managed window with no expected spaces should be misplaced")
-    try expect(status.note == "M1 D2\n-> M1 D1", "note should show current and suggested desktop")
-    try expect(status.detail.contains("Code is on M1 D2"), "detail should include current desktop")
-    try expect(status.detail.contains("expected M1 D1"), "detail should include expected desktop")
-    try expect(status.detail.contains("Move a window to M1 D1"), "detail should include same-monitor suggestion")
-}
-
-func testSwitcherPlacementFormatterAcceptsOneCorrectWindow() throws {
-    let formatter = makePlacementFormatter()
-    let status = formatter.status(
-        appName: "Finder",
-        placements: [
-            placement(windowID: 1, spaceIDs: [20], suggestedTargetSpaceID: 10),
-            placement(windowID: 2, spaceIDs: [10], expectedSpaceIDs: [10])
-        ],
-        expectedSpaceIDs: [10]
-    )
-
-    try expect(status.isMisplaced == false, "one window in the expected collection should be enough")
-    try expect(status.note == "M1 D1", "note should prefer the correct collection space")
-    try expect(status.detail.contains("selected collection on M1 D1"), "detail should identify the matching window")
-    try expect(status.detail.contains("Other windows are on M1 D2"), "detail should report other windows separately")
-}
-
 func testSwitcherWindowPresenceResolution() throws {
     let expectedSpaceIDs: Set<SpaceID> = [10, 20]
 
@@ -72,35 +28,6 @@ func testSwitcherWindowPresenceResolution() throws {
     )
 }
 
-func testSwitcherPlacementCacheKeyIncludesAssignments() throws {
-    let configurationID = UUID()
-    let first = DesktopConfiguration(
-        id: configurationID,
-        name: "Work",
-        assignments: ["m2": 3, "m1": 1]
-    )
-    let reordered = DesktopConfiguration(
-        id: configurationID,
-        name: "Work",
-        assignments: ["m1": 1, "m2": 3]
-    )
-    let changed = DesktopConfiguration(
-        id: configurationID,
-        name: "Work",
-        assignments: ["m1": 2, "m2": 3]
-    )
-
-    let firstKey = SwitcherPlacementCacheKey.make(generation: 4, configuration: first, processID: 42)
-    try expect(
-        firstKey == SwitcherPlacementCacheKey.make(generation: 4, configuration: reordered, processID: 42),
-        "placement cache keys should be deterministic regardless of dictionary order"
-    )
-    try expect(
-        firstKey != SwitcherPlacementCacheKey.make(generation: 4, configuration: changed, processID: 42),
-        "editing a desktop assignment should invalidate the cached placement status"
-    )
-}
-
 func testSwitcherKnownWindowsBuilderTracksLookupFailures() throws {
     enum LookupFailure: Error {
         case unavailable
@@ -116,47 +43,6 @@ func testSwitcherKnownWindowsBuilderTracksLookupFailures() throws {
     try expect(!snapshot.isComplete, "a failed Space membership lookup should make fresh inventory incomplete")
     try expect(snapshot.spaceIDs == [100], "successful Space memberships should remain available")
     try expect(snapshot.spaceIDsByWindowID[20] == [], "failed windows should retain an explicit empty membership")
-}
-
-func testUnexpectedPlacementFormatterShowsTargetArrow() throws {
-    var unexpectedItem = item("beta", "Beta")
-    unexpectedItem.collectionRole = .unexpectedlyPresent
-    unexpectedItem.unexpectedTargetLabels = ["M1 D2", "M1 D3"]
-    let configuration = DesktopConfiguration(id: UUID(), name: "Current", assignments: ["m1": 1])
-    let status = SwitcherUnexpectedPlacementFormatter.status(
-        for: unexpectedItem,
-        configuration: configuration,
-        baseStatus: SwitcherAppPlacementStatus(
-            isMisplaced: false,
-            note: "M1 D1",
-            detail: "Beta is on M1 D1."
-        )
-    )
-
-    try expect(status.note == "M1 D1\n-> M1 D2 +1", "unexpected placement should show a compact destination arrow")
-    try expect(status.detail.contains("M1 D2, M1 D3"), "unexpected placement tooltip should include every assigned destination")
-}
-
-func testSearchOnlyRemotePlacementWarnsAboutCollectionSwitch() throws {
-    let currentConfiguration = DesktopConfiguration(id: UUID(), name: "Current", assignments: [:])
-    var searchOnly = item("terminal", "Terminal")
-    searchOnly.collectionRole = .searchOnly
-    searchOnly.searchTargetConfigurationID = UUID()
-
-    let status = SwitcherUnexpectedPlacementFormatter.status(
-        for: searchOnly,
-        configuration: currentConfiguration,
-        baseStatus: SwitcherAppPlacementStatus(
-            isMisplaced: true,
-            note: "M2 D4",
-            detail: "Terminal is on M2 D4."
-        ),
-        targetConfigurationName: "Work"
-    )
-
-    try expect(status.isMisplaced, "a remote Search Only result should use the red collection-switch warning")
-    try expect(status.note == "Switch to Work", "the warning should name the collection that will be activated")
-    try expect(status.detail.contains("switch the full collection"), "the warning should explain the activation behavior")
 }
 
 func testSwitcherWindowVisibilityUnknownIsUsable() throws {
@@ -195,5 +81,64 @@ func testSwitcherWindowVisibilityDetectsNormalWindows() throws {
     try expect(
         SwitcherActivationService.visibleNormalWindowStatus(processID: 44, windowInfo: [normalWindow]) == .noVisibleWindow,
         "missing app windows should report no visible window"
+    )
+}
+
+func testSwitcherWindowInfoIndexAndIdentityIndex() throws {
+    let windows: [[String: Any]] = [
+        [
+            kCGWindowNumber as String: NSNumber(value: 101),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 42),
+            kCGWindowAlpha as String: NSNumber(value: 1.0),
+            kCGWindowBounds as String: ["Width": 800.0, "Height": 600.0]
+        ],
+        [
+            kCGWindowNumber as String: NSNumber(value: 101),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 42),
+            kCGWindowAlpha as String: NSNumber(value: 1.0),
+            kCGWindowBounds as String: ["Width": 800.0, "Height": 600.0]
+        ],
+        [
+            kCGWindowNumber as String: NSNumber(value: 102),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 42),
+            kCGWindowAlpha as String: NSNumber(value: 0.01),
+            kCGWindowBounds as String: ["Width": 800.0, "Height": 600.0]
+        ],
+        [
+            kCGWindowNumber as String: NSNumber(value: 201),
+            kCGWindowLayer as String: NSNumber(value: 0),
+            kCGWindowOwnerPID as String: NSNumber(value: 99),
+            kCGWindowAlpha as String: NSNumber(value: 1.0),
+            kCGWindowBounds as String: ["Width": 400.0, "Height": 300.0]
+        ]
+    ]
+    let indexed = SwitcherWindowInfoIndex.windowIDsByProcessID(from: windows)
+    try expect(indexed[42] == [101], "window indexer should deduplicate and skip invisible windows")
+    try expect(indexed[99] == [201], "window indexer should group valid windows by owner PID")
+
+    try expect(SwitcherIdentityQuery.isAppBundlePath("/Applications/Firefox.app"), "standard .app path should match")
+    try expect(SwitcherIdentityQuery.isAppBundlePath("/Applications/Firefox.APP/"), "trailing slash & case-insensitive .APP should match")
+    try expect(!SwitcherIdentityQuery.isAppBundlePath("org.mozilla.firefox"), "bundle ID should not match .app path")
+    try expect(!SwitcherIdentityQuery.isAppBundlePath("/.app"), "bare /.app without name should not match")
+
+    let candidates = [
+        (id: "app-1", aliases: Set(["a1", "shared"])),
+        (id: "app-2", aliases: Set(["a2", "shared"]))
+    ]
+    let identityIndex = SwitcherIdentityIndex(candidates: candidates, id: \.id, aliases: \.aliases)
+    try expect(
+        identityIndex.uniqueMatch(for: SwitcherIdentityQuery(directIdentifiers: ["app-1"], aliasIdentifiers: []))?.id == "app-1",
+        "direct match should resolve in O(1)"
+    )
+    try expect(
+        identityIndex.uniqueMatch(for: SwitcherIdentityQuery(directIdentifiers: ["missing"], aliasIdentifiers: ["a2"]))?.id == "app-2",
+        "unique alias match should resolve"
+    )
+    try expect(
+        identityIndex.uniqueMatch(for: SwitcherIdentityQuery(directIdentifiers: ["missing"], aliasIdentifiers: ["shared"])) == nil,
+        "ambiguous alias match should return nil"
     )
 }

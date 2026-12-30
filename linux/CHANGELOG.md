@@ -1,17 +1,21 @@
-# Changelog — Linux (Fedora KDE Plasma Wayland)
+# Changelog of the Linux app
 
-All notable changes to Desktop Collections for Linux (KDE Plasma Wayland) are documented in this file.
-
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this platform uses independent [Semantic Versioning](https://semver.org/spec/v2.0.0.html) released under `linux-vX.Y.Z` tags.
+What changed for users, newest first. Versions follow [Semantic Versioning](https://semver.org/) and are tagged `linux-vX.Y.Z`. The macOS app has [its own versions](../macos/CHANGELOG.md).
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-13
+## [0.3.0] - 2026-12-30
 
-### Added
-- Native KDE Plasma Wayland companion (`desktop-collections-platform`) integrating with KWin window management, virtual desktop management, KGlobalAccel global shortcuts, KService/KIO application launching, and reversible per-user MIME link routing.
-- Accelerated Rust/GPUI switcher overlay and full seven-page Settings interface (`desktop-collections-gpui`) with Vulkan-first rendering, pooled Wayland layer surface (`< 4 ms` warm switcher open), live System/Light/Dark appearance, hover states/tooltips, full text editing, double-click inline collection rename, and accent-colored Activity charts.
-- Automatic KWin virtual desktop creation/removal and equalization (`Match Virtual Desktops`) in both shared and independent-output modes.
-- Wayland global shortcut inhibition (`zwp_keyboard_shortcuts_inhibit_manager_v1`) while the switcher overlay is open so bare `Meta` does not open Plasma's Application Launcher during tab-switching.
-- Interactive Shortcuts editor with recording, auto-focused manual `Type…` entry, canonical `Meta+Ctrl+…` normalization, reset/disable controls, inline KDE conflict detection with explicit opt-in reassignment, and one-click access to Plasma Keyboard Settings.
-- Explicit quit controls (`Quit` button, `Ctrl+Q`, Maintenance quit, and background-mode toggle) alongside reversible per-user setup (`linux/setup.py`), Qt fallback rollback, and one-command Toolbx rebuild/auto-restart (`linux/rebuild.sh`).
+The first public version, for KDE Plasma 6 on Wayland.
+
+- **Collections** group your apps and virtual desktops by project. One shortcut changes the desktops of all your displays together.
+- **The switcher** opens with Meta+Tab. It shows the apps of the current collection and of the ones around it, says where their windows are, and finds any app by a few letters.
+- **Quick Access** keeps the apps that you need everywhere one press of Alt away.
+- **Links** open in the collection where you click them: websites, web pages on your computer, and links to VS Code, VSCodium and Cursor.
+- **A window for each collection:** browsers and file managers open one where it is missing.
+- **The settings** show collections as bubbles. Drag an app from one to another, and find your shortcuts on a drawn keyboard.
+- **Statistics** show when you used which apps. They stay on your computer, and you can turn them off.
+- **Automatic updates** are off until you turn them on.
+- **One program without root:** it needs neither Qt nor KDE libraries, and a welcome window asks before anything on your system changes.
+
+Earlier versions were never published.

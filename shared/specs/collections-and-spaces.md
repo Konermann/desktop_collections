@@ -1,22 +1,24 @@
-# Behavioral Spec: Collections and Native Desktops
+# Collections and desktops
 
-## Purpose
-Desktop Collections coordinates native virtual desktops (macOS Spaces; KDE Plasma/KWin virtual desktops) across connected displays without replacing the OS desktop manager.
+- A **collection** has a name, a position and one desktop for each display. It keeps its identity when it is renamed or moved.
+- There are shortcuts for the previous and the next collection, for collections 1 to 10 and for restoring the current one.
+- **Switching** changes the desktops of all displays. If that is not possible, the app says why. On macOS, displays that can be switched still are.
+- **Restoring** shows the desktops of the current collection again after the user changed one by hand.
+- Desktops stay normal desktops of the system. macOS uses its Mission Control shortcuts and Accessibility, KDE Plasma its own interface for virtual desktops.
 
-## Core Model
-- A **collection** has a stable UUID, a non-empty user-visible name (trimmed, bounded), an ordered position, desktop assignments (shared desktop or per-output mapping keyed by display/output identifier), optional switcher display preference, and optional per-collection browser/editor overrides.
-- Collections are reorderable and directly addressable (`1`–`9`, `0` for collection 10), plus `previous`, `next`, and `restore` actions.
-- **Restore** reapplies the active collection's desktop assignment when manual OS desktop switches leave visible desktops out of sync.
+## Desktops that follow the collections
 
-## Native Desktop Automation
-- Automatic desktop management is enabled by default and can be toggled off by the user.
-- Adding or removing collections reconciles the native desktop count when auto-management is enabled.
-- Users can explicitly equalize/match native desktops to collections and reset desktop assignments across connected displays.
-- Platform mechanisms remain native:
-  - **macOS**: Mission Control numbered shortcuts and optional Accessibility/Mission Control automation (`macos/`).
-  - **Linux**: KWin `org_kde_plasma_virtual_desktop_management` in both shared and independent-output modes (`linux/`).
+- On the first start, each desktop becomes a collection. No desktop is added.
+- A new collection takes a desktop that no other one uses. If there is none, the app adds one.
+- A removed collection takes its desktop along, unless another collection uses it. The windows on it move to another desktop.
+- All other desktops stay as they are, and every collection keeps the desktops it had, also those that the user chose by hand.
+- The app asks before it adds or removes a desktop for the first time and remembers the answer. The user can change it in the settings. Without this, a new collection shares the desktops of another one.
+- *Match Desktops* makes as many desktops as there are collections. The settings only offer it if collections share desktops or some belong to none. It asks before it removes any, and a desktop that a collection uses stays.
+- The app follows displays and desktops that the user adds or removes. Nobody has to tell it.
 
-## Persistence & User Data Safety
-- User configurations stay local in platform-standard paths (`~/Library/Application Support/Desktop Collections/settings.json` on macOS; `${XDG_CONFIG_HOME:-~/.config}/desktop-collections/settings.json` on Linux).
-- Invalid or corrupted configuration files must never be silently overwritten; surface an error notice and preserve existing files on disk.
-- Writes must be atomic with owner-only file permissions (`0600`).
+## Settings file
+
+- Settings stay on the computer, and only the user can read them.
+- A file is replaced in one step, so an interruption cannot leave half a file.
+- A damaged file is never overwritten without a copy, and the app says what happened.
+- Files of older versions stay readable.

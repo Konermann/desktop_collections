@@ -8,102 +8,57 @@ final class CollectionActionsController: NSObject {
         self.app = app
     }
 
-    @objc func addConfiguration(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
+    // MARK: Adding and removing
 
-        _ = app.settingsService.addConfiguration(
-            displays: assignmentDisplays,
-            selectedConfiguration: app.collectionsController.selectedConfiguration
-        )
+    /// Adds a collection without switching to it. It takes free desktops, or new ones if the user agreed to that.
+    /// - Parameter index: The collection whose desktops it shares otherwise.
+    func addCollection(like index: Int?) -> UUID {
+        app.collectionsController.commitEditing()
+        app.updateDesktopSpaceMap()
+        // During a change, the free desktops are the new ones, and other collections wait for them.
+        let free = app.collectionDesktopsController.isChanging
+            ? [:]
+            : CollectionDesktops.free(beside: app.settings.configurations, in: app.desktopSpaceIDByDisplayID)
+        let shared = index.map { app.settings.configurations[$0].assignments } ?? [:]
+        let added = app.settingsService.addConfiguration(assignments: shared.merging(free) { _, free in free })
+        didChangeCollections()
+        app.logChange("Added \(added.name).")
         if app.settings.automaticallyManageSpacesForCollections == true {
-            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
+            app.collectionDesktopsController.giveOwnDesktops(to: added.id)
         }
-        app.saveSettings()
-        app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
-        app.collectionSpaceReconciler.reconcileAfterCollectionChange()
+        return added.id
     }
 
-    @objc func removeConfiguration(_ sender: Any?) {
+    /// - Parameter withDesktops: Whether desktops that no other collection uses go too.
+    func removeCollection(_ id: UUID, withDesktops: Bool) {
         app.collectionsController.commitEditing()
-        guard let index = app.collectionsController.selectedConfigurationIndex else {
-            app.setStatus("Select a collection first.", isError: true)
+        app.updateDesktopSpaceMap()
+        guard let index = app.settings.configurations.firstIndex(where: { $0.id == id }) else {
             return
         }
-
+        let name = app.settings.configurations[index].name
+        let desktops = withDesktops ? app.collectionDesktopsController.ownDesktops(of: id) : []
         do {
             try app.settingsService.removeConfiguration(at: index)
-        } catch SettingsMutationError.cannotRemoveLastCollection {
-            app.setStatus("Keep at least one collection.")
-            return
         } catch {
-            app.setStatus("Select a collection first.", isError: true)
+            app.setStatus("Keep at least one collection.", isError: true)
             return
         }
-
-        if app.settings.automaticallyManageSpacesForCollections == true {
-            app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
+        app.appSettingsController.forgetUndo()
+        didChangeCollections()
+        app.logChange("Removed \(name).")
+        if !desktops.isEmpty {
+            app.collectionDesktopsController.remove(desktops)
         }
+    }
+
+    private func didChangeCollections() {
         app.saveSettings()
         app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
-        app.collectionSpaceReconciler.reconcileAfterCollectionChange(preferredRemovalIndex: index)
+        app.settingsWindowCoordinator.refreshSelectedPage()
     }
 
-    @objc func refreshDisplays(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
-        app.collectionsController.reloadDisplays()
-        app.settingsService.addMissingDisplayAssignments(displays: assignmentDisplays)
-        app.saveSettings()
-        app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
-        app.setStatus("Displays refreshed.")
-    }
-
-    @objc func resetCollectionDesktopNumbers(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.reloadDisplays()
-
-        let collectionCount = app.settingsService.resetDesktopAssignments(displays: assignmentDisplays)
-
-        app.saveSettings()
-        app.refreshDesktopSpaceCache()
-        app.collectionsController.refreshAll()
-        app.setStatus("Reset desktop numbers for \(collectionCount) collections.")
-    }
-
-    @objc func equalizeCollectionSpaces(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
-        app.saveSettings()
-        app.collectionsController.reloadDisplays(refreshSpaceCache: false)
-        app.collectionsController.refreshAll()
-        app.collectionSpaceReconciler.equalizeCurrentDisplayLayout()
-    }
-
-    @objc func saveConfiguration(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
-        app.saveSettings()
-        app.collectionsController.reloadCollectionTable()
-        app.setStatus("Saved.")
-    }
-
-    @objc func applyConfiguration(_ sender: Any?) {
-        app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
-        app.saveSettings()
-        app.collectionsController.reloadCollectionTable()
-
-        guard let configuration = app.collectionsController.selectedConfiguration else {
-            app.setStatus("Select a collection first.", isError: true)
-            return
-        }
-
-        apply(configuration: configuration)
-    }
+    // MARK: Switching
 
     func restoreCurrentCollection() {
         guard app.requireConsentedRuntime() else {
@@ -114,7 +69,6 @@ final class CollectionActionsController: NSObject {
         }
 
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         app.saveSettings()
 
         guard let configuration = app.collectionsController.selectedConfiguration else {
@@ -123,14 +77,10 @@ final class CollectionActionsController: NSObject {
         }
 
         desktopCollectionsDebugLog(
-            "restore current collection \(configuration.name) assignments=\(app.collectionsController.desktopSummary(for: configuration))",
+            "restore current collection \(configuration.name) assignments=\(app.workspaceNaming.desktops(of: configuration))",
             category: "Collections"
         )
         apply(configuration: configuration)
-    }
-
-    private var assignmentDisplays: [DisplayInfo] {
-        app.spaceService.nativeSpaceOrderedDisplays()
     }
 
     @objc func cyclePreviousCollection(_ sender: Any?) {
@@ -172,7 +122,6 @@ final class CollectionActionsController: NSObject {
         }
 
         app.collectionsController.commitEditing()
-        app.collectionsController.saveFieldsIntoSelectedConfiguration()
         guard !app.settings.configurations.isEmpty else {
             app.setStatus("Create a collection first.", isError: true)
             return
@@ -186,23 +135,29 @@ final class CollectionActionsController: NSObject {
             return
         }
         app.saveSettings()
-        app.collectionsController.refreshAll()
+        app.settingsWindowCoordinator.refreshIfVisible()
 
         app.isCyclingCollection = true
         defer {
             app.isCyclingCollection = false
         }
 
+        app.switcherCoordinator.transitionController.cancel()
         apply(configuration: configuration)
     }
 
     func apply(configuration: DesktopConfiguration) {
+        app.missingSetup.prepare(for: configuration, displays: app.displays)
         do {
             try SpaceSwitcher.apply(
                 configuration: configuration,
                 displays: app.displays
             )
-            app.setStatus("Applied \(configuration.name): \(app.collectionsController.desktopSummary(for: configuration)).")
+            if let problem = SpaceSwitcher.problem(with: configuration, displays: app.displays) {
+                app.setStatus(problem, isError: true)
+                return
+            }
+            app.setStatus("Applied \(configuration.name): \(app.workspaceNaming.desktops(of: configuration)).")
         } catch {
             app.setStatus(error.localizedDescription, isError: true)
         }

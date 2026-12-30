@@ -19,10 +19,14 @@ enum SwitcherFreshWindowInventory {
             )
         }
 
+        if let managedDisplays = try? context.spacesAPI.managedDisplaySpaces() {
+            context.observeManagedDisplays?(managedDisplays)
+        }
         let ids = matchingWindowIDs(in: windowInfo, ownerProcessID: processID)
         return SwitcherKnownWindowsBuilder.make(
             ids: ids,
-            spaceIDsForWindowID: context.spacesAPI.windowSpaces
+            spaceIDsForWindowID: context.spacesAPI.windowSpaces,
+            resolveWindowSpaces: context.resolveWindowSpaces
         )
     }
 
@@ -74,28 +78,6 @@ extension SwitcherPlacementService {
         SwitcherFreshWindowInventory.capture(
             processID: application.processIdentifier,
             context: context
-        )
-    }
-
-    func refreshedKnownWindowIDs(
-        for application: NSRunningApplication,
-        context: SwitcherPlacementContext
-    ) -> Set<WindowID> {
-        refreshedKnownWindows(for: application, context: context).ids
-    }
-
-    func refreshedKnownWindowIDs(
-        for application: NSRunningApplication,
-        in configuration: DesktopConfiguration,
-        context: SwitcherPlacementContext
-    ) -> Set<WindowID> {
-        let expectedSpaceIDs = targetSpaceIDs(for: configuration, context: context)
-        guard !expectedSpaceIDs.isEmpty else {
-            return []
-        }
-        return SwitcherFreshWindowInventory.windowIDs(
-            in: refreshedKnownWindows(for: application, context: context),
-            intersecting: expectedSpaceIDs
         )
     }
 }

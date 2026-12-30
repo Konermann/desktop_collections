@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="org_kde_plasma_virtual_desktop">
+  <copyright><![CDATA[
+    SPDX-FileCopyrightText: 2018 Marco Martin
+
+    SPDX-License-Identifier: LGPL-2.1-or-later
+
+    From https://invent.kde.org/libraries/plasma-wayland-protocols
+    Changed for Desktop Collections on 2026-12-14: without descriptions.
+  ]]></copyright>
+
+  <interface name="org_kde_plasma_virtual_desktop_management" version="4">
+    <request name="get_virtual_desktop">
+      <arg name="id" type="new_id" interface="org_kde_plasma_virtual_desktop"/>
+      <arg name="desktop_id" type="string"/>
+    </request>
+    <request name="request_create_virtual_desktop">
+      <arg name="name" type="string"/>
+      <arg name="position" type="uint"/>
+    </request>
+    <request name="request_remove_virtual_desktop">
+      <arg name="desktop_id" type="string"/>
+    </request>
+    <event name="desktop_created">
+      <arg name="desktop_id" type="string"/>
+      <arg name="position" type="uint"/>
+    </event>
+    <event name="desktop_removed">
+      <arg name="desktop_id" type="string"/>
+    </event>
+    <event name="done"/>
+    <event name="rows" since="2">
+      <arg name="rows" type="uint"/>
+    </event>
+  </interface>
+
+  <interface name="org_kde_plasma_virtual_desktop" version="4">
+    <request name="request_activate"/>
+    <request name="request_enter_output" since="4">
+      <arg name="output_name" type="string"/>
+    </request>
+    <event name="desktop_id">
+      <arg name="desktop_id" type="string"/>
+    </event>
+    <event name="name">
+      <arg name="name" type="string"/>
+    </event>
+    <event name="activated"/>
+    <event name="deactivated"/>
+    <event name="done"/>
+    <event name="removed"/>
+    <event name="position" since="3">
+      <arg name="index" type="uint"/>
+    </event>
+    <event name="output_entered" since="4">
+      <arg name="output_name" type="string"/>
+    </event>
+  </interface>
+</protocol>

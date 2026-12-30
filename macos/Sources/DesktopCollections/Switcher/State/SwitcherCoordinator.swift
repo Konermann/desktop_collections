@@ -3,40 +3,47 @@ import Foundation
 
 final class SwitcherCoordinator {
     private unowned let app: AppCoordinator
-    private var isRuntimePrepared = false
+    private(set) var isRuntimePrepared = false
 
     let renderer = SwitcherRenderer()
     let inputController = SwitcherInputController()
+    var focus = SwitcherFocus()
     let appIdentityService = SwitcherAppIdentityService()
     let activationService = SwitcherActivationService()
     let placementService = SwitcherPlacementService()
     var modifierStateMachine = SwitcherModifierStateMachine()
+    var scrollAccumulator = SwitcherScrollAccumulator()
 
     var rows: [SwitcherCollectionRow] = []
     var everywhereItems: [SwitcherItem] = []
     var searchOnlyItems: [SwitcherItem] = []
+    /// Everything that the user can choose in the selected row.
     var items: [SwitcherItem] = []
     var selectedCollectionIndex = 0
     var selectedIndex = 0
     var returnCollectionIndexBeforeEverywhere: Int?
     var lastMouseMovementTime: TimeInterval = 0
+    var lastMouseLocation: NSPoint?
     var suppressShortcutKeyUntil: TimeInterval = 0
     var previousApplication: NSRunningApplication?
+    var originConfigurationID: UUID?
+    var didApplyCollectionWhileBrowsing = false
     var selectedIndexByCollectionID: [UUID: Int] = [:]
     var searchQuery = ""
     var shouldDeferMissingPlacementStatus = false
     var appUsageOrder: [String: TimeInterval] = [:]
-    var highlightedAssignmentAppIDs: Set<String> = []
     var lastDuplicateLogSignature: String?
     var lastDuplicateLogTime: TimeInterval = 0
 
     lazy var appIdentityCacheController = SwitcherAppIdentityCacheController(app: app)
     lazy var activationController = SwitcherActivationController(app: app)
+    lazy var applicationStarter = ApplicationStarter(app: app)
     lazy var transitionController = SwitcherTransitionController(app: app)
     lazy var discoveryController = SwitcherDiscoveryController(app: app)
     lazy var inputSelectionController = SwitcherInputSelectionController(app: app)
     lazy var searchController = SwitcherSearchController(app: app)
     lazy var renderingController = SwitcherRenderingController(app: app)
+    lazy var preparation = SwitcherPreparation(app: app)
     lazy var placementController = SwitcherPlacementController(app: app)
     lazy var placementSnapshotController = SwitcherPlacementSnapshotController(app: app)
     lazy var unexpectedAppsController = SwitcherUnexpectedAppsController(app: app)
@@ -44,11 +51,7 @@ final class SwitcherCoordinator {
     lazy var discoveryDiagnosticsController = SwitcherDiscoveryDiagnosticsController(app: app)
     lazy var optionsController = SwitcherOptionsController(app: app)
     lazy var usageController = SwitcherUsageController(app: app)
-    lazy var blocklistController = SwitcherBlocklistController(app: app)
-    lazy var assignmentRowsController = SwitcherAssignmentRowsController(app: app)
     lazy var settingsAppSnapshotController = SwitcherSettingsAppSnapshotController(app: app)
-    lazy var assignmentControlsController = SwitcherAssignmentControlsController(app: app)
-    lazy var assignmentActionsController = SwitcherAssignmentActionsController(app: app)
 
     init(app: AppCoordinator) {
         self.app = app
@@ -62,13 +65,83 @@ final class SwitcherCoordinator {
         _ = optionsController.currentEverywhereAppsDisplayMode
         _ = usageController
         renderingController.buildSwitcherPanelIfNeeded()
+        discoveryController.prewarmSwitcherIcons()
         isRuntimePrepared = true
         desktopCollectionsDebugLog("switcher runtime prepared", category: "Lifecycle")
+    }
+
+    /// Fill the rows and select the current collection, as the switcher shows them when it opens.
+    /// Returns whether the places of the windows are known already.
+    @discardableResult
+    func prepareRows() -> Bool {
+        let model = DesktopCollectionsProfiler.measure("Switcher.collectionModel", thresholdMs: 5) {
+            discoveryController.availableSwitcherCollectionModel()
+        }
+        replaceCollectionModel(model)
+        let appliedCachedSnapshot = placementSnapshotController
+            .applyCachedSnapshotIfAvailable(refreshSelection: false)
+        selectedCollectionIndex = renderingController.selectedConfigurationSwitcherRowIndex()
+        selectedIndex = 0
+        returnCollectionIndexBeforeEverywhere = nil
+        inputSelectionController.refreshSelectedSwitcherItems()
+        return appliedCachedSnapshot
     }
 
     func replaceCollectionModel(_ model: SwitcherCollectionModel) {
         rows = model.rows
         everywhereItems = model.everywhereItems
         searchOnlyItems = model.searchOnlyItems
+    }
+
+    var hasItems: Bool {
+        rows.contains { !$0.items.isEmpty } || !everywhereItems.isEmpty || !searchOnlyItems.isEmpty
+    }
+
+    /// The collection on the screen counts as "here" for rows that are none.
+    func collectionID(of row: SwitcherCollectionRow) -> UUID {
+        row.isCollection ? row.configuration.id : app.settings.selectedConfigurationID ?? row.configuration.id
+    }
+
+    /// Everything that decides what the switcher shows, apart from the settings.
+    struct Content {
+        var rows: [SwitcherCollectionRow]
+        var everywhereItems: [SwitcherItem]
+        var searchOnlyItems: [SwitcherItem]
+        var items: [SwitcherItem]
+        var selectedCollectionIndex: Int
+        var selectedIndex: Int
+        var returnCollectionIndexBeforeEverywhere: Int?
+        var selectedIndexByCollectionID: [UUID: Int]
+        var searchQuery: String
+        var shouldDeferMissingPlacementStatus: Bool
+    }
+
+    var content: Content {
+        get {
+            Content(
+                rows: rows,
+                everywhereItems: everywhereItems,
+                searchOnlyItems: searchOnlyItems,
+                items: items,
+                selectedCollectionIndex: selectedCollectionIndex,
+                selectedIndex: selectedIndex,
+                returnCollectionIndexBeforeEverywhere: returnCollectionIndexBeforeEverywhere,
+                selectedIndexByCollectionID: selectedIndexByCollectionID,
+                searchQuery: searchQuery,
+                shouldDeferMissingPlacementStatus: shouldDeferMissingPlacementStatus
+            )
+        }
+        set {
+            rows = newValue.rows
+            everywhereItems = newValue.everywhereItems
+            searchOnlyItems = newValue.searchOnlyItems
+            items = newValue.items
+            selectedCollectionIndex = newValue.selectedCollectionIndex
+            selectedIndex = newValue.selectedIndex
+            returnCollectionIndexBeforeEverywhere = newValue.returnCollectionIndexBeforeEverywhere
+            selectedIndexByCollectionID = newValue.selectedIndexByCollectionID
+            searchQuery = newValue.searchQuery
+            shouldDeferMissingPlacementStatus = newValue.shouldDeferMissingPlacementStatus
+        }
     }
 }

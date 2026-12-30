@@ -67,12 +67,7 @@ def check_macos(require_changelog: bool) -> str:
 
 def check_linux(require_changelog: bool) -> str:
     version = read_version("linux")
-    cmake_path = ROOT / "linux/CMakeLists.txt"
-    cmake_text = cmake_path.read_text(encoding="utf-8")
-    if 'file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION"' not in cmake_text:
-        raise ValueError("linux/CMakeLists.txt must read its version from linux/VERSION.")
-
-    cargo_path = ROOT / "linux/gpui/Cargo.toml"
+    cargo_path = ROOT / "linux/Cargo.toml"
     cargo_text = cargo_path.read_text(encoding="utf-8")
     pkg_match = re.search(r'(?ms)^\[package\]\s.*?^version\s*=\s*"([^"]+)"', cargo_text)
     if not pkg_match:
@@ -80,20 +75,20 @@ def check_linux(require_changelog: bool) -> str:
     cargo_version = pkg_match.group(1)
     if cargo_version != version:
         raise ValueError(
-            f"linux/gpui/Cargo.toml version ('{cargo_version}') does not match linux/VERSION ('{version}')."
+            f"linux/Cargo.toml version ('{cargo_version}') does not match linux/VERSION ('{version}')."
         )
 
-    lock_path = ROOT / "linux/gpui/Cargo.lock"
+    lock_path = ROOT / "linux/Cargo.lock"
     if lock_path.is_file():
         lock_text = lock_path.read_text(encoding="utf-8")
         lock_match = re.search(
-            r'(?ms)^\[\[package\]\]\s+name = "desktop-collections-gpui"\s+version = "([^"]+)"',
+            r'(?ms)^\[\[package\]\]\s+name = "desktop-collections"\s+version = "([^"]+)"',
             lock_text,
         )
         if not lock_match or lock_match.group(1) != version:
             found = lock_match.group(1) if lock_match else "<missing>"
             raise ValueError(
-                f"linux/gpui/Cargo.lock desktop-collections-gpui version ('{found}') "
+                f"linux/Cargo.lock desktop-collections version ('{found}') "
                 f"does not match linux/VERSION ('{version}')."
             )
 

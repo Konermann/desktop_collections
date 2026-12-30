@@ -1,14 +1,11 @@
-## Summary
--
+<!-- Please choose `dev` as the base branch. GitHub suggests `main`, which only receives releases. -->
 
-## Platform Scope
-- [ ] `macos/`
-- [ ] `linux/`
-- [ ] `shared/`
-- [ ] Repository tooling / CI / docs
+## What changes for users
 
-## Verification
-- [ ] Repo checks (`sh scripts/check_sensitive_data.sh`, `python3 scripts/check_versions.py`, `python3 scripts/validate_shared_fixtures.py`)
-- [ ] macOS checks (`sh macos/scripts/check_quality.sh`) — if `macos/` or `shared/` touched
-- [ ] Linux checks (`bash linux/scripts/check_quality.sh`) — if `linux/` or `shared/` touched
-- [ ] Updated platform `CHANGELOG.md` (`## [Unreleased]`) if user-visible behavior changed
+
+## Checks
+
+- [ ] `sh scripts/check_repository.sh`
+- [ ] `sh macos/scripts/check_quality.sh`, if `macos/` or `shared/` changed
+- [ ] `bash linux/scripts/check_quality.sh`, if `linux/` or `shared/` changed
+- [ ] Changelog of the platform, if users will notice the change

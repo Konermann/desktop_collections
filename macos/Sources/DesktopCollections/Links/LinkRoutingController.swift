@@ -1,394 +1,131 @@
 import AppKit
-import Foundation
 
 final class LinkRoutingController: NSObject {
-    private unowned let app: AppCoordinator
-    lazy var resolver = LinkBrowserResolver(app: app)
-    private let defaultHandler = DefaultURLHandlerBinding(schemes: ["http", "https"])
-    private var pendingURLs: [URL] = []
-    private var isPrepared = false
+    private static let schemes = ["http", "https"]
 
-    init(app: AppCoordinator) {
+    private unowned let app: AppCoordinator
+    let resolver: LinkBrowserResolver
+    private let deliveryExecutor: WebLinkDeliveryExecutor
+    private let defaultHandler: DefaultURLHandlerBinding
+
+    init(app: AppCoordinator, registry: LinkTypeRegistry = .system) {
         self.app = app
+        resolver = LinkBrowserResolver(app: app, registry: registry)
+        deliveryExecutor = WebLinkDeliveryExecutor(app: app, resolver: resolver)
+        defaultHandler = DefaultURLHandlerBinding(schemes: Self.schemes, registry: registry)
     }
 
     func prepareForRuntime() {
-        isPrepared = true
         defaultHandler.prepare()
-        app.linkRoutingSettingsController.refreshControls()
-        guard !pendingURLs.isEmpty else {
-            return
-        }
-        let urls = pendingURLs
-        pendingURLs.removeAll()
-        route(urls)
     }
 
-    func handle(_ urls: [URL]) {
-        let webURLs = urls.filter { url in
-            guard let scheme = url.scheme?.lowercased() else {
-                return false
+    func handle(_ url: URL, in configuration: DesktopConfiguration?, completion: @escaping () -> Void) {
+        if app.settings.sanitizeIncomingAppLinks ?? true {
+            do {
+                try IncomingLinkPolicy.validateBrowserURL(url)
+            } catch {
+                app.linkAlertController.report(url, error)
+                completion()
+                return
             }
-            return scheme == "http" || scheme == "https"
         }
-        guard !webURLs.isEmpty else {
+        guard let configuration,
+              let browser = resolver.preferredBrowser(for: configuration) else {
+            openWithPreviousBrowser(url, completion: completion)
             return
         }
-        guard isPrepared else {
-            pendingURLs.append(contentsOf: webURLs)
-            return
-        }
-        route(webURLs)
+        desktopCollectionsDebugLog(
+            "routing \(url.isFileURL ? "local page" : "web link") collection=\(configuration.name) browser=\(browser.reference.name) parall=\(browser.isParallShortcut)",
+            category: "Links"
+        )
+        deliveryExecutor.open(url, with: browser, configuration: configuration, completion: completion)
     }
+
+    /// For links that belong to no collection.
+    func openWithPreviousBrowser(_ url: URL, completion: @escaping () -> Void) {
+        guard let browser = resolver.baselineBrowser() else {
+            app.linkAlertController.report(url, "No browser is installed.")
+            completion()
+            return
+        }
+        desktopCollectionsDebugLog("opening a link without a collection browser=\(browser.reference.name)", category: "Links")
+        app.applicationLinkDeliveryService.deliver([url], to: browser.application, in: nil) { [weak self] result in
+            if !result.succeeded {
+                self?.app.linkAlertController.report(url, "\(browser.reference.name) did not open it. \(result.problem)")
+            }
+            completion()
+        }
+    }
+
+    // MARK: Getting links
 
     func controlState() -> LinkRoutingControlState {
-        if let pendingState = defaultHandler.pendingControlState(
-            enablingStatus: "Enabling collection-aware web links...",
-            disablingStatus: "Restoring the previous web link handler..."
-        ) {
+        if let pendingState = defaultHandler.pendingControlState() {
             return pendingState
         }
-        let httpIsDesktopCollections = defaultHandler.isCurrentApplicationHandler(for: "http")
-        let httpsIsDesktopCollections = defaultHandler.isCurrentApplicationHandler(for: "https")
-        let statusText: String
-        if httpIsDesktopCollections && httpsIsDesktopCollections {
-            statusText = "Active. New web links follow the browser preference of the selected collection."
-        } else if httpIsDesktopCollections || httpsIsDesktopCollections {
-            statusText = "Partially active. Toggle routing off and on to repair the HTTP/HTTPS association."
-        } else {
-            let handlerName = defaultHandler(for: "https")
-                .map { resolver.reference(for: $0) }?.name ?? "the current default browser"
-            statusText = "Inactive. Web links currently open with \(handlerName)."
-        }
+        let otherBrowsers = Self.schemes
+            .filter { !defaultHandler.isCurrentApplicationHandler(for: $0) }
+            .map { defaultHandler.defaultApplicationURL(for: $0).map(resolver.reference)?.name ?? "no app" }
         return LinkRoutingControlState(
-            isActive: httpIsDesktopCollections && httpsIsDesktopCollections,
+            isActive: otherBrowsers.isEmpty,
             canChange: defaultHandler.canChange,
-            statusText: statusText
+            statusText: LinkRoutingControlState.statusText(
+                otherApps: Set(otherBrowsers).sorted(),
+                isPartial: otherBrowsers.count < Self.schemes.count
+            )
         )
+    }
+
+    /// For the welcome window, which can come back after a factory reset.
+    func apply(isWanted: Bool) {
+        if controlState().isActive != isWanted {
+            setRoutingEnabled(isWanted)
+        }
     }
 
     func setRoutingEnabled(_ enabled: Bool) {
-        if enabled {
-            enableLinkRouting()
-        } else {
-            disableLinkRouting()
-        }
+        enabled ? takeOver() : giveBack()
     }
 
-    private var selectedConfiguration: DesktopConfiguration? {
-        guard let selectedID = app.settings.selectedConfigurationID else {
-            return nil
-        }
-        return app.settings.configurations.first { $0.id == selectedID }
-    }
-
-    private func route(_ urls: [URL]) {
-        guard let configuration = selectedConfiguration,
-              let browser = resolver.preferredBrowser(for: configuration) else {
-            app.setStatus("No browser is available for the selected collection.", isError: true)
-            return
-        }
-
-        desktopCollectionsDebugLog(
-            "routing web links count=\(urls.count) collection=\(configuration.name) browser=\(browser.reference.name)",
-            category: "Links"
-        )
-        open(
-            urls,
-            with: browser,
-            configuration: configuration,
-            allowFallback: true
-        )
-    }
-
-    private func open(
-        _ urls: [URL],
-        with browser: LinkBrowserResolution,
-        configuration: DesktopConfiguration,
-        allowFallback: Bool
-    ) {
-        let runningApplication = resolver.runningApplication(for: browser)
-        let usesCollectionWindows = app.collectionWindowController.usesWindowPerCollectionBehavior(
-            id: browser.reference.id,
-            launchURL: browser.launchURL
-        )
-        if usesCollectionWindows {
-            openInCollectionWindow(
-                urls,
-                with: browser,
-                configuration: configuration,
-                runningApplication: runningApplication,
-                allowFallback: allowFallback
-            )
-            return
-        }
-
-        switch LinkRoutingPolicy.openStrategy(hasRunningApplication: runningApplication != nil) {
-        case .runningProcess:
-            guard let runningApplication else {
-                return
-            }
-            deliver(
-                urls,
-                to: runningApplication,
-                browser: browser,
-                configuration: configuration,
-                attemptsRemaining: 24
-            )
-        case .launchApplication:
-            launch(
-                urls,
-                with: browser,
-                configuration: configuration,
-                allowFallback: allowFallback
-            )
-        }
-    }
-
-    private func openInCollectionWindow(
-        _ urls: [URL],
-        with browser: LinkBrowserResolution,
-        configuration: DesktopConfiguration,
-        runningApplication: NSRunningApplication?,
-        allowFallback: Bool
-    ) {
-        guard let runningApplication else {
-            launch(
-                urls,
-                with: browser,
-                configuration: configuration,
-                allowFallback: allowFallback
-            )
-            return
-        }
-
-        let windowController = app.collectionWindowController
-        let visibleWindowFocus = windowController.focusPreferredVisibleWindow(
-            for: runningApplication,
-            in: configuration
-        )
-        if visibleWindowFocus.hasVisibleWindow == true {
-            deliver(
-                urls,
-                to: runningApplication,
-                browser: browser,
-                configuration: configuration,
-                shouldActivateApplication: !visibleWindowFocus.didFocus,
-                attemptsRemaining: 24
-            )
-            return
-        }
-
-        let presence = windowController.windowPresence(
-            for: runningApplication,
-            in: configuration
-        )
-        let hasVisibleWindow = visibleWindowFocus.hasVisibleWindow ?? app.switcherCoordinator
-            .activationService.applicationHasVisibleNormalWindow(runningApplication)
-        let action = CollectionWindowPolicy.action(
-            isEnabled: true,
-            hasRunningApplication: true,
-            windowPresence: presence,
-            hasVisibleWindow: hasVisibleWindow,
-            context: .linkRouting
-        )
-
-        if action == .createWindow {
-            let requested = windowController.openNewWindow(
-                appName: browser.reference.name,
-                application: runningApplication,
-                configuration: configuration,
-                urls: urls
-            ) { [weak self, runningApplication] succeeded in
-                guard let self else {
-                    return
-                }
-                if succeeded {
-                    self.app.switcherCoordinator.activationController
-                        .markApplicationUsed(runningApplication)
-                } else {
-                    self.app.setStatus(
-                        "Could not create a \(browser.reference.name) window on \(configuration.name).",
-                        isError: true
-                    )
-                }
-            }
-            if !requested {
-                app.setStatus(
-                    "Could not send the new-window command to \(browser.reference.name).",
-                    isError: true
-                )
-            }
-            return
-        }
-
-        var shouldActivateApplication = true
-        if action == .reuseWindow {
-            shouldActivateApplication = !windowController.focusExistingWindow(
-                for: runningApplication,
-                in: configuration
-            )
-        }
-        deliver(
-            urls,
-            to: runningApplication,
-            browser: browser,
-            configuration: configuration,
-            shouldActivateApplication: shouldActivateApplication,
-            attemptsRemaining: 24
-        )
-    }
-
-    private func deliver(
-        _ urls: [URL],
-        to application: NSRunningApplication,
-        browser: LinkBrowserResolution,
-        configuration: DesktopConfiguration,
-        shouldActivateApplication: Bool = true,
-        attemptsRemaining: Int
-    ) {
-        if application.isTerminated {
-            launch(
-                urls,
-                with: browser,
-                configuration: configuration,
-                allowFallback: true
-            )
-            return
-        }
-
-        if app.switcherCoordinator.activationService.openURLs(urls, in: application) {
-            if shouldActivateApplication {
-                if application.isHidden {
-                    _ = application.unhide()
-                }
-                _ = application.activate(options: [])
-            }
-            app.switcherCoordinator.activationController.markApplicationUsed(application)
-            desktopCollectionsDebugLog(
-                "delivered web links to running browser name=\(browser.reference.name) pid=\(application.processIdentifier)",
-                category: "Links"
-            )
-            return
-        }
-
-        guard attemptsRemaining > 0 else {
-            app.setStatus(
-                "Could not send the link to the running \(browser.reference.name) process.",
-                isError: true
-            )
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self, application] in
-            self?.deliver(
-                urls,
-                to: application,
-                browser: browser,
-                configuration: configuration,
-                shouldActivateApplication: shouldActivateApplication,
-                attemptsRemaining: attemptsRemaining - 1
-            )
-        }
-    }
-
-    private func launch(
-        _ urls: [URL],
-        with browser: LinkBrowserResolution,
-        configuration: DesktopConfiguration,
-        allowFallback: Bool
-    ) {
-        let openConfiguration = NSWorkspace.OpenConfiguration()
-        openConfiguration.activates = true
-        openConfiguration.createsNewApplicationInstance = false
-        openConfiguration.allowsRunningApplicationSubstitution = false
-        openConfiguration.arguments = urls.map(\.absoluteString)
-        NSWorkspace.shared.openApplication(
-            at: browser.launchURL,
-            configuration: openConfiguration
-        ) { [weak self] _, error in
-            DispatchQueue.main.async {
-                guard let self, let error else {
-                    return
-                }
-                if allowFallback,
-                   let fallback = self.resolver.baselineBrowser(),
-                   fallback.key != browser.key {
-                    desktopCollectionsDebugLog(
-                        "browser route failed browser=\(browser.reference.name) error=\(error.localizedDescription); trying fallback=\(fallback.reference.name)",
-                        category: "Links"
-                    )
-                    self.open(
-                        urls,
-                        with: fallback,
-                        configuration: configuration,
-                        allowFallback: false
-                    )
-                    return
-                }
-                self.app.setStatus(
-                    "Could not open the link with \(browser.reference.name): \(error.localizedDescription)",
-                    isError: true
-                )
-            }
-        }
-    }
-
-    private func enableLinkRouting() {
+    private func takeOver() {
         guard defaultHandler.canChange else {
             return
         }
         if let currentBrowser = resolver.currentSystemBrowser(),
-           !resolver.isDesktopCollections(currentBrowser.launchURL) {
+           !RoutedApplicationPathPolicy.isDesktopCollections(currentBrowser.launchURL) {
             app.settingsService.setLinkRoutingFallbackBrowser(currentBrowser.reference)
             app.saveSettings()
         }
-        defaultHandler.change(
-            to: Bundle.main.bundleURL,
-            routingEnabled: true,
-            stateDidChange: { [weak self] in
-                self?.app.linkRoutingSettingsController.refreshWebRoutingState()
-            }
-        ) { [weak self] error in
-            guard let self else {
-                return
-            }
-            if let error {
-                self.app.setStatus("Could not enable link routing: \(error.localizedDescription)", isError: true)
-            } else {
-                self.app.setStatus("Collection-aware link routing enabled.")
-            }
+        defaultHandler.takeOver(stateDidChange: refreshSettings) { [weak self] error in
+            self?.didChange(error, message: "Web links follow your collections now.")
         }
     }
 
-    private func disableLinkRouting() {
+    private func giveBack() {
         guard defaultHandler.canChange else {
             return
         }
-        guard let fallback = resolver.baselineBrowser() else {
-            app.setStatus("No previous browser is available to restore.", isError: true)
-            app.linkRoutingSettingsController.refreshWebRoutingState()
+        guard let browser = resolver.baselineBrowser() else {
+            app.setStatus("No other browser is installed.", isError: true)
+            refreshSettings()
             return
         }
-        defaultHandler.change(
-            to: fallback.launchURL,
-            routingEnabled: false,
-            stateDidChange: { [weak self] in
-                self?.app.linkRoutingSettingsController.refreshWebRoutingState()
-            }
+        defaultHandler.giveBack(
+            to: Dictionary(uniqueKeysWithValues: Self.schemes.map { ($0, browser.launchURL) }),
+            stateDidChange: refreshSettings
         ) { [weak self] error in
-            guard let self else {
-                return
-            }
-            if let error {
-                self.app.setStatus("Could not restore \(fallback.reference.name): \(error.localizedDescription)", isError: true)
-            } else {
-                self.app.setStatus("Restored \(fallback.reference.name) as the default browser.")
-            }
+            self?.didChange(error, message: "Web links open in \(browser.reference.name) again.")
         }
     }
 
-    private func defaultHandler(for scheme: String) -> URL? {
-        defaultHandler.defaultApplicationURL(for: scheme)
+    private func refreshSettings() {
+        app.settingsWindowCoordinator.refreshIfVisible()
     }
 
+    private func didChange(_ error: Error?, message: String) {
+        app.setStatus(
+            error.map { "Could not change the default browser: \($0.localizedDescription)" } ?? message,
+            isError: error != nil
+        )
+    }
 }

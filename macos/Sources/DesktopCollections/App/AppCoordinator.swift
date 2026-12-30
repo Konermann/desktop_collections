@@ -1,23 +1,23 @@
 import AppKit
+import ApplicationServices
 import Foundation
 
 final class AppCoordinator: NSObject {
-    static let collectionPasteboardType = NSPasteboard.PasteboardType("io.github.konermann.desktopcollections.collection-row")
-    static let collectionNameColumnID = NSUserInterfaceItemIdentifier("collection-name")
-    static let collectionDesktopsColumnID = NSUserInterfaceItemIdentifier("collection-desktops")
     static let switcherQuickAccessKey = "__desktopcollections_every_collection__"
     static let switcherSearchOnlyKey = "__desktopcollections_search_only__"
     static let switcherGlobalCollectionKeys: Set<String> = [
         switcherQuickAccessKey,
         switcherSearchOnlyKey
     ]
-    static let switcherEverywhereRowID = UUID(uuidString: "8BB8D0BF-F9DF-4A44-86DE-56B0D61B0C57")!
 
     let settingsService = SettingsService()
     let spaceService = SpaceService()
     lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
     lazy var systemController = SystemController(app: self)
+    lazy var missingSetup = MissingSetup(app: self)
+    lazy var updateController = UpdateController(app: self)
+    lazy var sessionLifecycleController = SessionLifecycleController(app: self)
     lazy var hotKeyCoordinator = HotKeyCoordinator(app: self)
     lazy var spacesDiagnosticsController = SpacesDiagnosticsController(app: self)
     lazy var spacesOutputFormatter = SpacesOutputFormatter(app: self)
@@ -25,11 +25,16 @@ final class AppCoordinator: NSObject {
     lazy var switcherCoordinator = SwitcherCoordinator(app: self)
     lazy var shortcutSettingsController = ShortcutSettingsController(app: self)
     lazy var collectionActionsController = CollectionActionsController(app: self)
-    lazy var collectionSpaceReconciler = CollectionSpaceReconciler(app: self)
+    lazy var collectionDesktopsController = CollectionDesktopsController(app: self)
     lazy var collectionsController = CollectionsController(app: self)
-    lazy var collectionsTabController = CollectionsTabController(app: self)
+    lazy var collectionsPageModel = CollectionsPageModel(app: self)
+    lazy var desktopsPageModel = DesktopsPageModel(app: self)
+    lazy var switcherPageModel = SwitcherPageModel(app: self)
+    lazy var appSettingsController = AppSettingsController(app: self)
+    lazy var appleEventURLDeliveryService = AppleEventURLDeliveryService()
     lazy var linkRoutingController = LinkRoutingController(app: self)
     lazy var routedApplicationResolver = RoutedApplicationResolver(app: self)
+    lazy var applicationLinkLauncher = ApplicationLinkLauncher(app: self, resolver: routedApplicationResolver)
     lazy var applicationLinkDeliveryService = ApplicationLinkDeliveryService(
         app: self,
         resolver: routedApplicationResolver
@@ -45,12 +50,14 @@ final class AppCoordinator: NSObject {
         deliveryService: applicationLinkDeliveryService
     )
     lazy var incomingURLCoordinator = IncomingURLCoordinator(app: self)
+    lazy var linkCollectionResolver = LinkCollectionResolver(app: self)
+    lazy var linkAlertController = LinkAlertController()
     lazy var collectionWindowController = CollectionWindowController(app: self)
-    lazy var linkRoutingSettingsController = LinkRoutingSettingsController(app: self)
-    lazy var codeLinkSettingsController = CodeLinkSettingsController(app: self)
-    lazy var applicationLinkSettingsController = ApplicationLinkSettingsController(app: self)
+    lazy var collectionLinkApps = CollectionLinkApps(app: self)
+    lazy var linksPageModel = LinksPageModel(app: self)
     lazy var usageStatisticsController = UsageStatisticsController(app: self)
     lazy var settingsWindowCoordinator = SettingsWindowCoordinator(app: self)
+    lazy var motionSettingsController = MotionSettingsController(app: self)
     lazy var onboardingCoordinator = OnboardingCoordinator(app: self)
 
     private(set) var isConsentedRuntimeActive = false
@@ -70,7 +77,7 @@ final class AppCoordinator: NSObject {
         set { spaceService.displays = newValue }
     }
 
-    var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]] {
+    var desktopSpaceIDByDisplayID: DesktopNumbers {
         get { spaceService.desktopSpaceIDByDisplayID }
         set { spaceService.desktopSpaceIDByDisplayID = newValue }
     }
@@ -84,37 +91,53 @@ final class AppCoordinator: NSObject {
     var screenParametersRefreshWorkItem: DispatchWorkItem?
     var isCyclingCollection = false
     private var hasUnsavedSettingsChanges = false
-    let settingsUI = AppUIState()
+    let settingsWindowModel = SettingsWindowModel()
 
     var window: NSWindow!
     var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching() {
         NSApp.setActivationPolicy(.accessory)
-        PlacementDiagnostics.secureExistingLog()
+        AXUIElement.limitWaitingForOtherApps()
         buildMenu()
         buildStatusItem()
         collectionsController.reloadDisplays(refreshSpaceCache: false)
-        settingsService.load(displays: displays)
+        _ = try? spaceService.refreshDesktopSpaceMap()
+        settingsService.load(displays: displays, desktops: desktopSpaceIDByDisplayID)
+        motionSettingsController.apply()
         spacesAPI.missionControlWaitTime =
             settings.spacesMissionControlWaitTime ?? spacesAPI.missionControlWaitTime
-        saveSettings()
+        if let loadProblem = settingsService.loadProblem {
+            setStatus(loadProblem, isError: true)
+        } else {
+            saveSettings()
+        }
         if OnboardingPolicy.requiresOnboarding(settings: settings) {
             onboardingCoordinator.show()
+            incomingURLCoordinator.prepareForWelcomeWindow()
         } else {
             startConsentedRuntime(requestAccessibility: false)
         }
-        desktopCollectionsDebugLog("application did finish launching", category: "Lifecycle")
+        systemController.logStart()
     }
 
     func completeOnboarding(with choices: OnboardingChoices) {
         settings.onboardingVersion = OnboardingPolicy.currentVersion
-        settings.codeLinkRoutingEnabled = choices.routeCodeLinks
+        settings.codeLinkRoutingEnabled = choices.routeLinks
         settings.switcherUsageTrackingEnabled = choices.storeUsageStatistics
+        settings.automaticUpdatesEnabled = choices.installUpdates ? true : nil
         saveSettings()
+        updateController.applySetting()
         onboardingCoordinator.dismiss()
         systemController.setStartAtLoginEnabled(choices.startAtLogin, reportsStatus: false)
         startConsentedRuntime(requestAccessibility: choices.requestAccessibility)
+        if choices.switchDesktops {
+            missingSetup.turnOnShortcuts()
+        }
+        codeLinkRoutingController.applySetting()
+        linkRoutingController.apply(isWanted: choices.routeLinks)
+        settingsWindowModel.selectTab(.collections)
+        showDesktopCollectionsWindow()
     }
 
     func startConsentedRuntime(requestAccessibility: Bool) {
@@ -126,38 +149,32 @@ final class AppCoordinator: NSObject {
         }
 
         isConsentedRuntimeActive = true
-        let nativeOrderedDisplays = spaceService.nativeSpaceOrderedDisplays()
-        if !realignGeneratedDesktopAssignments(to: nativeOrderedDisplays) {
-            settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
+        // The welcome window may have waited while displays or desktops came and went.
+        collectionsController.reloadDisplays()
+        if settingsService.loadProblem == nil {
+            saveSettings()
         }
-        saveSettings()
         switcherCoordinator.prepareForRuntime()
         switcherCoordinator.settingsAppSnapshotController.schedulePreload()
         switcherCoordinator.placementSnapshotController.start()
         incomingURLCoordinator.prepareForRuntime()
         hotKeyCoordinator.installHotKeyMonitors()
+        sessionLifecycleController.start()
         installApplicationActivationObserver()
         installScreenParametersObserver()
+        updateController.start()
         if requestAccessibility {
             SpaceSwitcher.requestAccessibilityPrompt()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self else {
-                return
-            }
-            if self.realignGeneratedDesktopAssignments() {
-                self.saveSettings()
-                self.collectionsController.refreshAll()
-            }
-            self.refreshDesktopSpaceCache()
         }
         desktopCollectionsDebugLog("consented runtime prepared", category: "Lifecycle")
     }
 
     func applicationWillTerminate() {
+        _ = settingsService.flush()
         if isConsentedRuntimeActive {
             switcherCoordinator.usageController.flush()
             switcherCoordinator.placementSnapshotController.stop()
+            sessionLifecycleController.stop()
             hotKeyCoordinator.removeHotKeyMonitors()
         }
         spacesDiagnosticsController.stopSpacesWatcher()
@@ -167,10 +184,6 @@ final class AppCoordinator: NSObject {
         }
         screenParametersRefreshWorkItem?.cancel()
         screenParametersRefreshWorkItem = nil
-        if let settingsWindowMouseMonitor = settingsUI.settingsWindowMouseMonitor {
-            NSEvent.removeMonitor(settingsWindowMouseMonitor)
-            settingsUI.settingsWindowMouseMonitor = nil
-        }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
@@ -200,15 +213,14 @@ final class AppCoordinator: NSObject {
         ))
         menu.addItem(NSMenuItem.separator())
 
-        settingsUI.startAtLoginMenuItem = menuItem("Start at Login", target: systemController, action: #selector(SystemController.toggleStartAtLogin(_:)))
-        menu.addItem(settingsUI.startAtLoginMenuItem)
+        menu.addItem(systemController.startAtLoginMenuItem)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(menuItem("Restart Desktop Collections", target: systemController, action: #selector(SystemController.restartDesktopCollections(_:))))
         let quitItem = NSMenuItem(title: "Quit Desktop Collections", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         quitItem.target = NSApp
         menu.addItem(quitItem)
+        menu.delegate = systemController
         statusItem.menu = menu
-        systemController.refreshStartAtLoginMenuItem()
     }
 
     func menuItem(_ title: String, target: AnyObject? = nil, action: Selector) -> NSMenuItem {
@@ -235,6 +247,7 @@ final class AppCoordinator: NSObject {
     }
 
     @objc func activeApplicationChanged(_ notification: Notification) {
+        hotKeyCoordinator.installCollectionShortcuts()
         guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
@@ -242,13 +255,29 @@ final class AppCoordinator: NSObject {
             return
         }
         switcherCoordinator.activationController.markApplicationUsed(application)
-        switcherCoordinator.settingsAppSnapshotController.schedulePreload()
         switcherCoordinator.placementSnapshotController.scheduleRefresh()
     }
 
     @discardableResult
     func saveSettings() -> Bool {
-        let succeeded = settingsService.save()
+        switcherCoordinator.preparation.contentDidChange()
+        settingsService.scheduleSave { [weak self] succeeded in
+            DispatchQueue.main.async {
+                guard let self else {
+                    return
+                }
+                self.hasUnsavedSettingsChanges = !succeeded
+                if !succeeded {
+                    self.setStatus("Could not save settings. The previous settings file was left unchanged.", isError: true)
+                }
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    func flushSettings() -> Bool {
+        let succeeded = settingsService.flush()
         hasUnsavedSettingsChanges = !succeeded
         if !succeeded {
             setStatus("Could not save settings. The previous settings file was left unchanged.", isError: true)
@@ -261,19 +290,21 @@ final class AppCoordinator: NSObject {
         let effectiveMessage = hasUnsavedSettingsChanges && !isError ?
             "\(message) Settings changes are active only for this session because they could not be saved." :
             message
-        settingsUI.settingsWindowController.model.setStatus(
-            effectiveMessage,
-            isError: effectiveIsError
-        )
-        if settingsUI.statusLabel != nil {
-            settingsUI.statusLabel.stringValue = effectiveMessage
-            settingsUI.statusLabel.textColor = effectiveIsError ? .systemRed : .secondaryLabelColor
-        }
-
+        settingsWindowModel.setStatus(effectiveMessage, isError: effectiveIsError)
         desktopCollectionsDebugLog(
             "\(effectiveIsError ? "error" : "status"): \(effectiveMessage)",
             category: "Status"
         )
+    }
+
+    /// For a change that the page shows by itself. Takes away the last message instead of showing a new one.
+    func logChange(_ message: String) {
+        guard !hasUnsavedSettingsChanges else {
+            setStatus(message)
+            return
+        }
+        settingsWindowModel.setStatus("", isError: false)
+        desktopCollectionsDebugLog("change: \(message)", category: "Status")
     }
 
     func installScreenParametersObserver() {
@@ -291,19 +322,16 @@ final class AppCoordinator: NSObject {
     }
 
     private func scheduleScreenParametersRefresh() {
+        if switcherCoordinator.renderer.panel?.isVisible == true {
+            switcherCoordinator.activationController.hideWindowSwitcher(restoreCollection: false)
+        }
         screenParametersRefreshWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else {
                 return
             }
-            self.collectionsController.reloadDisplays(refreshSpaceCache: false)
-            let nativeOrderedDisplays = self.spaceService.nativeSpaceOrderedDisplays()
-            if !self.realignGeneratedDesktopAssignments(to: nativeOrderedDisplays) {
-                self.settingsService.addMissingDisplayAssignments(displays: nativeOrderedDisplays)
-            }
-            self.saveSettings()
-            self.refreshDesktopSpaceCache()
-            self.collectionsController.refreshAll()
+            self.collectionsController.reloadDisplays()
+            self.settingsWindowCoordinator.refreshIfVisible()
             desktopCollectionsDebugLog("refreshed native display mapping after screen change", category: "Spaces")
         }
         screenParametersRefreshWorkItem = workItem
@@ -312,33 +340,32 @@ final class AppCoordinator: NSObject {
 
     func refreshDesktopSpaceCache() {
         invalidateSwitcherPlacementStatusCache()
-
-        do {
-            try spaceService.refreshDesktopSpaceCache(settings: settings)
-        } catch {
-            NSLog("Desktop Collections could not refresh desktop/space cache: \(error.localizedDescription)")
-        }
+        updateDesktopSpaceMap()
     }
 
-    @discardableResult
-    private func realignGeneratedDesktopAssignments(
-        to nativeOrderedDisplays: [DisplayInfo]? = nil
-    ) -> Bool {
-        guard settings.automaticallyManageSpacesForCollections == true else {
-            return false
+    /// Follows changes made in Mission Control, so that every collection keeps its desktops. Keeps the known
+    /// windows when nothing changed.
+    func updateDesktopSpaceMap() {
+        let previousDesktops = desktopSpaceIDByDisplayID
+        var hasNewDesktops = false
+        do {
+            hasNewDesktops = try spaceService.refreshDesktopSpaceMap()
+        } catch {
+            desktopCollectionsDebugLog("could not map desktops error=\(error.localizedDescription)", category: "Spaces")
         }
-        let nativeOrderedDisplays = nativeOrderedDisplays ?? spaceService.nativeSpaceOrderedDisplays()
-        guard NativeDesktopOrder.realignGeneratedAssignments(
-            &settingsService.current,
-            to: nativeOrderedDisplays
-        ) else {
-            return false
+        if CollectionDesktops.follow(
+            &settings,
+            displays: displays,
+            from: previousDesktops,
+            to: desktopSpaceIDByDisplayID
+        ) {
+            saveSettings()
+            settingsWindowCoordinator.refreshIfVisible()
+            desktopCollectionsDebugLog("the desktop numbers of the collections changed", category: "Spaces")
         }
-        desktopCollectionsDebugLog(
-            "realigned generated desktop assignments to native display order",
-            category: "Spaces"
-        )
-        return true
+        if hasNewDesktops {
+            invalidateSwitcherPlacementStatusCache()
+        }
     }
 
     func invalidateSwitcherPlacementStatusCache() {
@@ -374,30 +401,30 @@ final class AppCoordinator: NSObject {
     }
 
     func hideDesktopCollectionsWindow() {
+        collectionsController.commitEditing()
         window?.orderOut(nil)
         hideFromDockIfNoPrimaryWindowIsVisible()
+        settingsWindowCoordinator.releaseWindowLater()
     }
 
     func showDesktopCollectionsWindow() {
         guard requireConsentedRuntime() else { return }
         showInDockForPrimaryWindow()
+        settingsWindowCoordinator.keepWindow()
         if window == nil {
             settingsWindowCoordinator.buildWindow()
-            collectionsController.refreshAll()
         }
-
         if !window.isVisible {
             window.center()
+            collectionsPageModel.showVisibleCollection()
+            settingsWindowCoordinator.refreshSelectedPage()
         }
-        settingsWindowCoordinator.refreshSelectedSettingsTabControls()
-        settingsWindowCoordinator.layoutController.calculateInitialSettingsWindowSizeIfNeeded()
         DesktopCollectionsProfiler.measure("SettingsWindow.open", thresholdMs: 10) {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
-        settingsWindowCoordinator.scheduleSettingsTabLayout(reason: "window shown")
         desktopCollectionsDebugLog(
-            "show Desktop Collections window selectedTab=\(settingsWindowCoordinator.selectedSettingsTab()?.title ?? "<none>")",
+            "show Desktop Collections window selectedTab=\(settingsWindowCoordinator.selectedTab.title)",
             category: "Window"
         )
     }
@@ -437,5 +464,4 @@ final class AppCoordinator: NSObject {
         }
         return true
     }
-
 }

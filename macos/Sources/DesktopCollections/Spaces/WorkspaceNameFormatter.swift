@@ -15,7 +15,7 @@ enum WorkspaceNameFormatter {
         customName: String?,
         includeSystemNameForCustom: Bool
     ) -> String {
-        let identifier = "M\(index + 1)"
+        let identifier = "Display \(index + 1)"
         guard let customName = normalizedName(customName) else {
             return "\(identifier) - \(systemName)"
         }
@@ -26,10 +26,15 @@ enum WorkspaceNameFormatter {
         return "\(identifier) - \(customName) (\(systemName))"
     }
 
-    static func desktopLabel(number: Int, customName: String?) -> String {
-        guard let customName = normalizedName(customName) else {
-            return "D\(number)"
+    /// For example "Desktop 2 (Coding)" or "Desktops 1, 4 and 7". The names belong to the numbers.
+    static func desktops(_ numbers: [Int], names: [String: String] = [:]) -> String {
+        let desktops = numbers.map { number in
+            normalizedName(names[String(number)]).map { "\(number) (\($0))" } ?? String(number)
         }
-        return "D\(number) - \(customName)"
+        guard let last = desktops.last else {
+            return ""
+        }
+        return desktops.count == 1 ? "Desktop \(last)" :
+            "Desktops \(desktops.dropLast().joined(separator: ", ")) and \(last)"
     }
 }

@@ -6,101 +6,75 @@ struct SwitcherPlacementContext {
     var spacesAPI: HammerspoonSpaces
     var displays: [DisplayInfo]
     var desktopSpaceIDByDisplayID: [String: [Int: SpaceID]]
-    var managedDisplayIDByDisplayID: [String: String]
-    var monitorLabelForDisplayIndex: (Int) -> String
-    var desktopLabelForNumber: (Int) -> String
+    var resolveWindowSpaces: ((WindowID, Set<SpaceID>) -> FullscreenSpaceResolution)? = nil
+    var observeManagedDisplays: (([ManagedDisplaySpaces]) -> Void)? = nil
 }
 
 final class SwitcherPlacementService {
-    private struct WindowDiscovery {
-        var ids: [WindowID]
-        var isComplete: Bool
+    private struct StatusKey: Hashable {
+        var collectionID: UUID
+        var processID: pid_t
     }
 
-    private var statusCache: [String: SwitcherAppPlacementStatus] = [:]
-    private var cacheGeneration = 0
+    /// Knows the names of all desktops and collections, which are part of the statuses.
+    var formatter = SwitcherPlacementStatusFormatter() {
+        didSet {
+            if formatter != oldValue {
+                statusCache.removeAll()
+            }
+        }
+    }
+
+    private var statusCache: [StatusKey: SwitcherAppPlacementStatus] = [:]
     private var managedWindowIDsSnapshot: [WindowID]?
-    private var managedWindowDescriptionsSnapshot: [[String: Any]]?
-    private var allWindowInfoSnapshot: [[String: Any]]?
-    private var windowDiscoveryByProcessID: [pid_t: WindowDiscovery] = [:]
+    private var managedSpaceIDsByWindowIDSnapshot: [WindowID: [SpaceID]] = [:]
+    private var windowIDsByProcessIDSnapshot: [pid_t: [WindowID]]?
+    private var windowInfoWasComplete = true
+    private var couldReadEverySpace = true
     private var knownWindowsByProcessID: [pid_t: SwitcherKnownWindows] = [:]
 
     func invalidateCache() {
         statusCache.removeAll()
-        cacheGeneration += 1
         managedWindowIDsSnapshot = nil
-        managedWindowDescriptionsSnapshot = nil
-        allWindowInfoSnapshot = nil
-        windowDiscoveryByProcessID.removeAll()
+        managedSpaceIDsByWindowIDSnapshot.removeAll()
+        windowIDsByProcessIDSnapshot = nil
+        windowInfoWasComplete = true
+        couldReadEverySpace = true
         knownWindowsByProcessID.removeAll()
     }
 
-    func installKnownWindowsSnapshot(_ windowsByProcessID: [pid_t: SwitcherKnownWindows]) {
-        statusCache.removeAll()
-        cacheGeneration += 1
-        managedWindowIDsSnapshot = nil
-        managedWindowDescriptionsSnapshot = nil
-        allWindowInfoSnapshot = nil
-        windowDiscoveryByProcessID.removeAll()
+    /// Keeps the finished statuses when no window has moved, so that nothing has to be drawn again.
+    /// - Returns: Whether something is different now.
+    @discardableResult
+    func installKnownWindowsSnapshot(_ windowsByProcessID: [pid_t: SwitcherKnownWindows]) -> Bool {
+        guard knownWindowsByProcessID != windowsByProcessID else {
+            return false
+        }
+        invalidateCache()
         knownWindowsByProcessID = windowsByProcessID
+        return true
     }
 
-    func cachedStatus(
-        for application: NSRunningApplication,
-        configuration: DesktopConfiguration
-    ) -> SwitcherAppPlacementStatus? {
-        statusCache[cacheKey(application: application, configuration: configuration)]
+    /// Only a finished status, without asking macOS.
+    func cachedStatus(for application: NSRunningApplication, in collectionID: UUID) -> SwitcherAppPlacementStatus? {
+        statusCache[StatusKey(collectionID: collectionID, processID: application.facts.processID)]
     }
 
     func status(
         for application: NSRunningApplication,
-        appName: String,
-        configuration: DesktopConfiguration,
-        context: SwitcherPlacementContext
+        in collectionID: UUID,
+        context: @autoclosure () -> SwitcherPlacementContext
     ) -> SwitcherAppPlacementStatus {
-        let cacheKey = cacheKey(application: application, configuration: configuration)
-        if let cachedStatus = statusCache[cacheKey] {
-            return cachedStatus
-        }
-
-        let expectedSpaceIDs = targetSpaceIDs(for: configuration, context: context)
-        guard !expectedSpaceIDs.isEmpty else {
-            let status = SwitcherAppPlacementStatus(
-                isMisplaced: false,
-                note: "No desktop map",
-                detail: "Desktop Collections could not map this collection to native Space IDs."
-            )
-            statusCache[cacheKey] = status
+        if let status = cachedStatus(for: application, in: collectionID) {
             return status
         }
-
-        let knownWindows = knownWindows(for: application, context: context)
-        let placements = knownWindows.ids.compactMap { windowID -> SwitcherWindowPlacementSummary? in
-            guard let spaceIDSet = knownWindows.spaceIDsByWindowID[windowID],
-                  !spaceIDSet.isEmpty else {
-                return nil
-            }
-
-            let spaceIDs = Array(spaceIDSet).sorted()
-            return SwitcherWindowPlacementSummary(
-                windowID: windowID,
-                spaceIDs: spaceIDs,
-                expectedSpaceIDs: spaceIDs.filter { expectedSpaceIDs.contains($0) },
-                suggestedTargetSpaceID: spaceIDSet.isDisjoint(with: expectedSpaceIDs) ?
-                    targetSpaceID(forWindowCurrentSpaceIDs: spaceIDs, configuration: configuration, context: context) :
-                    nil
-            )
-        }
-
-        let formatter = SwitcherPlacementStatusFormatter { spaceID in
-            self.spaceLocation(spaceID, context: context)
-        }
+        let knownWindows = knownWindows(for: application, context: context())
         let status = formatter.status(
-            appName: appName,
-            placements: placements,
-            expectedSpaceIDs: expectedSpaceIDs
+            windows: knownWindows.spaceIDsByWindowID.values.filter { !$0.isEmpty },
+            isComplete: knownWindows.isComplete,
+            in: collectionID
         )
-        statusCache[cacheKey] = status
+        statusCache[StatusKey(collectionID: collectionID, processID: application.facts.processID)] = status
         return status
     }
 
@@ -141,13 +115,6 @@ final class SwitcherPlacementService {
         return presence == .absent && !knownWindows.isComplete ? .unknown : presence
     }
 
-    func knownWindowSpaceIDs(
-        for application: NSRunningApplication,
-        context: SwitcherPlacementContext
-    ) -> Set<SpaceID> {
-        knownWindows(for: application, context: context).spaceIDs
-    }
-
     func knownWindowIDs(
         for application: NSRunningApplication,
         context: SwitcherPlacementContext
@@ -159,7 +126,7 @@ final class SwitcherPlacementService {
         for application: NSRunningApplication,
         context: SwitcherPlacementContext
     ) -> SwitcherKnownWindows {
-        knownWindows(processID: application.processIdentifier, context: context)
+        knownWindows(processID: application.facts.processID, context: context)
     }
 
     func knownWindows(
@@ -170,16 +137,25 @@ final class SwitcherPlacementService {
             return cached
         }
 
-        let discovery = windowDiscovery(processID: processID, context: context)
-        let ids = Set(discovery.ids)
-        let spaceIDsByWindowID = Dictionary(uniqueKeysWithValues: ids.map { windowID in
-            (windowID, Set((try? context.spacesAPI.windowSpaces(windowID)) ?? []))
-        })
+        let windowIDs = windowIDsByProcessID(context: context)[processID] ?? []
+        let managedSpacesByWindowID = managedSpaceIDsByWindowIDSnapshot
+        let built = SwitcherKnownWindowsBuilder.make(
+            ids: Set(windowIDs),
+            spaceIDsForWindowID: { windowID in
+                if let cachedSpaces = managedSpacesByWindowID[windowID], !cachedSpaces.isEmpty {
+                    return cachedSpaces
+                }
+                return try context.spacesAPI.windowSpaces(windowID)
+            },
+            resolveWindowSpaces: context.resolveWindowSpaces
+        )
         let knownWindows = SwitcherKnownWindows(
-            ids: ids,
-            spaceIDs: Set(spaceIDsByWindowID.values.flatMap { $0 }),
-            spaceIDsByWindowID: spaceIDsByWindowID,
-            isComplete: discovery.isComplete
+            ids: built.ids,
+            spaceIDs: built.spaceIDs,
+            spaceIDsByWindowID: built.spaceIDsByWindowID,
+            rawSpaceIDsByWindowID: built.rawSpaceIDsByWindowID,
+            fullscreenSpaceIDsByWindowID: built.fullscreenSpaceIDsByWindowID,
+            isComplete: windowInfoWasComplete && built.isComplete
         )
         knownWindowsByProcessID[processID] = knownWindows
         return knownWindows
@@ -201,13 +177,6 @@ final class SwitcherPlacementService {
         )
     }
 
-    private func cacheKey(
-        application: NSRunningApplication,
-        configuration: DesktopConfiguration
-    ) -> String {
-        SwitcherPlacementCacheKey.make(generation: cacheGeneration, configuration: configuration, processID: application.processIdentifier)
-    }
-
     func targetSpaceIDs(
         for configuration: DesktopConfiguration,
         context: SwitcherPlacementContext
@@ -220,110 +189,30 @@ final class SwitcherPlacementService {
         })
     }
 
-    private func targetSpaceID(
-        forWindowCurrentSpaceIDs currentSpaceIDs: [SpaceID],
-        configuration: DesktopConfiguration,
-        context: SwitcherPlacementContext
-    ) -> SpaceID? {
-        for currentSpaceID in currentSpaceIDs {
-            guard let managedDisplayIdentifier = try? context.spacesAPI.spaceDisplay(currentSpaceID),
-                  let displayID = context.managedDisplayIDByDisplayID.first(where: { $0.value == managedDisplayIdentifier })?.key,
-                  let desktopNumber = configuration.assignments[displayID],
-                  let targetSpaceID = context.desktopSpaceIDByDisplayID[displayID]?[desktopNumber] else {
-                continue
-            }
-            return targetSpaceID
+    private func windowIDsByProcessID(context: SwitcherPlacementContext) -> [pid_t: [WindowID]] {
+        if let windowIDsByProcessIDSnapshot {
+            return windowIDsByProcessIDSnapshot
         }
-        return nil
+        let windowInfo = windowInfo(for: managedSpaceWindowIDs(context: context))
+        windowInfoWasComplete = windowInfo != nil && couldReadEverySpace
+        let indexed = SwitcherWindowInfoIndex.windowIDsByProcessID(from: windowInfo ?? [])
+        windowIDsByProcessIDSnapshot = indexed
+        return indexed
     }
 
-    private func displayID(forSpaceID spaceID: SpaceID, context: SwitcherPlacementContext) -> String? {
-        for (displayID, desktopMap) in context.desktopSpaceIDByDisplayID {
-            if desktopMap.contains(where: { $0.value == spaceID }) {
-                return displayID
-            }
+    /// Asks only for windows on a Space. The complete list is much longer, because apps keep many hidden helper
+    /// windows, and takes three times as long. It is used when the Spaces could not be read.
+    private func windowInfo(for windowIDs: [WindowID]) -> [[String: Any]]? {
+        guard !windowIDs.isEmpty else {
+            return CGWindowListCopyWindowInfo(
+                [.optionAll, .excludeDesktopElements],
+                kCGNullWindowID
+            ) as? [[String: Any]]
         }
-
-        guard let managedDisplayIdentifier = try? context.spacesAPI.spaceDisplay(spaceID) else {
-            return nil
-        }
-        return context.managedDisplayIDByDisplayID.first { $0.value == managedDisplayIdentifier }?.key
-    }
-
-    private func displayID(forWindowID windowID: WindowID, context: SwitcherPlacementContext) -> String? {
-        guard let spaceIDs = try? context.spacesAPI.windowSpaces(windowID) else {
-            return nil
-        }
-
-        for spaceID in spaceIDs {
-            if let displayID = displayID(forSpaceID: spaceID, context: context) {
-                return displayID
-            }
-        }
-        return nil
-    }
-
-    private func windowIDs(
-        for application: NSRunningApplication,
-        context: SwitcherPlacementContext
-    ) -> [WindowID] {
-        windowDiscovery(for: application, context: context).ids
-    }
-
-    private func windowDiscovery(
-        for application: NSRunningApplication,
-        context: SwitcherPlacementContext
-    ) -> WindowDiscovery {
-        windowDiscovery(processID: application.processIdentifier, context: context)
-    }
-
-    private func windowDiscovery(
-        processID: pid_t,
-        context: SwitcherPlacementContext
-    ) -> WindowDiscovery {
-        if let cached = windowDiscoveryByProcessID[processID] {
-            return cached
-        }
-
-        let managedWindowIDs = managedSpaceWindowIDs(context: context)
-        let managedWindowDescriptions: [[String: Any]]
-        if let managedWindowDescriptionsSnapshot {
-            managedWindowDescriptions = managedWindowDescriptionsSnapshot
-        } else {
-            managedWindowDescriptions = windowDescriptions(for: managedWindowIDs)
-            managedWindowDescriptionsSnapshot = managedWindowDescriptions
-        }
-        let managedMatches = matchingWindowIDs(
-            in: managedWindowDescriptions,
-            ownerProcessID: processID
-        )
-
-        let allWindowInfo: [[String: Any]]
-        if let allWindowInfoSnapshot {
-            allWindowInfo = allWindowInfoSnapshot
-        } else if let windowInfo = CGWindowListCopyWindowInfo(
-            [.optionAll, .excludeDesktopElements],
-            kCGNullWindowID
-        ) as? [[String: Any]] {
-            allWindowInfo = windowInfo
-            allWindowInfoSnapshot = windowInfo
-        } else {
-            let discovery = WindowDiscovery(ids: managedMatches, isComplete: false)
-            windowDiscoveryByProcessID[processID] = discovery
-            return discovery
-        }
-
-        let discovery = WindowDiscovery(
-            ids: uniqueWindowIDs(
-                managedMatches + matchingWindowIDs(
-                    in: allWindowInfo,
-                    ownerProcessID: processID
-                )
-            ),
-            isComplete: true
-        )
-        windowDiscoveryByProcessID[processID] = discovery
-        return discovery
+        // The array holds the plain numbers, not objects.
+        var values = windowIDs.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        return CFArrayCreate(nil, &values, values.count, nil).flatMap(CGWindowListCreateDescriptionFromArray)
+            as? [[String: Any]]
     }
 
     private func managedSpaceWindowIDs(context: SwitcherPlacementContext) -> [WindowID] {
@@ -334,137 +223,38 @@ final class SwitcherPlacementService {
         do {
             var seen = Set<WindowID>()
             var windowIDs: [WindowID] = []
-            for display in try context.spacesAPI.managedDisplaySpaces() {
+            var spacesByWindow: [WindowID: [SpaceID]] = [:]
+            let managedDisplays = try context.spacesAPI.managedDisplaySpaces()
+            context.observeManagedDisplays?(managedDisplays)
+            for display in managedDisplays {
                 for space in display.spaces where space.kind == .user || space.kind == .fullscreen {
                     do {
-                        for windowID in try context.spacesAPI.windowsForSpace(space.id) where seen.insert(windowID).inserted {
-                            windowIDs.append(windowID)
+                        for windowID in try context.spacesAPI.windowsForKnownValidSpace(space.id) {
+                            spacesByWindow[windowID, default: []].append(space.id)
+                            if seen.insert(windowID).inserted {
+                                windowIDs.append(windowID)
+                            }
                         }
                     } catch {
-                        PlacementDiagnostics.append(
-                            "ENUM windows-for-space failed space=\(space.id) error=\(error.localizedDescription)"
-                        )
-                        NSLog(
-                            "Desktop Collections could not read windows for space \(space.id): \(error.localizedDescription)"
+                        couldReadEverySpace = false
+                        desktopCollectionsDebugLog(
+                            "could not read windows for space=\(space.id) error=\(error.localizedDescription)",
+                            category: "Placement"
                         )
                     }
                 }
             }
             managedWindowIDsSnapshot = windowIDs
+            managedSpaceIDsByWindowIDSnapshot = spacesByWindow
             return windowIDs
         } catch {
-            PlacementDiagnostics.append("ENUM managed-space-windows failed error=\(error.localizedDescription)")
-            NSLog("Desktop Collections could not enumerate managed space windows: \(error.localizedDescription)")
-            managedWindowIDsSnapshot = []
-            return []
-        }
-    }
-
-    private func windowDescriptions(for windowIDs: [WindowID]) -> [[String: Any]] {
-        guard !windowIDs.isEmpty else {
-            return []
-        }
-
-        let numbers = windowIDs.map { NSNumber(value: $0) } as CFArray
-        return CGWindowListCreateDescriptionFromArray(numbers) as? [[String: Any]] ?? []
-    }
-
-    private func matchingWindowIDs(
-        in windowInfo: [[String: Any]],
-        ownerProcessID: pid_t
-    ) -> [WindowID] {
-        var seen = Set<WindowID>()
-        return windowInfo.compactMap { window in
-            guard isSwitcherWindow(window, ownerProcessID: ownerProcessID),
-                  let windowNumber = uint32Value(window[kCGWindowNumber as String]),
-                  seen.insert(windowNumber).inserted else {
-                return nil
-            }
-
-            return windowNumber
-        }
-    }
-
-    private func uniqueWindowIDs(_ windowIDs: [WindowID]) -> [WindowID] {
-        var seen = Set<WindowID>()
-        return windowIDs.filter { seen.insert($0).inserted }
-    }
-
-    private func isSwitcherWindow(
-        _ window: [String: Any],
-        ownerProcessID: pid_t
-    ) -> Bool {
-        guard let layer = SwitcherActivationService.intValue(window[kCGWindowLayer as String]),
-              layer == 0,
-              let ownerPID = SwitcherActivationService.processIDValue(window[kCGWindowOwnerPID as String]),
-              ownerPID == ownerProcessID else {
-            return false
-        }
-
-        if let alpha = SwitcherActivationService.cgFloatValue(window[kCGWindowAlpha as String]),
-           alpha <= 0.05 {
-            return false
-        }
-
-        guard let bounds = window[kCGWindowBounds as String] as? [String: Any] else {
-            return false
-        }
-        guard let width = SwitcherActivationService.cgFloatValue(bounds["Width"]),
-              let height = SwitcherActivationService.cgFloatValue(bounds["Height"]) else {
-            return false
-        }
-
-        return width > 32 && height > 32
-    }
-
-    private func spaceLocation(
-        _ spaceID: SpaceID,
-        context: SwitcherPlacementContext
-    ) -> SwitcherSpaceLocation? {
-        for (displayIndex, display) in context.displays.enumerated() {
-            guard let desktopMap = context.desktopSpaceIDByDisplayID[display.id] else {
-                continue
-            }
-
-            if let desktopNumber = desktopMap.first(where: { $0.value == spaceID })?.key {
-                return SwitcherSpaceLocation(
-                    displayIndex: displayIndex,
-                    desktopNumber: desktopNumber,
-                    spaceID: spaceID,
-                    label: "\(context.monitorLabelForDisplayIndex(displayIndex)) \(context.desktopLabelForNumber(desktopNumber))"
-                )
-            }
-        }
-
-        if let managedDisplayIdentifier = try? context.spacesAPI.spaceDisplay(spaceID),
-           let displayID = context.managedDisplayIDByDisplayID.first(where: { $0.value == managedDisplayIdentifier })?.key,
-           let displayIndex = context.displays.firstIndex(where: { $0.id == displayID }) {
-            return SwitcherSpaceLocation(
-                displayIndex: displayIndex,
-                desktopNumber: Int.max,
-                spaceID: spaceID,
-                label: "\(context.monitorLabelForDisplayIndex(displayIndex)) S\(spaceID)"
+            desktopCollectionsDebugLog(
+                "could not read managed spaces error=\(error.localizedDescription)",
+                category: "Placement"
             )
+            managedWindowIDsSnapshot = []
+            managedSpaceIDsByWindowIDSnapshot = [:]
+            return []
         }
-
-        return SwitcherSpaceLocation(
-            displayIndex: Int.max,
-            desktopNumber: Int.max,
-            spaceID: spaceID,
-            label: "S\(spaceID)"
-        )
-    }
-
-    private func uint32Value(_ value: Any?) -> UInt32? {
-        if let number = value as? NSNumber {
-            return number.uint32Value
-        }
-        if let int = value as? Int {
-            return UInt32(int)
-        }
-        if let uint32 = value as? UInt32 {
-            return uint32
-        }
-        return nil
     }
 }

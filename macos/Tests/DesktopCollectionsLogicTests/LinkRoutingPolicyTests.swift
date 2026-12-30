@@ -73,6 +73,25 @@ func testRoutedApplicationPathPolicyVerifiesBundleIdentity() throws {
     )
 }
 
+/// The app remembers what it has read about other apps. That must never hide a replacement.
+func testRememberedAppsNoticeEveryReplacement() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("DesktopCollectionsRememberedApps-\(UUID().uuidString).app", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try expect(ApplicationBundlePolicy.bundleIdentifier(at: url) == nil, "an app that does not exist has no identity")
+
+    // Both files have the same size, and the second one pretends to be as old as the first one.
+    let plist = url.appendingPathComponent("Contents/Info.plist").path
+    _ = try makeTestApplicationBundle(at: url, identifier: "com.example.first")
+    let date = try FileManager.default.attributesOfItem(atPath: plist)[.modificationDate] as? Date
+    for _ in 0..<2 {
+        try expect(ApplicationBundlePolicy.bundleIdentifier(at: url) == "com.example.first", "expected the first app")
+    }
+    _ = try makeTestApplicationBundle(at: url, identifier: "com.example.other")
+    try FileManager.default.setAttributes([.modificationDate: require(date, "expected a date")], ofItemAtPath: plist)
+    try expect(ApplicationBundlePolicy.bundleIdentifier(at: url) == "com.example.other", "expected the app that replaced it")
+}
+
 private func makeTestApplicationBundle(at url: URL, identifier: String) throws -> URL {
     let contentsURL = url.appendingPathComponent("Contents", isDirectory: true)
     try FileManager.default.createDirectory(at: contentsURL, withIntermediateDirectories: true)
@@ -203,37 +222,6 @@ func testBrowserApplicationClassifierAcceptsFullAndParallBrowsers() throws {
             targetSupportsWebLinks: true
         ),
         "a Parall shortcut targeting a full browser should remain eligible"
-    )
-}
-
-func testLinkRoutingUsesRunningProcessBeforeLaunching() throws {
-    try expect(
-        LinkRoutingPolicy.openStrategy(hasRunningApplication: true) == .runningProcess,
-        "an existing browser process should receive the URL without another launch"
-    )
-    try expect(
-        LinkRoutingPolicy.openStrategy(hasRunningApplication: false) == .launchApplication,
-        "a stopped browser should be launched"
-    )
-}
-
-func testLinkRoutingOnlyChangesMissingDefaultHandlerSchemes() throws {
-    let target = "io.github.konermann.desktopcollections"
-    try expect(
-        LinkRoutingPolicy.nextDefaultHandlerScheme(
-            in: ["http", "https"],
-            targetBundleIdentifier: target,
-            currentBundleIdentifiers: ["http": target, "https": target]
-        ) == nil,
-        "a successful HTTP request that updated both web schemes must not trigger a redundant HTTPS request"
-    )
-    try expect(
-        LinkRoutingPolicy.nextDefaultHandlerScheme(
-            in: ["http", "https"],
-            targetBundleIdentifier: target,
-            currentBundleIdentifiers: ["http": target, "https": "org.mozilla.firefox"]
-        ) == "https",
-        "a genuinely missing HTTPS association should still be repaired"
     )
 }
 
@@ -374,24 +362,6 @@ func testCollectionWindowShortcuts() throws {
         ) == .commandN,
         "Finder should use Command+N for a new window"
     )
-}
-
-func testCollectionWindowPlacementIsInformational() throws {
-    let misplaced = SwitcherAppPlacementStatus(
-        isMisplaced: true,
-        note: "M1 D1\n-> M1 D2",
-        detail: "Firefox is on M1 D1; expected M1 D2."
-    )
-    let status = CollectionWindowPolicy.placementStatus(
-        from: misplaced,
-        appName: "Firefox",
-        collectionName: "Work"
-    )
-
-    try expect(!status.isMisplaced, "window-per-collection apps on another desktop should not be marked red")
-    try expect(status.note == "Running", "the note should stay compact")
-    try expect(status.detail.contains("M1 D1"), "the tooltip detail should retain the current desktop")
-    try expect(status.detail.contains("not in Work"), "the detail should explain that the current collection has no window")
 }
 
 private func browserCandidate(
