@@ -148,6 +148,15 @@ class MacInstallerTest(InstallerTest):
         self.assert_refused(self.install("--version", "3.0.0"), "could not be downloaded")
         self.assertEqual("0.2.0", self.installed())
 
+    def test_finds_the_running_app(self):
+        self.release("0.2.0")
+        self.install("--version", "0.2.0")
+        pattern = self.calls()[0].partition(" -f ")[2]
+        program = f"{self.target / APP}/Contents/MacOS/Desktop Collections"
+        self.assertRegex(program, pattern)
+        self.assertRegex(f"{program} --updated-from 0.1.0", pattern)
+        self.assertNotRegex(f"less {program}.log", pattern)
+
     def test_keeps_the_old_version_while_it_runs(self):
         self.release("0.2.0")
         self.install("--version", "0.2.0")
