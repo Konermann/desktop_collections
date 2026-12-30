@@ -181,6 +181,7 @@ def main():
     check.open()
     check.press("3", "Ctrl+m", "Escape")
     check.wayland.wait_for(lambda: check.wayland.focused, "a window after the move")
+    check.wayland.handle_events(0.5)
     check.switch("3")
     check.expect_window("checkout.py", "Work")
 
