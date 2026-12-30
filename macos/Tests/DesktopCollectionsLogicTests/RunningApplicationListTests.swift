@@ -92,15 +92,19 @@ func testTheRealAppsStayOutOfTests() throws {
 private func withProcess(_ arguments: [String], _ body: (pid_t) throws -> Void) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = ["-c", "read line", "browser"] + arguments
+    process.arguments = ["-c", "echo; read line", "browser"] + arguments
     // The program ends together with this pipe.
     let input = Pipe()
+    let output = Pipe()
     process.standardInput = input
+    process.standardOutput = output
     try process.run()
     defer {
         try? input.fileHandleForWriting.close()
         process.waitUntilExit()
     }
+    // This shell starts itself a second time, and nobody can read its arguments in between. It writes after that.
+    _ = output.fileHandleForReading.availableData
     try body(process.processIdentifier)
 }
 
