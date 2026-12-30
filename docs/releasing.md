@@ -41,6 +41,8 @@ The example releases version 1.2.0 of the macOS app. For Linux, replace `macos` 
    git -C ../homebrew-tap push
    ```
 
+   Then try the Homebrew command from the README.
+
 For a test version, use a number like `1.2.0-rc.1`. GitHub marks it as a prerelease, and neither the installer nor the automatic updates offer it. To try it, run the installer with `sh -s -- --version 1.2.0-rc.1`.
 
 ## What gets published

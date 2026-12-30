@@ -31,6 +31,8 @@ brew install --cask konermann/tap/desktop-collections
 
 Or by hand, with the files from [Releases](https://github.com/Konermann/desktop_collections/releases).
 
+Apple has not notarized the Mac app. After Homebrew or a download by hand, macOS therefore blocks its first start until you choose **Open Anyway** in System Settings > Privacy & Security.
+
 The app guides you through the setup. Then press <kbd>Option</kbd> <kbd>Tab</kbd>, or <kbd>Meta</kbd> <kbd>Tab</kbd> on Linux.
 
 ## What it does
@@ -100,7 +102,7 @@ It is the same switcher on both systems. The keys have other names, but the same
 | <kbd>Return</kbd> or a click | Go there |
 | <kbd>Esc</kbd> | Stay where you are |
 
-More shortcuts jump straight to a collection. You can change them in the settings.
+More shortcuts jump straight to a collection. You can change most of them in the settings.
 
 ## Features
 

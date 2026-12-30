@@ -48,7 +48,7 @@ struct OnboardingView: View {
     }
 
     private var choices: some View {
-        SettingsSection("What the app may do", note: "You can change all of this later in the settings.") {
+        SettingsSection("What the app may do", note: "You can change all of this later.") {
             SettingsBox {
                 choice(
                     "Use shortcuts and the app switcher",
@@ -58,7 +58,7 @@ struct OnboardingView: View {
                 SettingsDivider()
                 choice(
                     "Switch desktops",
-                    detail: "Turns on the macOS shortcuts Switch to Desktop 1 to 16. Without them, no app can do that.",
+                    detail: "Turns on the macOS shortcuts Control+1, Control+2 and so on. Without them, no app can do that.",
                     isOn: $model.choices.switchDesktops
                 )
                 SettingsDivider()

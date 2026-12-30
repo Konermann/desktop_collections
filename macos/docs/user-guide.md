@@ -9,9 +9,9 @@ The welcome window asks what the app may do. Two steps are left to you:
 1. **Allow Accessibility** when macOS asks. The shortcuts and the switcher need it. A small card shows which switch to turn on.
 2. **Check two options** in System Settings > Desktop & Dock > Mission Control. *Displays have separate Spaces* must be on. *Automatically rearrange Spaces based on most recent use* should be off, so that your desktops stay in order.
 
-The app turns on the macOS shortcuts *Switch to Desktop 1* to *16*, because no app can switch desktops without them. Keys that you have chosen for them stay. If something is still missing later, the settings say so at the top.
+The app turns on the macOS shortcuts for your desktops, Control+1, Control+2 and so on, because no app can switch desktops without them. Keys that you have chosen for them stay. If the permission or a shortcut is missing later, the settings say so at the top.
 
-If macOS refuses to open the app because it cannot check it, choose System Settings > Privacy & Security > Open Anyway. This can happen if you downloaded the ZIP file yourself or used Homebrew.
+Apple has not notarized the app. If you used Homebrew or downloaded the ZIP file yourself, macOS therefore blocks the first start. Choose System Settings > Privacy & Security > Open Anyway.
 
 ## Collections
 
@@ -152,12 +152,15 @@ Red buttons are for things that nobody can undo, and each one first says what go
 1. Turn off web links and editor links on the **Links** page, so that your browser and editor are the default again.
 2. Quit the app and move it to the Trash, or run `brew uninstall --cask desktop-collections`.
 3. Remove its entry in System Settings > Privacy & Security > Accessibility. If you like, delete the folders above.
+4. The macOS shortcuts for your desktops stay on. You can turn them off in System Settings > Keyboard > Keyboard Shortcuts > Mission Control.
 
 ## If something does not work
 
 | Problem | Solution |
 | --- | --- |
 | Shortcuts do nothing | Check the Accessibility permission. If it is on, turn it off and on again. |
+| Another app no longer gets Control and a number | macOS uses these keys to switch desktops. Choose others in System Settings > Keyboard > Keyboard Shortcuts > Mission Control. The app then uses those. |
+| A shortcut also moves a window | Another app, for example Rectangle or Magnet, uses the same keys. Change them there or on the **Shortcuts** page. |
 | Some displays do not switch | Open the settings. If a desktop still needs its macOS shortcut, you can turn it on at the top. |
 | The wrong desktop appears | Press Control+Option+Down. If it stays wrong, click the display on the Desktops page and choose another desktop. |
 | Two collections share a desktop | Choose *Match Desktops...* on the Desktops page. Each collection then has its own. |
