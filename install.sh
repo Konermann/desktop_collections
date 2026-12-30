@@ -109,6 +109,14 @@ install_linux() {
     bash "$checkout/linux/rebuild.sh"
     return
   fi
+  [ "$(uname -m)" = x86_64 ] || fail "releases are only made for x86-64 processors. On others, build the app from source."
+  # Without a desktop, for example over SSH, these are empty, and nobody can tell.
+  case "${XDG_CURRENT_DESKTOP:-KDE}" in
+    *KDE*) ;;
+    *) fail "the app needs KDE Plasma 6, and this desktop is $XDG_CURRENT_DESKTOP." ;;
+  esac
+  [ "${KDE_SESSION_VERSION:-6}" -ge 6 ] || fail "the app needs KDE Plasma 6 or newer."
+  [ "${XDG_SESSION_TYPE:-wayland}" != x11 ] || fail "the app needs Wayland. Choose it when you log in."
   version=${version:-$(newest_version linux)}
   [ -n "$version" ] || fail "there is no Linux release yet."
   name="desktop-collections-linux-$version-$(uname -m)"

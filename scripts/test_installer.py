@@ -75,6 +75,8 @@ class InstallerTest(unittest.TestCase):
             "PATH": f"{self.tools}:{os.environ['PATH']}",
             "SERVED": str(self.served),
             "DESKTOP_COLLECTIONS_INSTALL_DIR": str(self.target),
+            # The desktop that runs the tests must not matter.
+            **dict.fromkeys(("XDG_CURRENT_DESKTOP", "KDE_SESSION_VERSION", "XDG_SESSION_TYPE"), ""),
             **variables,
         }
         result = subprocess.run(
@@ -179,6 +181,24 @@ class LinuxInstallerTest(InstallerTest):
     def test_refuses_a_wrong_checksum(self):
         self.release("0.10.0", checksum="0" * 64)
         self.assert_refused(self.install(), "checksum")
+        self.assertEqual([], self.calls())
+
+    def test_accepts_plasma_6_on_wayland(self):
+        self.release("0.10.0")
+        self.install(XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="6", XDG_SESSION_TYPE="wayland")
+        self.assertEqual(["installed 0.10.0 --settings"], self.calls())
+
+    def test_refuses_computers_that_cannot_run_the_app(self):
+        self.release("0.10.0")
+        for reason, variables in {
+            "this desktop is ubuntu:GNOME": {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"},
+            "Plasma 6 or newer": {"XDG_CURRENT_DESKTOP": "KDE", "KDE_SESSION_VERSION": "5"},
+            "needs Wayland": {"XDG_CURRENT_DESKTOP": "KDE", "KDE_SESSION_VERSION": "6", "XDG_SESSION_TYPE": "x11"},
+        }.items():
+            with self.subTest(reason):
+                self.assert_refused(self.install(**variables), reason)
+        self.tool("uname", '#!/bin/sh\n[ "$1" = -m ] && echo aarch64 || echo Linux\n')
+        self.assert_refused(self.install(), "x86-64")
         self.assertEqual([], self.calls())
 
     def test_reports_a_missing_release(self):

@@ -19,7 +19,7 @@ body:
     attributes:
       label: Which version?
       description: The version of the app and of your system.
-      placeholder: "0.2.0 on macOS 26, or 0.2.0 on Fedora 45 with Plasma 6.8"
+      placeholder: "0.3.0 on macOS 26, or 0.3.0 on Fedora 45 with Plasma 6.8"
     validations:
       required: true
 

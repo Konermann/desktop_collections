@@ -4,12 +4,12 @@ The macOS app and the Linux app have separate versions. Each platform keeps its 
 
 ## Make a release
 
-The example releases version 0.2.0 of the macOS app. For Linux, replace `macos` with `linux`.
+The example releases version 1.2.0 of the macOS app. For Linux, replace `macos` with `linux`.
 
 1. **Prepare it on `dev`.** This sets the version everywhere and turns `## [Unreleased]` into the notes of this release. Read them as a user would.
 
    ```sh
-   python3 scripts/bump_version.py macos 0.2.0
+   python3 scripts/bump_version.py macos 1.2.0
    ```
 
 2. **Refresh the README.** Both commands need a Mac. For the Linux numbers, see [below](#benchmark-numbers).
@@ -25,8 +25,8 @@ The example releases version 0.2.0 of the macOS app. For Linux, replace `macos` 
 
    ```sh
    git checkout main && git pull --ff-only
-   git tag -a macos-v0.2.0 -m "Desktop Collections for macOS 0.2.0"
-   git push origin macos-v0.2.0
+   git tag -a macos-v1.2.0 -m "Desktop Collections for macOS 1.2.0"
+   git push origin macos-v1.2.0
    ```
 
 5. **Try the published version** with the one-line installer from the README.
@@ -37,11 +37,11 @@ The example releases version 0.2.0 of the macOS app. For Linux, replace `macos` 
    gh repo clone Konermann/homebrew-tap ../homebrew-tap  # only the first time
    python3 scripts/update_cask.py ../homebrew-tap
    git -C ../homebrew-tap add Casks
-   git -C ../homebrew-tap commit -m "desktop-collections 0.2.0"
+   git -C ../homebrew-tap commit -m "desktop-collections 1.2.0"
    git -C ../homebrew-tap push
    ```
 
-For a test version, use a number like `0.2.0-rc.1`. GitHub marks it as a prerelease, and neither the installer nor the automatic updates offer it.
+For a test version, use a number like `1.2.0-rc.1`. GitHub marks it as a prerelease, and neither the installer nor the automatic updates offer it. To try it, run the installer with `sh -s -- --version 1.2.0-rc.1`.
 
 ## What gets published
 
@@ -77,6 +77,10 @@ A release stops if only some of the secrets are set.
 ## Sign the Linux app
 
 This is optional. With the secrets `LINUX_GPG_PRIVATE_KEY` and, if the key has one, `LINUX_GPG_PASSPHRASE`, a release also contains a signature of the checksum file (`.sha256.asc`).
+
+## Picture for shared links
+
+Chats and other websites show `docs/images/social-preview.jpg` next to a link to the repository. The screenshot script draws it, but GitHub only takes it by hand, under **Settings > General > Social preview**.
 
 ## Benchmark numbers
 

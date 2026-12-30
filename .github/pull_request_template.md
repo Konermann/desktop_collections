@@ -1,3 +1,5 @@
+<!-- Please choose `dev` as the base branch. GitHub suggests `main`, which only receives releases. -->
+
 ## What changes for users
 
 
