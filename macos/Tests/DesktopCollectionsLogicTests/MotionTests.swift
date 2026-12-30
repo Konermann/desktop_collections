@@ -173,16 +173,16 @@ func testTheSlidersStayOnTheDisplay() throws {
 }
 
 func testPreviewWaitsUntilThePointerRests() throws {
-    let preview = SwitcherPreviewModel(app: testApp)
+    let preview = SwitcherPreviewModel(app: testApp), clock = TestClock()
+    preview.now = { clock.now }
+    preview.later = clock.plan
     var place = CGPoint.zero
     preview.pointer = { place }
     let first = SwitcherPreviewRenderer.Variant.option(.fitsIcons, isOn: false), second = SwitcherPreviewRenderer.Variant.quickAccess(.hidden)
     var changes = 0
     let observer = preview.$variant.dropFirst().sink { _ in changes += 1 }
     defer { observer.cancel() }
-    func wait(_ seconds: Double) {
-        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
-    }
+    let wait = clock.wait
 
     for option in [first, second, first, second] {
         preview.point(at: option, isPointedAt: true)
