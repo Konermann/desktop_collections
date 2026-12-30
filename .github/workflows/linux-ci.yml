@@ -31,8 +31,10 @@ on:
 permissions:
   contents: read
 
+# A new commit in a pull request replaces the checks of the last one. Merged commits keep theirs, because GitHub shows
+# cancelled checks as failed.
 concurrency:
-  group: linux-ci-${{ github.ref }}
+  group: linux-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
