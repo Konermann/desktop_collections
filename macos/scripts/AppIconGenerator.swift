@@ -130,9 +130,10 @@ guard CommandLine.arguments.count == 2,
     exit(1)
 }
 
+// Without a picture for 16 and 32 pixels, for which macOS shows colored noise if it is a PNG file. It takes the next larger
+// one instead.
 let representations: [(String, Int)] = [
-    ("icp4", 16), ("ic11", 32),
-    ("icp5", 32), ("ic12", 64),
+    ("ic11", 32), ("ic12", 64),
     ("ic07", 128), ("ic13", 256),
     ("ic08", 256), ("ic14", 512),
     ("ic09", 512), ("ic10", 1024)
