@@ -1,11 +1,11 @@
 import AppKit
 import UniformTypeIdentifiers
 
-// Draws the images of the README and the user guide. Run it through macos/scripts/generate_screenshots.sh.
+// Draws the images of the README, the user guide and the disk image. Run it through macos/scripts/generate_screenshots.sh.
 
 let arguments = CommandLine.arguments
-guard arguments.count == 3 else {
-    fputs("usage: \(arguments[0]) <image folder> <animation frame folder>\n", stderr)
+guard arguments.count == 4 else {
+    fputs("usage: \(arguments[0]) <image folder> <animation frame folder> <disk image folder>\n", stderr)
     exit(64)
 }
 
@@ -17,11 +17,17 @@ let workspace = FileManager.default.temporaryDirectory
     .appendingPathComponent("desktop-collections-screenshots-\(UUID().uuidString)", isDirectory: true)
 AppPaths.overrideDirectory = workspace
 
-func write(_ image: CGImage, to url: URL, as type: UTType) throws {
+/// - Parameter scale: Pixels for each point, if the image has to know its real size.
+func write(_ image: CGImage, to url: URL, as type: UTType, scale: Double? = nil) throws {
     guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else {
         throw CocoaError(.fileWriteUnknown)
     }
-    CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
+    var properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.86]
+    if let scale {
+        properties[kCGImagePropertyDPIWidth] = 72 * scale
+        properties[kCGImagePropertyDPIHeight] = 72 * scale
+    }
+    CGImageDestinationAddImage(destination, image, properties as CFDictionary)
     guard CGImageDestinationFinalize(destination) else {
         throw CocoaError(.fileWriteUnknown)
     }
@@ -31,6 +37,7 @@ func write(_ image: CGImage, to url: URL, as type: UTType) throws {
 do {
     let images = URL(fileURLWithPath: arguments[1], isDirectory: true)
     let frames = URL(fileURLWithPath: arguments[2], isDirectory: true)
+    let diskImage = URL(fileURLWithPath: arguments[3], isDirectory: true)
     SceneIcons.preload(DemoStory.apps.map { DemoStory.bundleURL(for: $0).path })
 
     let screenshots = try Screenshots()
@@ -40,10 +47,16 @@ do {
     try write(screenshots.displays(), to: images.appendingPathComponent("displays.jpg"), as: .jpeg)
     try write(screenshots.links(), to: images.appendingPathComponent("links.jpg"), as: .jpeg)
     try write(KeyboardScene.image(scale: 2), to: images.appendingPathComponent("keys.jpg"), as: .jpeg)
+    try write(InstallScene.mac(scale: 2), to: images.appendingPathComponent("install-mac.jpg"), as: .jpeg)
+    try write(InstallScene.linux(scale: 2), to: images.appendingPathComponent("install-linux.jpg"), as: .jpeg)
     try write(screenshots.socialPreview(), to: images.appendingPathComponent("social-preview.jpg"), as: .jpeg)
     try write(screenshots.tile(app: "VS Code", in: .work), to: images.appendingPathComponent("tile-red.png"), as: .png)
     try write(screenshots.tile(app: "WhatsApp", in: .work), to: images.appendingPathComponent("tile-green.png"), as: .png)
     try write(screenshots.tile(app: "Notes", in: nil), to: images.appendingPathComponent("tile-blue.png"), as: .png)
+
+    for (name, scale) in [("window.png", 1.0), ("window-retina.png", 2.0)] {
+        try write(DiskImageScene.image(scale: scale), to: diskImage.appendingPathComponent(name), as: .png, scale: scale)
+    }
 
     // Argument file for img2webp, run from inside the frame folder.
     var list = "-loop 0\n"

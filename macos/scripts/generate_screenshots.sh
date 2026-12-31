@@ -1,7 +1,7 @@
 #!/bin/sh
-# Redraws every image of the README and the user guide from the current code.
+# Redraws every image of the README, the user guide and the disk image from the current code.
 #
-#   sh macos/scripts/generate_screenshots.sh            write docs/images
+#   sh macos/scripts/generate_screenshots.sh            write docs/images and macos/Resources/DiskImage
 #   sh macos/scripts/generate_screenshots.sh <folder>   write somewhere else, for example in CI
 #
 # The switcher in the images is the real one: this compiles the whole app, fills it with the invented
@@ -13,16 +13,17 @@ set -eu
 
 MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 OUTPUT_DIR="${1:-$MACOS_DIR/../docs/images}"
+DISK_IMAGE_DIR="${1:-$MACOS_DIR/Resources}/DiskImage"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/desktop-collections-screenshots.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT HUP INT TERM
 
-mkdir -p "$OUTPUT_DIR" "$WORK_DIR/images" "$WORK_DIR/frames"
+mkdir -p "$OUTPUT_DIR" "$DISK_IMAGE_DIR" "$WORK_DIR/images" "$WORK_DIR/frames" "$WORK_DIR/disk-image"
 echo "Compiling the app with the demo setup..."
 sh "$MACOS_DIR/scripts/compile_with_app.sh" \
     "$WORK_DIR/screenshots" "$MACOS_DIR/Tools/Screenshots" -j"$(/usr/sbin/sysctl -n hw.ncpu)"
 
 echo "Drawing..."
-"$WORK_DIR/screenshots" "$WORK_DIR/images" "$WORK_DIR/frames" 2> "$WORK_DIR/log" || {
+"$WORK_DIR/screenshots" "$WORK_DIR/images" "$WORK_DIR/frames" "$WORK_DIR/disk-image" 2> "$WORK_DIR/log" || {
     cat "$WORK_DIR/log" >&2
     exit 1
 }
@@ -36,4 +37,5 @@ else
 fi
 
 cp "$WORK_DIR"/images/* "$OUTPUT_DIR/"
-echo "Updated $(find "$WORK_DIR/images" -type f | wc -l | tr -d ' ') images in $OUTPUT_DIR"
+cp "$WORK_DIR"/disk-image/* "$DISK_IMAGE_DIR/"
+echo "Updated $(find "$WORK_DIR/images" "$WORK_DIR/disk-image" -type f | wc -l | tr -d ' ') images in $OUTPUT_DIR and $DISK_IMAGE_DIR"
