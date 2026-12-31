@@ -236,7 +236,7 @@ private struct TestSigner {
 }
 
 @discardableResult
-private func runTool(_ path: String, _ arguments: [String], home: URL? = nil, input: Data? = nil) throws -> String {
+func runTool(_ path: String, _ arguments: [String], home: URL? = nil, input: Data? = nil) throws -> String {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = arguments

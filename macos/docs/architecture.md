@@ -44,7 +44,7 @@ All paths are below `macos/Sources/DesktopCollections/`.
 | `Settings/Apps` | Apps with their options, used by several pages | `AppSettingsController` |
 | `Settings/Motion` | The panel with sliders for all animations | `MotionSettingsController` |
 | `Statistics` | Counting opened apps, and the Activity page. `ActivityJournal` keeps a line for each one, `ActivitySummary` calculates all charts from them. | `UsageStatisticsController` |
-| `System` | Shortcuts, login item, resets, session changes | `HotKeyCoordinator`, `SystemController` |
+| `System` | Shortcuts, login item, resets, session changes, and the move into Applications | `HotKeyCoordinator`, `SystemController`, `RelocationController` |
 | `Updates` | Optional updates | `UpdateController` |
 | `Shared` | Models, file access, log, parts of the settings pages, and the moving pictures of the options | `Models.swift`, `UI/SettingsViews.swift` |
 
@@ -114,6 +114,12 @@ If a step fails, the previous default app gets the link. If that fails too, `Lin
 macOS has no public way to ask which desktop a window is on. `Spaces/HammerspoonSpaces.swift` contains all such calls and looks them up at run time. If one disappears in a macOS update, the app keeps running without that information.
 
 `SpaceSwitcher` switches desktops by pressing the *Switch to Desktop* shortcuts of macOS. `DesktopShortcuts` knows their keys and turns them on, both in the window server and in the settings of macOS, where they survive the next login. If macOS no longer allows that, `SettingsGuide` shows the user where to do it. Adding and removing desktops operates Mission Control through Accessibility.
+
+## How the app gets into Applications
+
+`scripts/create_disk_image.sh` puts the app into a disk image. Its window comes from `Resources/DiskImage/`, drawn by `Tools/Screenshots/DiskImageScene.swift`, and from `scripts/disk_image_layout.py`, which writes the places of the icons in the format of the Finder. So a release needs neither a screen nor a permission for the Finder.
+
+Some people open the app right on the disk image, and macOS runs a download from a hidden place until somebody has moved it with the Finder. The app can neither update itself nor start at login from there. `Relocation` notices both, and `RelocationController` offers to move the app before anything else happens. `scripts/check_disk_image.sh` drags and opens the app like a new user, on the Macs of GitHub.
 
 ## Threads
 

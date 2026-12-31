@@ -14,7 +14,7 @@ Fixes are made for the newest version of each platform.
 | --- | --- | --- |
 | Links | A link never runs a command and only reaches apps that the user has allowed. | [Rules](shared/specs/link-routing.md) · `macos/Sources/DesktopCollections/Links/` · `linux/src/backend/links.rs` |
 | Updates | The app installs only versions with the right checksum, and on macOS only from the same author. | `macos/Sources/DesktopCollections/Updates/` · `linux/setup.py` |
-| Installer | It works without administrator rights and leaves a working app behind if it is interrupted. | `install.sh` |
+| Installers | They work without administrator rights and leave a working app behind if they are interrupted. | `install.sh` · `linux/src/bin/installer.rs` · `macos/Sources/DesktopCollections/System/Relocation.swift` |
 | Local files | Only the user can read settings, statistics and logs. | `macos/Sources/DesktopCollections/Shared/SecureLocalStorage.swift` · `linux/src/backend/preferences.rs` |
 
 On macOS the app needs the Accessibility permission, which lets it see key presses and control windows. It uses this for its shortcuts, the switcher and Mission Control. Key presses are not stored or sent.

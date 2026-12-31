@@ -11,7 +11,9 @@ The welcome window asks what the app may do. Two steps are left to you:
 
 The app turns on the macOS shortcuts for your desktops, Control+1, Control+2 and so on, because no app can switch desktops without them. Keys that you have chosen for them stay. If the permission or a shortcut is missing later, the settings say so at the top.
 
-Apple has not notarized the app. If you used Homebrew or downloaded the ZIP file yourself, macOS therefore blocks the first start. Choose System Settings > Privacy & Security > Open Anyway.
+Apple has not notarized the app. After a download or Homebrew, macOS therefore blocks the first start. Choose **Done** and then **Open Anyway** in System Settings > Privacy & Security.
+
+The app belongs in Applications. If you open it right on the disk image, it offers to move there.
 
 ## Collections
 
@@ -135,6 +137,8 @@ What the pointer is on reacts a little, and everything in the settings starts an
 ## Updates
 
 Off by default. With **General > Install updates automatically**, the app looks for a new version on GitHub once a day, checks that it was signed by the same author and installs it while you are away. **Check Now** looks once.
+
+You can also open a newer [download](../../README.md#install) and replace the app in Applications. Your collections and settings stay.
 
 If you installed with Homebrew, the app only tells you about new versions. Update with `brew upgrade --cask desktop-collections`.
 
