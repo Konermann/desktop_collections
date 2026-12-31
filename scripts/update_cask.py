@@ -48,7 +48,7 @@ cask "desktop-collections" do
 CAVEATS = """
   caveats <<~EOS
     Apple has not notarized this app, so macOS blocks its first start.
-    Open it once, then choose "Open Anyway" in System Settings > Privacy & Security.
+    Choose "Done", then "Open Anyway" in System Settings > Privacy & Security.
   EOS
 """
 

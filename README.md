@@ -17,21 +17,25 @@ One shortcut brings them back, on all your displays.
 
 ## Install
 
-For **macOS** 13 or newer on Apple silicon and **Linux** (x86-64) with KDE Plasma 6 on Wayland:
+| [Download for macOS](https://github.com/Konermann/desktop_collections/releases/download/macos-v0.3.0/Desktop-Collections-macos-0.3.0-arm64.dmg) | [Download for Linux](https://github.com/Konermann/desktop_collections/releases/download/linux-v0.3.0/desktop-collections-linux-0.3.0-x86_64.run) |
+| :---: | :---: |
+| ![The app on its way into the folder Applications](docs/images/install-mac.jpg) | ![KDE asks whether to launch the file](docs/images/install-linux.jpg) |
+| Open it and drag the app into Applications. | Double-click it, then choose **Launch** and **Continue**. |
+| macOS 13 or newer, Apple silicon | KDE Plasma 6 on Wayland, x86-64 |
+
+Or in a terminal, on both systems:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Konermann/desktop_collections/main/install.sh | sh
 ```
 
-Or with Homebrew on macOS:
+Or with Homebrew on a Mac:
 
 ```sh
 brew install --cask konermann/tap/desktop-collections
 ```
 
-Or by hand, with the files from [Releases](https://github.com/Konermann/desktop_collections/releases).
-
-Apple has not notarized the Mac app. After Homebrew or a download by hand, macOS therefore blocks its first start until you choose **Open Anyway** in System Settings > Privacy & Security.
+Apple has not notarized the Mac app. After a download or Homebrew, macOS therefore blocks its first start: choose **Done**, then **Open Anyway** in System Settings > Privacy & Security.
 
 The app guides you through the setup. Then press <kbd>Option</kbd> <kbd>Tab</kbd>, or <kbd>Meta</kbd> <kbd>Tab</kbd> on Linux.
 
