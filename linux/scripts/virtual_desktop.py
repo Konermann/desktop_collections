@@ -41,7 +41,7 @@ KEYS |= {"Up": 103, "Left": 105, "Right": 106, "Down": 108, "Meta": 125, "Menu":
 def run_inside(program=PROGRAM, output=None):
     """Start the calling script again inside the sandbox. Returns only there.
 
-    The script can write files to `output`, which is OUTPUT inside.
+    The script can write files to `output`, which is OUTPUT inside. The program can also be the installer.
     """
     if REPOSITORY.is_relative_to(INSIDE):
         return
@@ -61,7 +61,7 @@ def run_inside(program=PROGRAM, output=None):
         if Path(folder).is_dir():
             command += ["--tmpfs", folder]
     command += ["--perms", "0700", "--dir", runtime, "--dir", str(HOME)]
-    command += ["--ro-bind", str(program), str(INSIDE / "desktop-collections")]
+    command += ["--ro-bind", str(program), str(INSIDE / f"desktop-collections{program.suffix}")]
     command += ["--ro-bind", str(REPOSITORY), str(INSIDE / "repository")]
     if output:
         command += ["--bind", str(Path(output).resolve()), str(OUTPUT)]
@@ -120,6 +120,7 @@ class Wayland:
         self.screens = []
         self.titles = {}
         self.focused = ""
+        self.seen = set()
         self.registry = self.last_id + 1
         self.request(1, 1, on_event=self.on_global)
         self.sync()
@@ -131,6 +132,7 @@ class Wayland:
         self.layers = self.bind("zwlr_layer_shell_v1", 1)
         self.input = self.bind("org_kde_kwin_fake_input", 4)
         self.request(self.bind("wl_seat", 1), 1, on_event=self.on_keyboard)
+        self.manager = self.bind("org_kde_plasma_window_management", 1, self.on_window)
         self.send(self.input, 0, "demo", "measurements and pictures")
         self.sync()
 
@@ -211,6 +213,15 @@ class Wayland:
 
     def on_ping(self, opcode, body):
         self.send(self.shell, 3, *struct.unpack("=I", body))
+
+    def on_window(self, opcode, body):
+        """Remember the titles of all windows, also of other programs."""
+        if opcode == 1:
+            self.request(self.manager, 1, struct.unpack("=I", body)[0], on_event=self.on_title)
+
+    def on_title(self, opcode, body):
+        if opcode == 0:
+            self.seen.add(body[4:].rstrip(b"\0").decode())
 
     def on_keyboard(self, opcode, body):
         """Remember the title of the window that has the keyboard."""
@@ -303,9 +314,11 @@ class Wayland:
 
 
 class Desktop:
-    """KWin with one virtual desktop for each name, and an installed Desktop Collections."""
+    """KWin with one virtual desktop for each name, and Desktop Collections."""
 
-    def __init__(self, names, width=1600, height=1000, scale=1, screens=1, dark=True):
+    def __init__(
+        self, names, width=1600, height=1000, scale=1, screens=1, dark=True, installed=True
+    ):
         self.names = names
         self.home = Path.home()
         self.applications = self.home / ".local/share/applications"
@@ -335,16 +348,18 @@ class Desktop:
             self.home / ".config/kglobalshortcutsrc",
             "[kwin]\nWalk Through Windows=Alt+Tab,Alt+Tab,Walk Through Windows\n",
         )
-        setup = INSIDE / "repository/linux/setup.py"
-        command = [sys.executable, "-I", str(setup), "install", str(INSIDE / "desktop-collections")]
-        subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
-        # Before Plasma 6.8, KWin lets a program press keys only if its desktop file asks for it. The
-        # name replaces the desktop file that Debian has for Python.
+        if installed:
+            setup = INSIDE / "repository/linux/setup.py"
+            command = [sys.executable, "-I", str(setup), "install", str(INSIDE / "desktop-collections")]
+            subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+        # Before Plasma 6.8, KWin lets a program press keys and see all windows only if its desktop file
+        # asks for it. The name replaces the desktop file that Debian has for Python.
         python = Path(sys.executable).resolve()
         write(
             self.applications / f"{python.name}.desktop",
             f"[Desktop Entry]\nType=Application\nName=Keyboard\nExec={python}\n"
-            "NoDisplay=true\nX-KDE-Wayland-Interfaces=org_kde_kwin_fake_input\n",
+            "NoDisplay=true\n"
+            "X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input,org_kde_plasma_window_management\n",
         )
         # The demo applications only note that they were started, and one of them fails.
         program = self.home / ".local/bin/demo-app"

@@ -49,6 +49,7 @@ After a choice, the controller sends the request to KWin and waits for the answe
 | `src/backend/journal.rs` | A line for each opened app |
 | `src/backend/starting_apps.rs` | The apps that have a place from the start |
 | `src/backend/steps.rs` | What Ctrl+Z takes back in the settings |
+| `src/bin/installer.rs` | The download for a double-click: a small program with the release archive behind it. It unpacks the archive and starts the `install.sh` in it. |
 | `setup.py` | Install, update, remove, start at login, become the default app for links |
 | `assets/fonts/` | The font Inter, with only the characters that the app needs |
 | `vendor/` | Changed copies of two GPUI crates. Their READMEs list the changes. |
@@ -147,12 +148,13 @@ toolbox create --distro fedora --release 45 desktop-collections-dev
 | `python3 linux/tests/gui_test.py` | Uses the app with real key presses: switch, search, move a window, open a link, change settings, restart |
 | `python3 linux/tests/links_test.py` | Clicks links and web pages, which KDE hands to the app, and checks where they arrive |
 | `python3 linux/tests/chrome_test.py` | Starts and uses a program that behaves like Chrome, which hands each start to the running one |
-| `bash linux/scripts/test_on_debian.sh` | Runs these three tests in a container with the older Plasma 6.3 |
+| `python3 linux/tests/install_test.py` | Opens the packed installer, answers the question of KDE and waits for the welcome window. `linux/scripts/package_release.sh` packs it. |
+| `bash linux/scripts/test_on_debian.sh` | Runs these tests in a container with the older Plasma 6.3 |
 | `sh linux/scripts/capture_previews.sh` | Takes the pictures of the [guide](user-guide.md) again |
 | `python3 linux/scripts/benchmark.py` | Measures how long the switcher takes |
 | `./linux/rebuild.sh` | Installs the app for your user and restarts it |
 
-Only the last command changes your desktop. The six before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, PyGObject for the links and Spectacle for the pictures, so run them outside of the container after a build. The test on Debian needs only Podman or Docker.
+Only the last command changes your desktop. The seven before it start a second KWin without a screen, in a sandbox with an empty home folder and no network. They need Plasma 6 and Bubblewrap, PyGObject for the links and Spectacle for the pictures, so run them outside of the container after a build. The test on Debian needs only Podman or Docker.
 
 To look at a certain situation, change the invented desktop in `scripts/preview_story.py` and take the pictures.
 

@@ -4,6 +4,8 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+- **An installer to download:** double-click one file, and the welcome window opens. It needs neither a terminal nor root.
+
 ## [0.3.0] - 2026-12-30
 
 The first public version, for KDE Plasma 6 on Wayland.

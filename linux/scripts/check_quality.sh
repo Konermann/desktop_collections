@@ -4,7 +4,7 @@ set -euo pipefail
 
 LINUX_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "$LINUX_DIR/.." && pwd)"
-BINARY="${CARGO_TARGET_DIR:-$REPO_ROOT/build/gpui-target}/release/desktop-collections"
+PROGRAMS="${CARGO_TARGET_DIR:-$REPO_ROOT/build/gpui-target}/release"
 FLAGS=(--manifest-path "$LINUX_DIR/Cargo.toml" --locked)
 cd "$REPO_ROOT"
 
@@ -52,23 +52,25 @@ cargo clippy "${FLAGS[@]}" --all-targets -- -D warnings
 
 step "Release build"
 cargo build "${FLAGS[@]}" --release
-# The program must start on a desktop without these libraries.
-if ldd "$BINARY" | grep -E 'libQt|libKF6|libLayerShellQt|libstdc\+\+'; then
-    echo "error: $BINARY needs the libraries above." >&2
-    exit 1
-fi
-if grep -qaF -e "$REPO_ROOT/" -e "$HOME/" "$BINARY"; then
-    echo "error: $BINARY contains folders of this computer. linux/scripts/cargo.sh should replace them." >&2
-    exit 1
-fi
 # This version came out in early 2024, like Plasma 6.
 OLDEST_GLIBC=2.39
-glibc="$(grep -aoE 'GLIBC_2\.[0-9]+' "$BINARY" | cut -d _ -f 2 | sort -Vu | tail -n 1)"
-if [[ "$(printf '%s\n' "$glibc" "$OLDEST_GLIBC" | sort -V | tail -n 1)" != "$OLDEST_GLIBC" ]]; then
-    echo "error: $BINARY needs glibc $glibc, but it must start with $OLDEST_GLIBC." >&2
-    echo "'objdump -T' shows which functions need it. linux/src/math.rs shows a way around them." >&2
-    exit 1
-fi
+for program in "$PROGRAMS/desktop-collections" "$PROGRAMS/installer"; do
+    # It must start on a desktop without these libraries.
+    if ldd "$program" | grep -E 'libQt|libKF6|libLayerShellQt|libstdc\+\+'; then
+        echo "error: $program needs the libraries above." >&2
+        exit 1
+    fi
+    if grep -qaF -e "$REPO_ROOT/" -e "$HOME/" "$program"; then
+        echo "error: $program contains folders of this computer. linux/scripts/cargo.sh should replace them." >&2
+        exit 1
+    fi
+    glibc="$(grep -aoE 'GLIBC_2\.[0-9]+' "$program" | cut -d _ -f 2 | sort -Vu | tail -n 1)"
+    if [[ "$(printf '%s\n' "$glibc" "$OLDEST_GLIBC" | sort -V | tail -n 1)" != "$OLDEST_GLIBC" ]]; then
+        echo "error: $program needs glibc $glibc, but it must start with $OLDEST_GLIBC." >&2
+        echo "'objdump -T' shows which functions need it. linux/src/math.rs shows a way around them." >&2
+        exit 1
+    fi
+done
 
 step "Tests"
 cargo test "${FLAGS[@]}" --release

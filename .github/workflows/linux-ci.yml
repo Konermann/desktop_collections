@@ -88,10 +88,10 @@ jobs:
       - name: Run the Linux checks
         run: bash linux/scripts/check_quality.sh
 
-      - name: Pack the release archive
+      - name: Pack the installer and the archive
         run: bash linux/scripts/package_release.sh
 
-      - name: Upload the archive
+      - name: Upload both
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-x86_64-build
@@ -99,7 +99,7 @@ jobs:
           retention-days: 14
 
   older-plasma:
-    name: Switcher and links on Plasma 6.3
+    name: Installer, switcher and links on Plasma 6.3
     needs: build-and-test
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -107,7 +107,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download the archive
+      - name: Download both
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-x86_64-build
@@ -117,7 +117,7 @@ jobs:
         run: |
           mkdir program
           tar -xzf dist/*.tar.gz -C program --strip-components=1
-          bash linux/scripts/test_on_debian.sh program/bin/desktop-collections
+          bash linux/scripts/test_on_debian.sh program/bin/desktop-collections dist/*.run
 
   security-audit:
     name: Known security problems in Rust crates
