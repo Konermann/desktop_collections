@@ -20,7 +20,7 @@ echo "==> Versions, changelogs and release notes"
 python3 scripts/check_versions.py --platform all --require-changelog
 for platform in macos linux; do
   version=$(tr -d '[:space:]' < "$platform/VERSION")
-  python3 scripts/extract_release_notes.py --platform "$platform" --tag "$platform-v$version" > /dev/null
+  python3 scripts/extract_release_notes.py --platform "$platform" --tag "$platform-v$version" --file example > /dev/null
 done
 
 echo "==> Shared test cases"

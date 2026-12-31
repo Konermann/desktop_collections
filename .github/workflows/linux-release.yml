@@ -121,10 +121,13 @@ jobs:
             "dist/${ARTIFACT_NAME}.sha256"
 
       - name: Take the release notes from the changelog
+        env:
+          ARTIFACT_NAME: ${{ steps.package.outputs.artifact_name }}
         run: |
           python3 scripts/extract_release_notes.py \
             --platform linux \
             --tag "$RELEASE_TAG" \
+            --file "$ARTIFACT_NAME" \
             --output dist/release-notes.md
 
       - name: Hand the files to the publish job

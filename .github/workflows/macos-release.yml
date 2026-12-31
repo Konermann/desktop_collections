@@ -132,11 +132,13 @@ jobs:
         shell: bash
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          ARTIFACT_NAME: ${{ steps.package.outputs.artifact_name }}
         run: |
           set -euo pipefail
           python3 scripts/extract_release_notes.py \
             --platform macos \
             --tag "$RELEASE_TAG" \
+            --file "$ARTIFACT_NAME" \
             --output dist/release-notes.md
           if [[ "$SIGNING_MODE" != developer-id ]]; then
             cat >> dist/release-notes.md <<'EOF'
