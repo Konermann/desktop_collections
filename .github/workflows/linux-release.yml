@@ -87,18 +87,16 @@ jobs:
       - name: Run the Linux checks
         run: bash linux/scripts/check_quality.sh
 
-      - name: Pack the release archive
+      - name: Pack the installer, the archive and their checksums
         id: package
         env:
           DESKTOP_COLLECTIONS_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
           bash linux/scripts/package_release.sh
-          arch=$(uname -m)
-          artifact="desktop-collections-linux-${DESKTOP_COLLECTIONS_VERSION}-${arch}.tar.gz"
-          echo "artifact_name=$artifact" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=desktop-collections-linux-${DESKTOP_COLLECTIONS_VERSION}-$(uname -m)" >> "$GITHUB_OUTPUT"
 
-      - name: Sign the checksum file, if there is a key
+      - name: Sign the checksum files, if there is a key
         env:
           LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
           LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
@@ -114,17 +112,20 @@ jobs:
           trap 'rm -rf "$gnupg_home"' EXIT
           export GNUPGHOME="$gnupg_home"
           printf '%s' "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --yes --pinentry-mode loopback \
-            --passphrase "${LINUX_GPG_PASSPHRASE:-}" \
-            --armor --detach-sign \
-            --output "dist/${ARTIFACT_NAME}.sha256.asc" \
-            "dist/${ARTIFACT_NAME}.sha256"
+          for file in "dist/$ARTIFACT_NAME".*.sha256; do
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "${LINUX_GPG_PASSPHRASE:-}" \
+              --armor --detach-sign --output "$file.asc" "$file"
+          done
 
       - name: Take the release notes from the changelog
+        env:
+          ARTIFACT_NAME: ${{ steps.package.outputs.artifact_name }}
         run: |
           python3 scripts/extract_release_notes.py \
             --platform linux \
             --tag "$RELEASE_TAG" \
+            --name "$ARTIFACT_NAME" \
             --output dist/release-notes.md
 
       - name: Hand the files to the publish job
@@ -184,13 +185,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          assets=(
-            "dist/$ARTIFACT_NAME"
-            "dist/$ARTIFACT_NAME.sha256"
-          )
-          if [[ -f "dist/$ARTIFACT_NAME.sha256.asc" ]]; then
-            assets+=("dist/$ARTIFACT_NAME.sha256.asc")
-          fi
+          assets=("dist/$ARTIFACT_NAME".*)
           details=(
             --repo "$GITHUB_REPOSITORY"
             --title "Desktop Collections for Linux $RELEASE_VERSION"

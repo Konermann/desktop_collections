@@ -22,6 +22,7 @@ Swift, AppKit and SwiftUI for Apple silicon and macOS 13 or newer. There is no X
 | `sh macos/scripts/check_quality.sh` | Run the other checks of CI: rules, unit tests, signed build, bundle check |
 | `./macos/build.sh` | Build `macos/build/Desktop Collections.app` |
 | `sh install.sh --from-source` | Build and install into Applications |
+| `sh macos/scripts/package_release.sh` | Pack the build into the ZIP file and the disk image |
 | `sh macos/scripts/benchmark_switcher.sh` | Measure the switcher |
 | `sh macos/scripts/generate_screenshots.sh` | Draw the pictures in the README and the user guide |
 

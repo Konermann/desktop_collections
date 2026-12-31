@@ -153,7 +153,9 @@ Off by default. With **General > Install updates automatically**, the app looks 
 ~/.local/bin/desktop-collections-setup update
 ```
 
-A download has to match the checksum that was published with it and has to start on your computer. Otherwise the version you have stays. The checksum finds damaged files. It cannot help if somebody takes over the project on GitHub.
+Or open a newer [download](../../README.md#install) like the first one. Your collections and settings stay.
+
+An automatic download has to match the checksum that was published with it and has to start on your computer. Otherwise the version you have stays. The checksum finds damaged files. It cannot help if somebody takes over the project on GitHub.
 
 ## Files
 

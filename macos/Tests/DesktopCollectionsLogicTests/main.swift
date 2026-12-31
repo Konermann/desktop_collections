@@ -368,6 +368,10 @@ do {
     try suite.run("update checksum must match", testUpdateChecksumMustMatch)
     try suite.run("updates replace only the same app of the same signer", testUpdatesReplaceOnlyTheSameAppOfTheSameSigner)
     try suite.run("automatic updates are off by default", testAutomaticUpdatesAreOffByDefault)
+    try suite.run("the app moves from its disk image", testTheAppMovesFromItsDiskImage)
+    try suite.run("the app moves to where the account may write", testTheAppMovesToWhereTheAccountMayWrite)
+    try suite.run("a different app stays in Applications", testADifferentAppStaysInApplications)
+    try suite.run("only places that nobody can change call for a move", testOnlyPlacesThatNobodyCanChangeCallForAMove)
     try suite.finish()
 } catch {
     fputs("\(error)\n", stderr)

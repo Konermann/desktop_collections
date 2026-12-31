@@ -1,4 +1,5 @@
 #!/bin/sh
+# Packs the built app into dist/: a disk image for people, and a ZIP file for the installer, updates and Homebrew.
 set -eu
 
 MACOS_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -25,15 +26,14 @@ if [ ! -x "$executable" ]; then
 fi
 
 mkdir -p "$OUT_DIR"
-artifact="Desktop-Collections-macos-${version}-arm64.zip"
-archive_path="$OUT_DIR/$artifact"
-rm -f "$archive_path" "$archive_path.sha256"
+name="Desktop-Collections-macos-${version}-arm64"
+rm -f "$OUT_DIR/$name".*
 
-/usr/bin/ditto -c -k --keepParent "$APP_DIR" "$archive_path"
-(
-  cd "$OUT_DIR"
-  /usr/bin/shasum -a 256 "$artifact" > "$artifact.sha256"
-  /usr/bin/shasum -a 256 -c "$artifact.sha256"
-)
+/usr/bin/ditto -c -k --keepParent "$APP_DIR" "$OUT_DIR/$name.zip"
+sh "$MACOS_DIR/scripts/create_disk_image.sh" "$APP_DIR" "$OUT_DIR/$name.dmg"
 
-echo "Packaged macOS release artifact: $archive_path"
+cd "$OUT_DIR"
+for file in "$name.zip" "$name.dmg"; do
+  /usr/bin/shasum -a 256 "$file" > "$file.sha256"
+  /usr/bin/shasum -a 256 -c "$file.sha256"
+done

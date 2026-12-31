@@ -29,7 +29,7 @@ The example releases version 1.2.0 of the macOS app. For Linux, replace `macos` 
    git push origin macos-v1.2.0
    ```
 
-5. **Try the published version** with the one-line installer from the README.
+5. **Try the published version** with the download and the one-line installer from the README.
 
 6. **Update Homebrew** (macOS only). Homebrew reads the version and its checksum from the repository [homebrew-tap](https://github.com/Konermann/homebrew-tap).
 
@@ -47,12 +47,12 @@ For a test version, use a number like `1.2.0-rc.1`. GitHub marks it as a prerele
 
 ## What gets published
 
-| Platform | File |
-| --- | --- |
-| macOS | `Desktop-Collections-macos-<version>-arm64.zip` |
-| Linux | `desktop-collections-linux-<version>-x86_64.tar.gz` |
+| Platform | For people | For the one-line installer, automatic updates and Homebrew |
+| --- | --- | --- |
+| macOS | `Desktop-Collections-macos-<version>-arm64.dmg`, a disk image | `Desktop-Collections-macos-<version>-arm64.zip` |
+| Linux | `desktop-collections-linux-<version>-x86_64.run`, which installs after a double-click | `desktop-collections-linux-<version>-x86_64.tar.gz` |
 
-Each file comes with a `.sha256` file. The installer, the automatic updates and Homebrew refuse a download that does not match it.
+Each file comes with a `.sha256` file. The one-line installer, the automatic updates and Homebrew refuse a download that does not match it. The README links to the files for people, and `bump_version.py` changes these links.
 
 ## Sign the macOS app
 
@@ -72,13 +72,13 @@ sh macos/scripts/create_signing_certificate.sh release.p12
 
 Keep `release.p12` and its password in a password manager, not in this folder. GitHub does not give them back, and the app refuses updates signed with another certificate.
 
-**With an Apple Developer account,** export a *Developer ID Application* certificate as `release.p12`, store it in the same two secrets and add the three Apple secrets. The app-specific password comes from [account.apple.com](https://account.apple.com). Then run `update_cask.py` with `--notarized`.
+**With an Apple Developer account,** export a *Developer ID Application* certificate as `release.p12`, store it in the same two secrets and add the three Apple secrets. The app-specific password comes from [account.apple.com](https://account.apple.com). Then run `update_cask.py` with `--notarized`, and remove the hint about the first start from `macos/Tools/Screenshots/DiskImageScene.swift`, because the window of the disk image shows it.
 
 A release stops if only some of the secrets are set.
 
 ## Sign the Linux app
 
-This is optional. With the secrets `LINUX_GPG_PRIVATE_KEY` and, if the key has one, `LINUX_GPG_PASSPHRASE`, a release also contains a signature of the checksum file (`.sha256.asc`).
+This is optional. With the secrets `LINUX_GPG_PRIVATE_KEY` and, if the key has one, `LINUX_GPG_PASSPHRASE`, a release also contains signatures of the checksum files (`.sha256.asc`).
 
 ## Picture for shared links
 

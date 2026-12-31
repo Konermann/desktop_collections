@@ -18,7 +18,7 @@ Rust for KDE Plasma 6 on Wayland. One program contains everything: the switcher 
 | Command | What it does |
 | --- | --- |
 | `bash linux/scripts/check_quality.sh` | Run everything CI runs: format, lints, licenses, build, tests |
-| `bash linux/scripts/package_release.sh` | Pack the release archive |
+| `bash linux/scripts/package_release.sh` | Pack the release archive and the installer |
 | `./linux/rebuild.sh` | Build, install for the current user and restart |
 | `cargo fmt --manifest-path linux/Cargo.toml` | Format the code |
 | `python3 linux/scripts/benchmark.py` | Measure the switcher |

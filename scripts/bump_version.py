@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bump a platform's SemVer version across its single source of truth, manifests, and changelog."""
+"""Bump a platform's SemVer version across its single source of truth, manifests, changelog, and README."""
 
 import argparse
 from datetime import date
@@ -24,6 +24,21 @@ def update_changelog(platform: str, new_version: str) -> None:
     path.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
 
 
+def update_downloads(platform: str, new_version: str) -> None:
+    """Point the download link in the README to the new version. Test versions stay out of it."""
+    if "-" in new_version:
+        return
+    path = ROOT / "README.md"
+    updated, count = re.subn(
+        rf"(/releases/download/{platform}-v)[0-9.]+(/[A-Za-z-]+-{platform}-)[0-9.]+(-)",
+        rf"\g<1>{new_version}\g<2>{new_version}\g<3>",
+        path.read_text(encoding="utf-8"),
+    )
+    if not count:
+        raise ValueError(f"{path} has no download link for {platform}.")
+    path.write_text(updated, encoding="utf-8")
+
+
 def bump_macos(new_version: str) -> None:
     (ROOT / "macos/VERSION").write_text(f"{new_version}\n", encoding="utf-8")
     plist_path = ROOT / "macos/Resources/DesktopCollections-Info.plist"
@@ -38,6 +53,7 @@ def bump_macos(new_version: str) -> None:
         raise ValueError(f"Could not update CFBundleShortVersionString in {plist_path}")
     plist_path.write_text(updated, encoding="utf-8")
     update_changelog("macos", new_version)
+    update_downloads("macos", new_version)
 
 
 def bump_linux(new_version: str) -> None:
@@ -67,6 +83,7 @@ def bump_linux(new_version: str) -> None:
             raise ValueError(f"Could not update desktop-collections version in {lock_path}")
         lock_path.write_text(updated_lock, encoding="utf-8")
     update_changelog("linux", new_version)
+    update_downloads("linux", new_version)
 
 
 def main() -> int:

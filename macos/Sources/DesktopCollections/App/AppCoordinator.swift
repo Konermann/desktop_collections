@@ -14,6 +14,7 @@ final class AppCoordinator: NSObject {
     let spaceService = SpaceService()
     lazy var workspaceNaming = WorkspaceNamingService(app: self)
     lazy var mainMenuController = MainMenuController(app: self)
+    lazy var relocationController = RelocationController()
     lazy var systemController = SystemController(app: self)
     lazy var missingSetup = MissingSetup(app: self)
     lazy var updateController = UpdateController(app: self)
@@ -97,6 +98,10 @@ final class AppCoordinator: NSObject {
     var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching() {
+        // As long as the app is in the Dock, its question gets the keyboard.
+        guard !relocationController.handOver() else {
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         AXUIElement.limitWaitingForOtherApps()
         buildMenu()
@@ -117,6 +122,9 @@ final class AppCoordinator: NSObject {
             incomingURLCoordinator.prepareForWelcomeWindow()
         } else {
             startConsentedRuntime(requestAccessibility: false)
+            if CommandLine.arguments.contains(Relocation.argument) {
+                showDesktopCollectionsWindow()
+            }
         }
         systemController.logStart()
     }

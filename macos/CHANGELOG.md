@@ -4,6 +4,9 @@ What changed for users, newest first. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+- **A disk image to download:** open it and drag the app into Applications. If you open the app right on the disk image, it offers to move there, or to replace an older version.
+- The icon of the app is clear in small sizes as well. On displays without Retina, it was colored noise.
+
 ## [0.3.0] - 2026-12-30
 
 The first public version.

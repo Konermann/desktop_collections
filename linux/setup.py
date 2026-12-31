@@ -265,16 +265,20 @@ def start_app(*arguments):
 
 
 def restart_app(settings=False):
-    """Start the app or replace the running one, and describe the result."""
+    """Start the app or replace the running one, and say what happened."""
     was_running = is_running()
     if not os.environ.get("WAYLAND_DISPLAY"):
         if was_running:
-            return "Restart Desktop Collections to use the new version."
-        return "Open Desktop Collections from the application menu."
+            say("Restart Desktop Collections to use the new version.")
+        else:
+            say("Open Desktop Collections from the application menu.")
+        return
     quit_app()
-    if not start_app("--settings" if settings else "--daemon"):
-        return "Desktop Collections did not start. Open it from the application menu."
-    return "Restarted Desktop Collections." if was_running else "Started Desktop Collections."
+    if start_app("--settings" if settings else "--daemon"):
+        say("Restarted Desktop Collections." if was_running else "Started Desktop Collections.")
+    else:
+        problem = "Desktop Collections did not start. Open it from the application menu."
+        print(problem, file=sys.stderr)
 
 
 def program_version(program):
@@ -359,7 +363,7 @@ def install(program, restart=None, settings=False):
     if str(BINARY.parent) not in os.environ.get("PATH", "").split(os.pathsep):
         say(f"{BINARY.parent} is not in your PATH, so a terminal needs the full path.")
     if restart:
-        say(restart_app(settings=settings or first))
+        restart_app(settings=settings or first)
 
 
 def uninstall():
@@ -809,7 +813,7 @@ def change(args):
             install(args.program, restart=args.restart, settings=args.settings)
         case "restart":
             require_install()
-            say(restart_app(settings=args.settings))
+            restart_app(settings=args.settings)
         case "uninstall":
             uninstall()
         case "updates":

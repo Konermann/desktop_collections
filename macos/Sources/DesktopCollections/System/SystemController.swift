@@ -182,32 +182,8 @@ final class SystemController: NSObject, NSMenuDelegate, ObservableObject {
             category: "Lifecycle"
         )
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [
-            "-c",
-            """
-            trap '' HUP
-            pid="$1"
-            bundle="$2"
-            attempts=0
-            while kill -0 "$pid" 2>/dev/null && [ "$attempts" -lt 100 ]; do
-                sleep 0.05
-                attempts=$((attempts + 1))
-            done
-            shift 2
-            exec /usr/bin/open -n -g "$bundle" --args "$@"
-            """,
-            "desktop-collections-restart",
-            String(ProcessInfo.processInfo.processIdentifier),
-            bundleURL.path
-        ] + arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-
         do {
-            try process.run()
+            try Successor.open(bundleURL, inBackground: true, arguments: arguments)
             NSApp.terminate(nil)
         } catch {
             app.setStatus("Could not restart Desktop Collections: \(error.localizedDescription)", isError: true)

@@ -118,33 +118,27 @@ jobs:
           xcrun stapler staple "macos/build/Desktop Collections.app"
           xcrun stapler validate "macos/build/Desktop Collections.app"
 
-      - name: Package macOS release ZIP and SHA-256 checksum
+      - name: Package the disk image, the ZIP file and their checksums
         id: package
         env:
           DESKTOP_COLLECTIONS_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
           sh macos/scripts/package_release.sh
-          artifact="Desktop-Collections-macos-${DESKTOP_COLLECTIONS_VERSION}-arm64.zip"
-          echo "artifact_name=$artifact" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=Desktop-Collections-macos-${DESKTOP_COLLECTIONS_VERSION}-arm64" >> "$GITHUB_OUTPUT"
 
       - name: Generate release notes
         shell: bash
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          ARTIFACT_NAME: ${{ steps.package.outputs.artifact_name }}
         run: |
           set -euo pipefail
-          python3 scripts/extract_release_notes.py \
-            --platform macos \
-            --tag "$RELEASE_TAG" \
-            --output dist/release-notes.md
+          options=(--platform macos --tag "$RELEASE_TAG" --name "$ARTIFACT_NAME" --output dist/release-notes.md)
           if [[ "$SIGNING_MODE" != developer-id ]]; then
-            cat >> dist/release-notes.md <<'EOF'
-
-          ### If you download the ZIP file yourself
-          Apple has not notarized this build, so macOS blocks its first start. Open the app once, then choose **Open Anyway** in **System Settings > Privacy & Security**. The installer above avoids this.
-          EOF
+            options+=(--blocked)
           fi
+          python3 scripts/extract_release_notes.py "${options[@]}"
 
       - name: Upload staged release bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -177,10 +171,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          assets=(
-            "dist/$ARTIFACT_NAME"
-            "dist/$ARTIFACT_NAME.sha256"
-          )
+          assets=("dist/$ARTIFACT_NAME".*)
           title="Desktop Collections for macOS $RELEASE_VERSION"
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber

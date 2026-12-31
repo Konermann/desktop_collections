@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate platform SemVer single-source-of-truth files, manifests, changelogs, and release tags."""
+"""Validate platform SemVer single-source-of-truth files, manifests, changelogs, README, and release tags."""
 
 import argparse
 import os
@@ -48,6 +48,16 @@ def check_changelog(platform: str, version: str, require_entry: bool) -> None:
             raise ValueError(f"{changelog} is missing a '## [{version}]' release section.")
 
 
+def check_downloads(platform: str, version: str) -> None:
+    """The README offers the newest version that is not a test version."""
+    if channel_for(version)[1]:
+        return
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    links = re.findall(rf"/releases/download/{platform}-v([^/]+)/[A-Za-z-]+-{platform}-([0-9.]+)-", readme)
+    if not links or any(link != (version, version) for link in links):
+        raise ValueError(f"README.md should offer the download of {platform} {version}, not {links}.")
+
+
 def check_macos(require_changelog: bool) -> str:
     version = read_version("macos")
     plist_path = ROOT / "macos/Resources/DesktopCollections-Info.plist"
@@ -62,6 +72,7 @@ def check_macos(require_changelog: bool) -> str:
             f"('{plist_version}') does not match macos/VERSION ('{version}')."
         )
     check_changelog("macos", version, require_changelog)
+    check_downloads("macos", version)
     return version
 
 
@@ -93,6 +104,7 @@ def check_linux(require_changelog: bool) -> str:
             )
 
     check_changelog("linux", version, require_changelog)
+    check_downloads("linux", version)
     return version
 
 
